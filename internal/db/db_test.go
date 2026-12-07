@@ -13,7 +13,7 @@ func TestOpen_CreatesSchema(t *testing.T) {
 		t.Fatalf("Open: %v", err)
 	}
 	for _, table := range []string{"allowed_emails", "users", "sessions", "api_keys", "pages", "page_shares", "page_versions",
-		"page_links", "page_pins", "page_comments"} {
+		"page_links", "page_pins", "page_comments", "mobile_codes"} {
 		var n int
 		if err := d.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&n); err != nil || n != 1 {
 			t.Errorf("table %s: n=%d err=%v", table, n, err)

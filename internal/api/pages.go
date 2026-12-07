@@ -1,0 +1,252 @@
+package api
+
+import (
+	"fmt"
+	"net/http"
+	"strconv"
+
+	"teampages/internal/auth"
+	"teampages/internal/pages"
+)
+
+type personJSON struct {
+	Email string `json:"email"`
+	Name  string `json:"name"`
+}
+
+type pageJSON struct {
+	ID         string     `json:"id"`
+	Title      string     `json:"title"`
+	Version    int        `json:"version"`
+	Owner      personJSON `json:"owner"`
+	Role       string     `json:"role"`
+	Visibility string     `json:"visibility"`
+	Pinned     bool       `json:"pinned"`
+	DeletedAt  *string    `json:"deleted_at"`
+	UpdatedAt  string     `json:"updated_at"`
+	ThumbURL   *string    `json:"thumb_url"`
+}
+
+type pageDetailJSON struct {
+	pageJSON
+	FrameURL       string `json:"frame_url"`
+	RefreshAfterMs int64  `json:"refresh_after_ms"`
+}
+
+// Wire role names differ from the internal view/edit.
+var wireRoles = map[pages.Role]string{pages.RoleNone: "none", pages.RoleView: "viewer", pages.RoleEdit: "editor", pages.RoleOwner: "owner"}
+
+// parseRole accepts "viewer" and "editor", plus "none" when allowNone.
+func parseRole(s string, allowNone bool) (pages.Role, error) {
+	switch {
+	case s == "viewer":
+		return pages.RoleView, nil
+	case s == "editor":
+		return pages.RoleEdit, nil
+	case s == "none" && allowNone:
+		return pages.RoleNone, nil
+	}
+	return pages.RoleNone, fmt.Errorf("%w: role %q", pages.ErrInvalid, s)
+}
+
+func visibility(p pages.Page) string {
+	switch {
+	case p.TeamAccess != pages.RoleNone:
+		return "team"
+	case p.Shared:
+		return "shared"
+	}
+	return "private"
+}
+
+func (a api) pageJSON(p pages.Page) pageJSON {
+	out := pageJSON{ID: p.ID, Title: p.Title, Version: p.CurrentVersion, Owner: personJSON{p.OwnerEmail, p.OwnerName},
+		Role: wireRoles[p.MyRole], Visibility: visibility(p), Pinned: p.Pinned, DeletedAt: optTS(p.DeletedAt), UpdatedAt: ts(p.UpdatedAt)}
+	if p.DeletedAt == nil {
+		thumb := a.frameURL(p.ID, p.CurrentVersion)
+		out.ThumbURL = &thumb
+	}
+	return out
+}
+
+// reply fetches the page again so writes answer with its current state.
+func (a api) reply(r *http.Request, u auth.User, id string) (int, any, error) {
+	p, err := a.d.Pages.Get(r.Context(), u, id)
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, a.pageJSON(p), nil
+}
+
+func (a api) listPages(r *http.Request, u auth.User) (int, any, error) {
+	tab := r.URL.Query().Get("tab")
+	if tab == "" {
+		tab = string(pages.TabMine)
+	}
+	list, err := a.d.Pages.List(r.Context(), u, pages.ListFilter{Tab: pages.Tab(tab), Query: r.URL.Query().Get("q")})
+	if err != nil {
+		return 0, nil, err
+	}
+	out := make([]pageJSON, 0, len(list))
+	for _, p := range list {
+		out = append(out, a.pageJSON(p))
+	}
+	return http.StatusOK, map[string]any{"pages": out}, nil
+}
+
+func (a api) createPage(r *http.Request, u auth.User) (int, any, error) {
+	fields, files, err := pages.ReadUpload(r)
+	if err != nil {
+		return 0, nil, err
+	}
+	p, err := a.d.Pages.Create(r.Context(), u, fields["title"], files)
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusCreated, a.pageJSON(p), nil
+}
+
+func (a api) getPage(r *http.Request, u auth.User) (int, any, error) {
+	p, err := a.d.Pages.Get(r.Context(), u, r.PathValue("id"))
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, pageDetailJSON{a.pageJSON(p), a.frameURL(p.ID, p.CurrentVersion), a.refreshMs()}, nil
+}
+
+func (a api) frameURLHandler(r *http.Request, u auth.User) (int, any, error) {
+	p, err := a.d.Pages.Get(r.Context(), u, r.PathValue("id"))
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, map[string]any{"url": a.frameURL(p.ID, p.CurrentVersion), "refresh_after_ms": a.refreshMs()}, nil
+}
+
+func (a api) renamePage(r *http.Request, u auth.User) (int, any, error) {
+	var in struct {
+		Title string `json:"title"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return 0, nil, err
+	}
+	id := r.PathValue("id")
+	if err := a.d.Pages.Rename(r.Context(), u, id, in.Title); err != nil {
+		return 0, nil, err
+	}
+	return a.reply(r, u, id)
+}
+
+func (a api) trashPage(r *http.Request, u auth.User) (int, any, error) {
+	return http.StatusNoContent, nil, a.d.Pages.Delete(r.Context(), u, r.PathValue("id"))
+}
+
+func (a api) restorePage(r *http.Request, u auth.User) (int, any, error) {
+	id := r.PathValue("id")
+	if err := a.d.Pages.Restore(r.Context(), u, id); err != nil {
+		return 0, nil, err
+	}
+	return a.reply(r, u, id)
+}
+
+func (a api) newVersion(r *http.Request, u auth.User) (int, any, error) {
+	fields, files, err := pages.ReadUpload(r)
+	if err != nil {
+		return 0, nil, err
+	}
+	base, err := strconv.Atoi(fields["base_version"])
+	if err != nil || base < 1 {
+		return 0, nil, fmt.Errorf("%w: base_version is required", pages.ErrInvalid)
+	}
+	var title *string
+	if t := fields["title"]; t != "" {
+		title = &t
+	}
+	p, err := a.d.Pages.NewVersion(r.Context(), u, r.PathValue("id"), base, files, title)
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, a.pageJSON(p), nil
+}
+
+func (a api) listVersions(r *http.Request, u auth.User) (int, any, error) {
+	id := r.PathValue("id")
+	versions, err := a.d.Pages.ListVersions(r.Context(), u, id)
+	if err != nil {
+		return 0, nil, err
+	}
+	type versionJSON struct {
+		Version   int    `json:"version"`
+		CreatedAt string `json:"created_at"`
+		CreatedBy string `json:"created_by"`
+		FrameURL  string `json:"frame_url"`
+	}
+	out := make([]versionJSON, 0, len(versions))
+	for _, v := range versions {
+		out = append(out, versionJSON{v.Number, ts(v.CreatedAt), v.AuthorEmail, a.frameURL(id, v.Number)})
+	}
+	return http.StatusOK, map[string]any{"versions": out}, nil
+}
+
+func (a api) restoreVersion(r *http.Request, u auth.User) (int, any, error) {
+	n, err := strconv.Atoi(r.PathValue("v"))
+	if err != nil {
+		return 0, nil, pages.ErrNotFound
+	}
+	p, err := a.d.Pages.RestoreVersion(r.Context(), u, r.PathValue("id"), n)
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, a.pageJSON(p), nil
+}
+
+func (a api) pin(on bool) handler {
+	return func(r *http.Request, u auth.User) (int, any, error) {
+		return http.StatusNoContent, nil, a.d.Pages.Pin(r.Context(), u, r.PathValue("id"), on)
+	}
+}
+
+type commentJSON struct {
+	ID        int64      `json:"id"`
+	Body      string     `json:"body"`
+	CreatedAt string     `json:"created_at"`
+	Author    personJSON `json:"author"`
+	CanDelete bool       `json:"can_delete"`
+}
+
+func toCommentJSON(c pages.Comment) commentJSON {
+	return commentJSON{c.ID, c.Body, ts(c.CreatedAt), personJSON{c.AuthorEmail, c.AuthorName}, c.CanDelete}
+}
+
+func (a api) listComments(r *http.Request, u auth.User) (int, any, error) {
+	list, err := a.d.Pages.ListComments(r.Context(), u, r.PathValue("id"))
+	if err != nil {
+		return 0, nil, err
+	}
+	out := make([]commentJSON, 0, len(list))
+	for _, c := range list {
+		out = append(out, toCommentJSON(c))
+	}
+	return http.StatusOK, map[string]any{"comments": out}, nil
+}
+
+func (a api) addComment(r *http.Request, u auth.User) (int, any, error) {
+	var in struct {
+		Body string `json:"body"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return 0, nil, err
+	}
+	c, err := a.d.Pages.AddComment(r.Context(), u, r.PathValue("id"), in.Body)
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusCreated, toCommentJSON(c), nil
+}
+
+func (a api) deleteComment(r *http.Request, u auth.User) (int, any, error) {
+	cid, err := strconv.ParseInt(r.PathValue("cid"), 10, 64)
+	if err != nil {
+		return 0, nil, pages.ErrNotFound
+	}
+	return http.StatusNoContent, nil, a.d.Pages.DeleteComment(r.Context(), u, r.PathValue("id"), cid)
+}

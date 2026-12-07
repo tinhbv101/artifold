@@ -22,6 +22,11 @@ func UserFrom(ctx context.Context) (User, bool) {
 	return u, ok
 }
 
+// WithUser stores the signed-in user and raw session token, as RequireUser does.
+func WithUser(ctx context.Context, u User, token string) context.Context {
+	return context.WithValue(context.WithValue(ctx, userKey{}, u), tokenKey{}, token)
+}
+
 func SessionTokenFrom(ctx context.Context) (string, bool) {
 	t, ok := ctx.Value(tokenKey{}).(string)
 	return t, ok
@@ -65,8 +70,7 @@ func RequireUser(store *Store) func(http.Handler) http.Handler {
 			}
 			switch {
 			case err == nil:
-				ctx := context.WithValue(context.WithValue(r.Context(), userKey{}, u), tokenKey{}, c.Value)
-				next.ServeHTTP(w, r.WithContext(ctx))
+				next.ServeHTTP(w, r.WithContext(WithUser(r.Context(), u, c.Value)))
 			case errors.Is(err, http.ErrNoCookie) || errors.Is(err, ErrNoSession):
 				if r.Header.Get("HX-Request") == "true" {
 					w.Header().Set("HX-Redirect", LoginURL(htmxPage(r)))

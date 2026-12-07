@@ -15,6 +15,7 @@ const maxCommentRunes = 2000
 type Comment struct {
 	ID          int64
 	AuthorEmail string
+	AuthorName  string
 	Body        string
 	CreatedAt   time.Time
 	CanDelete   bool // for the viewing user: their own comment, or any comment on their page
@@ -26,7 +27,7 @@ func (s *Service) ListComments(ctx context.Context, u auth.User, id string) ([]C
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT c.id, u.email, c.user_id, c.body, c.created_at
+	rows, err := s.db.QueryContext(ctx, `SELECT c.id, u.email, u.name, c.user_id, c.body, c.created_at
 		FROM page_comments c JOIN users u ON u.id = c.user_id WHERE c.page_id = ? ORDER BY c.id`, id)
 	if err != nil {
 		return nil, err
@@ -36,7 +37,7 @@ func (s *Service) ListComments(ctx context.Context, u auth.User, id string) ([]C
 	for rows.Next() {
 		var c Comment
 		var author, created int64
-		if err := rows.Scan(&c.ID, &c.AuthorEmail, &author, &c.Body, &created); err != nil {
+		if err := rows.Scan(&c.ID, &c.AuthorEmail, &c.AuthorName, &author, &c.Body, &created); err != nil {
 			return nil, err
 		}
 		c.CreatedAt = time.Unix(created, 0).UTC()
@@ -47,21 +48,25 @@ func (s *Service) ListComments(ctx context.Context, u auth.User, id string) ([]C
 }
 
 // AddComment lets anyone who can view the page comment on it.
-func (s *Service) AddComment(ctx context.Context, u auth.User, id, body string) error {
+func (s *Service) AddComment(ctx context.Context, u auth.User, id, body string) (Comment, error) {
 	p, err := s.authorize(ctx, u, id, RoleView)
 	if err != nil {
-		return err
+		return Comment{}, err
 	}
 	if p.DeletedAt != nil {
-		return ErrNotFound
+		return Comment{}, ErrNotFound
 	}
 	body = strings.TrimSpace(body)
 	if n := utf8.RuneCountInString(body); n == 0 || n > maxCommentRunes {
-		return fmt.Errorf("%w: comment must be 1-%d characters", ErrInvalid, maxCommentRunes)
+		return Comment{}, fmt.Errorf("%w: comment must be 1-%d characters", ErrInvalid, maxCommentRunes)
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO page_comments(page_id, user_id, body, created_at) VALUES (?, ?, ?, ?)`,
-		id, u.ID, body, s.now().Unix())
-	return err
+	c := Comment{AuthorEmail: u.Email, AuthorName: u.Name, Body: body, CreatedAt: time.Unix(s.now().Unix(), 0).UTC(), CanDelete: true}
+	err = s.db.QueryRowContext(ctx, `INSERT INTO page_comments(page_id, user_id, body, created_at) VALUES (?, ?, ?, ?) RETURNING id`,
+		id, u.ID, body, c.CreatedAt.Unix()).Scan(&c.ID)
+	if err != nil {
+		return Comment{}, err
+	}
+	return c, nil
 }
 
 // DeleteComment removes the author's own comment, or any comment for the page owner.

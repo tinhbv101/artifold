@@ -189,8 +189,11 @@ func (s *Store) DeleteSession(ctx context.Context, token string) error {
 	return err
 }
 
-// PurgeExpiredSessions deletes session rows past their expiry; SessionUser already ignores them.
+// PurgeExpiredSessions deletes expired session rows and mobile codes; lookups already ignore them.
 func (s *Store) PurgeExpiredSessions(ctx context.Context) (int, error) {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM mobile_codes WHERE expires_at <= ?`, s.now().Unix()); err != nil {
+		return 0, err
+	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= ?`, s.now().Unix())
 	if err != nil {
 		return 0, err

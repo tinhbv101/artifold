@@ -20,6 +20,7 @@ type Deps struct {
 	Keys    *apikey.Service
 	Pages   *pages.Service
 	MCP     http.Handler
+	API     http.Handler // JSON API for the mobile apps, mounted at /api/v1/
 	Content http.Handler
 }
 
@@ -85,6 +86,7 @@ func appMux(deps Deps) http.Handler {
 	})
 	mux.HandleFunc("GET /login", loginPage)
 	mux.HandleFunc("GET /auth/google", deps.Google.Start)
+	mux.HandleFunc("GET /auth/mobile/start", deps.Google.MobileStart)
 	mux.HandleFunc("GET /auth/callback", deps.Google.Callback)
 	mux.Handle("POST /logout", write(func(w http.ResponseWriter, r *http.Request) {
 		tok, _ := auth.SessionTokenFrom(r.Context())
@@ -124,6 +126,9 @@ func appMux(deps Deps) http.Handler {
 	mux.Handle("GET /admin/whitelist", read(ph.adminOnly(ph.whitelist)))
 	mux.Handle("POST /admin/whitelist", write(ph.adminOnly(ph.addAllowed)))
 	mux.Handle("POST /admin/whitelist/delete", write(ph.adminOnly(ph.removeAllowed)))
+	if deps.API != nil {
+		mux.Handle("/api/v1/", deps.API)
+	}
 	if deps.MCP != nil {
 		mux.Handle("/mcp", deps.MCP)
 	}

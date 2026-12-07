@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"teampages/internal/api"
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
 	"teampages/internal/config"
@@ -57,7 +58,8 @@ func newTestEnv(t *testing.T) testEnv {
 		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, time.Now)
 	ch := content.NewHandler(cfg.SigningKey, ps.FileOnDisk, time.Now)
 	keys := apikey.NewService(d, store, time.Now)
-	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch}), store, ps, keys, dataDir}
+	apiH := api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps})
+	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH}), store, ps, keys, dataDir}
 }
 
 func newTestServer(t *testing.T) (http.Handler, *auth.Store) {
@@ -78,6 +80,9 @@ func TestHostRouter(t *testing.T) {
 		{"app root without session", "localhost:8080", "/", http.StatusFound, "/login", true},
 		{"app login page", "LOCALHOST:8080", "/login", http.StatusOK, "", true},
 		{"unknown host", "evil.test", "/", http.StatusMisdirectedRequest, "", false},
+		{"api on app host needs a bearer", "localhost:8080", "/api/v1/me", http.StatusUnauthorized, "", true},
+		{"api never served on content host", "127.0.0.1:8081", "/api/v1/me", http.StatusNotFound, "", false},
+		{"mobile start checks the challenge", "localhost:8080", "/auth/mobile/start", http.StatusBadRequest, "", true},
 		{"app host wrong port", "localhost:9999", "/", http.StatusMisdirectedRequest, "", false},
 	}
 	for _, tt := range tests {

@@ -209,6 +209,25 @@ The server offers `publish`, `update`, `list` and `read` tools. Notes for page a
 
 Removing an email from the whitelist revokes its sessions and API keys.
 
+## JSON API (mobile apps)
+
+The iOS and Android apps use `/api/v1` on the app origin. The full contract is in
+`docs/superpowers/specs/2026-12-07-mobile-apps-design.md`.
+
+- **Sign-in**: the app opens `/auth/mobile/start?code_challenge=<S256>` in the system browser.
+  After Google sign-in the server redirects to `artifold://auth?code=…`. The code is single use,
+  valid for 60 s and bound to the challenge. The app then posts `{code, code_verifier}` to
+  `POST /api/v1/auth/token` and gets `{token, user}`.
+- **Auth**: every other call sends `Authorization: Bearer <token>`. The token is a normal session,
+  with the same lifetime, logout (`DELETE /api/v1/auth/session`) and whitelist revocation as the
+  web. Cookies and MCP API keys are not accepted.
+- **Errors** are `{"error": "…"}`, with the same status codes as the web. A version conflict (409)
+  also carries `current_version`.
+- **Roles** on the wire are `owner`, `editor` and `viewer`. Team access is `none`, `viewer` or
+  `editor`.
+- Nothing extra is needed on the proxy or in Google: `/auth/mobile/start` reuses the existing
+  `/auth/callback`.
+
 ## Local development
 
 Requirements: Go (see `go.mod`), and the Tailwind CLI 4.3.5 (`brew install tailwindcss`) to rebuild

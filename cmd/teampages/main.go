@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"teampages/internal/api"
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
 	"teampages/internal/config"
@@ -50,6 +51,7 @@ func newApp(cfg config.Config, d *sql.DB) (app, error) {
 		Cfg: cfg, Auth: store, Google: google, Keys: keys, Pages: ps,
 		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, time.Now),
 		MCP:     mcpserver.New(keys, ps, store.UserByID, cfg.AppOrigin),
+		API:     api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps}),
 	})
 	return app{handler, ps, store}, nil
 }

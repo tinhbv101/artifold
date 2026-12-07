@@ -33,7 +33,7 @@ func TestHandleClaims(t *testing.T) {
 			if err != nil {
 				t.Fatalf("NewGoogle: %v", err)
 			}
-			tok, err := g.handleClaims(ctx, tt.email, tt.verified, "Tinh", "https://pic")
+			got, err := g.handleClaims(ctx, tt.email, tt.verified, "Tinh", "https://pic")
 			if tt.wantErr {
 				if !errors.Is(err, ErrNotAllowed) {
 					t.Fatalf("err = %v, want ErrNotAllowed", err)
@@ -47,9 +47,8 @@ func TestHandleClaims(t *testing.T) {
 			if err != nil {
 				t.Fatalf("handleClaims: %v", err)
 			}
-			u, err := s.SessionUser(ctx, tok)
-			if err != nil || u.Email != "tinh@example.com" {
-				t.Fatalf("SessionUser = %+v, %v", u, err)
+			if got.ID == 0 || got.Email != "tinh@example.com" || got.Name != "Tinh" {
+				t.Fatalf("handleClaims = %+v", got)
 			}
 		})
 	}

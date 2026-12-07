@@ -3,7 +3,6 @@ package web
 import (
 	"cmp"
 	"net/http"
-	"strings"
 
 	"teampages/internal/auth"
 	"teampages/internal/pages"
@@ -70,28 +69,12 @@ func (h pageHandlers) teamAccess(r *http.Request, u auth.User, id string) error 
 
 // emails suggests whitelisted addresses; htmx sends the input's own name, so "email" is accepted too.
 func (h pageHandlers) emails(w http.ResponseWriter, r *http.Request) {
-	q := auth.NormalizeEmail(cmp.Or(r.URL.Query().Get("q"), r.URL.Query().Get("email")))
-	allowed, err := h.d.Auth.ListAllowed(r.Context())
+	v := h.data(r, "")
+	var err error
+	v.Emails, err = h.d.Auth.SuggestEmails(r.Context(), cmp.Or(r.URL.Query().Get("q"), r.URL.Query().Get("email")), maxEmailSuggestions)
 	if err != nil {
 		h.fail(w, r, err)
 		return
-	}
-	// The admin is always allowed but may not be in the table.
-	admin := auth.NormalizeEmail(h.d.Cfg.AdminEmail)
-	all := []string{admin}
-	for _, a := range allowed {
-		if a.Email != admin {
-			all = append(all, a.Email)
-		}
-	}
-	v := h.data(r, "")
-	for _, e := range all {
-		if len(v.Emails) == maxEmailSuggestions {
-			break
-		}
-		if strings.Contains(e, q) {
-			v.Emails = append(v.Emails, e)
-		}
 	}
 	render(w, "share", "email-options", http.StatusOK, v)
 }

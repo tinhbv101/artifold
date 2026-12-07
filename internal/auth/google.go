@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -99,8 +100,28 @@ func unpackOAuth(v string) (state, nonce, verifier, next string, ok bool) {
 	return parts[0], parts[1], parts[2], string(n), true
 }
 
+// mobileNext marks a mobile sign-in in the OAuth cookie's next field; SafeNext never yields it.
+const mobileNext = "mobile:"
+
+// mobileRedirect is fixed: clients never supply a redirect URI.
+const mobileRedirect = "artifold://auth"
+
 // Start handles GET /auth/google?next=<path>.
 func (g *Google) Start(w http.ResponseWriter, r *http.Request) {
+	g.start(w, r, SafeNext(r.URL.Query().Get("next")))
+}
+
+// MobileStart handles GET /auth/mobile/start?code_challenge=<S256 base64url>.
+func (g *Google) MobileStart(w http.ResponseWriter, r *http.Request) {
+	ch := r.URL.Query().Get("code_challenge")
+	if !ValidChallenge(ch) {
+		http.Error(w, "invalid code_challenge", http.StatusBadRequest)
+		return
+	}
+	g.start(w, r, mobileNext+ch)
+}
+
+func (g *Google) start(w http.ResponseWriter, r *http.Request, next string) {
 	oc, _, err := g.oauth(r.Context())
 	if err != nil {
 		log.Printf("google start: %v", err)
@@ -114,9 +135,14 @@ func (g *Google) Start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	verifier := oauth2.GenerateVerifier()
-	http.SetCookie(w, &http.Cookie{Name: oauthCookie, Value: packOAuth(state, nonce, verifier, SafeNext(r.URL.Query().Get("next"))), Path: "/",
+	opts := []oauth2.AuthCodeOption{oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)}
+	if strings.HasPrefix(next, mobileNext) {
+		// The account chooser shows which account the app is about to get.
+		opts = append(opts, oauth2.SetAuthURLParam("prompt", "select_account"))
+	}
+	http.SetCookie(w, &http.Cookie{Name: oauthCookie, Value: packOAuth(state, nonce, verifier, next), Path: "/",
 		MaxAge: 600, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
-	http.Redirect(w, r, oc.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
+	http.Redirect(w, r, oc.AuthCodeURL(state, opts...), http.StatusFound)
 }
 
 // Callback handles GET /auth/callback.
@@ -168,7 +194,7 @@ func (g *Google) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	session, err := g.handleClaims(ctx, claims.Email, claims.EmailVerified, claims.Name, claims.Picture)
+	u, err := g.handleClaims(ctx, claims.Email, claims.EmailVerified, claims.Name, claims.Picture)
 	if errors.Is(err, ErrNotAllowed) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusForbidden)
@@ -180,25 +206,43 @@ func (g *Google) Callback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	g.finish(w, r, u, next)
+}
+
+// finish signs the browser in, or for a mobile sign-in hands the app a one-time code instead.
+func (g *Google) finish(w http.ResponseWriter, r *http.Request, u User, next string) {
+	if challenge, ok := strings.CutPrefix(next, mobileNext); ok {
+		code, err := g.store.CreateMobileCode(r.Context(), u.ID, challenge)
+		if err != nil {
+			log.Printf("mobile code: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, mobileRedirect+"?code="+url.QueryEscape(code), http.StatusFound)
+		return
+	}
+	session, err := g.store.CreateSession(r.Context(), u.ID)
+	if err != nil {
+		log.Printf("google login: %v", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
 	SetSessionCookie(w, session, g.sessionTTL)
 	http.Redirect(w, r, SafeNext(next), http.StatusFound)
 }
 
-// handleClaims turns verified ID token claims into a session; the whitelist is checked before any user row is written.
-func (g *Google) handleClaims(ctx context.Context, email string, verified bool, name, picture string) (string, error) {
+// handleClaims turns verified ID token claims into a user; the whitelist is checked before any user row is written.
+func (g *Google) handleClaims(ctx context.Context, email string, verified bool, name, picture string) (User, error) {
 	if !verified {
-		return "", fmt.Errorf("%w: email not verified", ErrNotAllowed)
+		return User{}, fmt.Errorf("%w: email not verified", ErrNotAllowed)
 	}
 	ok, err := g.store.IsAllowed(ctx, email)
 	if err != nil {
-		return "", err
+		return User{}, err
 	}
 	if !ok {
-		return "", ErrNotAllowed
+		return User{}, ErrNotAllowed
 	}
-	u, err := g.store.UpsertUser(ctx, email, name, picture)
-	if err != nil {
-		return "", err
-	}
-	return g.store.CreateSession(ctx, u.ID)
+	return g.store.UpsertUser(ctx, email, name, picture)
 }

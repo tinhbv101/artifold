@@ -106,7 +106,7 @@ func TestTrashedPageRejectsNewFeatures(t *testing.T) {
 	if _, err := e.svc.RestoreVersion(ctx, owner, p.ID, 1); !errors.Is(err, ErrNotFound) {
 		t.Errorf("restore on trashed err = %v", err)
 	}
-	if err := e.svc.AddComment(ctx, owner, p.ID, "hi"); !errors.Is(err, ErrNotFound) {
+	if _, err := e.svc.AddComment(ctx, owner, p.ID, "hi"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("comment on trashed err = %v", err)
 	}
 	if err := e.svc.Pin(ctx, owner, p.ID, true); !errors.Is(err, ErrNotFound) {

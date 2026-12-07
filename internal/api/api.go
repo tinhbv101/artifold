@@ -1,0 +1,203 @@
+// Package api is the JSON API for the mobile apps: Bearer session tokens only, never cookies.
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"teampages/internal/apikey"
+	"teampages/internal/auth"
+	"teampages/internal/config"
+	"teampages/internal/content"
+	"teampages/internal/pages"
+)
+
+type Deps struct {
+	Cfg   config.Config
+	Auth  *auth.Store
+	Keys  *apikey.Service
+	Pages *pages.Service
+}
+
+type api struct{ d Deps }
+
+// handler returns the status and the value to encode; a nil body writes no content.
+type handler func(r *http.Request, u auth.User) (int, any, error)
+
+// Same cap as web form posts; uploads get the version limit plus multipart overhead.
+const jsonBodyLimit = 64 << 10
+
+func New(d Deps) http.Handler {
+	a := api{d}
+	authed := func(limit int64, h handler) http.Handler {
+		return a.bearer(limitBody(limit, a.run(h)))
+	}
+	j := func(h handler) http.Handler { return authed(jsonBodyLimit, h) }
+	upload := func(h handler) http.Handler { return authed(d.Cfg.MaxVersionBytes+1<<20, h) }
+
+	mux := http.NewServeMux()
+	mux.Handle("/api/v1/", a.run(func(*http.Request, auth.User) (int, any, error) { return 0, nil, pages.ErrNotFound }))
+	mux.Handle("POST /api/v1/auth/token", limitBody(jsonBodyLimit, a.run(a.token)))
+	mux.Handle("DELETE /api/v1/auth/session", j(a.logout))
+	mux.Handle("GET /api/v1/me", j(a.me))
+	mux.Handle("GET /api/v1/pages", j(a.listPages))
+	mux.Handle("POST /api/v1/pages", upload(a.createPage))
+	mux.Handle("GET /api/v1/pages/{id}", j(a.getPage))
+	mux.Handle("PATCH /api/v1/pages/{id}", j(a.renamePage))
+	mux.Handle("DELETE /api/v1/pages/{id}", j(a.trashPage))
+	mux.Handle("POST /api/v1/pages/{id}/restore", j(a.restorePage))
+	mux.Handle("GET /api/v1/pages/{id}/frame-url", j(a.frameURLHandler))
+	mux.Handle("POST /api/v1/pages/{id}/versions", upload(a.newVersion))
+	mux.Handle("GET /api/v1/pages/{id}/versions", j(a.listVersions))
+	mux.Handle("POST /api/v1/pages/{id}/versions/{v}/restore", j(a.restoreVersion))
+	mux.Handle("PUT /api/v1/pages/{id}/pin", j(a.pin(true)))
+	mux.Handle("DELETE /api/v1/pages/{id}/pin", j(a.pin(false)))
+	mux.Handle("GET /api/v1/pages/{id}/comments", j(a.listComments))
+	mux.Handle("POST /api/v1/pages/{id}/comments", j(a.addComment))
+	mux.Handle("DELETE /api/v1/pages/{id}/comments/{cid}", j(a.deleteComment))
+	mux.Handle("GET /api/v1/pages/{id}/sharing", j(a.sharing))
+	mux.Handle("PUT /api/v1/pages/{id}/shares", j(a.setShare))
+	mux.Handle("DELETE /api/v1/pages/{id}/shares/{email}", j(a.removeShare))
+	mux.Handle("PUT /api/v1/pages/{id}/team-access", j(a.teamAccess))
+	mux.Handle("PUT /api/v1/pages/{id}/public-link", j(a.enablePublicLink))
+	mux.Handle("DELETE /api/v1/pages/{id}/public-link", j(a.disablePublicLink))
+	mux.Handle("GET /api/v1/emails", j(a.emails))
+	mux.Handle("GET /api/v1/keys", j(a.listKeys))
+	mux.Handle("POST /api/v1/keys", j(a.createKey))
+	mux.Handle("DELETE /api/v1/keys/{id}", j(a.revokeKey))
+	mux.Handle("GET /api/v1/admin/whitelist", j(adminOnly(a.whitelist)))
+	mux.Handle("POST /api/v1/admin/whitelist", j(adminOnly(a.addAllowed)))
+	mux.Handle("DELETE /api/v1/admin/whitelist/{email}", j(adminOnly(a.removeAllowed)))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Responses carry tokens, keys and signed URLs.
+		w.Header().Set("Cache-Control", "no-store")
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func limitBody(n int64, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, n)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// bearer reads only the Authorization header, so a browser's cookies can never act here (no CSRF).
+func (a api) bearer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := r.Header.Get("Authorization")
+		if len(h) < 7 || !strings.EqualFold(h[:7], "bearer ") || strings.TrimSpace(h[7:]) == "" {
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		tok := strings.TrimSpace(h[7:])
+		u, err := a.d.Auth.SessionUser(r.Context(), tok)
+		if errors.Is(err, auth.ErrNoSession) {
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		if err != nil {
+			log.Printf("api session lookup: %v", err)
+			writeError(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(auth.WithUser(r.Context(), u, tok)))
+	})
+}
+
+func adminOnly(h handler) handler {
+	return func(r *http.Request, u auth.User) (int, any, error) {
+		if !u.IsAdmin {
+			return 0, nil, pages.ErrNotFound // same as the web: admin routes stay hidden
+		}
+		return h(r, u)
+	}
+}
+
+func (a api) run(h handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, _ := auth.UserFrom(r.Context())
+		status, body, err := h(r, u)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		if body == nil {
+			w.WriteHeader(status)
+			return
+		}
+		writeJSON(w, status, body)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Printf("api encode: %v", err)
+	}
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// fail mirrors the web's error mapping; a conflict also reports the current version.
+func (a api) fail(w http.ResponseWriter, r *http.Request, err error) {
+	var conflict *pages.ConflictError
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.Is(err, auth.ErrInvalidCode):
+		writeError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, pages.ErrNotFound), errors.Is(err, apikey.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not found")
+	case errors.Is(err, pages.ErrForbidden):
+		writeError(w, http.StatusForbidden, "you do not have permission to do that")
+	case errors.Is(err, pages.ErrInvalid), errors.Is(err, apikey.ErrBadName):
+		writeError(w, http.StatusBadRequest, err.Error())
+	case errors.As(err, &conflict):
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": fmt.Sprintf("page changed, reload (current version %d)", conflict.Current), "current_version": conflict.Current})
+	case errors.As(err, &tooBig):
+		writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request too large (max %d bytes)", tooBig.Limit))
+	default:
+		log.Printf("api %s: %v", r.Pattern, err) // pattern, not path: paths can hold emails
+		writeError(w, http.StatusInternalServerError, "something went wrong")
+	}
+}
+
+// readJSON decodes the request body into v; a body that is too large keeps its MaxBytesError.
+func readJSON(r *http.Request, v any) error {
+	err := json.NewDecoder(r.Body).Decode(v)
+	var tooBig *http.MaxBytesError
+	if err == nil || errors.As(err, &tooBig) {
+		return err
+	}
+	return fmt.Errorf("%w: invalid JSON body", pages.ErrInvalid)
+}
+
+func ts(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+func optTS(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	s := ts(*t)
+	return &s
+}
+
+// frameURL signs a short-lived content URL for one version of a page.
+func (a api) frameURL(id string, version int) string {
+	tok := content.Sign(a.d.Cfg.SigningKey, content.Token{PageID: id, Version: version, Exp: time.Now().Add(a.d.Cfg.ContentTokenTTL)})
+	return content.URL(a.d.Cfg.ContentOrigin, tok, "index.html")
+}
+
+// refreshMs is when clients re-fetch content URLs: a minute before the token expires, as on the web.
+func (a api) refreshMs() int64 {
+	return max(a.d.Cfg.ContentTokenTTL-time.Minute, time.Minute/2).Milliseconds()
+}

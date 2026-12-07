@@ -37,6 +37,7 @@ func (e *ConflictError) Error() string {
 
 type Page struct {
 	ID, Title, OwnerEmail string
+	OwnerName             string
 	OwnerID               int64
 	TeamAccess            Role
 	CurrentVersion        int
@@ -45,6 +46,7 @@ type Page struct {
 	MyRole                Role
 	Pinned                bool // by the viewing user
 	Public                bool // a public link is on
+	Shared                bool // shared with at least one email
 }
 
 type Tab string
@@ -76,9 +78,10 @@ func NewService(db *sql.DB, users *auth.Store, dataDir string, lim Limits, now f
 func (s *Service) Limits() Limits { return s.lim }
 
 // The share and pin joins take the viewer's email and ID as the first two bind parameters.
-const pageSelect = `SELECT p.id, p.title, u.email, p.owner_id, p.team_access, p.current_version,
+const pageSelect = `SELECT p.id, p.title, u.email, u.name, p.owner_id, p.team_access, p.current_version,
 	p.created_at, p.updated_at, p.deleted_at, s.role, pin.user_id IS NOT NULL,
-	EXISTS (SELECT 1 FROM page_links l WHERE l.page_id = p.id)
+	EXISTS (SELECT 1 FROM page_links l WHERE l.page_id = p.id),
+	EXISTS (SELECT 1 FROM page_shares sh WHERE sh.page_id = p.id)
 	FROM pages p JOIN users u ON u.id = p.owner_id
 	LEFT JOIN page_shares s ON s.page_id = p.id AND s.email = ?
 	LEFT JOIN page_pins pin ON pin.page_id = p.id AND pin.user_id = ? `
@@ -88,8 +91,8 @@ func scanPage(row interface{ Scan(...any) error }, u auth.User) (Page, error) {
 	var team, share sql.NullString
 	var created, updated int64
 	var deleted sql.NullInt64
-	if err := row.Scan(&p.ID, &p.Title, &p.OwnerEmail, &p.OwnerID, &team, &p.CurrentVersion,
-		&created, &updated, &deleted, &share, &p.Pinned, &p.Public); err != nil {
+	if err := row.Scan(&p.ID, &p.Title, &p.OwnerEmail, &p.OwnerName, &p.OwnerID, &team, &p.CurrentVersion,
+		&created, &updated, &deleted, &share, &p.Pinned, &p.Public, &p.Shared); err != nil {
 		return Page{}, err
 	}
 	p.CreatedAt, p.UpdatedAt = time.Unix(created, 0).UTC(), time.Unix(updated, 0).UTC()

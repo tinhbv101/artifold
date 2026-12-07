@@ -18,19 +18,19 @@ func TestComments(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := e.svc.AddComment(ctx, viewer, p.ID, "  first <b>  "); err != nil {
+	if _, err := e.svc.AddComment(ctx, viewer, p.ID, "  first <b>  "); err != nil {
 		t.Fatal(err)
 	}
 	e.clock.add(time.Minute)
-	if err := e.svc.AddComment(ctx, owner, p.ID, "second"); err != nil {
+	if _, err := e.svc.AddComment(ctx, owner, p.ID, "second"); err != nil {
 		t.Fatal(err)
 	}
 	for _, bad := range []string{"", "   ", strings.Repeat("é", maxCommentRunes+1)} {
-		if err := e.svc.AddComment(ctx, viewer, p.ID, bad); !errors.Is(err, ErrInvalid) {
+		if _, err := e.svc.AddComment(ctx, viewer, p.ID, bad); !errors.Is(err, ErrInvalid) {
 			t.Errorf("AddComment(%d runes) err = %v", len([]rune(bad)), err)
 		}
 	}
-	if err := e.svc.AddComment(ctx, other, p.ID, "hi"); !errors.Is(err, ErrNotFound) {
+	if _, err := e.svc.AddComment(ctx, other, p.ID, "hi"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("stranger add err = %v", err)
 	}
 

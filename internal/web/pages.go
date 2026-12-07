@@ -8,10 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"io"
 	"io/fs"
 	"log"
-	"mime"
 	"net/http"
 	"strconv"
 	"time"
@@ -240,52 +238,9 @@ func writeFrameURL(w http.ResponseWriter, url string) {
 	}
 }
 
-// readUpload streams the multipart body into memory: Part.FileName drops folders, so the raw filename is used.
-func readUpload(r *http.Request) (map[string]string, []pages.File, error) {
-	mr, err := r.MultipartReader()
-	if err != nil {
-		return nil, nil, uploadErr(err)
-	}
-	fields := map[string]string{}
-	var files []pages.File
-	for {
-		part, err := mr.NextPart()
-		if err == io.EOF {
-			return fields, files, nil
-		}
-		if err != nil {
-			return nil, nil, uploadErr(err)
-		}
-		data, err := io.ReadAll(part)
-		if err != nil {
-			return nil, nil, uploadErr(err)
-		}
-		_, params, err := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
-		if err != nil {
-			log.Printf("upload: %v", err)
-			return nil, nil, fmt.Errorf("%w: bad file name", pages.ErrInvalid)
-		}
-		switch name := part.FormName(); {
-		case name == "files" && params["filename"] != "":
-			files = append(files, pages.File{Path: params["filename"], Data: data})
-		case name != "files":
-			fields[name] = string(data)
-		}
-	}
-}
-
-func uploadErr(err error) error {
-	var tooBig *http.MaxBytesError
-	if errors.As(err, &tooBig) {
-		return err
-	}
-	log.Printf("upload: %v", err)
-	return fmt.Errorf("%w: bad upload", pages.ErrInvalid)
-}
-
 func (h pageHandlers) create(w http.ResponseWriter, r *http.Request) {
 	u, _ := auth.UserFrom(r.Context())
-	fields, files, err := readUpload(r)
+	fields, files, err := pages.ReadUpload(r)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -300,7 +255,7 @@ func (h pageHandlers) create(w http.ResponseWriter, r *http.Request) {
 
 func (h pageHandlers) newVersion(w http.ResponseWriter, r *http.Request) {
 	u, _ := auth.UserFrom(r.Context())
-	fields, files, err := readUpload(r)
+	fields, files, err := pages.ReadUpload(r)
 	if err != nil {
 		h.fail(w, r, err)
 		return
