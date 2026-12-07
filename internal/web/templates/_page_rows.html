@@ -1,0 +1,42 @@
+{{define "rows"}}
+{{if .Pages}}
+<ul class="divide-y divide-zinc-200 overflow-hidden rounded-xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
+  {{range .Pages}}
+  <li class="flex items-center gap-4 px-4 py-3 transition hover:bg-zinc-50 dark:hover:bg-zinc-800/60">
+    <a href="/a/{{.ID}}" title="{{.Title}}" class="min-w-0 flex-1">
+      <span class="block truncate font-medium">{{.Title}}</span>
+      <span class="block truncate text-xs text-zinc-500 dark:text-zinc-400">{{.OwnerEmail}}</span>
+    </a>
+    <span class="badge">{{.MyRole}}</span>
+    <time class="hidden w-36 text-right text-xs text-zinc-500 sm:block dark:text-zinc-400" datetime="{{.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.UpdatedAt.Format "2006-01-02 15:04"}} UTC</time>
+    {{if .DeletedAt}}
+    <form method="post" action="/a/{{.ID}}/restore">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <button class="btn btn-ghost">Restore</button>
+    </form>
+    {{end}}
+  </li>
+  {{end}}
+</ul>
+{{else}}
+<div class="rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700">
+  {{if .Query}}
+  <p class="font-medium">No pages match “{{.Query}}”</p>
+  <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Try another name.</p>
+  {{else if eq .Tab "shared"}}
+  <p class="font-medium">Nothing shared with you yet</p>
+  <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Pages teammates share with you show up here.</p>
+  {{else if eq .Tab "team"}}
+  <p class="font-medium">No team pages yet</p>
+  <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Pages opened to the whole team show up here.</p>
+  {{else if eq .Tab "trash"}}
+  <p class="font-medium">Trash is empty</p>
+  <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Deleted pages stay here for a while before they are removed.</p>
+  {{else}}
+  <p class="font-medium">You have no pages yet</p>
+  <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Upload an HTML file or a folder to publish your first page.</p>
+  <a href="/new" class="btn btn-primary mt-4">New page</a>
+  {{end}}
+</div>
+{{end}}
+{{end}}

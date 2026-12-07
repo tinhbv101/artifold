@@ -1,0 +1,82 @@
+package pages
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+
+	"teampages/internal/auth"
+)
+
+type Share struct {
+	Email string
+	Role  Role
+}
+
+func (s *Service) ListShares(ctx context.Context, u auth.User, id string) ([]Share, error) {
+	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT email, role FROM page_shares WHERE page_id = ? ORDER BY email`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Share
+	for rows.Next() {
+		var sh Share
+		var role sql.NullString
+		if err := rows.Scan(&sh.Email, &role); err != nil {
+			return nil, err
+		}
+		sh.Role = roleOrNone(role)
+		out = append(out, sh)
+	}
+	return out, rows.Err()
+}
+
+// SetShare grants or changes a role; the email must be whitelisted to catch typos.
+func (s *Service) SetShare(ctx context.Context, u auth.User, id, email string, r Role) error {
+	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
+		return err
+	}
+	if r != RoleView && r != RoleEdit {
+		return fmt.Errorf("%w: cannot share as %v", ErrInvalid, r)
+	}
+	email = auth.NormalizeEmail(email)
+	ok, err := s.users.IsAllowed(ctx, email)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("%w: %q is not on the whitelist", ErrInvalid, email)
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO page_shares(page_id, email, role) VALUES (?, ?, ?)
+		ON CONFLICT(page_id, email) DO UPDATE SET role = excluded.role`, id, email, r.String())
+	return err
+}
+
+func (s *Service) RemoveShare(ctx context.Context, u auth.User, id, email string) error {
+	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM page_shares WHERE page_id = ? AND email = ?`, id, auth.NormalizeEmail(email))
+	return err
+}
+
+// SetTeamAccess sets what every whitelisted user gets; RoleNone turns it off.
+func (s *Service) SetTeamAccess(ctx context.Context, u auth.User, id string, r Role) error {
+	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
+		return err
+	}
+	var team sql.NullString
+	switch r {
+	case RoleNone:
+	case RoleView, RoleEdit:
+		team = sql.NullString{String: r.String(), Valid: true}
+	default:
+		return fmt.Errorf("%w: team access %v", ErrInvalid, r)
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE pages SET team_access = ? WHERE id = ?`, team, id)
+	return err
+}

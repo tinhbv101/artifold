@@ -1,0 +1,76 @@
+{{define "share-dialog"}}
+<div class="space-y-6">
+  <div class="flex items-start justify-between gap-4">
+    <div class="min-w-0">
+      <h2 class="truncate text-lg font-semibold" title="{{.Page.Title}}">Share “{{.Page.Title}}”</h2>
+      <p class="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">Add teammates from the whitelist.</p>
+    </div>
+    <button type="button" class="btn-icon" x-on:click="close" aria-label="Close">{{template "icon-x"}}</button>
+  </div>
+
+  <form hx-post="/a/{{.Page.ID}}/shares" hx-target="#share-body" class="flex gap-2">
+    <input name="email" type="email" required list="share-emails" placeholder="Add people by email" aria-label="Email" class="input min-w-0 flex-1" autocomplete="off"
+      hx-get="/emails" hx-trigger="input changed delay:250ms" hx-target="#share-emails" hx-sync="this:replace">
+    <datalist id="share-emails"></datalist>
+    <select name="role" class="select" aria-label="Role">
+      <option value="view">Viewer</option>
+      <option value="edit">Editor</option>
+    </select>
+    <button class="btn btn-primary">Share</button>
+  </form>
+
+  <section>
+    <h3 class="text-sm font-medium">People with access</h3>
+    <ul class="mt-2 space-y-1">
+      <li class="flex items-center gap-3 py-1.5">
+        <span class="avatar" aria-hidden="true">{{printf "%.1s" .Page.OwnerEmail}}</span>
+        <span class="min-w-0 flex-1 truncate text-sm">{{.Page.OwnerEmail}}</span>
+        <span class="px-3 text-sm text-zinc-500 dark:text-zinc-400">Owner</span>
+      </li>
+      {{range .Shares}}
+      <li class="flex items-center gap-3 py-1.5">
+        <span class="avatar" aria-hidden="true">{{printf "%.1s" .Email}}</span>
+        <span class="min-w-0 flex-1 truncate text-sm" title="{{.Email}}">{{.Email}}</span>
+        <form hx-post="/a/{{$.Page.ID}}/shares" hx-trigger="change" hx-target="#share-body">
+          <input type="hidden" name="email" value="{{.Email}}">
+          <select name="role" class="select select-quiet" aria-label="Role for {{.Email}}">
+            <option value="view"{{if eq .Role.String "view"}} selected{{end}}>Viewer</option>
+            <option value="edit"{{if eq .Role.String "edit"}} selected{{end}}>Editor</option>
+          </select>
+        </form>
+        <form hx-post="/a/{{$.Page.ID}}/shares/delete" hx-target="#share-body">
+          <input type="hidden" name="email" value="{{.Email}}">
+          <button class="btn-icon" aria-label="Remove {{.Email}}" title="Remove access">{{template "icon-x"}}</button>
+        </form>
+      </li>
+      {{end}}
+    </ul>
+  </section>
+
+  <section>
+    <h3 class="text-sm font-medium">General access</h3>
+    {{$team := .Page.TeamAccess.String}}
+    <form hx-post="/a/{{.Page.ID}}/team-access" hx-trigger="change" hx-target="#share-body" class="mt-2 flex items-center gap-3">
+      <span class="avatar{{if ne $team "none"}} avatar-on{{end}}" aria-hidden="true">{{template "icon-team"}}</span>
+      <div class="min-w-0 flex-1">
+        <p class="text-sm font-medium">Whole team</p>
+        <p class="text-xs text-zinc-500 dark:text-zinc-400">
+          {{if eq $team "view"}}Everyone on the whitelist can view{{else if eq $team "edit"}}Everyone on the whitelist can edit{{else}}Only people added above{{end}}
+        </p>
+      </div>
+      <select name="role" class="select select-quiet" aria-label="Team access">
+        <option value="off"{{if eq $team "none"}} selected{{end}}>Off</option>
+        <option value="view"{{if eq $team "view"}} selected{{end}}>Viewer</option>
+        <option value="edit"{{if eq $team "edit"}} selected{{end}}>Editor</option>
+      </select>
+    </form>
+  </section>
+
+  <div class="flex items-center justify-between gap-2 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+    <button type="button" class="btn btn-ghost" x-data="copy" data-copy="{{.AppOrigin}}/a/{{.Page.ID}}" data-done="Link copied" x-on:click="copy">{{template "icon-link"}} Copy link</button>
+    <button type="button" class="btn btn-primary" x-on:click="close">Done</button>
+  </div>
+</div>
+{{end}}
+
+{{define "email-options"}}{{range .Emails}}<option value="{{.}}"></option>{{end}}{{end}}

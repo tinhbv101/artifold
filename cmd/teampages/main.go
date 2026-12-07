@@ -1,0 +1,131 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"teampages/internal/apikey"
+	"teampages/internal/auth"
+	"teampages/internal/config"
+	"teampages/internal/content"
+	"teampages/internal/db"
+	"teampages/internal/mcpserver"
+	"teampages/internal/pages"
+	"teampages/internal/web"
+)
+
+const (
+	readHeaderTimeout = 10 * time.Second
+	// Read/write budgets fit a 31 MiB upload body at ~300 kbit/s; WriteTimeout also counts from the end of the headers.
+	readTimeout      = 15 * time.Minute
+	writeTimeout     = 16 * time.Minute
+	idleTimeout      = 2 * time.Minute
+	shutdownGrace    = 30 * time.Second
+	maintenanceEvery = time.Hour
+)
+
+type app struct {
+	handler http.Handler
+	pages   *pages.Service
+	store   *auth.Store
+}
+
+func newApp(cfg config.Config, d *sql.DB) (app, error) {
+	store := auth.NewStore(d, cfg.AdminEmail, cfg.SessionTTL, time.Now)
+	google, err := auth.NewGoogle(cfg, store)
+	if err != nil {
+		return app{}, err
+	}
+	ps := pages.NewService(d, store, cfg.DataDir,
+		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, time.Now)
+	keys := apikey.NewService(d, store, time.Now)
+	handler := web.NewServer(web.Deps{
+		Cfg: cfg, Auth: store, Google: google, Keys: keys, Pages: ps,
+		Content: content.NewHandler(cfg.SigningKey, cfg.AppOrigin, ps.FileOnDisk, time.Now),
+		MCP:     mcpserver.New(keys, ps, store.UserByID, cfg.AppOrigin),
+	})
+	return app{handler, ps, store}, nil
+}
+
+// maintain purges trash older than retention and expired sessions; errors are only logged.
+func maintain(ctx context.Context, a app, now time.Time, retention time.Duration) {
+	if n, err := a.pages.PurgeTrash(ctx, now.Add(-retention)); err != nil {
+		log.Printf("purge trash: %v", err)
+	} else if n > 0 {
+		log.Printf("purged %d trashed pages", n)
+	}
+	if _, err := a.store.PurgeExpiredSessions(ctx); err != nil {
+		log.Printf("purge sessions: %v", err)
+	}
+}
+
+func maintainLoop(ctx context.Context, a app, retention time.Duration) {
+	t := time.NewTicker(maintenanceEvery)
+	defer t.Stop()
+	for {
+		maintain(ctx, a, time.Now(), retention)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func main() {
+	if err := run(); err != nil {
+		log.Printf("fatal: %v", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return err
+	}
+	d, err := db.Open(filepath.Join(cfg.DataDir, "app.db"))
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	a, err := newApp(cfg, d)
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	go maintainLoop(ctx, a, cfg.TrashRetention)
+
+	srv := &http.Server{Addr: cfg.ListenAddr, Handler: a.handler, ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout: readTimeout, WriteTimeout: writeTimeout, IdleTimeout: idleTimeout}
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ListenAndServe() }()
+	log.Printf("listening on %s (app %s, content %s)", cfg.ListenAddr, cfg.AppOrigin, cfg.ContentOrigin)
+
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	log.Print("shutting down")
+	sctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+	defer cancel()
+	// Long-lived MCP streams can outlast the grace period; cut them so a restart still exits cleanly.
+	if err := srv.Shutdown(sctx); err != nil {
+		log.Printf("shutdown: %v; closing open connections", err)
+		srv.Close()
+	}
+	return nil
+}

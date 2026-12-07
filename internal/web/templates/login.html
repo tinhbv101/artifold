@@ -1,0 +1,8 @@
+{{define "content"}}
+<div class="mx-auto mt-24 max-w-sm text-center">
+  <span class="mx-auto grid size-12 place-items-center rounded-2xl bg-indigo-600 text-lg font-semibold text-white">TP</span>
+  <h1 class="mt-6 text-2xl font-semibold tracking-tight">Team Pages</h1>
+  <p class="mt-2 text-sm text-zinc-500 dark:text-zinc-400">Publish and share HTML pages with your team.</p>
+  <a href="/auth/google{{with .Next}}?next={{.}}{{end}}" class="btn btn-primary mt-8 w-full">Sign in with Google</a>
+</div>
+{{end}}

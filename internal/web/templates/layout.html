@@ -1,0 +1,75 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+{{with .CSRF}}<meta name="csrf-token" content="{{.}}">{{end}}
+<title>{{if .Title}}{{.Title}} · {{end}}Team Pages</title>
+<link rel="stylesheet" href="/static/app.css?v={{.AssetVersion}}">
+<script src="/static/htmx.min.js?v={{.AssetVersion}}"></script>
+<script src="/static/app.js?v={{.AssetVersion}}"></script>
+<script defer src="/static/alpine-csp.min.js?v={{.AssetVersion}}"></script>
+</head>
+<body class="min-h-screen bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100"{{with .CSRF}} hx-headers='{"X-CSRF-Token": "{{.}}"}'{{end}}>
+{{if .User.Email}}
+<header class="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/80 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/80">
+  <div class="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4">
+    <a href="/" class="flex items-center gap-2 font-semibold tracking-tight">
+      <span class="grid size-7 place-items-center rounded-lg bg-indigo-600 text-sm text-white">TP</span>
+      Team Pages
+    </a>
+    <nav class="ml-2 hidden items-center gap-1 sm:flex" aria-label="Main">
+      <a href="/keys" class="nav-link">API keys</a>
+      {{if .User.IsAdmin}}<a href="/admin/whitelist" class="nav-link">Whitelist</a>{{end}}
+    </nav>
+    <div class="ml-auto flex items-center gap-2">
+      <a href="/new" class="btn btn-primary">New page</a>
+      <button type="button" class="btn btn-ghost" x-data="theme" x-on:click="toggle" aria-label="Toggle dark mode">
+        <span class="dark:hidden">Dark</span><span class="hidden dark:inline">Light</span>
+      </button>
+      <span class="hidden text-sm text-zinc-500 sm:inline dark:text-zinc-400">{{.User.Email}}</span>
+      <form method="post" action="/logout">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button class="btn btn-ghost">Sign out</button>
+      </form>
+    </div>
+  </div>
+</header>
+{{end}}
+<main class="mx-auto max-w-6xl px-4 py-8">
+{{template "content" .}}
+</main>
+<div x-data="toasts" class="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4" aria-live="polite">
+  <template x-for="t in items" x-bind:key="t.id">
+    <div class="toast" x-text="t.text"></div>
+  </template>
+</div>
+</body>
+</html>{{end}}
+
+
+{{define "picker"}}
+<div class="space-y-2">
+  <span class="text-sm font-medium">Files</span>
+  <div class="grid grid-cols-2 gap-2">
+    <label class="dropzone">
+      <input type="file" name="files" multiple class="sr-only" x-on:change="pick">
+      <span class="font-medium">Choose files</span>
+      <span class="text-xs text-zinc-500 dark:text-zinc-400">HTML, CSS, images…</span>
+    </label>
+    <label class="dropzone">
+      <input type="file" name="files" webkitdirectory class="sr-only" x-on:change="pick">
+      <span class="font-medium">Choose a folder</span>
+      <span class="text-xs text-zinc-500 dark:text-zinc-400">Keeps sub-folders</span>
+    </label>
+  </div>
+  <p class="text-xs text-zinc-500 dark:text-zinc-400" x-text="summary"></p>
+</div>
+{{end}}
+
+
+{{define "icon-x"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>{{end}}
+{{define "icon-link"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M12.23 3.47a3.5 3.5 0 0 1 4.95 4.95l-2.5 2.5a3.5 3.5 0 0 1-4.95 0 .75.75 0 0 1 1.06-1.06 2 2 0 0 0 2.83 0l2.5-2.5a2 2 0 0 0-2.83-2.83l-1.25 1.25a.75.75 0 0 1-1.06-1.06l1.25-1.25Zm-4.5 4.5a3.5 3.5 0 0 1 4.95 0 .75.75 0 0 1-1.06 1.06 2 2 0 0 0-2.83 0l-2.5 2.5a2 2 0 0 0 2.83 2.83l1.25-1.25a.75.75 0 0 1 1.06 1.06l-1.25 1.25a3.5 3.5 0 0 1-4.95-4.95l2.5-2.5Z"/></svg>{{end}}
+{{define "icon-team"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M7 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.5 1a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM1.6 15.3A5.5 5.5 0 0 1 12.4 15.3a.9.9 0 0 1-.6 1.2 17 17 0 0 1-9.6 0 .9.9 0 0 1-.6-1.2Zm12.4 1.4a6.9 6.9 0 0 0-1.2-4.6 4 4 0 0 1 5.6 3.5.8.8 0 0 1-.6.8 13 13 0 0 1-3.8.3Z"/></svg>{{end}}
+{{define "limits"}}data-max-files="{{.MaxFiles}}" data-max-file-bytes="{{.MaxFileBytes}}" data-max-version-bytes="{{.MaxVersionBytes}}"{{end}}

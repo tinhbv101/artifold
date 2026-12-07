@@ -1,0 +1,17 @@
+{{define "content"}}
+<div class="mx-auto max-w-xl">
+  <h1 class="text-2xl font-semibold tracking-tight">New page</h1>
+  <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Upload one HTML file, several files, or a whole folder. An <code>index.html</code> at the root is required.</p>
+  <form method="post" action="/pages" enctype="multipart/form-data" class="card mt-6 space-y-5" x-data="upload" {{template "limits" .}} x-on:submit.prevent="submit">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="block">
+      <span class="text-sm font-medium">Title</span>
+      <input name="title" required maxlength="200" class="input mt-1" autocomplete="off">
+    </label>
+    {{template "picker"}}
+    <button class="btn btn-primary w-full" x-bind:disabled="busy">
+      <span x-show="idle">Publish</span><span x-show="busy" x-cloak>Uploading…</span>
+    </button>
+  </form>
+</div>
+{{end}}

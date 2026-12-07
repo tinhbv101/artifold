@@ -1,0 +1,53 @@
+// Package db opens the SQLite database and applies the schema.
+package db
+
+import (
+	"database/sql"
+	_ "embed"
+	"fmt"
+
+	_ "modernc.org/sqlite"
+)
+
+//go:embed schema.sql
+var schema string
+
+const schemaVersion = 1
+
+// Open opens the database at path, creating and migrating it when needed.
+func Open(path string) (*sql.DB, error) {
+	// Pragmas go in the DSN so every pooled connection gets them.
+	d, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return nil, err
+	}
+	// One connection serialises writes, so a UNIQUE race surfaces as a constraint error, not SQLITE_BUSY.
+	d.SetMaxOpenConns(1)
+	if err := migrate(d); err != nil {
+		d.Close()
+		return nil, fmt.Errorf("migrate %s: %w", path, err)
+	}
+	return d, nil
+}
+
+func migrate(d *sql.DB) error {
+	var v int
+	if err := d.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		return err
+	}
+	if v >= schemaVersion {
+		return nil
+	}
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(schema); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

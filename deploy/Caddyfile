@@ -1,0 +1,10 @@
+# Caddy forwards the original Host header by default; the app routes by Host, so do not override it.
+app.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:18640
+}
+
+content.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:18640
+}

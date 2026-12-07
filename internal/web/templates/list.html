@@ -1,0 +1,16 @@
+{{define "content"}}
+<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+  <h1 class="text-2xl font-semibold tracking-tight">Pages</h1>
+  <form action="/" method="get" class="relative w-full sm:w-72" role="search">
+    <input type="hidden" name="tab" value="{{.Tab}}">
+    <input type="search" name="q" value="{{.Query}}" placeholder="Search by name" aria-label="Search by name" class="input"
+      hx-get="/" hx-trigger="input changed delay:300ms, search" hx-target="#rows" hx-include="closest form" hx-indicator="#rows">
+  </form>
+</div>
+<nav class="mb-4 flex gap-1 overflow-x-auto border-b border-zinc-200 dark:border-zinc-800" aria-label="Page lists">
+  {{range .Tabs}}
+  <a href="/?tab={{.Key}}" class="tab{{if eq .Key $.Tab}} tab-active{{end}}"{{if eq .Key $.Tab}} aria-current="page"{{end}}>{{.Label}}</a>
+  {{end}}
+</nav>
+<div id="rows" class="loading-fade">{{template "rows" .}}</div>
+{{end}}

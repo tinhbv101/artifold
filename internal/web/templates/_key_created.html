@@ -1,0 +1,20 @@
+{{define "key-created"}}
+<div class="card space-y-4 border-emerald-300 dark:border-emerald-800" role="status">
+  <div>
+    <h2 class="font-semibold">Key “{{.NewKeyName}}” created</h2>
+    <p class="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">Copy it now. It will not be shown again.</p>
+  </div>
+  <div class="flex items-center gap-2">
+    <code class="code min-w-0 flex-1 truncate">{{.NewKey}}</code>
+    <button type="button" class="btn btn-ghost" x-data="copy" data-copy="{{.NewKey}}" data-done="Key copied" x-on:click="copy">Copy key</button>
+  </div>
+  <div>
+    <p class="text-sm font-medium">Add it to Claude Code</p>
+    <div class="mt-1 flex items-start gap-2">
+      <pre class="code min-w-0 flex-1 whitespace-pre-wrap break-all">{{.Command}}</pre>
+      <button type="button" class="btn btn-ghost" x-data="copy" data-copy="{{.Command}}" data-done="Command copied" x-on:click="copy">Copy command</button>
+    </div>
+  </div>
+</div>
+<div id="key-list" hx-swap-oob="true">{{template "key-list" .}}</div>
+{{end}}

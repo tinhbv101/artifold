@@ -1,0 +1,402 @@
+// Package pages holds pages, their versions on disk, roles, sharing and trash.
+package pages
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+
+	"teampages/internal/auth"
+)
+
+const maxTitleRunes = 200
+
+var (
+	ErrNotFound  = errors.New("not found")
+	ErrForbidden = errors.New("forbidden")
+	ErrInvalid   = errors.New("invalid input")
+)
+
+// ConflictError means base_version is stale; Current is the page's current version.
+type ConflictError struct{ Current int }
+
+func (e *ConflictError) Error() string {
+	return fmt.Sprintf("version conflict: current version is %d", e.Current)
+}
+
+type Page struct {
+	ID, Title, OwnerEmail string
+	OwnerID               int64
+	TeamAccess            Role
+	CurrentVersion        int
+	CreatedAt, UpdatedAt  time.Time
+	DeletedAt             *time.Time
+	MyRole                Role
+}
+
+type Tab string
+
+const (
+	TabMine   Tab = "mine"
+	TabShared Tab = "shared"
+	TabTeam   Tab = "team"
+	TabTrash  Tab = "trash"
+)
+
+type ListFilter struct {
+	Tab   Tab
+	Query string
+}
+
+type Service struct {
+	db      *sql.DB
+	users   *auth.Store
+	dataDir string
+	lim     Limits
+	now     func() time.Time
+}
+
+func NewService(db *sql.DB, users *auth.Store, dataDir string, lim Limits, now func() time.Time) *Service {
+	return &Service{db: db, users: users, dataDir: dataDir, lim: lim, now: now}
+}
+
+func (s *Service) Limits() Limits { return s.lim }
+
+// The share join takes the viewer's email as its first bind parameter.
+const pageSelect = `SELECT p.id, p.title, u.email, p.owner_id, p.team_access, p.current_version,
+	p.created_at, p.updated_at, p.deleted_at, s.role
+	FROM pages p JOIN users u ON u.id = p.owner_id
+	LEFT JOIN page_shares s ON s.page_id = p.id AND s.email = ? `
+
+func scanPage(row interface{ Scan(...any) error }, u auth.User) (Page, error) {
+	var p Page
+	var team, share sql.NullString
+	var created, updated int64
+	var deleted sql.NullInt64
+	if err := row.Scan(&p.ID, &p.Title, &p.OwnerEmail, &p.OwnerID, &team, &p.CurrentVersion,
+		&created, &updated, &deleted, &share); err != nil {
+		return Page{}, err
+	}
+	p.CreatedAt, p.UpdatedAt = time.Unix(created, 0).UTC(), time.Unix(updated, 0).UTC()
+	p.TeamAccess = roleOrNone(team)
+	p.MyRole = EffectiveRole(p.OwnerID, u.ID, roleOrNone(share), p.TeamAccess)
+	if deleted.Valid {
+		t := time.Unix(deleted.Int64, 0).UTC()
+		p.DeletedAt = &t
+		if p.MyRole != RoleOwner {
+			p.MyRole = RoleNone
+		}
+	}
+	return p, nil
+}
+
+func roleOrNone(s sql.NullString) Role {
+	r, err := ParseRole(s.String)
+	if err != nil {
+		return RoleNone
+	}
+	return r
+}
+
+// authorize loads the page and requires at least min; RoleNone is reported as ErrNotFound.
+func (s *Service) authorize(ctx context.Context, u auth.User, id string, min Role) (Page, error) {
+	row := s.db.QueryRowContext(ctx, pageSelect+`WHERE p.id = ?`, auth.NormalizeEmail(u.Email), id)
+	p, err := scanPage(row, u)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && p.MyRole == RoleNone) {
+		return Page{}, ErrNotFound
+	}
+	if err != nil {
+		return Page{}, err
+	}
+	if p.MyRole < min {
+		return Page{}, ErrForbidden
+	}
+	return p, nil
+}
+
+func (s *Service) Get(ctx context.Context, u auth.User, id string) (Page, error) {
+	return s.authorize(ctx, u, id, RoleView)
+}
+
+func validTitle(t string) (string, error) {
+	t = strings.TrimSpace(t)
+	if n := utf8.RuneCountInString(t); n == 0 || n > maxTitleRunes {
+		return "", fmt.Errorf("%w: title must be 1-%d characters", ErrInvalid, maxTitleRunes)
+	}
+	return t, nil
+}
+
+func newID() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+}
+
+func (s *Service) Create(ctx context.Context, u auth.User, title string, files []File) (Page, error) {
+	title, err := validTitle(title)
+	if err != nil {
+		return Page{}, err
+	}
+	if files, err = NormalizeUpload(files, s.lim); err != nil {
+		return Page{}, err
+	}
+	id, err := newID()
+	if err != nil {
+		return Page{}, err
+	}
+	now := s.now().Unix()
+	err = s.storeVersion(ctx, id, 1, files, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO pages(id, owner_id, title, current_version, created_at, updated_at)
+			VALUES (?, ?, ?, 1, ?, ?)`, id, u.ID, title, now, now); err != nil {
+			return err
+		}
+		return insertVersion(ctx, tx, id, 1, u.ID, now, files)
+	})
+	if err != nil {
+		return Page{}, err
+	}
+	return s.Get(ctx, u, id)
+}
+
+// NewVersion publishes a full new file set on top of baseVersion, optionally renaming the page.
+func (s *Service) NewVersion(ctx context.Context, u auth.User, id string, baseVersion int, files []File, title *string) (Page, error) {
+	if _, err := s.authorize(ctx, u, id, RoleEdit); err != nil {
+		return Page{}, err
+	}
+	var newTitle sql.NullString
+	if title != nil {
+		t, err := validTitle(*title)
+		if err != nil {
+			return Page{}, err
+		}
+		newTitle = sql.NullString{String: t, Valid: true}
+	}
+	files, err := NormalizeUpload(files, s.lim)
+	if err != nil {
+		return Page{}, err
+	}
+	version, now := baseVersion+1, s.now().Unix()
+	err = s.storeVersion(ctx, id, version, files, func(tx *sql.Tx) error {
+		var cur int
+		err := tx.QueryRowContext(ctx, `SELECT current_version FROM pages WHERE id = ? AND deleted_at IS NULL`, id).Scan(&cur)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound // trashed or purged since authorize
+		}
+		if err != nil {
+			return err
+		}
+		if cur != baseVersion {
+			return &ConflictError{Current: cur}
+		}
+		if err := insertVersion(ctx, tx, id, version, u.ID, now, files); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE pages SET current_version = ?, updated_at = ?, title = COALESCE(?, title)
+			WHERE id = ?`, version, now, newTitle, id)
+		return err
+	})
+	if err != nil {
+		return Page{}, err
+	}
+	return s.Get(ctx, u, id)
+}
+
+// insertVersion adds the version row; the primary key turns a lost race into a ConflictError.
+func insertVersion(ctx context.Context, tx *sql.Tx, id string, version int, by, now int64, files []File) error {
+	var size int64
+	for _, f := range files {
+		size += int64(len(f.Data))
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO page_versions(page_id, version, created_by, created_at, size_bytes)
+		VALUES (?, ?, ?, ?, ?)`, id, version, by, now, size)
+	var se *sqlite.Error
+	if errors.As(err, &se) && se.Code() == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY {
+		var cur int
+		qerr := tx.QueryRowContext(ctx, `SELECT current_version FROM pages WHERE id = ?`, id).Scan(&cur)
+		if errors.Is(qerr, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if qerr != nil {
+			return qerr
+		}
+		return &ConflictError{Current: cur}
+	}
+	return err
+}
+
+// storeVersion writes files to tmp, runs dbWork in a transaction and moves the folder into place
+// before commit, so a failed commit or rename leaves neither a row nor a folder behind.
+func (s *Service) storeVersion(ctx context.Context, id string, version int, files []File, dbWork func(*sql.Tx) error) error {
+	tmp, err := writeTree(filepath.Join(s.dataDir, "tmp"), files)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp) // no-op once renamed
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := dbWork(tx); err != nil {
+		return err
+	}
+	final := s.versionDir(id, version)
+	if err := os.MkdirAll(filepath.Dir(final), 0o755); err != nil {
+		return err
+	}
+	// Safe: writers are serialised and no committed row points at this version yet; clears a crash leftover.
+	if err := os.RemoveAll(final); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, final); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return errors.Join(err, os.RemoveAll(final))
+	}
+	return nil
+}
+
+func (s *Service) versionDir(id string, version int) string {
+	return filepath.Join(s.dataDir, "pages", id, strconv.Itoa(version))
+}
+
+// FileOnDisk maps a page file to its disk path; callers must pass a path that passed ValidatePath.
+func (s *Service) FileOnDisk(id string, version int, path string) string {
+	return filepath.Join(s.versionDir(id, version), filepath.FromSlash(path))
+}
+
+func (s *Service) Rename(ctx context.Context, u auth.User, id, title string) error {
+	if _, err := s.authorize(ctx, u, id, RoleEdit); err != nil {
+		return err
+	}
+	title, err := validTitle(title)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE pages SET title = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+		title, s.now().Unix(), id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound // trashed or purged since authorize
+	}
+	return nil
+}
+
+// Delete moves the page to the trash; a second delete keeps the original time.
+func (s *Service) Delete(ctx context.Context, u auth.User, id string) error {
+	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE pages SET deleted_at = COALESCE(deleted_at, ?) WHERE id = ?`, s.now().Unix(), id)
+	return err
+}
+
+func (s *Service) Restore(ctx context.Context, u auth.User, id string) error {
+	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE pages SET deleted_at = NULL WHERE id = ?`, id)
+	return err
+}
+
+var tabWhere = map[Tab]string{
+	TabMine:   `p.owner_id = ? AND p.deleted_at IS NULL`,
+	TabShared: `p.owner_id <> ? AND s.role IS NOT NULL AND p.deleted_at IS NULL`,
+	TabTeam:   `p.owner_id <> ? AND p.team_access IS NOT NULL AND p.deleted_at IS NULL`,
+	TabTrash:  `p.owner_id = ? AND p.deleted_at IS NOT NULL`,
+}
+
+// List returns the tab's pages, newest first, filtered by a case-insensitive title substring.
+func (s *Service) List(ctx context.Context, u auth.User, f ListFilter) ([]Page, error) {
+	where, ok := tabWhere[f.Tab]
+	if !ok {
+		return nil, fmt.Errorf("%w: tab %q", ErrInvalid, f.Tab)
+	}
+	rows, err := s.db.QueryContext(ctx, pageSelect+`WHERE `+where+` ORDER BY p.updated_at DESC, p.id`,
+		auth.NormalizeEmail(u.Email), u.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	q := strings.ToLower(strings.TrimSpace(f.Query))
+	var out []Page
+	for rows.Next() {
+		p, err := scanPage(rows, u)
+		if err != nil {
+			return nil, err
+		}
+		if strings.Contains(strings.ToLower(p.Title), q) {
+			out = append(out, p)
+		}
+	}
+	return out, rows.Err()
+}
+
+// ReadFiles returns every file of a version; version 0 means the current one.
+func (s *Service) ReadFiles(ctx context.Context, u auth.User, id string, version int) ([]File, error) {
+	p, err := s.authorize(ctx, u, id, RoleView)
+	if err != nil {
+		return nil, err
+	}
+	if version == 0 {
+		version = p.CurrentVersion
+	}
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM page_versions WHERE page_id = ? AND version = ?`,
+		id, version).Scan(&n); err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	return readTree(s.versionDir(id, version))
+}
+
+// PurgeTrash permanently removes pages trashed before olderThan, rows first, then folders.
+func (s *Service) PurgeTrash(ctx context.Context, olderThan time.Time) (int, error) {
+	rows, err := s.db.QueryContext(ctx, `DELETE FROM pages WHERE deleted_at IS NOT NULL AND deleted_at < ? RETURNING id`,
+		olderThan.Unix())
+	if err != nil {
+		return 0, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	var errs []error
+	for _, id := range ids {
+		errs = append(errs, os.RemoveAll(filepath.Join(s.dataDir, "pages", id)))
+	}
+	return len(ids), errors.Join(errs...)
+}

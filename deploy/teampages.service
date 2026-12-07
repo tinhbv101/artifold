@@ -1,0 +1,24 @@
+[Unit]
+Description=Team Pages
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=teampages
+Group=teampages
+EnvironmentFile=/etc/teampages.env
+ExecStart=/usr/local/bin/teampages
+Restart=on-failure
+RestartSec=5s
+KillSignal=SIGTERM
+TimeoutStopSec=45s
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/teampages
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,5 @@
+bin/
+.sdd/
+.superpowers/
+.env.local
+/data-local/

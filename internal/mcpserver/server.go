@@ -1,0 +1,283 @@
+// Package mcpserver exposes pages to Claude Code over MCP (streamable HTTP, Bearer API key).
+package mcpserver
+
+import (
+	"cmp"
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"log"
+	"maps"
+	"net/http"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"teampages/internal/apikey"
+	"teampages/internal/auth"
+	"teampages/internal/pages"
+)
+
+const pageNotes = " New pages are private; share them on the web. Pages run sandboxed: no localStorage and no cookies."
+
+// Clients that never send DELETE would otherwise leak sessions.
+const sessionIdleTimeout = 30 * time.Minute
+
+var textExts = map[string]bool{
+	"html": true, "htm": true, "css": true, "js": true, "mjs": true, "json": true,
+	"svg": true, "txt": true, "md": true, "csv": true, "xml": true,
+}
+
+type FileIn struct {
+	Path     string `json:"path" jsonschema:"slash path relative to the page root, e.g. index.html or css/main.css"`
+	Content  string `json:"content" jsonschema:"file content, as text or base64 per encoding"`
+	Encoding string `json:"encoding,omitempty" jsonschema:"utf8 (default) or base64 for binary files"`
+}
+
+type PublishIn struct {
+	Title string   `json:"title" jsonschema:"page title, 1-200 characters"`
+	Files []FileIn `json:"files" jsonschema:"all files of the page; index.html at the root is required"`
+}
+
+type PublishOut struct {
+	ID      string `json:"id" jsonschema:"page id"`
+	Version int    `json:"version" jsonschema:"version number just created"`
+	URL     string `json:"url" jsonschema:"page URL in the web app"`
+}
+
+type UpdateIn struct {
+	ID          string   `json:"id" jsonschema:"page id"`
+	BaseVersion int      `json:"base_version" jsonschema:"the version your changes are based on, from read"`
+	Files       []FileIn `json:"files" jsonschema:"the complete file set of the new version, not a diff"`
+	Title       *string  `json:"title,omitempty" jsonschema:"new title; omit to keep the current one"`
+}
+
+type ListIn struct {
+	Query string `json:"query,omitempty" jsonschema:"case-insensitive title filter"`
+}
+
+type PageOut struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Owner     string `json:"owner" jsonschema:"owner email"`
+	Role      string `json:"role" jsonschema:"your role: owner, edit or view"`
+	Version   int    `json:"version" jsonschema:"current version"`
+	UpdatedAt string `json:"updated_at" jsonschema:"RFC 3339 time"`
+}
+
+type ListOut struct {
+	Pages []PageOut `json:"pages"`
+}
+
+type ReadIn struct {
+	ID      string `json:"id" jsonschema:"page id"`
+	Version int    `json:"version,omitempty" jsonschema:"version to read; 0 or omitted means current"`
+}
+
+type FileOut struct {
+	Path    string `json:"path"`
+	Content string `json:"content" jsonschema:"file text; empty for binary files"`
+	Size    int    `json:"size" jsonschema:"size in bytes"`
+	Binary  bool   `json:"binary" jsonschema:"true when content is omitted because the file is not text"`
+}
+
+type ReadOut struct {
+	Version int       `json:"version"`
+	Files   []FileOut `json:"files"`
+}
+
+type handler struct {
+	svc       *pages.Service
+	users     func(ctx context.Context, id int64) (auth.User, error)
+	appOrigin string
+}
+
+// New returns the /mcp handler; every request must carry a valid API key.
+func New(keys *apikey.Service, svc *pages.Service, users func(ctx context.Context, id int64) (auth.User, error), appOrigin string) http.Handler {
+	h := &handler{svc: svc, users: users, appOrigin: appOrigin}
+	srv := mcp.NewServer(&mcp.Implementation{Name: "team-pages", Version: "1"}, nil)
+	mcp.AddTool(srv, &mcp.Tool{Name: "publish", Description: "Publish a new HTML page from a set of files." + pageNotes}, h.publish)
+	mcp.AddTool(srv, &mcp.Tool{Name: "update", Description: "Publish a new version of a page you can edit. Send the complete file set; files left out are dropped. On a conflict, call read and retry." + pageNotes}, h.update)
+	mcp.AddTool(srv, &mcp.Tool{Name: "list", Description: "List the pages you can view (owned, shared with you, or open to the team), newest first."}, h.list)
+	mcp.AddTool(srv, &mcp.Tool{Name: "read", Description: "Read the files of a page version. Text files include their content; binary files only their size."}, h.read)
+	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
+		&mcp.StreamableHTTPOptions{
+			MaxRequestBodyBytes: maxBodyBytes(svc.Limits()),
+			SessionTimeout:      sessionIdleTimeout,
+			// Safe: every request needs a bearer key, and web.NewServer pins Host to APP_ORIGIN.
+			DisableLocalhostProtection: true,
+		})
+	return mcpauth.RequireBearerToken(verifier(keys), nil)(mcpHandler)
+}
+
+// maxBodyBytes fits a full upload as base64 plus JSON overhead, so the service limits decide.
+// shortcut: heavily JSON-escaped utf8 text can still hit this cap first; raise it if users report 413s.
+func maxBodyBytes(lim pages.Limits) int64 {
+	return lim.MaxVersionBytes/3*4 + int64(lim.MaxFiles)*1024 + 1<<20
+}
+
+func verifier(keys *apikey.Service) mcpauth.TokenVerifier {
+	return func(ctx context.Context, token string, _ *http.Request) (*mcpauth.TokenInfo, error) {
+		u, err := keys.Verify(ctx, token)
+		if errors.Is(err, apikey.ErrInvalidKey) {
+			return nil, fmt.Errorf("%w: invalid api key", mcpauth.ErrInvalidToken)
+		}
+		if err != nil {
+			log.Printf("mcp: verify api key: %v", err)
+			return nil, errors.New("internal error")
+		}
+		return &mcpauth.TokenInfo{UserID: strconv.FormatInt(u.ID, 10), Expiration: time.Now().Add(time.Hour)}, nil
+	}
+}
+
+func (h *handler) user(ctx context.Context, req *mcp.CallToolRequest) (auth.User, error) {
+	ti := req.Extra.TokenInfo
+	if ti == nil {
+		return auth.User{}, errors.New("missing token info")
+	}
+	id, err := strconv.ParseInt(ti.UserID, 10, 64)
+	if err != nil {
+		return auth.User{}, err
+	}
+	return h.users(ctx, id)
+}
+
+// toolErr turns a service error into a short tool error; internal details are only logged.
+func toolErr(tool string, err error) error {
+	var ce *pages.ConflictError
+	switch {
+	case errors.As(err, &ce):
+		return fmt.Errorf("conflict: current version is %d; call read and retry", ce.Current)
+	case errors.Is(err, pages.ErrInvalid):
+		return err
+	case errors.Is(err, pages.ErrNotFound):
+		return errors.New("not found")
+	case errors.Is(err, pages.ErrForbidden):
+		return errors.New("forbidden: you need edit access to this page")
+	}
+	log.Printf("mcp %s: %v", tool, err)
+	return errors.New("internal error")
+}
+
+func decodeFiles(in []FileIn) ([]pages.File, error) {
+	out := make([]pages.File, len(in))
+	for i, f := range in {
+		switch f.Encoding {
+		case "", "utf8":
+			out[i] = pages.File{Path: f.Path, Data: []byte(f.Content)}
+		case "base64":
+			b, err := base64.StdEncoding.Strict().DecodeString(f.Content)
+			if err != nil {
+				return nil, fmt.Errorf("invalid base64 in %s", f.Path)
+			}
+			out[i] = pages.File{Path: f.Path, Data: b}
+		default:
+			return nil, fmt.Errorf("unknown encoding %q for %s; use utf8 or base64", f.Encoding, f.Path)
+		}
+	}
+	return out, nil
+}
+
+func (h *handler) out(p pages.Page) PublishOut {
+	return PublishOut{ID: p.ID, Version: p.CurrentVersion, URL: h.appOrigin + "/a/" + p.ID}
+}
+
+func (h *handler) publish(ctx context.Context, req *mcp.CallToolRequest, in PublishIn) (*mcp.CallToolResult, PublishOut, error) {
+	u, err := h.user(ctx, req)
+	if err != nil {
+		return nil, PublishOut{}, toolErr("publish", err)
+	}
+	files, err := decodeFiles(in.Files)
+	if err != nil {
+		return nil, PublishOut{}, err
+	}
+	p, err := h.svc.Create(ctx, u, in.Title, files)
+	if err != nil {
+		return nil, PublishOut{}, toolErr("publish", err)
+	}
+	return nil, h.out(p), nil
+}
+
+func (h *handler) update(ctx context.Context, req *mcp.CallToolRequest, in UpdateIn) (*mcp.CallToolResult, PublishOut, error) {
+	u, err := h.user(ctx, req)
+	if err != nil {
+		return nil, PublishOut{}, toolErr("update", err)
+	}
+	files, err := decodeFiles(in.Files)
+	if err != nil {
+		return nil, PublishOut{}, err
+	}
+	p, err := h.svc.NewVersion(ctx, u, in.ID, in.BaseVersion, files, in.Title)
+	if err != nil {
+		return nil, PublishOut{}, toolErr("update", err)
+	}
+	return nil, h.out(p), nil
+}
+
+func (h *handler) list(ctx context.Context, req *mcp.CallToolRequest, in ListIn) (*mcp.CallToolResult, ListOut, error) {
+	u, err := h.user(ctx, req)
+	if err != nil {
+		return nil, ListOut{}, toolErr("list", err)
+	}
+	byID := map[string]pages.Page{}
+	for _, tab := range []pages.Tab{pages.TabMine, pages.TabShared, pages.TabTeam} {
+		ps, err := h.svc.List(ctx, u, pages.ListFilter{Tab: tab, Query: in.Query})
+		if err != nil {
+			return nil, ListOut{}, toolErr("list", err)
+		}
+		for _, p := range ps {
+			if old, ok := byID[p.ID]; !ok || p.MyRole > old.MyRole {
+				byID[p.ID] = p
+			}
+		}
+	}
+	merged := slices.SortedFunc(maps.Values(byID), func(a, b pages.Page) int {
+		return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), strings.Compare(a.ID, b.ID))
+	})
+	out := ListOut{Pages: make([]PageOut, 0, len(merged))}
+	for _, p := range merged {
+		out.Pages = append(out.Pages, PageOut{ID: p.ID, Title: p.Title, Owner: p.OwnerEmail, Role: p.MyRole.String(),
+			Version: p.CurrentVersion, UpdatedAt: p.UpdatedAt.UTC().Format(time.RFC3339)})
+	}
+	return nil, out, nil
+}
+
+func (h *handler) read(ctx context.Context, req *mcp.CallToolRequest, in ReadIn) (*mcp.CallToolResult, ReadOut, error) {
+	u, err := h.user(ctx, req)
+	if err != nil {
+		return nil, ReadOut{}, toolErr("read", err)
+	}
+	version := in.Version
+	if version == 0 {
+		p, err := h.svc.Get(ctx, u, in.ID)
+		if err != nil {
+			return nil, ReadOut{}, toolErr("read", err)
+		}
+		version = p.CurrentVersion
+	}
+	files, err := h.svc.ReadFiles(ctx, u, in.ID, version)
+	if err != nil {
+		return nil, ReadOut{}, toolErr("read", err)
+	}
+	out := ReadOut{Version: version, Files: make([]FileOut, 0, len(files))}
+	for _, f := range files {
+		fo := FileOut{Path: f.Path, Size: len(f.Data), Binary: !isText(f)}
+		if !fo.Binary {
+			fo.Content = string(f.Data)
+		}
+		out.Files = append(out.Files, fo)
+	}
+	return nil, out, nil
+}
+
+func isText(f pages.File) bool {
+	ext := strings.ToLower(strings.TrimPrefix(path.Ext(f.Path), "."))
+	return textExts[ext] && utf8.Valid(f.Data)
+}

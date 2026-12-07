@@ -1,0 +1,193 @@
+// Loaded in <head> before Alpine (deferred) and after htmx; no inline code anywhere (strict CSP).
+(function () {
+  "use strict";
+
+  // Theme: saved choice wins, else follow the OS.
+  var saved = localStorage.getItem("theme");
+  var dark = saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  document.documentElement.classList.toggle("dark", dark);
+
+  if (window.htmx) {
+    htmx.config.allowEval = false;
+    htmx.config.allowScriptTags = false;
+    htmx.config.includeIndicatorStyles = false; // its inline <style> would break style-src 'self'
+  }
+
+  function csrf() {
+    var m = document.querySelector('meta[name="csrf-token"]');
+    return m ? m.content : "";
+  }
+
+  function toast(text) {
+    window.dispatchEvent(new CustomEvent("toast", { detail: String(text || "Something went wrong") }));
+  }
+
+  document.addEventListener("htmx:responseError", function (e) {
+    toast(e.detail.xhr.responseText);
+  });
+  document.addEventListener("htmx:sendError", function () {
+    toast("Network error, try again");
+  });
+  document.addEventListener("htmx:afterRequest", function (e) {
+    var el = e.detail.elt;
+    if (e.detail.successful && el.matches("form[data-reset]")) el.reset();
+  });
+
+  function mb(bytes) {
+    return Math.round(bytes / 1048576) + " MB";
+  }
+
+  // Mirrors the server limits so an oversized upload never reaches a 413 the browser may report as "Failed to fetch".
+  function checkLimits(files, d) {
+    if (files.length > Number(d.maxFiles)) return "Too many files: " + files.length + " (max " + d.maxFiles + ")";
+    var total = 0;
+    for (var i = 0; i < files.length; i++) {
+      if (files[i].size > Number(d.maxFileBytes)) return files[i].name + " is larger than " + mb(d.maxFileBytes);
+      total += files[i].size;
+    }
+    if (total > Number(d.maxVersionBytes)) return "Upload too large: " + mb(total) + " (max " + mb(d.maxVersionBytes) + ")";
+    return "";
+  }
+
+  // An expired session answers fetch with 401; send the user to sign in and back here.
+  function checkSession(res) {
+    if (res.status === 401) {
+      window.location.assign("/login?next=" + encodeURIComponent(location.pathname + location.search));
+      throw new Error("Session expired, signing in again");
+    }
+  }
+
+  async function freshURL(endpoint) {
+    var res = await fetch(endpoint, { headers: { "X-Requested-With": "fetch" } });
+    checkSession(res);
+    if (!res.ok) throw new Error(await res.text());
+    return (await res.json()).url;
+  }
+
+  document.addEventListener("alpine:init", function () {
+    Alpine.data("theme", function () {
+      return {
+        toggle: function () {
+          var on = document.documentElement.classList.toggle("dark");
+          localStorage.setItem("theme", on ? "dark" : "light");
+        },
+      };
+    });
+
+    Alpine.data("toasts", function () {
+      return {
+        items: [],
+        seq: 0,
+        init: function () {
+          var self = this;
+          window.addEventListener("toast", function (e) {
+            var id = ++self.seq;
+            self.items.push({ id: id, text: e.detail });
+            setTimeout(function () {
+              self.items = self.items.filter(function (t) { return t.id !== id; });
+            }, 5000);
+          });
+        },
+      };
+    });
+
+    Alpine.data("copy", function () {
+      return {
+        copy: async function () {
+          var d = this.$root.dataset;
+          try {
+            await navigator.clipboard.writeText(d.copy);
+            toast(d.done || "Copied");
+          } catch (err) {
+            toast("Could not copy, select the text instead");
+          }
+        },
+      };
+    });
+
+    Alpine.data("modal", function () {
+      return {
+        open: function () { this.$refs.dlg.showModal(); },
+        close: function () { this.$refs.dlg.close(); },
+      };
+    });
+
+    // Uploads go through fetch so folder paths survive (webkitRelativePath) and the token rides in a header.
+    Alpine.data("upload", function () {
+      return {
+        busy: false,
+        summary: "",
+        get idle() { return !this.busy; },
+        pick: function (e) {
+          var other = this.$root.querySelectorAll('input[type="file"]');
+          other.forEach(function (input) { if (input !== e.target) input.value = ""; });
+          var n = e.target.files.length;
+          this.summary = n ? n + (n === 1 ? " file selected" : " files selected") : "";
+        },
+        submit: async function () {
+          var form = this.$root;
+          var fd = new FormData();
+          form.querySelectorAll("input:not([type=file])").forEach(function (i) { if (i.name) fd.append(i.name, i.value); });
+          var files = [];
+          form.querySelectorAll('input[type="file"]').forEach(function (input) {
+            Array.prototype.forEach.call(input.files, function (f) {
+              fd.append("files", f, f.webkitRelativePath || f.name);
+              files.push(f);
+            });
+          });
+          if (!files.length) return toast("Choose at least one file");
+          var tooBig = checkLimits(files, form.dataset);
+          if (tooBig) return toast(tooBig);
+          this.busy = true;
+          try {
+            var res = await fetch(form.action, {
+              method: "POST",
+              body: fd,
+              headers: { "X-CSRF-Token": csrf(), "X-Requested-With": "fetch" },
+            });
+            checkSession(res);
+            if (!res.ok) throw new Error(await res.text());
+            window.location.assign(res.url);
+          } catch (err) {
+            toast(err.message);
+            this.busy = false;
+          }
+        },
+      };
+    });
+
+    // Swaps in a fresh content URL when the tab returns after the token is close to expiry.
+    Alpine.data("frame", function () {
+      return {
+        loadedAt: Date.now(),
+        init: function () {
+          var self = this;
+          var refreshMs = Number(this.$root.dataset.refreshMs);
+          var check = function () {
+            if (document.visibilityState === "visible" && Date.now() - self.loadedAt > refreshMs) self.reload();
+          };
+          document.addEventListener("visibilitychange", check);
+          window.addEventListener("focus", check);
+        },
+        reload: async function () {
+          this.loadedAt = Date.now();
+          try {
+            this.$refs.frame.src = await freshURL(this.$root.dataset.endpoint);
+          } catch (err) {
+            toast(err.message);
+          }
+        },
+        openFull: async function () {
+          var win = window.open("", "_blank"); // open now so popup blockers allow it
+          try {
+            var url = await freshURL(this.$root.dataset.endpoint);
+            if (win) { win.opener = null; win.location = url; } else { window.location.assign(url); }
+          } catch (err) {
+            if (win) win.close();
+            toast(err.message);
+          }
+        },
+      };
+    });
+  });
+})();

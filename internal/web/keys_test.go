@@ -1,0 +1,61 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+var plaintextKey = regexp.MustCompile(`tp_[0-9a-f]{8}_[A-Za-z0-9_-]{43}`)
+
+func TestKeysPage(t *testing.T) {
+	e := newTestEnv(t)
+	u, other := e.login(t, "owner@x.com"), e.login(t, "other@x.com")
+	ctx := context.Background()
+
+	w := u.form("/keys", url.Values{"name": {"Laptop"}})
+	body := w.Body.String()
+	key := plaintextKey.FindString(body)
+	if w.Code != http.StatusOK || key == "" {
+		t.Fatalf("create: %d %s", w.Code, body)
+	}
+	cmd := `claude mcp add --transport http pages http://localhost:8080/mcp --header &#34;Authorization: Bearer ` + key + `&#34;`
+	if !strings.Contains(body, cmd) {
+		t.Fatalf("command missing from %s", body)
+	}
+	if w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("Cache-Control = %q", w.Header().Get("Cache-Control"))
+	}
+	list := u.get("/keys")
+	if list.Code != http.StatusOK || strings.Contains(list.Body.String(), key) || !strings.Contains(list.Body.String(), "Laptop") {
+		t.Fatalf("list: %d plaintext shown or name missing", list.Code)
+	}
+	if w := u.form("/keys", url.Values{"name": {"  "}}); w.Code != http.StatusBadRequest {
+		t.Fatalf("blank name = %d", w.Code)
+	}
+
+	keys, err := e.keys.List(ctx, u.user.ID)
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("keys %v, %v", keys, err)
+	}
+	revoke := "/keys/" + strconv.FormatInt(keys[0].ID, 10) + "/revoke"
+	if w := other.form(revoke, url.Values{}); w.Code != http.StatusNotFound {
+		t.Fatalf("other user revoke = %d", w.Code)
+	}
+	if _, err := e.keys.Verify(ctx, key); err != nil {
+		t.Fatalf("key should still work: %v", err)
+	}
+	if w := u.form(revoke, url.Values{}); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/keys" {
+		t.Fatalf("revoke: %d %q", w.Code, w.Header().Get("Location"))
+	}
+	if _, err := e.keys.Verify(ctx, key); err == nil {
+		t.Fatal("revoked key still verifies")
+	}
+	if w := u.form("/keys/abc/revoke", url.Values{}); w.Code != http.StatusNotFound {
+		t.Fatalf("bad id = %d", w.Code)
+	}
+}

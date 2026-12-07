@@ -1,0 +1,123 @@
+// Package web routes requests by host: the app UI on the app origin, untrusted pages on the content origin.
+package web
+
+import (
+	"log"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"teampages/internal/apikey"
+	"teampages/internal/auth"
+	"teampages/internal/config"
+	"teampages/internal/pages"
+)
+
+type Deps struct {
+	Cfg     config.Config
+	Auth    *auth.Store
+	Google  *auth.Google
+	Keys    *apikey.Service
+	Pages   *pages.Service
+	MCP     http.Handler
+	Content http.Handler
+}
+
+func hostOf(origin string) string {
+	u, err := url.Parse(origin)
+	if err != nil {
+		return ""
+	}
+	return u.Host
+}
+
+func NewServer(deps Deps) http.Handler {
+	appHost, contentHost := hostOf(deps.Cfg.AppOrigin), hostOf(deps.Cfg.ContentOrigin)
+	app := appMux(deps)
+	csp := "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com; frame-src " +
+		deps.Cfg.ContentOrigin + "; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.EqualFold(r.Host, contentHost):
+			// No mux in front: it would redirect raw ../ paths before the handler's own checks.
+			deps.Content.ServeHTTP(w, r)
+		case strings.EqualFold(r.Host, appHost):
+			w.Header().Set("Content-Security-Policy", csp)
+			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			app.ServeHTTP(w, r)
+		default:
+			http.Error(w, "misdirected request", http.StatusMisdirectedRequest)
+		}
+	})
+}
+
+// Small cap for form posts; uploads get the version limit plus multipart overhead.
+const formBodyLimit = 64 << 10
+
+func limitBody(n int64, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, n)
+		next.ServeHTTP(w, r)
+	})
+}
+
+func appMux(deps Deps) http.Handler {
+	key := deps.Cfg.SigningKey
+	signedIn := auth.RequireUser(deps.Auth)
+	csrf := auth.CheckWrite(key, deps.Cfg.AppOrigin)
+	// The body cap runs before CheckWrite, which may parse a form.
+	writeN := func(n int64, h http.HandlerFunc) http.Handler { return signedIn(limitBody(n, csrf(h))) }
+	write := func(h http.HandlerFunc) http.Handler { return writeN(formBodyLimit, h) }
+	upload := func(h http.HandlerFunc) http.Handler { return writeN(deps.Cfg.MaxVersionBytes+1<<20, h) }
+	read := func(h http.HandlerFunc) http.Handler { return signedIn(h) }
+	ph := pageHandlers{deps}
+
+	mux := http.NewServeMux()
+	static := http.StripPrefix("/static/", http.FileServerFS(staticFiles()))
+	mux.HandleFunc("GET /static/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/") { // no directory listings
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		static.ServeHTTP(w, r)
+	})
+	mux.HandleFunc("GET /login", loginPage)
+	mux.HandleFunc("GET /auth/google", deps.Google.Start)
+	mux.HandleFunc("GET /auth/callback", deps.Google.Callback)
+	mux.Handle("POST /logout", write(func(w http.ResponseWriter, r *http.Request) {
+		tok, _ := auth.SessionTokenFrom(r.Context())
+		if err := deps.Auth.DeleteSession(r.Context(), tok); err != nil {
+			log.Printf("logout: %v", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		auth.ClearSessionCookie(w)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+	}))
+	mux.Handle("GET /{$}", read(ph.list))
+	mux.Handle("GET /new", read(ph.newPage))
+	mux.Handle("POST /pages", upload(ph.create))
+	mux.Handle("GET /a/{id}", read(ph.view))
+	mux.Handle("GET /a/{id}/frame-url", read(ph.frameURLJSON))
+	mux.Handle("POST /a/{id}/versions", upload(ph.newVersion))
+	mux.Handle("POST /a/{id}/rename", write(ph.action(ph.rename)))
+	mux.Handle("POST /a/{id}/delete", write(ph.action(ph.remove)))
+	mux.Handle("POST /a/{id}/restore", write(ph.action(ph.restore)))
+	mux.Handle("GET /a/{id}/share", read(ph.shareDialog))
+	mux.Handle("POST /a/{id}/shares", write(ph.shareAction(ph.addShare)))
+	mux.Handle("POST /a/{id}/shares/delete", write(ph.shareAction(ph.removeShare)))
+	mux.Handle("POST /a/{id}/team-access", write(ph.shareAction(ph.teamAccess)))
+	mux.Handle("GET /emails", read(ph.emails))
+	mux.Handle("GET /keys", read(ph.keys))
+	mux.Handle("POST /keys", write(ph.createKey))
+	mux.Handle("POST /keys/{id}/revoke", write(ph.revokeKey))
+	mux.Handle("GET /admin/whitelist", read(ph.adminOnly(ph.whitelist)))
+	mux.Handle("POST /admin/whitelist", write(ph.adminOnly(ph.addAllowed)))
+	mux.Handle("POST /admin/whitelist/delete", write(ph.adminOnly(ph.removeAllowed)))
+	if deps.MCP != nil {
+		mux.Handle("/mcp", deps.MCP)
+	}
+	return mux
+}

@@ -1,0 +1,321 @@
+package web
+
+import (
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"io"
+	"io/fs"
+	"log"
+	"mime"
+	"net/http"
+	"strconv"
+	"time"
+
+	"teampages/internal/apikey"
+	"teampages/internal/auth"
+	"teampages/internal/content"
+	"teampages/internal/pages"
+)
+
+//go:embed templates/*.html
+var templateFS embed.FS
+
+//go:embed static/*
+var staticFS embed.FS
+
+func staticFiles() fs.FS {
+	sub, err := fs.Sub(staticFS, "static")
+	if err != nil {
+		panic(err)
+	}
+	return sub
+}
+
+// assetVersion busts the immutable cache on /static/ whenever an embedded file changes.
+var assetVersion = func() string {
+	h := sha256.New()
+	err := fs.WalkDir(staticFiles(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(staticFiles(), p)
+		h.Write([]byte(p))
+		h.Write(b)
+		return err
+	})
+	if err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:12]
+}()
+
+// tmpl maps a page template to a set holding the layout and partials.
+var tmpl = func() map[string]*template.Template {
+	base := template.Must(template.ParseFS(templateFS, "templates/layout.html", "templates/_page_rows.html"))
+	out := map[string]*template.Template{}
+	sets := map[string][]string{
+		"login": {"login.html"}, "list": {"list.html"}, "view": {"view.html"}, "new": {"new.html"},
+		"error": {"error.html"}, "admin": {"admin.html"}, "keys": {"keys.html", "_key_created.html"},
+		"share": {"_share_dialog.html"},
+	}
+	for name, files := range sets {
+		set := template.Must(base.Clone())
+		for _, f := range files {
+			template.Must(set.ParseFS(templateFS, "templates/"+f))
+		}
+		out[name] = set
+	}
+	return out
+}()
+
+type tab struct{ Key, Label string }
+
+var tabs = []tab{{"mine", "My pages"}, {"shared", "Shared with me"}, {"team", "Team"}, {"trash", "Trash"}}
+
+// viewData feeds every template; page-specific fields stay zero elsewhere.
+type viewData struct {
+	User             auth.User
+	CSRF, Title, Msg string
+	Status           int
+	Tabs             []tab
+	Tab, Query       string
+	Pages            []pages.Page
+	Page             pages.Page
+	FrameURL         string
+	RefreshMs        int64
+	CanEdit, IsOwner bool
+	// Upload limits for the client-side pre-check.
+	MaxFiles                      int
+	MaxFileBytes, MaxVersionBytes int64
+	AppOrigin                     string
+	Shares                        []pages.Share
+	Emails                        []string
+	Keys                          []apikey.Key
+	NewKey, NewKeyName, Command   string
+	Allowed                       []auth.AllowedEmail
+	AdminEmail                    string
+	Next, AssetVersion            string
+}
+
+type pageHandlers struct{ d Deps }
+
+func (h pageHandlers) data(r *http.Request, title string) viewData {
+	u, _ := auth.UserFrom(r.Context())
+	tok, _ := auth.SessionTokenFrom(r.Context())
+	c := h.d.Cfg
+	return viewData{User: u, CSRF: auth.CSRFToken(c.SigningKey, tok), Title: title, AppOrigin: c.AppOrigin,
+		MaxFiles: c.MaxVersionFiles, MaxFileBytes: c.MaxFileBytes, MaxVersionBytes: c.MaxVersionBytes}
+}
+
+func render(w http.ResponseWriter, name, block string, status int, v viewData) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	v.AssetVersion = assetVersion
+	if err := tmpl[name].ExecuteTemplate(w, block, v); err != nil {
+		log.Printf("render %s: %v", name, err)
+	}
+}
+
+// fail maps service errors to statuses; fetch and htmx callers get plain text for the toast.
+func (h pageHandlers) fail(w http.ResponseWriter, r *http.Request, err error) {
+	status, msg := http.StatusInternalServerError, "something went wrong"
+	var conflict *pages.ConflictError
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.Is(err, pages.ErrNotFound), errors.Is(err, apikey.ErrNotFound):
+		status, msg = http.StatusNotFound, "page not found"
+	case errors.Is(err, pages.ErrForbidden):
+		status, msg = http.StatusForbidden, "you do not have permission to do that"
+	case errors.Is(err, pages.ErrInvalid), errors.Is(err, apikey.ErrBadName):
+		status, msg = http.StatusBadRequest, err.Error()
+	case errors.As(err, &conflict):
+		status, msg = http.StatusConflict, fmt.Sprintf("page changed, reload (current version %d)", conflict.Current)
+	case errors.As(err, &tooBig):
+		status, msg = http.StatusRequestEntityTooLarge, fmt.Sprintf("upload too large (max %d MB)", h.d.Cfg.MaxVersionBytes>>20)
+	default:
+		log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
+	}
+	if r.Header.Get("HX-Request") == "true" || r.Header.Get("X-Requested-With") == "fetch" {
+		http.Error(w, msg, status)
+		return
+	}
+	v := h.data(r, "Error")
+	v.Status, v.Msg = status, msg
+	render(w, "error", "layout", status, v)
+}
+
+func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
+	v := h.data(r, "Pages")
+	v.Tabs, v.Tab, v.Query = tabs, r.URL.Query().Get("tab"), r.URL.Query().Get("q")
+	if v.Tab == "" {
+		v.Tab = string(pages.TabMine)
+	}
+	list, err := h.d.Pages.List(r.Context(), v.User, pages.ListFilter{Tab: pages.Tab(v.Tab), Query: v.Query})
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	v.Pages = list
+	w.Header().Set("Vary", "HX-Request")
+	if r.Header.Get("HX-Request") == "true" {
+		render(w, "list", "rows", http.StatusOK, v)
+		return
+	}
+	render(w, "list", "layout", http.StatusOK, v)
+}
+
+func (h pageHandlers) newPage(w http.ResponseWriter, r *http.Request) {
+	render(w, "new", "layout", http.StatusOK, h.data(r, "New page"))
+}
+
+// frameURL signs a short-lived token for the page's current version.
+func (h pageHandlers) frameURL(p pages.Page) string {
+	tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: p.ID, Version: p.CurrentVersion,
+		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL)})
+	return content.URL(h.d.Cfg.ContentOrigin, tok, "index.html")
+}
+
+func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
+	v := h.data(r, "")
+	p, err := h.d.Pages.Get(r.Context(), v.User, r.PathValue("id"))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	v.Title, v.Page, v.FrameURL = p.Title, p, h.frameURL(p)
+	v.CanEdit, v.IsOwner = p.MyRole >= pages.RoleEdit, p.MyRole == pages.RoleOwner
+	// Refresh a minute before the token expires.
+	v.RefreshMs = max(h.d.Cfg.ContentTokenTTL-time.Minute, time.Minute/2).Milliseconds()
+	render(w, "view", "layout", http.StatusOK, v)
+}
+
+func (h pageHandlers) frameURLJSON(w http.ResponseWriter, r *http.Request) {
+	u, _ := auth.UserFrom(r.Context())
+	p, err := h.d.Pages.Get(r.Context(), u, r.PathValue("id"))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if err := json.NewEncoder(w).Encode(map[string]string{"url": h.frameURL(p)}); err != nil {
+		log.Printf("frame-url: %v", err)
+	}
+}
+
+// readUpload streams the multipart body into memory: Part.FileName drops folders, so the raw filename is used.
+func readUpload(r *http.Request) (map[string]string, []pages.File, error) {
+	mr, err := r.MultipartReader()
+	if err != nil {
+		return nil, nil, uploadErr(err)
+	}
+	fields := map[string]string{}
+	var files []pages.File
+	for {
+		part, err := mr.NextPart()
+		if err == io.EOF {
+			return fields, files, nil
+		}
+		if err != nil {
+			return nil, nil, uploadErr(err)
+		}
+		data, err := io.ReadAll(part)
+		if err != nil {
+			return nil, nil, uploadErr(err)
+		}
+		_, params, err := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
+		if err != nil {
+			log.Printf("upload: %v", err)
+			return nil, nil, fmt.Errorf("%w: bad file name", pages.ErrInvalid)
+		}
+		switch name := part.FormName(); {
+		case name == "files" && params["filename"] != "":
+			files = append(files, pages.File{Path: params["filename"], Data: data})
+		case name != "files":
+			fields[name] = string(data)
+		}
+	}
+}
+
+func uploadErr(err error) error {
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		return err
+	}
+	log.Printf("upload: %v", err)
+	return fmt.Errorf("%w: bad upload", pages.ErrInvalid)
+}
+
+func (h pageHandlers) create(w http.ResponseWriter, r *http.Request) {
+	u, _ := auth.UserFrom(r.Context())
+	fields, files, err := readUpload(r)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	p, err := h.d.Pages.Create(r.Context(), u, fields["title"], files)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/a/"+p.ID, http.StatusSeeOther)
+}
+
+func (h pageHandlers) newVersion(w http.ResponseWriter, r *http.Request) {
+	u, _ := auth.UserFrom(r.Context())
+	fields, files, err := readUpload(r)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	base, err := strconv.Atoi(fields["base_version"])
+	if err != nil || base < 1 {
+		h.fail(w, r, fmt.Errorf("%w: base_version is required", pages.ErrInvalid))
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := h.d.Pages.NewVersion(r.Context(), u, id, base, files, nil); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/a/"+id, http.StatusSeeOther)
+}
+
+// action runs a form POST on one page, then redirects to the returned path.
+func (h pageHandlers) action(do func(r *http.Request, u auth.User, id string) (string, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u, _ := auth.UserFrom(r.Context())
+		to, err := do(r, u, r.PathValue("id"))
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
+	}
+}
+
+func (h pageHandlers) rename(r *http.Request, u auth.User, id string) (string, error) {
+	return "/a/" + id, h.d.Pages.Rename(r.Context(), u, id, r.PostFormValue("title"))
+}
+
+func (h pageHandlers) remove(r *http.Request, u auth.User, id string) (string, error) {
+	return "/?tab=trash", h.d.Pages.Delete(r.Context(), u, id)
+}
+
+func (h pageHandlers) restore(r *http.Request, u auth.User, id string) (string, error) {
+	return "/a/" + id, h.d.Pages.Restore(r.Context(), u, id)
+}
+
+// loginPage is public, so it gets no user or CSRF token.
+func loginPage(w http.ResponseWriter, r *http.Request) {
+	v := viewData{Title: "Sign in"}
+	if next := auth.SafeNext(r.URL.Query().Get("next")); next != "/" {
+		v.Next = next
+	}
+	render(w, "login", "layout", http.StatusOK, v)
+}
