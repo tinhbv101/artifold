@@ -124,7 +124,7 @@ Admin không tự động xem được trang của người khác.
 - **Token sống 15 phút.** Token không gắn với người xem: ai có link nội dung đều xem được tới khi token hết hạn. Chủ dự án chấp nhận rủi ro này (cách A). Mở lại `/a/<id>` thì được cấp token mới. Khi token hết hạn, khung app tự cấp token mới cho iframe (gợi ý: làm mới khi tab được focus lại sau thời gian hết hạn).
 - Response từ `CONTENT_ORIGIN` có `Referrer-Policy: no-referrer`, để token không lọt sang CDN hay site mà trang tải tài nguyên.
 - iframe dùng `sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"`, **không** có `allow-same-origin`. Nội dung chạy ở origin trống, không đọc được cookie hay dữ liệu của trang khác. Hệ quả: trang không dùng được `localStorage`. Điều này cần ghi rõ trong hướng dẫn.
-- Response từ `CONTENT_ORIGIN` có `Content-Security-Policy: frame-ancestors <APP_ORIGIN>` và `X-Content-Type-Options: nosniff`. Content-Type xác định theo đuôi file.
+- Response từ `CONTENT_ORIGIN` có `Content-Security-Policy: sandbox ...` (không có `frame-ancestors`: trang sandbox có origin mờ nên mọi giá trị đều chặn iframe lồng nhau; đổi ngày 2026-12-07) và `X-Content-Type-Options: nosniff`. Content-Type xác định theo đuôi file.
 - Có nút "Mở toàn màn hình": mở link nội dung có token ở tab mới.
 
 ### 8.6 MCP server (cho Claude Code)

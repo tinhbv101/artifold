@@ -15,8 +15,10 @@ import (
 
 // NewHandler serves GET /t/{token}/{path...} from the version directory the token names.
 // Routing is done by hand rather than ServeMux so traversal paths are never cleaned into a redirect.
-func NewHandler(key []byte, appOrigin string, fileOnDisk func(id string, v int, p string) string, now func() time.Time) http.Handler {
-	csp := "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads; frame-ancestors " + appOrigin
+func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, now func() time.Time) http.Handler {
+	// No frame-ancestors: sandboxed pages have opaque origins, which no source matches, so it would block nested iframes.
+	// Clickjacking gains nothing here: the content host has no cookies and every URL carries a short-lived token.
+	csp := "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", csp)

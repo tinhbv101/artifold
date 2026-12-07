@@ -48,7 +48,7 @@ func newApp(cfg config.Config, d *sql.DB) (app, error) {
 	keys := apikey.NewService(d, store, time.Now)
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Keys: keys, Pages: ps,
-		Content: content.NewHandler(cfg.SigningKey, cfg.AppOrigin, ps.FileOnDisk, time.Now),
+		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, time.Now),
 		MCP:     mcpserver.New(keys, ps, store.UserByID, cfg.AppOrigin),
 	})
 	return app{handler, ps, store}, nil

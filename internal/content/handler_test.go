@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	testAppOrigin = "https://app.example"
-	testPageID    = "7f0c3c1e-2b1a-4d5e-9f00-112233445566"
-	wantCSP       = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads; frame-ancestors https://app.example"
+	testPageID = "7f0c3c1e-2b1a-4d5e-9f00-112233445566"
+	// No frame-ancestors: a sandboxed page has an opaque origin, which no source matches, so nested iframes would break.
+	wantCSP = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads"
 )
 
 func TestHandler(t *testing.T) {
@@ -38,7 +38,7 @@ func TestHandler(t *testing.T) {
 
 	key := []byte("k")
 	now := time.Unix(1_800_000_000, 0)
-	h := NewHandler(key, testAppOrigin, fileOnDisk, func() time.Time { return now })
+	h := NewHandler(key, fileOnDisk, func() time.Time { return now })
 	valid := Sign(key, Token{PageID: testPageID, Version: 1, Exp: now.Add(15 * time.Minute)})
 	expired := Sign(key, Token{PageID: testPageID, Version: 1, Exp: now.Add(-time.Second)})
 

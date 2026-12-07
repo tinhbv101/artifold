@@ -55,7 +55,7 @@ func newTestEnv(t *testing.T) testEnv {
 	dataDir := filepath.Join(dir, "data")
 	ps := pages.NewService(d, store, dataDir,
 		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, time.Now)
-	ch := content.NewHandler(cfg.SigningKey, cfg.AppOrigin, ps.FileOnDisk, time.Now)
+	ch := content.NewHandler(cfg.SigningKey, ps.FileOnDisk, time.Now)
 	keys := apikey.NewService(d, store, time.Now)
 	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch}), store, ps, keys, dataDir}
 }
