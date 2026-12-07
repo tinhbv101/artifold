@@ -1,8 +1,8 @@
 {{define "key-created"}}
-<div class="card space-y-4 border-emerald-300 dark:border-emerald-800" role="status">
+<div class="card space-y-4 border-clay/40 bg-clay-soft/30" role="status">
   <div>
     <h2 class="font-semibold">Key “{{.NewKeyName}}” created</h2>
-    <p class="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">Copy it now. It will not be shown again.</p>
+    <p class="mt-0.5 text-sm text-muted">Copy it now. It will not be shown again.</p>
   </div>
   <div class="flex items-center gap-2">
     <code class="code min-w-0 flex-1 truncate">{{.NewKey}}</code>

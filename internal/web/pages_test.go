@@ -306,14 +306,34 @@ func TestDeleteRestore(t *testing.T) {
 	if err := e.ps.SetShare(context.Background(), owner.user, p.ID, "editor@x.com", pages.RoleEdit); err != nil {
 		t.Fatal(err)
 	}
+	// Live pages get a sandboxed preview signed for that page; trashed ones must not, their content is no longer served.
+	const thumb = `<iframe src="`
+	for _, hx := range []string{"", "true"} {
+		w := owner.get("/?tab=mine", "HX-Request", hx)
+		if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
+			t.Errorf("HX-Request=%q: Cache-Control = %q, want no-store (thumbnail tokens expire)", hx, cc)
+		}
+		m := thumbSrc.FindStringSubmatch(w.Body.String())
+		if m == nil || !strings.Contains(w.Body.String(), `sandbox="allow-scripts"`) {
+			t.Fatalf("HX-Request=%q: live page has no sandboxed thumbnail", hx)
+		}
+		tok, err := content.Verify(testCfg.SigningKey, m[1], time.Now())
+		if err != nil || tok.PageID != p.ID || tok.Version != p.CurrentVersion {
+			t.Fatalf("HX-Request=%q: thumbnail token = %+v, %v; want page %s v%d", hx, tok, err, p.ID, p.CurrentVersion)
+		}
+	}
 	if w := editor.form("/a/"+p.ID+"/delete", url.Values{}); w.Code != http.StatusForbidden {
 		t.Fatalf("editor delete code = %d", w.Code)
 	}
 	if w := owner.form("/a/"+p.ID+"/delete", url.Values{}); w.Code != http.StatusSeeOther {
 		t.Fatalf("delete code = %d: %s", w.Code, w.Body)
 	}
-	if !strings.Contains(owner.get("/?tab=trash").Body.String(), "/a/"+p.ID) {
+	trash := owner.get("/?tab=trash").Body.String()
+	if !strings.Contains(trash, "/a/"+p.ID) {
 		t.Fatal("page not in trash")
+	}
+	if strings.Contains(trash, thumb) {
+		t.Fatal("trashed page has a thumbnail")
 	}
 	if w := owner.form("/a/"+p.ID+"/restore", url.Values{}); w.Code != http.StatusSeeOther {
 		t.Fatalf("restore code = %d", w.Code)
@@ -337,3 +357,5 @@ func TestRename(t *testing.T) {
 		t.Fatalf("title = %q", got.Title)
 	}
 }
+
+var thumbSrc = regexp.MustCompile(`<iframe src="[^"]*/t/([^/"]+)/index\.html"`)

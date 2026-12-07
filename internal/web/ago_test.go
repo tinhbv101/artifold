@@ -1,0 +1,32 @@
+package web
+
+import (
+	"testing"
+	"time"
+)
+
+func TestAgo(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		d    time.Duration
+		want string
+	}{
+		{-5 * time.Second, "just now"}, // clock skew
+		{30 * time.Second, "just now"},
+		{59*time.Second + 999*time.Millisecond, "just now"},
+		{time.Minute, "1m ago"},
+		{22 * time.Minute, "22m ago"},
+		{59 * time.Minute, "59m ago"},
+		{time.Hour, "1h ago"},
+		{23*time.Hour + 59*time.Minute, "23h ago"},
+		{24 * time.Hour, "1d ago"},
+		{6 * 24 * time.Hour, "6d ago"},
+		{7 * 24 * time.Hour, "Nov 30"},
+		{400 * 24 * time.Hour, "Nov 2, 2025"},
+	}
+	for _, tt := range tests {
+		if got := ago(now, now.Add(-tt.d)); got != tt.want {
+			t.Errorf("ago(-%v) = %q, want %q", tt.d, got, tt.want)
+		}
+	}
+}

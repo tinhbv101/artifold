@@ -1,13 +1,13 @@
 {{define "content"}}
 <div class="mx-auto max-w-3xl space-y-6">
   <div>
-    <h1 class="text-2xl font-semibold tracking-tight">API keys</h1>
-    <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">A key lets Claude Code publish and update pages for you over MCP. Treat it like a password.</p>
+    <h1 class="page-title">API keys</h1>
+    <p class="mt-1 text-sm text-muted">A key lets Claude Code publish and update pages for you over MCP. Treat it like a password.</p>
   </div>
   <form hx-post="/keys" hx-target="#key-created" data-reset class="card flex flex-col gap-3 sm:flex-row sm:items-end">
     <label class="block flex-1">
       <span class="text-sm font-medium">Key name</span>
-      <input name="name" required maxlength="100" placeholder="e.g. Work laptop" class="input mt-1" autocomplete="off">
+      <input name="name" required maxlength="100" placeholder="Work laptop" class="input mt-1" autocomplete="off">
     </label>
     <button class="btn btn-primary">Create key</button>
   </form>
@@ -18,13 +18,13 @@
 
 {{define "key-list"}}
 {{if .Keys}}
-<ul class="divide-y divide-zinc-200 overflow-hidden rounded-xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
+<ul class="sheet">
   {{range .Keys}}
-  <li class="flex items-center gap-4 px-4 py-3{{if .RevokedAt}} opacity-60{{end}}">
+  <li class="sheet-row{{if .RevokedAt}} opacity-60{{end}}">
     <div class="min-w-0 flex-1">
-      <p class="truncate font-medium" title="{{.Name}}">{{.Name}}</p>
-      <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-        <code>tp_{{.Prefix}}_…</code> · created {{.CreatedAt.Format "2006-01-02"}} ·
+      <p class="truncate text-[15px] font-medium" title="{{.Name}}">{{.Name}}</p>
+      <p class="mt-0.5 text-xs text-muted">
+        <code class="font-mono text-[12px]">tp_{{.Prefix}}_…</code> · created {{.CreatedAt.Format "2006-01-02"}} ·
         {{with .LastUsedAt}}last used {{.Format "2006-01-02 15:04"}} UTC{{else}}never used{{end}}
       </p>
     </div>
@@ -32,11 +32,11 @@
     <span class="badge">Revoked</span>
     {{else}}
     <div x-data="modal">
-      <button type="button" class="btn btn-ghost" x-on:click="open">Revoke</button>
+      <button type="button" class="btn btn-ghost btn-sm" x-on:click="open">Revoke</button>
       <dialog x-ref="dlg" class="dialog">
         <form method="post" action="/keys/{{.ID}}/revoke" class="space-y-5">
-          <h2 class="text-lg font-semibold">Revoke “{{.Name}}”?</h2>
-          <p class="text-sm text-zinc-500 dark:text-zinc-400">Claude Code stops working with this key right away. This cannot be undone.</p>
+          <h2 class="dialog-title">Revoke “{{.Name}}”?</h2>
+          <p class="text-sm text-muted">Claude Code stops working with this key right away. This cannot be undone.</p>
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <div class="flex justify-end gap-2">
             <button type="button" class="btn btn-ghost" x-on:click="close">Cancel</button>
@@ -50,9 +50,9 @@
   {{end}}
 </ul>
 {{else}}
-<div class="rounded-xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
-  <p class="font-medium">No API keys yet</p>
-  <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Create one to connect Claude Code.</p>
+<div class="empty py-12">
+  <p class="font-serif text-xl">No API keys yet</p>
+  <p class="mt-1 text-sm text-muted">Create one to connect Claude Code.</p>
 </div>
 {{end}}
 {{end}}

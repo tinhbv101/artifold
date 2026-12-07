@@ -1,44 +1,33 @@
 {{define "content"}}
-<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url" data-refresh-ms="{{.RefreshMs}}" class="space-y-4">
+<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url" data-refresh-ms="{{.RefreshMs}}" class="space-y-5">
   {{if .Page.DeletedAt}}
-  <div class="flex items-center justify-between gap-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+  <div class="flex items-center justify-between gap-4 rounded-2xl border border-line bg-clay-soft px-5 py-3 text-sm text-clay-ink">
     <span>This page is in the trash.</span>
     <form method="post" action="/a/{{.Page.ID}}/restore">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button class="btn btn-ghost">Restore</button>
+      <button class="btn btn-ghost btn-sm">Restore</button>
     </form>
   </div>
   {{end}}
-  <div class="flex flex-wrap items-start justify-between gap-4">
+  <a href="/" class="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-ink">{{template "icon-arrow-left"}} Pages</a>
+  <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
     <div class="min-w-0">
-      <a href="/" class="text-sm text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100">← Pages</a>
-      <h1 class="mt-1 truncate text-2xl font-semibold tracking-tight" title="{{.Page.Title}}">{{.Page.Title}}</h1>
-      <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-        {{.Page.OwnerEmail}} · version {{.Page.CurrentVersion}} · updated {{.Page.UpdatedAt.Format "2006-01-02 15:04"}} UTC · <span class="badge">{{.Page.MyRole}}</span>
+      <h1 class="page-title truncate" title="{{.Page.Title}}">{{.Page.Title}}</h1>
+      <p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
+        <span class="badge">v{{.Page.CurrentVersion}}</span>
+        {{if .IsOwner}}<span>Owned by you</span>{{else}}<span>{{.Page.OwnerEmail}}</span><span aria-hidden="true">·</span><span>Can {{.Page.MyRole.String}}</span>{{end}}
+        <span aria-hidden="true">·</span>
+        <span>Updated {{.Page.UpdatedAt.Format "Jan 2, 2006 · 15:04"}} UTC</span>
       </p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      <button type="button" class="btn btn-ghost" x-on:click="openFull">Open full screen</button>
-      {{if .IsOwner}}
-      <div x-data="modal">
-        <button type="button" class="btn btn-primary" x-on:click="open" hx-get="/a/{{.Page.ID}}/share" hx-target="#share-body">Share</button>
-        <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="Share">
-          <div id="share-body">
-            <div class="animate-pulse space-y-4" aria-busy="true">
-              <div class="h-5 w-2/3 rounded bg-zinc-200 dark:bg-zinc-800"></div>
-              <div class="h-9 rounded-lg bg-zinc-200 dark:bg-zinc-800"></div>
-              <div class="h-16 rounded-lg bg-zinc-200 dark:bg-zinc-800"></div>
-            </div>
-          </div>
-        </dialog>
-      </div>
-      {{end}}
+      <button type="button" class="btn btn-ghost btn-sm" x-on:click="openFull">{{template "icon-external"}} Open in new tab</button>
       {{if .CanEdit}}
       <div x-data="modal">
-        <button type="button" class="btn btn-ghost" x-on:click="open">Upload new version</button>
+        <button type="button" class="btn btn-ghost btn-sm" x-on:click="open">Upload new version</button>
         <dialog x-ref="dlg" class="dialog">
           <form method="post" action="/a/{{.Page.ID}}/versions" enctype="multipart/form-data" class="space-y-5" x-data="upload" {{template "limits" .}} x-on:submit.prevent="submit">
-            <h2 class="text-lg font-semibold">Upload new version</h2>
+            <h2 class="dialog-title">Upload new version</h2>
             <input type="hidden" name="csrf" value="{{.CSRF}}">
             <input type="hidden" name="base_version" value="{{.Page.CurrentVersion}}">
             {{template "picker"}}
@@ -49,41 +38,64 @@
           </form>
         </dialog>
       </div>
+      {{end}}
+      {{if .IsOwner}}
       <div x-data="modal">
-        <button type="button" class="btn btn-ghost" x-on:click="open">Rename</button>
-        <dialog x-ref="dlg" class="dialog">
-          <form method="post" action="/a/{{.Page.ID}}/rename" class="space-y-5">
-            <h2 class="text-lg font-semibold">Rename page</h2>
-            <input type="hidden" name="csrf" value="{{.CSRF}}">
-            <input name="title" value="{{.Page.Title}}" required maxlength="200" class="input" aria-label="Title" autocomplete="off">
-            <div class="flex justify-end gap-2">
-              <button type="button" class="btn btn-ghost" x-on:click="close">Cancel</button>
-              <button class="btn btn-primary">Save</button>
+        <button type="button" class="btn btn-primary btn-sm" x-on:click="open" hx-get="/a/{{.Page.ID}}/share" hx-target="#share-body">{{template "icon-team"}} Share</button>
+        <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="Share">
+          <div id="share-body">
+            <div class="animate-pulse space-y-4" aria-busy="true">
+              <div class="h-6 w-2/3 rounded bg-sunk"></div>
+              <div class="h-10 rounded-xl bg-sunk"></div>
+              <div class="h-16 rounded-xl bg-sunk"></div>
             </div>
-          </form>
+          </div>
         </dialog>
       </div>
       {{end}}
-      {{if and .IsOwner (not .Page.DeletedAt)}}
-      <div x-data="modal">
-        <button type="button" class="btn btn-danger" x-on:click="open">Delete</button>
-        <dialog x-ref="dlg" class="dialog">
-          <form method="post" action="/a/{{.Page.ID}}/delete" class="space-y-5">
-            <h2 class="text-lg font-semibold">Move to trash?</h2>
-            <p class="text-sm text-zinc-500 dark:text-zinc-400">You can restore it from the Trash tab.</p>
-            <input type="hidden" name="csrf" value="{{.CSRF}}">
-            <div class="flex justify-end gap-2">
-              <button type="button" class="btn btn-ghost" x-on:click="close">Cancel</button>
-              <button class="btn btn-danger">Move to trash</button>
-            </div>
-          </form>
-        </dialog>
-      </div>
+      {{if or .CanEdit .IsOwner}}
+      <details class="relative">
+        <summary class="btn-icon" aria-label="More actions" title="More actions">{{template "icon-dots"}}</summary>
+        <div class="menu">
+          {{if .CanEdit}}
+          <div x-data="modal">
+            <button type="button" class="menu-item" x-on:click="open">Rename</button>
+            <dialog x-ref="dlg" class="dialog">
+              <form method="post" action="/a/{{.Page.ID}}/rename" class="space-y-5">
+                <h2 class="dialog-title">Rename page</h2>
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <input name="title" value="{{.Page.Title}}" required maxlength="200" class="input" aria-label="Title" autocomplete="off">
+                <div class="flex justify-end gap-2">
+                  <button type="button" class="btn btn-ghost" x-on:click="close">Cancel</button>
+                  <button class="btn btn-primary">Save</button>
+                </div>
+              </form>
+            </dialog>
+          </div>
+          {{end}}
+          {{if and .IsOwner (not .Page.DeletedAt)}}
+          <div x-data="modal">
+            <button type="button" class="menu-item text-danger" x-on:click="open">Move to trash</button>
+            <dialog x-ref="dlg" class="dialog">
+              <form method="post" action="/a/{{.Page.ID}}/delete" class="space-y-5">
+                <h2 class="dialog-title">Move to trash?</h2>
+                <p class="text-sm text-muted">You can restore it from the Trash tab.</p>
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <div class="flex justify-end gap-2">
+                  <button type="button" class="btn btn-ghost" x-on:click="close">Cancel</button>
+                  <button class="btn btn-danger">Move to trash</button>
+                </div>
+              </form>
+            </dialog>
+          </div>
+          {{end}}
+        </div>
+      </details>
       {{end}}
     </div>
   </div>
-  <div class="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800">
-    <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" class="block h-[75vh] w-full bg-white"></iframe>
+  <div class="sheet mt-2 p-1.5 sm:p-2">
+    <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" class="block h-[78vh] w-full rounded-xl bg-white"></iframe>
   </div>
 </div>
 {{end}}

@@ -6,12 +6,37 @@
   var saved = localStorage.getItem("theme");
   var dark = saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
   document.documentElement.classList.toggle("dark", dark);
+  // Page list layout, set before first paint like the theme.
+  document.documentElement.dataset.view = localStorage.getItem("view") === "list" ? "list" : "grid";
 
   if (window.htmx) {
     htmx.config.allowEval = false;
     htmx.config.allowScriptTags = false;
     htmx.config.includeIndicatorStyles = false; // its inline <style> would break style-src 'self'
   }
+
+  // Native <details> menus stay open on outside clicks and Esc; close them like a dropdown.
+  function closeMenus(keep) {
+    document.querySelectorAll("details[open]").forEach(function (d) {
+      if (!keep || !d.contains(keep)) d.open = false;
+    });
+  }
+  document.addEventListener("click", function (e) { closeMenus(e.target); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeMenus(null); });
+
+  // The list's thumbnail tokens expire; re-fetch the rows before they do, and on return to a stale tab.
+  document.addEventListener("DOMContentLoaded", function () {
+    var rows = document.getElementById("rows");
+    if (!rows || !window.htmx) return;
+    var every = Number(rows.dataset.refreshMs) || 0;
+    if (!every) return;
+    var at = Date.now();
+    function refresh() { at = Date.now(); htmx.trigger(rows, "refresh"); }
+    setInterval(function () { if (!document.hidden) refresh(); }, every);
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden && Date.now() - at > every) refresh();
+    });
+  });
 
   function csrf() {
     var m = document.querySelector('meta[name="csrf-token"]');
@@ -74,6 +99,17 @@
       };
     });
 
+    Alpine.data("viewMode", function () {
+      function set(v) { document.documentElement.dataset.view = v; localStorage.setItem("view", v); }
+      return {
+        mode: document.documentElement.dataset.view,
+        get isGrid() { return String(this.mode === "grid"); },
+        get isList() { return String(this.mode === "list"); },
+        grid: function () { this.mode = "grid"; set("grid"); },
+        list: function () { this.mode = "list"; set("list"); },
+      };
+    });
+
     Alpine.data("toasts", function () {
       return {
         items: [],
@@ -108,7 +144,11 @@
     Alpine.data("modal", function () {
       return {
         open: function () { this.$refs.dlg.showModal(); },
-        close: function () { this.$refs.dlg.close(); },
+        close: function () {
+          this.$refs.dlg.close();
+          var menu = this.$el.closest("details"); // dialogs opened from a menu take it down with them
+          if (menu) menu.open = false;
+        },
       };
     });
 

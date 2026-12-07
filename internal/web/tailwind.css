@@ -5,6 +5,59 @@
 /* Dark mode follows the .dark class that app.js sets from the saved choice or the OS. */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Paper palette: one set of variables per mode, so utilities need no dark: twins. */
+:root {
+  --paper: #f7f3ec;
+  --card: #fffdf9;
+  --sunk: #f1ebe1;
+  --ink: #2b2622;
+  --muted: #7a6f63;
+  --line: #e6dccd;
+  --line-strong: #d6c8b4;
+  --clay: #b94e28;
+  --clay-hover: #9f4120;
+  --clay-soft: #f3dccf;
+  --clay-ink: #8a3a1b;
+  --danger: #b42318;
+  --ok-soft: #e3ecdf;
+  --ok-ink: #3d5a32;
+}
+.dark {
+  --paper: #1b1815;
+  --card: #24201c;
+  --sunk: #2b2621;
+  --ink: #ede6db;
+  --muted: #a3978a;
+  --line: #3a332c;
+  --line-strong: #4a4138;
+  --clay: #e07a52;
+  --clay-hover: #ea8f6b;
+  --clay-soft: #3d2a20;
+  --clay-ink: #f0a988;
+  --danger: #f97066;
+  --ok-soft: #2a3526;
+  --ok-ink: #b5d3a5;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-card: var(--card);
+  --color-sunk: var(--sunk);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-clay: var(--clay);
+  --color-clay-hover: var(--clay-hover);
+  --color-clay-soft: var(--clay-soft);
+  --color-clay-ink: var(--clay-ink);
+  --color-danger: var(--danger);
+  --color-ok-soft: var(--ok-soft);
+  --color-ok-ink: var(--ok-ink);
+  /* Georgia first: Iowan, Charter, Palatino and New York misplace Vietnamese stacked diacritics. */
+  --font-serif: Georgia, "Times New Roman", serif;
+}
+
 @view-transition {
   navigation: auto;
 }
@@ -13,67 +66,188 @@
   display: none !important;
 }
 
+@layer base {
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  ::selection {
+    @apply bg-clay-soft text-clay-ink;
+  }
+}
+
 @layer components {
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-full px-4 text-sm font-medium whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clay disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
-    @apply bg-indigo-600 text-white shadow-sm hover:bg-indigo-500;
+    @apply bg-clay text-white hover:bg-clay-hover dark:text-paper;
   }
   .btn-ghost {
-    @apply border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800;
+    @apply border border-line bg-card text-ink hover:border-line-strong hover:bg-sunk;
   }
   .btn-danger {
-    @apply bg-red-600 text-white hover:bg-red-500;
+    @apply bg-danger text-white hover:opacity-90 dark:text-paper;
+  }
+  .btn-sm {
+    @apply h-8 px-3 text-[13px];
   }
   .input {
-    @apply block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-zinc-700 dark:bg-zinc-900;
+    @apply block h-10 w-full rounded-xl border border-line bg-card px-3.5 text-sm text-ink placeholder:text-muted/80 transition-colors focus:border-clay focus:ring-3 focus:ring-clay/15 focus:outline-none;
+  }
+  .search {
+    @apply rounded-full pl-10;
   }
   .select {
-    @apply rounded-lg border border-zinc-300 bg-white py-2 pr-8 pl-3 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-zinc-700 dark:bg-zinc-900;
+    @apply h-10 cursor-pointer rounded-xl border border-line bg-card pr-8 pl-3 text-sm text-ink focus:border-clay focus:ring-3 focus:ring-clay/15 focus:outline-none;
   }
   /* Borderless select for in-row role pickers, as in a docs share dialog. */
   .select-quiet {
-    @apply border-transparent bg-transparent hover:bg-zinc-100 dark:border-transparent dark:bg-transparent dark:hover:bg-zinc-800;
+    @apply h-8 border-transparent bg-transparent text-muted hover:bg-sunk hover:text-ink;
   }
   .btn-icon {
-    @apply grid size-8 shrink-0 place-items-center rounded-full text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100;
+    @apply grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-muted transition-colors hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-clay;
   }
   .avatar {
-    @apply grid size-8 shrink-0 place-items-center rounded-full bg-zinc-200 text-sm font-medium text-zinc-700 uppercase dark:bg-zinc-700 dark:text-zinc-200;
+    @apply grid size-8 shrink-0 place-items-center rounded-full bg-clay-soft text-[13px] font-semibold text-clay-ink uppercase;
+  }
+  .avatar-muted {
+    @apply bg-sunk text-muted;
   }
   .avatar-on {
-    @apply bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-200;
+    @apply bg-ok-soft text-ok-ink;
   }
   .nav-link {
-    @apply rounded-lg px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100;
+    @apply relative py-1 text-sm text-muted transition-colors hover:text-ink;
+  }
+  .nav-link-active {
+    @apply text-ink after:absolute after:inset-x-0 after:-bottom-[17px] after:h-0.5 after:rounded-full after:bg-clay;
   }
   .code {
-    @apply rounded-lg bg-zinc-100 px-3 py-2 font-mono text-xs text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200;
+    @apply rounded-lg bg-sunk px-3 py-2 font-mono text-xs text-ink;
   }
   .card {
-    @apply rounded-xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900;
+    @apply rounded-2xl border border-line bg-card p-6;
+  }
+  .sheet {
+    @apply overflow-hidden rounded-2xl border border-line bg-card;
+  }
+  .sheet-row {
+    @apply flex items-center gap-4 border-b border-line px-5 py-3.5 last:border-b-0;
+  }
+  .empty {
+    @apply rounded-2xl border border-dashed border-line-strong px-6 py-16 text-center;
+  }
+  .page-title {
+    @apply font-serif text-[2rem] leading-tight font-normal tracking-tight text-ink sm:text-[2.5rem];
   }
   .badge {
-    @apply rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300;
+    @apply inline-flex items-center rounded-full bg-sunk px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-muted;
+  }
+  .badge-clay {
+    @apply bg-clay-soft text-clay-ink;
+  }
+  .badge-ok {
+    @apply bg-ok-soft text-ok-ink;
   }
   .tab {
-    @apply -mb-px border-b-2 border-transparent px-3 py-2 text-sm whitespace-nowrap text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100;
+    @apply -mb-px border-b-2 border-transparent py-2.5 text-sm whitespace-nowrap text-muted transition-colors hover:text-ink;
   }
   .tab-active {
-    @apply border-indigo-600 font-medium text-zinc-900 dark:border-indigo-400 dark:text-zinc-100;
+    @apply border-ink font-medium text-ink;
+  }
+  /* Card grid: the page peeks out of a grey well like a sheet of paper, cropped at the bottom. */
+  .cards {
+    @apply grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3;
+  }
+  .card-item {
+    @apply relative overflow-hidden rounded-2xl border border-line bg-card transition duration-200 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-lg hover:shadow-black/5 focus-within:border-line-strong;
+  }
+  .peek {
+    @apply relative aspect-[16/9] overflow-hidden border-b border-line bg-sunk px-[12%] pt-[7%];
+  }
+  .peek-sheet {
+    @apply relative h-full overflow-hidden rounded-t-lg border border-b-0 border-line bg-white shadow-sm transition duration-200 group-hover:-translate-y-1;
+  }
+  /* A 4x viewport scaled to a quarter: the page lays out at ~1200px and fits the sheet. */
+  .peek-sheet iframe {
+    @apply pointer-events-none absolute top-0 left-0 h-[400%] w-[400%] origin-top-left scale-25 border-0 bg-white;
+  }
+  .peek-blank {
+    @apply flex flex-col gap-2 p-[8%];
+  }
+  .peek-blank span {
+    @apply h-2 rounded-full bg-sunk first:w-1/2 nth-2:w-5/6 nth-3:w-2/3;
+  }
+  .card-body {
+    @apply px-5 pt-4 pb-4.5;
+  }
+  .card-title {
+    @apply block truncate text-[15px] font-medium text-ink group-hover:text-clay-ink;
+  }
+  .card-meta {
+    @apply mt-1 flex min-w-0 items-center gap-1.5 text-[13px] text-muted;
+  }
+  .card-action {
+    @apply relative z-10 px-5 pb-4;
+  }
+  /* List layout: same markup, laid out as rows with a small peek. */
+  :where([data-view="list"]) .cards {
+    @apply grid-cols-1 gap-0 overflow-hidden rounded-2xl border border-line bg-card;
+  }
+  :where([data-view="list"]) .card-item {
+    @apply flex items-center rounded-none border-0 border-b border-line bg-transparent last:border-b-0 hover:translate-y-0 hover:bg-sunk/50 hover:shadow-none;
+  }
+  :where([data-view="list"]) .peek {
+    /* Fixed padding: percentages resolve against the whole row's width here. */
+    @apply my-3 ml-4 w-28 shrink-0 rounded-lg border px-3 pt-2.5;
+  }
+  :where([data-view="list"]) .card-body {
+    @apply min-w-0 flex-1 py-3;
+  }
+  :where([data-view="list"]) .card-action {
+    @apply pb-0;
+  }
+  .view-btn[aria-pressed="true"] {
+    @apply bg-sunk text-ink;
+  }
+  .menu {
+    @apply absolute right-0 z-20 mt-2 w-48 overflow-hidden rounded-xl border border-line bg-card p-1 shadow-lg shadow-black/5;
+  }
+  .menu-item {
+    @apply flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-sunk;
   }
   .dropzone {
-    @apply flex cursor-pointer flex-col items-center gap-1 rounded-lg border border-dashed border-zinc-300 px-4 py-6 text-center text-sm hover:border-indigo-400 hover:bg-indigo-50/50 dark:border-zinc-700 dark:hover:bg-indigo-950/30;
+    @apply flex cursor-pointer flex-col items-center gap-1 rounded-xl border border-dashed border-line-strong bg-paper px-4 py-7 text-center text-sm transition-colors hover:border-clay hover:bg-clay-soft/40;
   }
   .dialog {
-    @apply m-auto w-full max-w-md rounded-xl border border-zinc-200 bg-white p-6 text-zinc-900 shadow-xl backdrop:bg-zinc-950/50 backdrop:backdrop-blur-sm dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100;
+    @apply m-auto w-full max-w-md rounded-2xl border border-line bg-card p-6 text-ink shadow-2xl shadow-black/10 backdrop:bg-[#2b2622]/40 backdrop:backdrop-blur-[2px];
+  }
+  .dialog-title {
+    @apply font-serif text-xl font-normal;
   }
   .toast {
-    @apply pointer-events-auto rounded-lg bg-zinc-900 px-4 py-2 text-sm text-white shadow-lg dark:bg-zinc-100 dark:text-zinc-900;
+    @apply pointer-events-auto rounded-full bg-ink px-4 py-2 text-sm text-paper shadow-lg;
   }
   /* htmx's own indicator styles are off (CSP); fade the list while a search runs. */
   .loading-fade.htmx-request {
     @apply opacity-50 transition-opacity;
+  }
+  /* Native <details> menus: hide the marker so the summary reads as a button. */
+  details > summary {
+    @apply list-none;
+  }
+  details > summary::-webkit-details-marker {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0s !important;
   }
 }

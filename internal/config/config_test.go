@@ -71,9 +71,11 @@ func TestLoad_Overrides(t *testing.T) {
 func TestLoad_DevOrigins(t *testing.T) {
 	env := validEnv()
 	env["TP_APP_ORIGIN"] = "http://localhost:8080"
-	env["TP_CONTENT_ORIGIN"] = "http://127.0.0.1:9000"
-	if _, err := Load(getenv(env)); err != nil {
-		t.Fatalf("Load: %v", err)
+	for _, content := range []string{"http://127.0.0.1:9000", "http://content.localhost:8080"} {
+		env["TP_CONTENT_ORIGIN"] = content
+		if _, err := Load(getenv(env)); err != nil {
+			t.Fatalf("Load with %s: %v", content, err)
+		}
 	}
 }
 
@@ -96,6 +98,7 @@ func TestLoad_Errors(t *testing.T) {
 		{"equal origins", "TP_CONTENT_ORIGIN", "https://app.example.test", "TP_CONTENT_ORIGIN"},
 		{"http origin", "TP_APP_ORIGIN", "http://app.example.test", "TP_APP_ORIGIN"},
 		{"localhost lookalike", "TP_APP_ORIGIN", "http://localhost.evil.test", "TP_APP_ORIGIN"},
+		{"localhost suffix lookalike", "TP_APP_ORIGIN", "http://evillocalhost:8080", "TP_APP_ORIGIN"},
 		{"origin with path", "TP_APP_ORIGIN", "https://app.example.test/", "TP_APP_ORIGIN"},
 		{"origin without scheme", "TP_CONTENT_ORIGIN", "content.example.test", "TP_CONTENT_ORIGIN"},
 		{"bad file mb", "TP_MAX_FILE_MB", "ten", "TP_MAX_FILE_MB"},

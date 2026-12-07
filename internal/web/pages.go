@@ -56,7 +56,8 @@ var assetVersion = func() string {
 
 // tmpl maps a page template to a set holding the layout and partials.
 var tmpl = func() map[string]*template.Template {
-	base := template.Must(template.ParseFS(templateFS, "templates/layout.html", "templates/_page_rows.html"))
+	funcs := template.FuncMap{"ago": func(t time.Time) string { return ago(time.Now(), t) }}
+	base := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/_page_rows.html"))
 	out := map[string]*template.Template{}
 	sets := map[string][]string{
 		"login": {"login.html"}, "list": {"list.html"}, "view": {"view.html"}, "new": {"new.html"},
@@ -85,6 +86,7 @@ type viewData struct {
 	Tabs             []tab
 	Tab, Query       string
 	Pages            []pages.Page
+	Thumbs           map[string]string // page ID -> content URL for the list preview
 	Page             pages.Page
 	FrameURL         string
 	RefreshMs        int64
@@ -161,7 +163,16 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.Pages = list
+	v.RefreshMs = refreshMs(h.d.Cfg.ContentTokenTTL)
+	v.Thumbs = make(map[string]string, len(list))
+	for _, p := range list {
+		if p.DeletedAt == nil {
+			v.Thumbs[p.ID] = h.frameURL(p)
+		}
+	}
 	w.Header().Set("Vary", "HX-Request")
+	// Thumbnail URLs carry short-lived tokens; never serve them from cache or bfcache.
+	w.Header().Set("Cache-Control", "no-store")
 	if r.Header.Get("HX-Request") == "true" {
 		render(w, "list", "rows", http.StatusOK, v)
 		return
@@ -171,6 +182,11 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 
 func (h pageHandlers) newPage(w http.ResponseWriter, r *http.Request) {
 	render(w, "new", "layout", http.StatusOK, h.data(r, "New page"))
+}
+
+// refreshMs is when pages re-fetch content URLs: a minute before the token expires.
+func refreshMs(ttl time.Duration) int64 {
+	return max(ttl-time.Minute, time.Minute/2).Milliseconds()
 }
 
 // frameURL signs a short-lived token for the page's current version.
@@ -189,8 +205,7 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	}
 	v.Title, v.Page, v.FrameURL = p.Title, p, h.frameURL(p)
 	v.CanEdit, v.IsOwner = p.MyRole >= pages.RoleEdit, p.MyRole == pages.RoleOwner
-	// Refresh a minute before the token expires.
-	v.RefreshMs = max(h.d.Cfg.ContentTokenTTL-time.Minute, time.Minute/2).Milliseconds()
+	v.RefreshMs = refreshMs(h.d.Cfg.ContentTokenTTL)
 	render(w, "view", "layout", http.StatusOK, v)
 }
 

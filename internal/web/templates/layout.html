@@ -11,33 +11,38 @@
 <script src="/static/app.js?v={{.AssetVersion}}"></script>
 <script defer src="/static/alpine-csp.min.js?v={{.AssetVersion}}"></script>
 </head>
-<body class="min-h-screen bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100"{{with .CSRF}} hx-headers='{"X-CSRF-Token": "{{.}}"}'{{end}}>
+<body class="min-h-screen bg-paper font-sans text-ink antialiased"{{with .CSRF}} hx-headers='{"X-CSRF-Token": "{{.}}"}'{{end}}>
 {{if .User.Email}}
-<header class="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/80 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/80">
-  <div class="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4">
-    <a href="/" class="flex items-center gap-2 font-semibold tracking-tight">
-      <span class="grid size-7 place-items-center rounded-lg bg-indigo-600 text-sm text-white">TP</span>
-      Team Pages
-    </a>
-    <nav class="ml-2 hidden items-center gap-1 sm:flex" aria-label="Main">
-      <a href="/keys" class="nav-link">API keys</a>
-      {{if .User.IsAdmin}}<a href="/admin/whitelist" class="nav-link">Whitelist</a>{{end}}
+<header class="sticky top-0 z-30 border-b border-line bg-paper/85 backdrop-blur">
+  <div class="mx-auto flex h-16 max-w-6xl items-center gap-8 px-5">
+    <a href="/" class="font-serif text-[1.35rem] leading-none tracking-tight">Team Pages</a>
+    <nav class="hidden items-center gap-6 sm:flex" aria-label="Main">
+      <a href="/" class="nav-link{{if eq .Title "Pages"}} nav-link-active{{end}}"{{if eq .Title "Pages"}} aria-current="page"{{end}}>Pages</a>
+      <a href="/keys" class="nav-link{{if eq .Title "API keys"}} nav-link-active{{end}}"{{if eq .Title "API keys"}} aria-current="page"{{end}}>API keys</a>
+      {{if .User.IsAdmin}}<a href="/admin/whitelist" class="nav-link{{if eq .Title "Whitelist"}} nav-link-active{{end}}"{{if eq .Title "Whitelist"}} aria-current="page"{{end}}>Members</a>{{end}}
     </nav>
     <div class="ml-auto flex items-center gap-2">
-      <a href="/new" class="btn btn-primary">New page</a>
-      <button type="button" class="btn btn-ghost" x-data="theme" x-on:click="toggle" aria-label="Toggle dark mode">
-        <span class="dark:hidden">Dark</span><span class="hidden dark:inline">Light</span>
+      <a href="/new" class="btn btn-primary btn-sm">{{template "icon-plus"}} New page</a>
+      <button type="button" class="btn-icon" x-data="theme" x-on:click="toggle" aria-label="Toggle dark mode" title="Toggle dark mode">
+        <span class="dark:hidden">{{template "icon-moon"}}</span><span class="hidden dark:inline">{{template "icon-sun"}}</span>
       </button>
-      <span class="hidden text-sm text-zinc-500 sm:inline dark:text-zinc-400">{{.User.Email}}</span>
-      <form method="post" action="/logout">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <button class="btn btn-ghost">Sign out</button>
-      </form>
+      <details class="relative">
+        <summary class="cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-clay" aria-label="Account" title="{{.User.Email}}"><span class="avatar">{{printf "%.1s" .User.Email}}</span></summary>
+        <div class="menu w-60">
+          <p class="truncate px-3 pt-2 pb-1 text-xs text-muted" title="{{.User.Email}}">{{.User.Email}}</p>
+          <a href="/keys" class="menu-item sm:hidden">API keys</a>
+          {{if .User.IsAdmin}}<a href="/admin/whitelist" class="menu-item sm:hidden">Members</a>{{end}}
+          <form method="post" action="/logout">
+            <input type="hidden" name="csrf" value="{{.CSRF}}">
+            <button class="menu-item">Sign out</button>
+          </form>
+        </div>
+      </details>
     </div>
   </div>
 </header>
 {{end}}
-<main class="mx-auto max-w-6xl px-4 py-8">
+<main class="mx-auto max-w-6xl px-5 py-10">
 {{template "content" .}}
 </main>
 <div x-data="toasts" class="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4" aria-live="polite">
@@ -56,15 +61,15 @@
     <label class="dropzone">
       <input type="file" name="files" multiple class="sr-only" x-on:change="pick">
       <span class="font-medium">Choose files</span>
-      <span class="text-xs text-zinc-500 dark:text-zinc-400">HTML, CSS, images…</span>
+      <span class="text-xs text-muted">HTML, CSS, images…</span>
     </label>
     <label class="dropzone">
       <input type="file" name="files" webkitdirectory class="sr-only" x-on:change="pick">
       <span class="font-medium">Choose a folder</span>
-      <span class="text-xs text-zinc-500 dark:text-zinc-400">Keeps sub-folders</span>
+      <span class="text-xs text-muted">Keeps sub-folders</span>
     </label>
   </div>
-  <p class="text-xs text-zinc-500 dark:text-zinc-400" x-text="summary"></p>
+  <p class="text-xs text-muted" x-text="summary"></p>
 </div>
 {{end}}
 
@@ -73,3 +78,12 @@
 {{define "icon-link"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M12.23 3.47a3.5 3.5 0 0 1 4.95 4.95l-2.5 2.5a3.5 3.5 0 0 1-4.95 0 .75.75 0 0 1 1.06-1.06 2 2 0 0 0 2.83 0l2.5-2.5a2 2 0 0 0-2.83-2.83l-1.25 1.25a.75.75 0 0 1-1.06-1.06l1.25-1.25Zm-4.5 4.5a3.5 3.5 0 0 1 4.95 0 .75.75 0 0 1-1.06 1.06 2 2 0 0 0-2.83 0l-2.5 2.5a2 2 0 0 0 2.83 2.83l1.25-1.25a.75.75 0 0 1 1.06 1.06l-1.25 1.25a3.5 3.5 0 0 1-4.95-4.95l2.5-2.5Z"/></svg>{{end}}
 {{define "icon-team"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M7 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.5 1a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM1.6 15.3A5.5 5.5 0 0 1 12.4 15.3a.9.9 0 0 1-.6 1.2 17 17 0 0 1-9.6 0 .9.9 0 0 1-.6-1.2Zm12.4 1.4a6.9 6.9 0 0 0-1.2-4.6 4 4 0 0 1 5.6 3.5.8.8 0 0 1-.6.8 13 13 0 0 1-3.8.3Z"/></svg>{{end}}
 {{define "limits"}}data-max-files="{{.MaxFiles}}" data-max-file-bytes="{{.MaxFileBytes}}" data-max-version-bytes="{{.MaxVersionBytes}}"{{end}}
+{{define "icon-plus"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/></svg>{{end}}
+{{define "icon-moon"}}<svg class="size-[18px]" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M7.46 2.24a.75.75 0 0 1 .17.81 6.5 6.5 0 0 0 8.32 8.32.75.75 0 0 1 .98.98A8 8 0 1 1 6.65 2.07a.75.75 0 0 1 .81.17Z" clip-rule="evenodd"/></svg>{{end}}
+{{define "icon-sun"}}<svg class="size-[18px]" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10 2a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5A.75.75 0 0 1 10 2Zm0 13a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5A.75.75 0 0 1 10 15Zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm5.66-1.66a.75.75 0 0 1 0 1.06l-1.06 1.06a.75.75 0 0 1-1.06-1.06l1.06-1.06a.75.75 0 0 1 1.06 0Zm-9.2 9.2a.75.75 0 0 1 0 1.06l-1.06 1.06a.75.75 0 0 1-1.06-1.06l1.06-1.06a.75.75 0 0 1 1.06 0ZM18 10a.75.75 0 0 1-.75.75h-1.5a.75.75 0 0 1 0-1.5h1.5A.75.75 0 0 1 18 10ZM5 10a.75.75 0 0 1-.75.75h-1.5a.75.75 0 0 1 0-1.5h1.5A.75.75 0 0 1 5 10Zm10.66 5.66a.75.75 0 0 1-1.06 0l-1.06-1.06a.75.75 0 0 1 1.06-1.06l1.06 1.06a.75.75 0 0 1 0 1.06Zm-9.2-9.2a.75.75 0 0 1-1.06 0L4.34 5.4a.75.75 0 0 1 1.06-1.06l1.06 1.06a.75.75 0 0 1 0 1.06Z"/></svg>{{end}}
+{{define "icon-search"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.45 4.39l3.08 3.08a.75.75 0 1 1-1.06 1.06l-3.08-3.08A7 7 0 0 1 2 9Z" clip-rule="evenodd"/></svg>{{end}}
+{{define "icon-dots"}}<svg class="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M3 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0Zm5.5 0a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0ZM15.5 8.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z"/></svg>{{end}}
+{{define "icon-arrow-left"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M17 10a.75.75 0 0 1-.75.75H5.61l4.17 3.97a.75.75 0 1 1-1.04 1.08l-5.5-5.25a.75.75 0 0 1 0-1.08l5.5-5.25a.75.75 0 1 1 1.04 1.08L5.61 9.25h10.64A.75.75 0 0 1 17 10Z" clip-rule="evenodd"/></svg>{{end}}
+{{define "icon-external"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M4.25 5.5a.75.75 0 0 0-.75.75v8.5c0 .41.34.75.75.75h8.5a.75.75 0 0 0 .75-.75v-4a.75.75 0 0 1 1.5 0v4A2.25 2.25 0 0 1 12.75 17h-8.5A2.25 2.25 0 0 1 2 14.75v-8.5A2.25 2.25 0 0 1 4.25 4h5a.75.75 0 0 1 0 1.5h-5Zm7.25-.75a.75.75 0 0 1 .75-.75h3.5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0V6.56l-5.22 5.22a.75.75 0 1 1-1.06-1.06l5.22-5.22h-1.69a.75.75 0 0 1-.75-.75Z" clip-rule="evenodd"/></svg>{{end}}
+{{define "icon-grid"}}<svg class="size-[18px]" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M4.25 2A2.25 2.25 0 0 0 2 4.25v2.5A2.25 2.25 0 0 0 4.25 9h2.5A2.25 2.25 0 0 0 9 6.75v-2.5A2.25 2.25 0 0 0 6.75 2h-2.5Zm0 9A2.25 2.25 0 0 0 2 13.25v2.5A2.25 2.25 0 0 0 4.25 18h2.5A2.25 2.25 0 0 0 9 15.75v-2.5A2.25 2.25 0 0 0 6.75 11h-2.5Zm9-9A2.25 2.25 0 0 0 11 4.25v2.5A2.25 2.25 0 0 0 13.25 9h2.5A2.25 2.25 0 0 0 18 6.75v-2.5A2.25 2.25 0 0 0 15.75 2h-2.5Zm0 9A2.25 2.25 0 0 0 11 13.25v2.5A2.25 2.25 0 0 0 13.25 18h2.5A2.25 2.25 0 0 0 18 15.75v-2.5A2.25 2.25 0 0 0 15.75 11h-2.5Z" clip-rule="evenodd"/></svg>{{end}}
+{{define "icon-list"}}<svg class="size-[18px]" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M6 4.75A.75.75 0 0 1 6.75 4h10.5a.75.75 0 0 1 0 1.5H6.75A.75.75 0 0 1 6 4.75ZM6 10a.75.75 0 0 1 .75-.75h10.5a.75.75 0 0 1 0 1.5H6.75A.75.75 0 0 1 6 10Zm0 5.25a.75.75 0 0 1 .75-.75h10.5a.75.75 0 0 1 0 1.5H6.75a.75.75 0 0 1-.75-.75ZM1.99 4.75a1 1 0 0 1 1-1H3a1 1 0 0 1 1 1v.01a1 1 0 0 1-1 1h-.01a1 1 0 0 1-1-1v-.01ZM1.99 15.25a1 1 0 0 1 1-1H3a1 1 0 0 1 1 1v.01a1 1 0 0 1-1 1h-.01a1 1 0 0 1-1-1v-.01ZM1.99 10a1 1 0 0 1 1-1H3a1 1 0 0 1 1 1v.01a1 1 0 0 1-1 1h-.01a1 1 0 0 1-1-1V10Z" clip-rule="evenodd"/></svg>{{end}}
