@@ -144,7 +144,10 @@
     @apply font-serif text-[2rem] leading-tight font-normal tracking-tight text-ink sm:text-[2.5rem];
   }
   .badge {
-    @apply inline-flex items-center rounded-full bg-sunk px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-muted;
+    @apply inline-flex items-center gap-1 rounded-full bg-sunk px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-muted;
+  }
+  .badge-button {
+    @apply cursor-pointer gap-1 transition-colors hover:bg-line hover:text-ink focus-visible:outline-2 focus-visible:outline-clay;
   }
   .badge-clay {
     @apply bg-clay-soft text-clay-ink;
@@ -193,6 +196,24 @@
   .card-action {
     @apply relative z-10 px-5 pb-4;
   }
+  /* Pin toggle over the card's link overlay; shown on hover or when pinned. */
+  .card-pin {
+    @apply absolute top-2.5 right-2.5 z-10 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100;
+  }
+  .card-pin .btn-icon {
+    @apply size-8 bg-card/90 shadow-sm backdrop-blur-sm;
+  }
+  .card-pin-on {
+    @apply opacity-100;
+  }
+  .card-pin-on .btn-icon {
+    @apply text-clay;
+  }
+  @media (hover: none) {
+    .card-pin {
+      @apply opacity-100;
+    }
+  }
   /* List layout: same markup, laid out as rows with a small peek. */
   :where([data-view="list"]) .cards {
     @apply grid-cols-1 gap-0 overflow-hidden rounded-2xl border border-line bg-card;
@@ -206,6 +227,9 @@
   }
   :where([data-view="list"]) .card-body {
     @apply min-w-0 flex-1 py-3;
+  }
+  :where([data-view="list"]) .card-pin {
+    @apply static order-last mr-3 shrink-0;
   }
   :where([data-view="list"]) .card-action {
     @apply pb-0;

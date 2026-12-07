@@ -43,6 +43,8 @@ type Page struct {
 	CreatedAt, UpdatedAt  time.Time
 	DeletedAt             *time.Time
 	MyRole                Role
+	Pinned                bool // by the viewing user
+	Public                bool // a public link is on
 }
 
 type Tab string
@@ -73,11 +75,13 @@ func NewService(db *sql.DB, users *auth.Store, dataDir string, lim Limits, now f
 
 func (s *Service) Limits() Limits { return s.lim }
 
-// The share join takes the viewer's email as its first bind parameter.
+// The share and pin joins take the viewer's email and ID as the first two bind parameters.
 const pageSelect = `SELECT p.id, p.title, u.email, p.owner_id, p.team_access, p.current_version,
-	p.created_at, p.updated_at, p.deleted_at, s.role
+	p.created_at, p.updated_at, p.deleted_at, s.role, pin.user_id IS NOT NULL,
+	EXISTS (SELECT 1 FROM page_links l WHERE l.page_id = p.id)
 	FROM pages p JOIN users u ON u.id = p.owner_id
-	LEFT JOIN page_shares s ON s.page_id = p.id AND s.email = ? `
+	LEFT JOIN page_shares s ON s.page_id = p.id AND s.email = ?
+	LEFT JOIN page_pins pin ON pin.page_id = p.id AND pin.user_id = ? `
 
 func scanPage(row interface{ Scan(...any) error }, u auth.User) (Page, error) {
 	var p Page
@@ -85,7 +89,7 @@ func scanPage(row interface{ Scan(...any) error }, u auth.User) (Page, error) {
 	var created, updated int64
 	var deleted sql.NullInt64
 	if err := row.Scan(&p.ID, &p.Title, &p.OwnerEmail, &p.OwnerID, &team, &p.CurrentVersion,
-		&created, &updated, &deleted, &share); err != nil {
+		&created, &updated, &deleted, &share, &p.Pinned, &p.Public); err != nil {
 		return Page{}, err
 	}
 	p.CreatedAt, p.UpdatedAt = time.Unix(created, 0).UTC(), time.Unix(updated, 0).UTC()
@@ -111,7 +115,7 @@ func roleOrNone(s sql.NullString) Role {
 
 // authorize loads the page and requires at least min; RoleNone is reported as ErrNotFound.
 func (s *Service) authorize(ctx context.Context, u auth.User, id string, min Role) (Page, error) {
-	row := s.db.QueryRowContext(ctx, pageSelect+`WHERE p.id = ?`, auth.NormalizeEmail(u.Email), id)
+	row := s.db.QueryRowContext(ctx, pageSelect+`WHERE p.id = ?`, auth.NormalizeEmail(u.Email), u.ID, id)
 	p, err := scanPage(row, u)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && p.MyRole == RoleNone) {
 		return Page{}, ErrNotFound
@@ -309,8 +313,23 @@ func (s *Service) Delete(ctx context.Context, u auth.User, id string) error {
 	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE pages SET deleted_at = COALESCE(deleted_at, ?) WHERE id = ?`, s.now().Unix(), id)
-	return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE pages SET deleted_at = COALESCE(deleted_at, ?) WHERE id = ?`, s.now().Unix(), id); err != nil {
+		return err
+	}
+	// Trashing unpublishes for good: a later restore must not revive a link already handed out.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM page_links WHERE page_id = ?`, id); err != nil {
+		return err
+	}
+	// Pins go too: the trash tab has no pin control to undo them.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM page_pins WHERE page_id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Service) Restore(ctx context.Context, u auth.User, id string) error {
@@ -328,14 +347,14 @@ var tabWhere = map[Tab]string{
 	TabTrash:  `p.owner_id = ? AND p.deleted_at IS NOT NULL`,
 }
 
-// List returns the tab's pages, newest first, filtered by a case-insensitive title substring.
+// List returns the tab's pages, pinned first then newest, filtered by a case-insensitive title substring.
 func (s *Service) List(ctx context.Context, u auth.User, f ListFilter) ([]Page, error) {
 	where, ok := tabWhere[f.Tab]
 	if !ok {
 		return nil, fmt.Errorf("%w: tab %q", ErrInvalid, f.Tab)
 	}
-	rows, err := s.db.QueryContext(ctx, pageSelect+`WHERE `+where+` ORDER BY p.updated_at DESC, p.id`,
-		auth.NormalizeEmail(u.Email), u.ID)
+	rows, err := s.db.QueryContext(ctx, pageSelect+`WHERE `+where+` ORDER BY pin.user_id IS NULL, p.updated_at DESC, p.id`,
+		auth.NormalizeEmail(u.Email), u.ID, u.ID)
 	if err != nil {
 		return nil, err
 	}

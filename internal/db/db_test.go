@@ -1,6 +1,7 @@
 package db
 
 import (
+	"database/sql"
 	"path/filepath"
 	"testing"
 )
@@ -11,7 +12,8 @@ func TestOpen_CreatesSchema(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	for _, table := range []string{"allowed_emails", "users", "sessions", "api_keys", "pages", "page_shares", "page_versions"} {
+	for _, table := range []string{"allowed_emails", "users", "sessions", "api_keys", "pages", "page_shares", "page_versions",
+		"page_links", "page_pins", "page_comments"} {
 		var n int
 		if err := d.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&n); err != nil || n != 1 {
 			t.Errorf("table %s: n=%d err=%v", table, n, err)
@@ -41,7 +43,7 @@ func TestOpen_CreatesSchema(t *testing.T) {
 	if err := d2.QueryRow(`SELECT count(*) FROM allowed_emails`).Scan(&n); err != nil || n != 1 {
 		t.Errorf("row lost on reopen: n=%d err=%v", n, err)
 	}
-	if err := d2.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 1 {
+	if err := d2.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != schemaVersion {
 		t.Errorf("user_version = %d, err = %v", ver, err)
 	}
 }
@@ -84,9 +86,45 @@ func TestSchema_Constraints(t *testing.T) {
 	}
 	mustExec(`UPDATE pages SET team_access = NULL WHERE id = 'p1'`)
 
+	mustExec(`INSERT INTO page_links(page_id, token, created_at) VALUES ('p1', 'tok', 1)`)
+	mustExec(`INSERT INTO page_pins(user_id, page_id, created_at) VALUES (1, 'p1', 1)`)
+	mustExec(`INSERT INTO page_comments(page_id, user_id, body, created_at) VALUES ('p1', 1, 'hi', 1)`)
 	mustExec(`DELETE FROM pages WHERE id = 'p1'`)
 	var n int
-	if err := d.QueryRow(`SELECT (SELECT count(*) FROM page_versions) + (SELECT count(*) FROM page_shares)`).Scan(&n); err != nil || n != 0 {
+	if err := d.QueryRow(`SELECT (SELECT count(*) FROM page_versions) + (SELECT count(*) FROM page_shares) +
+		(SELECT count(*) FROM page_links) + (SELECT count(*) FROM page_pins) + (SELECT count(*) FROM page_comments)`).Scan(&n); err != nil || n != 0 {
 		t.Errorf("cascade left %d rows, err = %v", n, err)
+	}
+}
+
+// A database created by the first release must gain the later tables on open.
+func TestOpen_MigratesV1(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	d, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(schema + `; PRAGMA user_version = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`INSERT INTO users(id, email, created_at) VALUES (1, 'a@example.test', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+
+	d2, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer d2.Close()
+	var n, ver int
+	if err := d2.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('page_links', 'page_pins', 'page_comments')`).Scan(&n); err != nil || n != 3 {
+		t.Errorf("new tables = %d, err = %v", n, err)
+	}
+	if err := d2.QueryRow(`SELECT count(*) FROM users`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("users lost: %d %v", n, err)
+	}
+	if err := d2.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != schemaVersion {
+		t.Errorf("user_version = %d, err = %v", ver, err)
 	}
 }

@@ -56,13 +56,14 @@ var assetVersion = func() string {
 
 // tmpl maps a page template to a set holding the layout and partials.
 var tmpl = func() map[string]*template.Template {
-	funcs := template.FuncMap{"ago": func(t time.Time) string { return ago(time.Now(), t) }}
+	funcs := template.FuncMap{"ago": func(t time.Time) string { return ago(time.Now(), t) }, "size": size}
 	base := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/_page_rows.html"))
 	out := map[string]*template.Template{}
 	sets := map[string][]string{
 		"login": {"login.html"}, "list": {"list.html"}, "view": {"view.html"}, "new": {"new.html"},
 		"error": {"error.html"}, "admin": {"admin.html"}, "keys": {"keys.html", "_key_created.html"},
-		"share": {"_share_dialog.html"},
+		"share": {"_share_dialog.html"}, "versions": {"_versions_dialog.html"},
+		"public": {"public.html"},
 	}
 	for name, files := range sets {
 		set := template.Must(base.Clone())
@@ -89,6 +90,9 @@ type viewData struct {
 	Thumbs           map[string]string // page ID -> content URL for the list preview
 	Page             pages.Page
 	FrameURL         string
+	Version          int // previewed old version; 0 when showing the current one
+	Versions         []pages.Version
+	Comments         []pages.Comment
 	RefreshMs        int64
 	CanEdit, IsOwner bool
 	// Upload limits for the client-side pre-check.
@@ -96,6 +100,7 @@ type viewData struct {
 	MaxFileBytes, MaxVersionBytes int64
 	AppOrigin                     string
 	Shares                        []pages.Share
+	PublicToken                   string
 	Emails                        []string
 	Keys                          []apikey.Key
 	NewKey, NewKeyName, Command   string
@@ -167,7 +172,7 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 	v.Thumbs = make(map[string]string, len(list))
 	for _, p := range list {
 		if p.DeletedAt == nil {
-			v.Thumbs[p.ID] = h.frameURL(p)
+			v.Thumbs[p.ID] = h.frameURL(p.ID, p.CurrentVersion)
 		}
 	}
 	w.Header().Set("Vary", "HX-Request")
@@ -189,36 +194,48 @@ func refreshMs(ttl time.Duration) int64 {
 	return max(ttl-time.Minute, time.Minute/2).Milliseconds()
 }
 
-// frameURL signs a short-lived token for the page's current version.
-func (h pageHandlers) frameURL(p pages.Page) string {
-	tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: p.ID, Version: p.CurrentVersion,
+// frameURL signs a short-lived token for one version of a page.
+func (h pageHandlers) frameURL(id string, version int) string {
+	tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: id, Version: version,
 		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL)})
 	return content.URL(h.d.Cfg.ContentOrigin, tok, "index.html")
 }
 
 func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	v := h.data(r, "")
-	p, err := h.d.Pages.Get(r.Context(), v.User, r.PathValue("id"))
+	p, version, err := h.pageAt(r, v.User)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	v.Title, v.Page, v.FrameURL = p.Title, p, h.frameURL(p)
-	v.CanEdit, v.IsOwner = p.MyRole >= pages.RoleEdit, p.MyRole == pages.RoleOwner
+	v.Title, v.Page, v.FrameURL = p.Title, p, h.frameURL(p.ID, version)
+	if version != p.CurrentVersion {
+		v.Version = version
+	}
+	if v.Comments, err = h.d.Pages.ListComments(r.Context(), v.User, p.ID); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	// A trashed page takes no writes but the owner's restore from trash.
+	v.CanEdit, v.IsOwner = p.MyRole >= pages.RoleEdit && p.DeletedAt == nil, p.MyRole == pages.RoleOwner
 	v.RefreshMs = refreshMs(h.d.Cfg.ContentTokenTTL)
 	render(w, "view", "layout", http.StatusOK, v)
 }
 
 func (h pageHandlers) frameURLJSON(w http.ResponseWriter, r *http.Request) {
 	u, _ := auth.UserFrom(r.Context())
-	p, err := h.d.Pages.Get(r.Context(), u, r.PathValue("id"))
+	p, version, err := h.pageAt(r, u)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
+	writeFrameURL(w, h.frameURL(p.ID, version))
+}
+
+func writeFrameURL(w http.ResponseWriter, url string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	if err := json.NewEncoder(w).Encode(map[string]string{"url": h.frameURL(p)}); err != nil {
+	if err := json.NewEncoder(w).Encode(map[string]string{"url": url}); err != nil {
 		log.Printf("frame-url: %v", err)
 	}
 }

@@ -1,0 +1,33 @@
+{{define "versions-dialog"}}
+<div class="space-y-5">
+  <div class="flex items-start justify-between gap-4">
+    <div class="min-w-0">
+      <h2 class="dialog-title">Version history</h2>
+      <p class="mt-0.5 truncate text-sm text-muted" title="{{.Page.Title}}">{{.Page.Title}}</p>
+    </div>
+    <button type="button" class="btn-icon" x-on:click="close" aria-label="Close">{{template "icon-x"}}</button>
+  </div>
+  <ul class="max-h-[60vh] divide-y divide-line overflow-y-auto">
+    {{range .Versions}}
+    <li class="flex items-center gap-3 py-2.5">
+      <span class="badge{{if eq .Number $.Page.CurrentVersion}} badge-clay{{end}}">v{{.Number}}</span>
+      <div class="min-w-0 flex-1">
+        <p class="truncate text-sm" title="{{.AuthorEmail}}">{{.AuthorEmail}}</p>
+        <p class="text-xs text-muted"><time datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{.CreatedAt.Format "Jan 2, 2006 · 15:04"}} UTC">{{ago .CreatedAt}}</time> · {{size .SizeBytes}}</p>
+      </div>
+      {{if eq .Number $.Page.CurrentVersion}}
+      <span class="px-3 text-[13px] text-muted">Current</span>
+      {{else}}
+      <a href="/a/{{$.Page.ID}}?v={{.Number}}" class="btn btn-ghost btn-sm">Preview</a>
+      {{if $.CanEdit}}
+      <form method="post" action="/a/{{$.Page.ID}}/versions/{{.Number}}/restore">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button class="btn btn-ghost btn-sm" title="Publish a copy of v{{.Number}} as a new version">Restore</button>
+      </form>
+      {{end}}
+      {{end}}
+    </li>
+    {{end}}
+  </ul>
+</div>
+{{end}}

@@ -12,7 +12,13 @@ import (
 //go:embed schema.sql
 var schema string
 
-const schemaVersion = 1
+//go:embed migrate_2.sql
+var migrate2 string
+
+// migrations[i] takes the database from user_version i to i+1; schema.sql stays frozen as v1.
+var migrations = []string{schema, migrate2}
+
+var schemaVersion = len(migrations)
 
 // Open opens the database at path, creating and migrating it when needed.
 func Open(path string) (*sql.DB, error) {
@@ -43,8 +49,10 @@ func migrate(d *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(schema); err != nil {
-		return err
+	for _, m := range migrations[v:] {
+		if _, err := tx.Exec(m); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 		return err

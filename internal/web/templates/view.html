@@ -1,5 +1,5 @@
 {{define "content"}}
-<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url" data-refresh-ms="{{.RefreshMs}}" class="space-y-5">
+<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}" class="space-y-5">
   {{if .Page.DeletedAt}}
   <div class="flex items-center justify-between gap-4 rounded-2xl border border-line bg-clay-soft px-5 py-3 text-sm text-clay-ink">
     <span>This page is in the trash.</span>
@@ -9,18 +9,45 @@
     </form>
   </div>
   {{end}}
+  {{with .Version}}
+  <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-sunk px-5 py-3 text-sm">
+    <span>You are viewing <strong class="font-medium">version {{.}}</strong>. The current version is v{{$.Page.CurrentVersion}}.</span>
+    <div class="flex items-center gap-2">
+      <a href="/a/{{$.Page.ID}}" class="btn btn-ghost btn-sm">Back to current</a>
+      {{if $.CanEdit}}
+      <form method="post" action="/a/{{$.Page.ID}}/versions/{{.}}/restore">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button class="btn btn-primary btn-sm"{{if $.Page.Public}} title="Shown at once to anyone with the public link"{{end}}>Restore this version</button>
+      </form>
+      {{end}}
+    </div>
+  </div>
+  {{end}}
   <a href="/" class="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-ink">{{template "icon-arrow-left"}} Pages</a>
   <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
     <div class="min-w-0">
       <h1 class="page-title truncate" title="{{.Page.Title}}">{{.Page.Title}}</h1>
-      <p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
-        <span class="badge">v{{.Page.CurrentVersion}}</span>
+      <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
+        <span x-data="modal">
+          <button type="button" class="badge badge-button" x-on:click="open" hx-get="/a/{{.Page.ID}}/versions" hx-target="#versions-body" title="Version history">{{template "icon-history"}} v{{.Page.CurrentVersion}}</button>
+          <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="Version history">
+            <div id="versions-body">{{template "dialog-skeleton"}}</div>
+          </dialog>
+        </span>
+        {{if .Page.Public}}<span class="badge badge-clay" title="Anyone with the link can view the current version">{{template "icon-globe"}} Public link on</span>{{end}}
         {{if .IsOwner}}<span>Owned by you</span>{{else}}<span>{{.Page.OwnerEmail}}</span><span aria-hidden="true">·</span><span>Can {{.Page.MyRole.String}}</span>{{end}}
         <span aria-hidden="true">·</span>
         <span>Updated {{.Page.UpdatedAt.Format "Jan 2, 2006 · 15:04"}} UTC</span>
-      </p>
+      </div>
     </div>
     <div class="flex flex-wrap items-center gap-2">
+      {{if not .Page.DeletedAt}}
+      <form method="post" action="/a/{{.Page.ID}}/pin">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input type="hidden" name="on" value="{{if .Page.Pinned}}0{{else}}1{{end}}">
+        <button class="btn btn-ghost btn-sm{{if .Page.Pinned}} text-clay-ink{{end}}" aria-pressed="{{.Page.Pinned}}">{{template "icon-pin"}} {{if .Page.Pinned}}Unpin{{else}}Pin{{end}}</button>
+      </form>
+      {{end}}
       <button type="button" class="btn btn-ghost btn-sm" x-on:click="openFull">{{template "icon-external"}} Open in new tab</button>
       {{if .CanEdit}}
       <div x-data="modal">
@@ -30,6 +57,7 @@
             <h2 class="dialog-title">Upload new version</h2>
             <input type="hidden" name="csrf" value="{{.CSRF}}">
             <input type="hidden" name="base_version" value="{{.Page.CurrentVersion}}">
+            {{if .Page.Public}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-xs text-clay-ink">This page has a public link: the new version is shown at once to anyone with the public link.</p>{{end}}
             {{template "picker"}}
             <div class="flex justify-end gap-2">
               <button type="button" class="btn btn-ghost" x-on:click="close">Cancel</button>
@@ -43,13 +71,7 @@
       <div x-data="modal">
         <button type="button" class="btn btn-primary btn-sm" x-on:click="open" hx-get="/a/{{.Page.ID}}/share" hx-target="#share-body">{{template "icon-team"}} Share</button>
         <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="Share">
-          <div id="share-body">
-            <div class="animate-pulse space-y-4" aria-busy="true">
-              <div class="h-6 w-2/3 rounded bg-sunk"></div>
-              <div class="h-10 rounded-xl bg-sunk"></div>
-              <div class="h-16 rounded-xl bg-sunk"></div>
-            </div>
-          </div>
+          <div id="share-body">{{template "dialog-skeleton"}}</div>
         </dialog>
       </div>
       {{end}}
@@ -97,5 +119,51 @@
   <div class="sheet mt-2 p-1.5 sm:p-2">
     <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" class="block h-[78vh] w-full rounded-xl bg-white"></iframe>
   </div>
+  <section id="comments" class="mx-auto max-w-3xl pt-6" aria-labelledby="comments-title">
+    {{template "comments" .}}
+  </section>
+</div>
+{{end}}
+
+{{define "comments"}}
+<h2 id="comments-title" class="font-serif text-xl">Comments{{with .Comments}} <span class="text-muted">· {{len .}}</span>{{end}}</h2>
+{{if .Comments}}
+<ul class="mt-4 space-y-4">
+  {{range .Comments}}
+  <li class="flex gap-3">
+    <span class="avatar" aria-hidden="true">{{printf "%.1s" .AuthorEmail}}</span>
+    <div class="min-w-0 flex-1">
+      <div class="flex items-center gap-2 text-[13px] text-muted">
+        <span class="truncate font-medium text-ink" title="{{.AuthorEmail}}">{{.AuthorEmail}}</span>
+        <time class="whitespace-nowrap" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{.CreatedAt.Format "Jan 2, 2006 · 15:04"}} UTC">{{ago .CreatedAt}}</time>
+        {{if .CanDelete}}
+        <form method="post" action="/a/{{$.Page.ID}}/comments/{{.ID}}/delete" hx-post="/a/{{$.Page.ID}}/comments/{{.ID}}/delete" hx-target="#comments" hx-confirm="Delete this comment?" class="ml-auto">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button class="text-xs text-muted hover:text-danger" aria-label="Delete comment">Delete</button>
+        </form>
+        {{end}}
+      </div>
+      <p class="mt-1 text-sm break-words whitespace-pre-wrap">{{.Body}}</p>
+    </div>
+  </li>
+  {{end}}
+</ul>
+{{else}}
+<p class="mt-2 text-sm text-muted">No comments yet.</p>
+{{end}}
+{{if not .Page.DeletedAt}}
+<form method="post" action="/a/{{.Page.ID}}/comments" hx-post="/a/{{.Page.ID}}/comments" hx-target="#comments" class="mt-5 space-y-2">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <textarea name="body" required maxlength="2000" rows="3" placeholder="Add a comment" aria-label="Comment" class="input h-auto py-2.5"></textarea>
+  <div class="flex justify-end"><button class="btn btn-primary btn-sm">Comment</button></div>
+</form>
+{{end}}
+{{end}}
+
+{{define "dialog-skeleton"}}
+<div class="animate-pulse space-y-4" aria-busy="true">
+  <div class="h-6 w-2/3 rounded bg-sunk"></div>
+  <div class="h-10 rounded-xl bg-sunk"></div>
+  <div class="h-16 rounded-xl bg-sunk"></div>
 </div>
 {{end}}

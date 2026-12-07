@@ -1,0 +1,52 @@
+package web
+
+import (
+	"net/http"
+	"strconv"
+
+	"teampages/internal/auth"
+	"teampages/internal/pages"
+)
+
+// pageAt loads the page and the version named by ?v=, which must exist; no ?v= means the current one.
+func (h pageHandlers) pageAt(r *http.Request, u auth.User) (pages.Page, int, error) {
+	p, err := h.d.Pages.Get(r.Context(), u, r.PathValue("id"))
+	if err != nil {
+		return pages.Page{}, 0, err
+	}
+	raw := r.URL.Query().Get("v")
+	if raw == "" {
+		return p, p.CurrentVersion, nil
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < 1 || v > p.CurrentVersion {
+		return pages.Page{}, 0, pages.ErrNotFound
+	}
+	return p, v, nil
+}
+
+// versionsDialog renders the history list for the dialog on the view page.
+func (h pageHandlers) versionsDialog(w http.ResponseWriter, r *http.Request) {
+	v := h.data(r, "")
+	p, err := h.d.Pages.Get(r.Context(), v.User, r.PathValue("id"))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	versions, err := h.d.Pages.ListVersions(r.Context(), v.User, p.ID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	v.Page, v.Versions, v.CanEdit = p, versions, p.MyRole >= pages.RoleEdit && p.DeletedAt == nil
+	render(w, "versions", "versions-dialog", http.StatusOK, v)
+}
+
+func (h pageHandlers) restoreVersion(r *http.Request, u auth.User, id string) (string, error) {
+	n, err := strconv.Atoi(r.PathValue("v"))
+	if err != nil {
+		return "", pages.ErrNotFound
+	}
+	_, err = h.d.Pages.RestoreVersion(r.Context(), u, id, n)
+	return "/a/" + id, err
+}

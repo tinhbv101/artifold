@@ -64,6 +64,24 @@
         <option value="edit"{{if eq $team "edit"}} selected{{end}}>Editor</option>
       </select>
     </form>
+    <form hx-post="/a/{{.Page.ID}}/public" hx-trigger="change" hx-target="#share-body" class="mt-2 flex items-center gap-3 rounded-xl bg-paper px-3 py-2.5">
+      <span class="avatar{{if .PublicToken}} avatar-on{{end}}" aria-hidden="true">{{template "icon-globe"}}</span>
+      <div class="min-w-0 flex-1">
+        <p class="text-sm font-medium">Anyone with the link</p>
+        <p class="text-xs text-muted">{{if .PublicToken}}Can view without signing in{{else}}Off. Only signed-in members with access{{end}}</p>
+      </div>
+      <select name="on" class="select select-quiet" aria-label="Public link">
+        <option value="0"{{if not .PublicToken}} selected{{end}}>Off</option>
+        <option value="1"{{if .PublicToken}} selected{{end}}>Viewer</option>
+      </select>
+    </form>
+    {{with .PublicToken}}
+    <div class="mt-2 flex items-center gap-2">
+      <input class="input h-9 min-w-0 flex-1 font-mono text-xs" value="{{$.AppOrigin}}/p/{{.}}" readonly aria-label="Public link">
+      <button type="button" class="btn btn-ghost btn-sm" x-data="copy" data-copy="{{$.AppOrigin}}/p/{{.}}" data-done="Public link copied" x-on:click="copy">{{template "icon-link"}} Copy</button>
+    </div>
+    <p class="mt-1.5 text-xs text-muted">Turning it off stops new visits; a tab already open keeps working for up to 15 minutes.</p>
+    {{end}}
   </section>
 
   <div class="flex items-center justify-between gap-2 border-t border-line pt-4">

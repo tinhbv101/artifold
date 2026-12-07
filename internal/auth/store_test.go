@@ -93,6 +93,10 @@ func TestRemoveAllowed_RevokesEverything(t *testing.T) {
 	if _, err := d.Exec(`INSERT INTO api_keys(user_id, name, prefix, key_hash, created_at) VALUES (?, 'k', 'p1', 'h', 1)`, u.ID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := d.Exec(`INSERT INTO pages(id, owner_id, title, current_version, created_at, updated_at) VALUES ('pg', ?, 't', 1, 1, 1);
+		INSERT INTO page_links(page_id, token, created_at) VALUES ('pg', 'tok', 1)`, u.ID); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := s.RemoveAllowed(ctx, " U@X.com"); err != nil {
 		t.Fatalf("RemoveAllowed: %v", err)
@@ -109,6 +113,10 @@ func TestRemoveAllowed_RevokesEverything(t *testing.T) {
 	}
 	if !revoked().Valid {
 		t.Error("api key not revoked")
+	}
+	var links int
+	if err := d.QueryRow(`SELECT count(*) FROM page_links`).Scan(&links); err != nil || links != 0 {
+		t.Errorf("public links left after remove: %d %v", links, err)
 	}
 	if err := s.AddAllowed(ctx, "u@x.com"); err != nil {
 		t.Fatal(err)

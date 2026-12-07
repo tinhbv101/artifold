@@ -13,12 +13,19 @@
       <a href="/a/{{.ID}}" title="{{.Title}}" class="card-title after:absolute after:inset-0">{{.Title}}</a>
       <p class="card-meta">
         {{if .DeletedAt}}In trash
-        {{else if eq .MyRole.String "owner"}}{{if eq .TeamAccess.String "none"}}Private{{else}}<span class="text-clay-ink">Team</span>{{end}}
+        {{else if eq .MyRole.String "owner"}}{{if .Public}}<span class="text-clay-ink">Public link</span>{{else if eq .TeamAccess.String "none"}}Private{{else}}<span class="text-clay-ink">Team</span>{{end}}
         {{else}}<span class="truncate" title="{{.OwnerEmail}}">{{.OwnerEmail}}</span>{{end}}
         <span aria-hidden="true">·</span>
         <time class="whitespace-nowrap" datetime="{{.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{.UpdatedAt.Format "Jan 2, 2006 · 15:04"}} UTC">{{ago .UpdatedAt}}</time>
       </p>
     </div>
+    {{if not .DeletedAt}}
+    <form method="post" action="/a/{{.ID}}/pin" hx-post="/a/{{.ID}}/pin" hx-swap="none" class="card-pin{{if .Pinned}} card-pin-on{{end}}">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="on" value="{{if .Pinned}}0{{else}}1{{end}}">
+      <button class="btn-icon" aria-pressed="{{.Pinned}}" aria-label="{{if .Pinned}}Unpin{{else}}Pin{{end}} {{.Title}}" title="{{if .Pinned}}Unpin{{else}}Pin to top{{end}}">{{template "icon-pin"}}</button>
+    </form>
+    {{end}}
     {{if .DeletedAt}}
     <form method="post" action="/a/{{.ID}}/restore" class="card-action">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">

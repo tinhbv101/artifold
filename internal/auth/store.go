@@ -88,6 +88,11 @@ func (s *Store) RemoveAllowed(ctx context.Context, email string) error {
 		s.now().Unix(), email); err != nil {
 		return err
 	}
+	// Nobody could turn these off once the owner is gone.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM page_links WHERE page_id IN
+		(SELECT p.id FROM pages p JOIN users u ON u.id = p.owner_id WHERE u.email = ?)`, email); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
