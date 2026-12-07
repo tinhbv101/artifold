@@ -102,7 +102,7 @@ type handler struct {
 // New returns the /mcp handler; every request must carry a valid API key.
 func New(keys *apikey.Service, svc *pages.Service, users func(ctx context.Context, id int64) (auth.User, error), appOrigin string) http.Handler {
 	h := &handler{svc: svc, users: users, appOrigin: appOrigin}
-	srv := mcp.NewServer(&mcp.Implementation{Name: "team-pages", Version: "1"}, nil)
+	srv := mcp.NewServer(&mcp.Implementation{Name: "artifold", Version: "1"}, nil)
 	mcp.AddTool(srv, &mcp.Tool{Name: "publish", Description: "Publish a new HTML page from a set of files." + pageNotes}, h.publish)
 	mcp.AddTool(srv, &mcp.Tool{Name: "update", Description: "Publish a new version of a page you can edit. Send the complete file set; files left out are dropped. On a conflict, call read and retry." + pageNotes}, h.update)
 	mcp.AddTool(srv, &mcp.Tool{Name: "list", Description: "List the pages you can view (owned, shared with you, or open to the team), newest first."}, h.list)

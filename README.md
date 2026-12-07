@@ -1,4 +1,4 @@
-# Team Pages
+# Artifold
 
 A small self-hosted app for publishing and sharing HTML pages inside a team. Sign in with Google
 (email whitelist), upload a file or a folder with an `index.html`, and share the page with

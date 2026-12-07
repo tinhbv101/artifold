@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 {{with .CSRF}}<meta name="csrf-token" content="{{.}}">{{end}}
-<title>{{if .Title}}{{.Title}} · {{end}}Team Pages</title>
+<title>{{if .Title}}{{.Title}} · {{end}}Artifold</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/app.css?v={{.AssetVersion}}">
 <script src="/static/htmx.min.js?v={{.AssetVersion}}"></script>
 <script src="/static/app.js?v={{.AssetVersion}}"></script>
@@ -15,7 +17,7 @@
 {{if .User.Email}}
 <header class="sticky top-0 z-30 border-b border-line bg-paper/85 backdrop-blur">
   <div class="mx-auto flex h-16 max-w-6xl items-center gap-8 px-5">
-    <a href="/" class="font-serif text-[1.35rem] leading-none tracking-tight">Team Pages</a>
+    <a href="/" class="flex items-center gap-2 font-serif text-[1.35rem] leading-none tracking-tight">{{template "logo-mark"}}Artifold</a>
     <nav class="hidden items-center gap-6 sm:flex" aria-label="Main">
       <a href="/" class="nav-link{{if eq .Title "Pages"}} nav-link-active{{end}}"{{if eq .Title "Pages"}} aria-current="page"{{end}}>Pages</a>
       <a href="/keys" class="nav-link{{if eq .Title "API keys"}} nav-link-active{{end}}"{{if eq .Title "API keys"}} aria-current="page"{{end}}>API keys</a>
@@ -74,6 +76,7 @@
 {{end}}
 
 
+{{define "logo-mark"}}<svg class="h-[1em] w-auto shrink-0" viewBox="59 80 395 352" aria-hidden="true"><rect x="183" y="322" width="146" height="29" fill="#e07a52"/><path d="M256 80 59 432h88l109-205z" fill="#b94e28"/><path d="M256 80v147l110 205h88z" fill="#8a3a1b"/></svg>{{end}}
 {{define "icon-x"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>{{end}}
 {{define "icon-link"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M12.23 3.47a3.5 3.5 0 0 1 4.95 4.95l-2.5 2.5a3.5 3.5 0 0 1-4.95 0 .75.75 0 0 1 1.06-1.06 2 2 0 0 0 2.83 0l2.5-2.5a2 2 0 0 0-2.83-2.83l-1.25 1.25a.75.75 0 0 1-1.06-1.06l1.25-1.25Zm-4.5 4.5a3.5 3.5 0 0 1 4.95 0 .75.75 0 0 1-1.06 1.06 2 2 0 0 0-2.83 0l-2.5 2.5a2 2 0 0 0 2.83 2.83l1.25-1.25a.75.75 0 0 1 1.06 1.06l-1.25 1.25a3.5 3.5 0 0 1-4.95-4.95l2.5-2.5Z"/></svg>{{end}}
 {{define "icon-team"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M7 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.5 1a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM1.6 15.3A5.5 5.5 0 0 1 12.4 15.3a.9.9 0 0 1-.6 1.2 17 17 0 0 1-9.6 0 .9.9 0 0 1-.6-1.2Zm12.4 1.4a6.9 6.9 0 0 0-1.2-4.6 4 4 0 0 1 5.6 3.5.8.8 0 0 1-.6.8 13 13 0 0 1-3.8.3Z"/></svg>{{end}}

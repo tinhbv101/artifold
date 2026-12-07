@@ -172,7 +172,7 @@ func (g *Google) Callback(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, ErrNotAllowed) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusForbidden)
-		fmt.Fprint(w, `<!DOCTYPE html><title>Not authorized</title><h1>Not authorized</h1><p>This Google account is not allowed to use Team Pages. Ask an admin to add it.</p>`)
+		fmt.Fprint(w, `<!DOCTYPE html><title>Not authorized</title><h1>Not authorized</h1><p>This Google account is not allowed to use Artifold. Ask an admin to add it.</p>`)
 		return
 	}
 	if err != nil {
