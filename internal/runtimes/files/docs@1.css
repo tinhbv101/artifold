@@ -1,0 +1,85 @@
+/* Artifold Docs runtime: paper look for <article> pages. */
+:root{color-scheme:light dark;
+--docs-paper:#f7f3ec;--docs-card:#fffdf9;--docs-sunk:#f1ebe1;--docs-ink:#2b2622;--docs-muted:#7a6f63;
+--docs-line:#e6dccd;--docs-line-strong:#d6c8b4;--docs-clay:#b94e28;--docs-clay-soft:#f3dccf;
+--docs-note:#4a6a8a;--docs-note-soft:#e4ebf2;--docs-tip:#3d5a32;--docs-tip-soft:#e3ecdf;--docs-warn:#9a6212;--docs-warn-soft:#f6e8cc;
+--docs-serif:Georgia,"Times New Roman",serif;
+--docs-sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+--docs-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media screen and (prefers-color-scheme:dark){:root{
+--docs-paper:#1b1815;--docs-card:#24201c;--docs-sunk:#2b2621;--docs-ink:#ede6db;--docs-muted:#a3978a;
+--docs-line:#3a332c;--docs-line-strong:#4a4138;--docs-clay:#e07a52;--docs-clay-soft:#3d2a20;
+--docs-note:#9dbbd8;--docs-note-soft:#22303d;--docs-tip:#b5d3a5;--docs-tip-soft:#2a3526;--docs-warn:#e8b35c;--docs-warn-soft:#3a2f1c}}
+html{background:var(--docs-paper);color:var(--docs-ink);scroll-padding-top:1rem}
+body{margin:0;padding:3rem 1.25rem 5rem;font:1.0625rem/1.7 var(--docs-sans);-webkit-text-size-adjust:100%}
+article,nav[data-toc]{max-width:70ch;margin:0 auto}
+::selection{background:var(--docs-clay-soft)}
+
+h1,h2,h3,h4{font-family:var(--docs-serif);font-weight:400;line-height:1.25;letter-spacing:-.01em;text-wrap:balance}
+h1{font-size:2.4rem;margin:0 0 1.25rem}
+h2{font-size:1.6rem;margin:2.75rem 0 .75rem;padding-bottom:.35rem;border-bottom:1px solid var(--docs-line)}
+h3{font-size:1.25rem;margin:2rem 0 .5rem}
+h4{font-size:1.05rem;margin:1.5rem 0 .4rem}
+p,ul,ol,dl,blockquote,figure,pre,table,aside{margin:0 0 1.1rem}
+ul,ol{padding-left:1.5rem}
+li+li{margin-top:.25rem}
+a{color:var(--docs-clay);text-underline-offset:.15em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+a:focus-visible{outline:2px solid var(--docs-clay);outline-offset:2px;border-radius:2px}
+hr{border:0;border-top:1px solid var(--docs-line);margin:2.5rem 0}
+blockquote{padding:.1rem 0 .1rem 1rem;border-left:3px solid var(--docs-line-strong);color:var(--docs-muted);font-family:var(--docs-serif);font-style:italic}
+img,svg,video{max-width:100%;height:auto}
+
+/* Hover anchor added by docs@1.js */
+.docs-anchor{margin-left:.4em;color:var(--docs-muted);text-decoration:none;font-family:var(--docs-sans);font-size:.8em;opacity:0;transition:opacity .15s}
+h2:hover .docs-anchor,h3:hover .docs-anchor,.docs-anchor:focus-visible{opacity:1}
+.docs-anchor:hover{color:var(--docs-clay)}
+@media (hover:none){.docs-anchor{opacity:.5}}
+
+code,kbd,samp{font-family:var(--docs-mono);font-size:.875em}
+:not(pre)>code{padding:.1em .35em;border-radius:4px;background:var(--docs-sunk);border:1px solid var(--docs-line)}
+pre{padding:1rem 1.15rem;overflow-x:auto;border-radius:10px;background:var(--docs-sunk);border:1px solid var(--docs-line);line-height:1.55;tab-size:2}
+pre code{font-size:.85rem}
+
+/* display:block lets wide tables scroll inside the column */
+table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;font-size:.92rem;font-variant-numeric:tabular-nums}
+th,td{padding:.5rem .75rem;border-bottom:1px solid var(--docs-line);text-align:left;vertical-align:top}
+th{border-bottom-color:var(--docs-line-strong);font-weight:600;white-space:nowrap}
+tbody tr:hover{background:var(--docs-sunk)}
+caption{caption-side:bottom;padding-top:.5rem;color:var(--docs-muted);font-size:.85rem;text-align:left}
+
+figure{margin-left:0;margin-right:0}
+figcaption{margin-top:.5rem;color:var(--docs-muted);font-size:.875rem;text-align:center}
+
+aside.note,aside.tip,aside.warn{padding:.85rem 1.1rem;border-radius:10px;border-left:4px solid var(--c);background:var(--bg)}
+aside.note{--c:var(--docs-note);--bg:var(--docs-note-soft)}
+aside.tip{--c:var(--docs-tip);--bg:var(--docs-tip-soft)}
+aside.warn{--c:var(--docs-warn);--bg:var(--docs-warn-soft)}
+aside>:last-child{margin-bottom:0}
+aside.note::before,aside.tip::before,aside.warn::before{display:block;margin-bottom:.25rem;color:var(--c);font-size:.75rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+aside.note::before{content:"Ghi chú"}
+aside.tip::before{content:"Mẹo"}
+aside.warn::before{content:"Lưu ý"}
+
+nav[data-toc]{margin-bottom:2.5rem;padding:1rem 1.25rem;border:1px solid var(--docs-line);border-radius:12px;background:var(--docs-card);font-size:.95rem}
+nav[data-toc]::before{content:"Mục lục";display:block;margin-bottom:.4rem;font-family:var(--docs-serif);font-size:1.1rem}
+nav[data-toc] ol{margin:0;padding-left:1.25rem}
+nav[data-toc] ol ol{margin-top:.2rem;list-style:lower-alpha}
+nav[data-toc] a{color:var(--docs-ink);text-decoration:none}
+nav[data-toc] a:hover{color:var(--docs-clay);text-decoration:underline}
+
+@media (max-width:600px){body{padding-top:1.75rem}h1{font-size:1.9rem}h2{font-size:1.4rem}}
+@media (prefers-reduced-motion:reduce){.docs-anchor{transition:none}}
+
+@media print{
+:root{color-scheme:light;--docs-paper:#fff;--docs-ink:#000;--docs-muted:#444}
+html{background:#fff}
+body{padding:0;font-size:11pt}
+article{max-width:none}
+nav[data-toc],.docs-anchor{display:none}
+a{color:inherit}
+h1,h2,h3,h4{break-after:avoid}
+pre,table,figure,aside{break-inside:avoid}
+table{display:table}
+pre{white-space:pre-wrap}
+}

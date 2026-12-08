@@ -20,6 +20,7 @@ import (
 	"teampages/internal/livedata"
 	"teampages/internal/notion"
 	"teampages/internal/pages"
+	"teampages/internal/runtimes"
 )
 
 const appOrigin = "https://app.example"
@@ -470,6 +471,25 @@ func TestReadTrashedPage(t *testing.T) {
 		mustCall(t, cs, "read", ReadIn{ID: pub.ID, Version: v}, &out)
 		if len(out.Files) != 1 || out.Files[0].Content != "gone" || out.DataSources == nil || len(out.DataSources) != 0 {
 			t.Errorf("version %d: %+v", v, out)
+		}
+	}
+}
+
+func TestPublishDescriptionListsRuntimes(t *testing.T) {
+	e := newEnv(t)
+	_, key := e.user(t, "a@example.com")
+	res, err := e.session(t, key).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(res.Tools, func(tl *mcp.Tool) bool { return tl.Name == "publish" })
+	if i < 0 {
+		t.Fatal("no publish tool")
+	}
+	desc := res.Tools[i].Description
+	for _, name := range append(runtimes.Names(), "_rt/") {
+		if !strings.Contains(desc, name) {
+			t.Errorf("publish description lacks %q", name)
 		}
 	}
 }

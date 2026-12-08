@@ -1,0 +1,38 @@
+package runtimes
+
+import "testing"
+
+func TestEveryNameHasContentType(t *testing.T) {
+	for _, n := range Names() {
+		if ct := contentType(n); ct == "application/octet-stream" {
+			t.Errorf("%s: no pinned Content-Type", n)
+		}
+	}
+	if ct := contentType("x.bin"); ct != "application/octet-stream" {
+		t.Errorf("unknown extension: %q", ct)
+	}
+}
+
+func TestDataRuntimeNames(t *testing.T) {
+	for _, n := range []string{"d3@7.js", "dash@1.js", "dash@1.css"} {
+		if _, ok := byName[n]; !ok {
+			t.Errorf("%s not served", n)
+		}
+	}
+}
+
+func TestDocsRuntimeNames(t *testing.T) {
+	for _, n := range []string{"docs@1.js", "docs@1.css"} {
+		if _, ok := byName[n]; !ok {
+			t.Errorf("%s not served", n)
+		}
+	}
+}
+
+func TestSlidesRuntimeNames(t *testing.T) {
+	for _, n := range []string{"slides@1.js", "slides@1.css"} {
+		if _, ok := byName[n]; !ok {
+			t.Errorf("%s not served", n)
+		}
+	}
+}

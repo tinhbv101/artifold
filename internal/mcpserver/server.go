@@ -29,7 +29,13 @@ import (
 const pageNotes = " New pages are private; share them on the web. Pages run sandboxed: no localStorage and no cookies." +
 	" Page code can fetch attached Notion data as JSON from `${base}/_data/<name>`, where" +
 	" base = location.pathname.split(\"/\").slice(0, 3).join(\"/\"); attach sources first with set_data_sources (owner only)." +
-	" Public links get no data."
+	" Public links get no data." +
+	" Shared runtimes are served at _rt/ (from root files; `${base}/_rt/` from nested files)." +
+	" Docs: _rt/docs@1.css + <script src=\"_rt/docs@1.js\" defer>; content in <article>; adds heading anchors, fills an empty <nav data-toc></nav>, callouts <aside class=\"note|tip|warn\">." +
+	" Slides: _rt/slides@1.css + _rt/slides@1.js (defer); <main class=\"deck\"> with one <section> per 1920x1080 slide, <aside class=\"notes\"> hidden; keys ←/→, F, #n." +
+	" Dashboards: _rt/d3@7.js (optional), _rt/dash@1.css, then set window.DASH_SOURCES = {name: {rows:[...]} | {csv:\"f.csv\"} | {notion:true} (key = the attached source name, set_data_sources) | {empty:true}}" +
+	" before _rt/dash@1.js, which provides the claude.ai dashboard API `dash` (dash.data, dash.loader, dash.calc, dash.draw, dash.params)." +
+	" Wrap content in <div id=\"dash-root\">; dash.draw(\"name\", fn) renders into each <div data-draw=\"name\">; dash.data(id) returns {status, data, columns, message}."
 
 // Clients that never send DELETE would otherwise leak sessions.
 const sessionIdleTimeout = 30 * time.Minute

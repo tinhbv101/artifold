@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"teampages/internal/pages"
+	"teampages/internal/runtimes"
 )
 
 // DataServer answers /t/{token}/_data/{name} for a member token.
@@ -60,9 +61,13 @@ func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, 
 			http.NotFound(w, r)
 			return
 		}
-		// Checked before file serving so no page file can shadow the data route.
+		// Checked before file serving so no page file can shadow the data or runtime routes.
 		if isData {
 			serveData(w, r, data, tok, name)
+			return
+		}
+		if rt, isRuntime := strings.CutPrefix(p, "_rt/"); isRuntime {
+			runtimes.Serve(w, r, rt)
 			return
 		}
 		serveFile(w, r, fileOnDisk, tok, p)

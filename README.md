@@ -143,6 +143,44 @@ The response is
 with each property flattened to a plain value in `props`. Results are cached for 60 seconds and
 capped at 2,000 rows (`truncated: true`). Public links get no data.
 
+### Runtimes
+
+Shared CSS/JS served at `<base>/_rt/<name>`, so pages stay small. Paths below are from a root
+file; nested files use `${base}/_rt/` (`base` as in Notion data).
+
+- **Docs**: `<link rel="stylesheet" href="_rt/docs@1.css">` and
+  `<script src="_rt/docs@1.js" defer></script>`. Put the content in `<article>` (the reading
+  width applies only there). Adds heading anchors, fills an empty
+  `<nav data-toc></nav>` with a table of contents, and styles callouts
+  `<aside class="note|tip|warn">`.
+- **Slides**: `<link rel="stylesheet" href="_rt/slides@1.css">` and
+  `<script src="_rt/slides@1.js" defer></script>`. One `<section>` per 1920×1080 slide inside
+  `<main class="deck">`, scaled to fit; `<aside class="notes">` is hidden. Keys ←/→, F for
+  fullscreen, `#n` links to slide n.
+- **Dashboards**: `<script src="_rt/d3@7.js"></script>` (optional, for charts),
+  `<link rel="stylesheet" href="_rt/dash@1.css">`, then set `window.DASH_SOURCES` before
+  `<script src="_rt/dash@1.js"></script>`. It provides the claude.ai dashboard API `dash`
+  (`dash.data`, `dash.loader`, `dash.calc`, `dash.draw`, `dash.params`, ...). Each source is
+  `{rows: [...]}` (inline), `{csv: "file.csv"}` (a file in the page), `{notion: true}` (reads
+  `<base>/_data/<name>`, so the key must equal the attached source name: lowercase `a-z0-9`,
+  `_` or `-`, up to 40 characters, starting with a letter or digit; see Notion data) or
+  `{empty: true}`. Wrap the content in `<div id="dash-root">`; `dash.draw("name", fn)` renders
+  into each `<div data-draw="name">`, and `dash.data(id)` returns
+  `{status, data, columns, message}`.
+
+A minimal deck:
+
+```html
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Demo</title>
+<link rel="stylesheet" href="_rt/slides@1.css">
+<script src="_rt/slides@1.js" defer></script>
+</head><body><main class="deck">
+<section><h1>Quarterly plan</h1><aside class="notes">Intro, one minute.</aside></section>
+<section><h2>Goals</h2><ul><li>Ship the beta</li><li>Halve support tickets</li></ul></section>
+</main></body></html>
+```
+
 ## JSON API
 
 The mobile apps use `/api/v1` on the app origin. The full contract is in the

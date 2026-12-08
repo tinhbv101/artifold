@@ -130,3 +130,17 @@ func TestUploadRejectsDataFolder(t *testing.T) {
 		t.Errorf("nested _data: unexpected err %v", err)
 	}
 }
+
+func TestUploadRejectsRuntimeFolder(t *testing.T) {
+	for _, in := range [][]File{
+		files("index.html", "_rt/x.js"),
+		files("site/index.html", "site/_rt/x.js"),
+	} {
+		if _, err := NormalizeUpload(in, testLimits); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "_rt") {
+			t.Errorf("%v: err = %v, want ErrInvalid about _rt", paths(in), err)
+		}
+	}
+	if _, err := NormalizeUpload(files("index.html", "sub/_rt/x.js"), testLimits); err != nil {
+		t.Errorf("nested _rt: unexpected err %v", err)
+	}
+}

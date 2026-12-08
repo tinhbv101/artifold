@@ -67,6 +67,9 @@ func NormalizeUpload(files []File, lim Limits) ([]File, error) {
 		if strings.HasPrefix(p, "_data/") {
 			return nil, fmt.Errorf("%w: the _data folder is reserved", ErrInvalid)
 		}
+		if strings.HasPrefix(p, "_rt/") {
+			return nil, fmt.Errorf("%w: the _rt folder is reserved", ErrInvalid)
+		}
 		if seen[p] {
 			return nil, fmt.Errorf("%w: duplicate path %q", ErrInvalid, p)
 		}

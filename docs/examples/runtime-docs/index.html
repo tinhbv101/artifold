@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hướng dẫn vận hành kho</title>
+<link rel="stylesheet" href="_rt/docs@1.css">
+<script src="_rt/docs@1.js" defer></script>
+</head>
+<body>
+<nav data-toc></nav>
+<article>
+<h1>Hướng dẫn vận hành kho</h1>
+<p>Tài liệu mẫu cho runtime <code>docs@1</code>: tiêu đề, bảng dài, khối mã, ba loại ghi chú, hình và mục lục tự sinh.</p>
+
+<h2>Tổng quan</h2>
+<p>Kho nhận hàng mỗi sáng, kiểm đếm trước 10 giờ và cập nhật tồn kho vào bảng chung. Quy trình dưới đây áp dụng cho mọi ca.</p>
+<aside class="note"><p>Các số liệu trong tài liệu này là dữ liệu mẫu.</p></aside>
+
+<h3>Phạm vi</h3>
+<ul>
+  <li>Nhận hàng từ nhà cung cấp.</li>
+  <li>Kiểm đếm và nhập kho.</li>
+  <li>Xuất hàng cho cửa hàng.</li>
+</ul>
+
+<h3>Vai trò</h3>
+<p>Trưởng ca duyệt phiếu, nhân viên kho kiểm đếm, kế toán đối soát cuối ngày.</p>
+
+<h2>Tồn kho theo mặt hàng</h2>
+<table>
+  <caption>Tồn kho cuối tuần, đơn vị: thùng.</caption>
+  <thead><tr><th>Mã</th><th>Mặt hàng</th><th>Nhóm</th><th>Tồn đầu</th><th>Nhập</th><th>Xuất</th><th>Tồn cuối</th><th>Ghi chú</th></tr></thead>
+  <tbody>
+    <tr><td>MH-001</td><td>Gạo thơm 5kg</td><td>Lương thực</td><td>120</td><td>80</td><td>95</td><td>105</td><td>Bình thường</td></tr>
+    <tr><td>MH-002</td><td>Nước mắm 500ml</td><td>Gia vị</td><td>64</td><td>40</td><td>52</td><td>52</td><td>Bình thường</td></tr>
+    <tr><td>MH-003</td><td>Dầu ăn 1L</td><td>Gia vị</td><td>88</td><td>60</td><td>71</td><td>77</td><td>Bình thường</td></tr>
+    <tr><td>MH-004</td><td>Mì gói thùng 30</td><td>Thực phẩm khô</td><td>210</td><td>150</td><td>190</td><td>170</td><td>Bán chạy</td></tr>
+    <tr><td>MH-005</td><td>Sữa tươi 1L</td><td>Đồ uống</td><td>45</td><td>90</td><td>98</td><td>37</td><td>Sắp hết</td></tr>
+    <tr><td>MH-006</td><td>Cà phê rang xay</td><td>Đồ uống</td><td>30</td><td>20</td><td>18</td><td>32</td><td>Bình thường</td></tr>
+    <tr><td>MH-007</td><td>Đường trắng 1kg</td><td>Gia vị</td><td>75</td><td>40</td><td>48</td><td>67</td><td>Bình thường</td></tr>
+    <tr><td>MH-008</td><td>Bột giặt 3kg</td><td>Hóa phẩm</td><td>50</td><td>30</td><td>41</td><td>39</td><td>Bình thường</td></tr>
+    <tr><td>MH-009</td><td>Nước rửa chén</td><td>Hóa phẩm</td><td>66</td><td>36</td><td>40</td><td>62</td><td>Bình thường</td></tr>
+    <tr><td>MH-010</td><td>Giấy vệ sinh</td><td>Hóa phẩm</td><td>140</td><td>100</td><td>130</td><td>110</td><td>Bán chạy</td></tr>
+    <tr><td>MH-011</td><td>Bánh quy hộp</td><td>Thực phẩm khô</td><td>38</td><td>24</td><td>30</td><td>32</td><td>Bình thường</td></tr>
+    <tr><td>MH-012</td><td>Nước suối 500ml</td><td>Đồ uống</td><td>300</td><td>240</td><td>310</td><td>230</td><td>Bán chạy</td></tr>
+    <tr><td>MH-013</td><td>Trà xanh chai</td><td>Đồ uống</td><td>120</td><td>96</td><td>101</td><td>115</td><td>Bình thường</td></tr>
+    <tr><td>MH-014</td><td>Xì dầu 500ml</td><td>Gia vị</td><td>42</td><td>24</td><td>20</td><td>46</td><td>Bình thường</td></tr>
+    <tr><td>MH-015</td><td>Hạt nêm 400g</td><td>Gia vị</td><td>58</td><td>36</td><td>44</td><td>50</td><td>Bình thường</td></tr>
+  </tbody>
+</table>
+<aside class="tip"><p>Lọc theo cột <strong>Ghi chú</strong> để tìm nhanh mặt hàng sắp hết.</p></aside>
+
+<h2>Nhập liệu</h2>
+<p>Dữ liệu tồn kho xuất ra từ hệ thống dưới dạng CSV. Lệnh sau ghép các tệp theo ngày:</p>
+<pre><code>for f in ton-kho-*.csv; do
+  tail -n +2 "$f" &gt;&gt; ton-kho-tuan.csv
+done</code></pre>
+<aside class="warn"><p>Không sửa tay tệp <code>ton-kho-tuan.csv</code> sau khi đã gửi kế toán.</p></aside>
+
+<h3>Tổng quan</h3>
+<p>Mục này cố ý trùng tên với mục đầu để kiểm tra id duy nhất (<code>tong-quan-2</code>).</p>
+
+<h3 id="so-do">Sơ đồ khu vực</h3>
+<figure>
+  <svg viewBox="0 0 400 120" role="img" aria-label="Sơ đồ ba khu vực kho">
+    <rect x="10" y="10" width="120" height="100" rx="8" fill="none" stroke="currentColor"/>
+    <rect x="140" y="10" width="120" height="100" rx="8" fill="none" stroke="currentColor"/>
+    <rect x="270" y="10" width="120" height="100" rx="8" fill="none" stroke="currentColor"/>
+    <text x="70" y="65" text-anchor="middle" fill="currentColor">Nhận</text>
+    <text x="200" y="65" text-anchor="middle" fill="currentColor">Lưu trữ</text>
+    <text x="330" y="65" text-anchor="middle" fill="currentColor">Xuất</text>
+  </svg>
+  <figcaption>Hình 1. Ba khu vực của kho. Tiêu đề này giữ id có sẵn <code>so-do</code>.</figcaption>
+</figure>
+
+<h2>Câu hỏi thường gặp</h2>
+<p>Liên hệ trưởng ca khi số liệu lệch quá 5% so với ngày trước.</p>
+</article>
+</body>
+</html>

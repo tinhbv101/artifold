@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kế hoạch quý mới của nhóm kho</title>
+<link rel="stylesheet" href="_rt/slides@1.css">
+<script src="_rt/slides@1.js" defer></script>
+</head>
+<body>
+<main class="deck">
+
+<section>
+<h1>Kế hoạch quý mới của nhóm kho</h1>
+<p class="muted">Bộ slide mẫu cho runtime <code>slides@1</code> · dùng ←/→ để chuyển, F để toàn màn hình</p>
+<aside class="notes">Chào mọi người, giới thiệu mục tiêu buổi họp trong một phút.</aside>
+</section>
+
+<section>
+<h2>Mục tiêu</h2>
+<ul>
+<li>Giảm thời gian kiểm đếm buổi sáng xuống dưới 45 phút</li>
+<li>Cập nhật tồn kho trước 10 giờ mỗi ngày</li>
+<li>Không còn phiếu nhập viết tay</li>
+</ul>
+</section>
+
+<section>
+<h2>Số liệu quý trước</h2>
+<table>
+<thead><tr><th>Chỉ số</th><th>Tháng 1</th><th>Tháng 2</th><th>Tháng 3</th></tr></thead>
+<tbody>
+<tr><td>Thời gian kiểm đếm (phút)</td><td>72</td><td>65</td><td>58</td></tr>
+<tr><td>Phiếu nhập sai</td><td>14</td><td>9</td><td>6</td></tr>
+<tr><td>Đơn giao trễ</td><td>5</td><td>4</td><td>2</td></tr>
+</tbody>
+</table>
+<p class="muted">Dữ liệu mẫu.</p>
+</section>
+
+<section>
+<h2>Cách làm</h2>
+<ol>
+<li>Quét mã vạch khi nhận hàng</li>
+<li>Đối chiếu tự động với đơn đặt</li>
+<li>Chỉ kiểm tay các dòng lệch</li>
+</ol>
+<pre><code>nhan_hang → quet_ma → doi_chieu → cap_nhat_ton</code></pre>
+</section>
+
+<section>
+<blockquote>Đo trước, sửa sau: con số buổi sáng là thước đo duy nhất của quý này.</blockquote>
+</section>
+
+<section>
+<h2>Bước tiếp theo</h2>
+<p>Thử nghiệm ở một ca trong hai tuần, sau đó áp dụng cho cả kho.</p>
+<p class="muted">Câu hỏi?</p>
+</section>
+
+</main>
+</body>
+</html>

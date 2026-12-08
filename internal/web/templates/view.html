@@ -123,7 +123,7 @@
     </div>
   </div>
   <div class="sheet mt-2 p-1.5 sm:p-2">
-    <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" class="block h-[78vh] w-full rounded-xl bg-white"></iframe>
+    <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen" class="block h-[78vh] w-full rounded-xl bg-white"></iframe>
   </div>
   <section id="comments" class="mx-auto max-w-3xl pt-6" aria-labelledby="comments-title">
     {{template "comments" .}}

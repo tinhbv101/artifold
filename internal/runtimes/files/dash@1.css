@@ -1,0 +1,20 @@
+:root{color-scheme:light dark;
+--font-anthropic-sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+--font-anthropic-serif:ui-serif,Georgia,"Times New Roman",serif;
+--cds-gap-xs:4px;--cds-gap-sm:8px;--cds-gap-md:12px;--cds-gap-lg:20px;--cds-gap-xl:32px;
+--cds-pad-sm:8px;--cds-pad-md:14px;--cds-pad-lg:20px;--cds-radius:10px;
+--cds-font-size-caption:12px;--cds-font-size-body:14px;--cds-font-size-heading:17px;--cds-font-size-title:24px;--cds-font-weight-medium:550;
+--color-fg:#1f1e1c;--color-fg-muted:#6b6862;--color-bg:#faf9f5;--color-panel:#ffffff;--color-border-line:rgba(31,30,28,.12);
+--color-ok:#2f8f5b;--color-warn:#c0851c;--color-bad:#c4493b;
+--cds-text-secondary:var(--color-fg-muted);--cds-border:var(--color-border-line);--cds-surface-popover:var(--color-panel);
+--cds-shadow-popover:0 6px 24px rgba(0,0,0,.14);--cds-chart-grid:rgba(31,30,28,.08);--cds-chart-axis:rgba(31,30,28,.35);--cds-chart-reference:rgba(31,30,28,.5)}
+@media (prefers-color-scheme:dark){:root{
+--color-fg:#ece9e2;--color-fg-muted:#a39f97;--color-bg:#1f1e1c;--color-panel:#2a2926;--color-border-line:rgba(236,233,226,.14);
+--color-ok:#5cc28b;--color-warn:#e0aa4c;--color-bad:#ec7a6c;--cds-shadow-popover:0 6px 24px rgba(0,0,0,.5);
+--cds-chart-grid:rgba(236,233,226,.1);--cds-chart-axis:rgba(236,233,226,.4);--cds-chart-reference:rgba(236,233,226,.55)}}
+html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font:var(--cds-font-size-body)/1.5 var(--font-anthropic-sans)}
+#dash-root{max-width:1180px;margin:0 auto;padding:var(--cds-pad-lg)}
+.dash-skeleton{min-height:1em;border-radius:6px;background:linear-gradient(90deg,var(--color-border-line) 25%,transparent 50%,var(--color-border-line) 75%);background-size:200% 100%;animation:dash-sk 1.2s linear infinite}
+@keyframes dash-sk{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.dash-skeleton{animation:none}}
+.dash-select{font:inherit;color:inherit;background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:8px;padding:6px 10px}
