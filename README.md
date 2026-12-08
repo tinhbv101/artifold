@@ -212,7 +212,9 @@ Removing an email from the whitelist revokes its sessions and API keys.
 ## JSON API (mobile apps)
 
 The iOS and Android apps use `/api/v1` on the app origin. The full contract is in
-`docs/superpowers/specs/2026-12-07-mobile-apps-design.md`.
+`docs/superpowers/specs/2026-12-07-mobile-apps-design.md`. The apps live in their own repos:
+[artifold-ios](https://github.com/tinhbv101/artifold-ios) and
+[artifold-android](https://github.com/tinhbv101/artifold-android).
 
 - **Sign-in**: the app opens `/auth/mobile/start?code_challenge=<S256>` in the system browser.
   After Google sign-in the server redirects to `artifold://auth?code=…`. The code is single use,

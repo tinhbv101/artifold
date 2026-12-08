@@ -34,7 +34,7 @@ mobile app ── Bearer <session token> ──▶ /api/v1/* (JSON, app origin)
            ── WebView ──▶ https://artifact-content…/t/<signed token>/index.html
 ```
 
-The repo is a monorepo: `internal/` (Go), `mobile/ios/`, `mobile/android/`, and the shared contract
+Three repos: `artifold` (Go server, this contract), `artifold-ios` and `artifold-android`, sharing the contract
 in this document.
 
 ### Backend additions (Go)
@@ -143,9 +143,9 @@ The iOS and Android apps follow the same structure:
 
 1. Backend `/api/v1` and mobile sign-in, with Go tests and a security review. The apps can start in
    parallel against this contract.
-2. iOS app in `mobile/ios/`, with an XcodeGen `project.yml` or a checked-in `.xcodeproj` (the
+2. iOS app in the `artifold-ios` repo, with an XcodeGen `project.yml` or a checked-in `.xcodeproj` (the
    builder's call), and unit tests for the API client and the PKCE code.
-3. Android app in `mobile/android/`: Gradle Kotlin DSL, Compose and Material 3 themed to Paper,
+3. Android app in the `artifold-android` repo: Gradle Kotlin DSL, Compose and Material 3 themed to Paper,
    with unit tests for the API client and the PKCE code.
 
 ## Left to the builders
