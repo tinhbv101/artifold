@@ -1,21 +1,28 @@
 package content
 
 import (
+	"encoding/json"
 	"mime"
 	"net/http"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
 	"teampages/internal/pages"
 )
 
+// DataServer answers /t/{token}/_data/{name} for a member token.
+type DataServer interface {
+	ServeData(w http.ResponseWriter, r *http.Request, pageID, name string)
+}
+
 // NewHandler serves GET /t/{token}/{path...} from the version directory the token names.
 // Routing is done by hand rather than ServeMux so traversal paths are never cleaned into a redirect.
-func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, now func() time.Time) http.Handler {
+func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, data DataServer, now func() time.Time) http.Handler {
 	// No frame-ancestors: sandboxed pages have opaque origins, which no source matches, so it would block nested iframes.
 	// Clickjacking gains nothing here: the content host has no cookies and every URL carries a short-lived token.
 	csp := "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads"
@@ -38,33 +45,67 @@ func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, 
 			return
 		}
 		rawTok, rawPath, ok := strings.Cut(rest, "/")
+		p, perr := url.PathUnescape(rawPath)
+		name, isData := strings.CutPrefix(p, "_data/")
 		tok, err := Verify(key, rawTok, now())
 		if err != nil {
-			http.Error(w, "forbidden", http.StatusForbidden)
+			if isData {
+				writeJSONError(w, http.StatusForbidden, "forbidden")
+			} else {
+				http.Error(w, "forbidden", http.StatusForbidden)
+			}
 			return
 		}
-		p, err := url.PathUnescape(rawPath)
-		if !ok || err != nil {
+		if !ok || perr != nil {
 			http.NotFound(w, r)
 			return
 		}
-		if p == "" {
-			p = "index.html"
-		}
-		f, fi, ok := openInVersion(fileOnDisk, tok, p)
-		if !ok {
-			http.NotFound(w, r)
+		// Checked before file serving so no page file can shadow the data route.
+		if isData {
+			serveData(w, r, data, tok, name)
 			return
 		}
-		defer f.Close()
-		ctype := mime.TypeByExtension(path.Ext(p))
-		if ctype == "" {
-			ctype = "application/octet-stream"
-		}
-		h.Set("Content-Type", ctype)
-		h.Set("Cache-Control", "private, max-age=900") // matches the token TTL
-		http.ServeContent(w, r, "", fi.ModTime(), f)
+		serveFile(w, r, fileOnDisk, tok, p)
 	})
+}
+
+func serveFile(w http.ResponseWriter, r *http.Request, fileOnDisk func(string, int, string) string, tok Token, p string) {
+	if p == "" {
+		p = "index.html"
+	}
+	f, fi, ok := openInVersion(fileOnDisk, tok, p)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	ctype := mime.TypeByExtension(path.Ext(p))
+	if ctype == "" {
+		ctype = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Cache-Control", "private, max-age=900") // matches the token TTL
+	http.ServeContent(w, r, "", fi.ModTime(), f)
+}
+
+var dataName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
+
+func serveData(w http.ResponseWriter, r *http.Request, data DataServer, tok Token, name string) {
+	switch {
+	case data == nil || !dataName.MatchString(name):
+		writeJSONError(w, http.StatusNotFound, "not found")
+	case tok.Public:
+		writeJSONError(w, http.StatusForbidden, "data is not available through a public link")
+	default:
+		data.ServeData(w, r, tok.PageID, name)
+	}
+}
+
+func writeJSONError(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
 // openInVersion opens p only if it is a valid page path naming a regular file inside the version dir.

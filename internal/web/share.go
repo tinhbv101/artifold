@@ -28,6 +28,13 @@ func (h pageHandlers) shareDialog(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	// Sources answers ErrNotFound for a trashed page, whose share dialog still opens.
+	if p.DeletedAt == nil {
+		if v.Sources, err = h.d.Data.Sources(r.Context(), v.User, p.ID); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+	}
 	v.Page, v.Shares = p, shares
 	render(w, "share", "share-dialog", http.StatusOK, v)
 }

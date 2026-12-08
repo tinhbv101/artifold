@@ -75,6 +75,7 @@
         <option value="1"{{if .PublicToken}} selected{{end}}>Viewer</option>
       </select>
     </form>
+    {{if .Sources}}<p class="mt-1.5 text-xs text-muted">Notion data is not shown through a public link</p>{{end}}
     {{with .PublicToken}}
     <div class="mt-2 flex items-center gap-2">
       <input class="input h-9 min-w-0 flex-1 font-mono text-xs" value="{{$.AppOrigin}}/p/{{.}}" readonly aria-label="Public link">

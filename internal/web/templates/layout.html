@@ -20,7 +20,7 @@
     <a href="/" class="flex items-center gap-2 font-serif text-[1.35rem] leading-none tracking-tight">{{template "logo-mark"}}Artifold</a>
     <nav class="hidden items-center gap-6 sm:flex" aria-label="Main">
       <a href="/" class="nav-link{{if eq .Title "Pages"}} nav-link-active{{end}}"{{if eq .Title "Pages"}} aria-current="page"{{end}}>Pages</a>
-      <a href="/keys" class="nav-link{{if eq .Title "API keys"}} nav-link-active{{end}}"{{if eq .Title "API keys"}} aria-current="page"{{end}}>API keys</a>
+      <a href="/keys" class="nav-link{{if eq .Title "Settings"}} nav-link-active{{end}}"{{if eq .Title "Settings"}} aria-current="page"{{end}}>Settings</a>
       {{if .User.IsAdmin}}<a href="/admin/whitelist" class="nav-link{{if eq .Title "Whitelist"}} nav-link-active{{end}}"{{if eq .Title "Whitelist"}} aria-current="page"{{end}}>Members</a>{{end}}
     </nav>
     <div class="ml-auto flex items-center gap-2">
@@ -32,7 +32,7 @@
         <summary class="cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-clay" aria-label="Account" title="{{.User.Email}}"><span class="avatar">{{printf "%.1s" .User.Email}}</span></summary>
         <div class="menu w-60">
           <p class="truncate px-3 pt-2 pb-1 text-xs text-muted" title="{{.User.Email}}">{{.User.Email}}</p>
-          <a href="/keys" class="menu-item sm:hidden">API keys</a>
+          <a href="/keys" class="menu-item sm:hidden">Settings</a>
           {{if .User.IsAdmin}}<a href="/admin/whitelist" class="menu-item sm:hidden">Members</a>{{end}}
           <form method="post" action="/logout">
             <input type="hidden" name="csrf" value="{{.CSRF}}">

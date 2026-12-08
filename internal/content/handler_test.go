@@ -38,7 +38,7 @@ func TestHandler(t *testing.T) {
 
 	key := []byte("k")
 	now := time.Unix(1_800_000_000, 0)
-	h := NewHandler(key, fileOnDisk, func() time.Time { return now })
+	h := NewHandler(key, fileOnDisk, nil, func() time.Time { return now })
 	valid := Sign(key, Token{PageID: testPageID, Version: 1, Exp: now.Add(15 * time.Minute)})
 	expired := Sign(key, Token{PageID: testPageID, Version: 1, Exp: now.Add(-time.Second)})
 

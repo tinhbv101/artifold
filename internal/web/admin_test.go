@@ -10,13 +10,13 @@ import (
 
 func TestAdminWhitelist(t *testing.T) {
 	e := newTestEnv(t)
-	admin, user := e.login(t, "admin@x.com"), e.login(t, "user@x.com")
+	admin, user := e.login(t, "admin@example.com"), e.login(t, "user@x.com")
 	ctx := context.Background()
 
 	for _, w := range []interface{ Result() *http.Response }{
 		user.get("/admin/whitelist"),
 		user.form("/admin/whitelist", url.Values{"email": {"evil@x.com"}}),
-		user.form("/admin/whitelist/delete", url.Values{"email": {"admin@x.com"}}),
+		user.form("/admin/whitelist/delete", url.Values{"email": {"admin@example.com"}}),
 	} {
 		if code := w.Result().StatusCode; code != http.StatusNotFound {
 			t.Fatalf("non-admin code = %d", code)
@@ -46,7 +46,7 @@ func TestAdminWhitelist(t *testing.T) {
 	tests := []struct {
 		name, path, email, msg string
 	}{
-		{"remove admin", "/admin/whitelist/delete", "Admin@x.com", "admin email cannot be removed"},
+		{"remove admin", "/admin/whitelist/delete", "Admin@example.com", "admin email cannot be removed"},
 		{"blank email", "/admin/whitelist", "  ", "enter an email address"},
 	}
 	for _, tt := range tests {

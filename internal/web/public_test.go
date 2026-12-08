@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -108,5 +109,29 @@ func TestPublicLink(t *testing.T) {
 	}
 	if w := anon(e.srv, "/p/"+m[1]); w.Code != http.StatusNotFound {
 		t.Errorf("trashed public view = %d", w.Code)
+	}
+}
+
+func TestPublicViewSignsPublicToken(t *testing.T) {
+	e := newTestEnv(t)
+	owner := e.login(t, "owner@example.com")
+	p := owner.create("Public page")
+	m := publicURL.FindStringSubmatch(owner.form("/a/"+p.ID+"/public", url.Values{"on": {"1"}}).Body.String())
+	if m == nil {
+		t.Fatal("enable: no link")
+	}
+	pub := "/p/" + m[1]
+
+	src := iframeSrc.FindStringSubmatch(anon(e.srv, pub).Body.String())
+	if src == nil || !checkToken(t, html.UnescapeString(src[1]), p.ID, 1).Public {
+		t.Error("public view iframe token is not public")
+	}
+	var got struct{ URL string }
+	if err := json.NewDecoder(anon(e.srv, pub+"/frame-url").Body).Decode(&got); err != nil || !checkToken(t, got.URL, p.ID, 1).Public {
+		t.Errorf("public frame-url token is not public: %v", err)
+	}
+	got.URL = ""
+	if err := json.NewDecoder(owner.get("/a/" + p.ID + "/frame-url").Body).Decode(&got); err != nil || checkToken(t, got.URL, p.ID, 1).Public {
+		t.Errorf("member frame-url token is public: %v", err)
 	}
 }

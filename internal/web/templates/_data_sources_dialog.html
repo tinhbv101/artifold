@@ -1,0 +1,63 @@
+{{define "data-sources-dialog"}}
+<div class="space-y-6">
+  <div class="flex items-start justify-between gap-4">
+    <div class="min-w-0">
+      <h2 class="dialog-title">Data sources</h2>
+      <p class="mt-0.5 truncate text-sm text-muted" title="{{.Page.Title}}">{{.Page.Title}}</p>
+    </div>
+    <button type="button" class="btn-icon" x-on:click="close" aria-label="Close">{{template "icon-x"}}</button>
+  </div>
+
+  <section>
+    <h3 class="text-xs font-medium tracking-wide text-muted uppercase">Notion databases this page reads</h3>
+    {{if .Sources}}
+    <ul class="mt-2 space-y-1">
+      {{range .Sources}}
+      <li class="flex items-center gap-3 py-1.5">
+        <code class="font-mono text-[13px]">{{.Name}}</code>
+        <span class="text-muted" aria-hidden="true">→</span>
+        <span class="min-w-0 flex-1 truncate text-sm" title="{{.Title}}">{{.Title}}</span>
+        {{if $.IsOwner}}
+        <form hx-post="/a/{{$.Page.ID}}/data-sources/delete" hx-target="#data-sources-body" hx-confirm="Remove {{.Name}}? Page code reading it stops getting data.">
+          <input type="hidden" name="name" value="{{.Name}}">
+          <button class="btn-icon" aria-label="Remove {{.Name}}" title="Remove">{{template "icon-x"}}</button>
+        </form>
+        {{end}}
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p class="mt-2 text-sm text-muted">No data sources yet.</p>
+    {{end}}
+  </section>
+
+  {{if .IsOwner}}
+  <section>
+    <h3 class="text-xs font-medium tracking-wide text-muted uppercase">Add a source</h3>
+    {{if and .Notion.Connected (not .Notion.Unreadable)}}
+    <form hx-post="/a/{{.Page.ID}}/data-sources" hx-target="#data-sources-body" class="mt-2 space-y-3">
+      <label class="block">
+        <span class="text-sm font-medium">Name</span>
+        <input name="name" required maxlength="40" placeholder="tasks" class="input mt-1" autocomplete="off">
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Notion link</span>
+        <input name="notion" required placeholder="Database link or data source id" class="input mt-1" autocomplete="off">
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Properties <span class="font-normal text-muted">(optional, one per line)</span></span>
+        <textarea name="properties" rows="3" placeholder="All properties" class="input mt-1 h-auto py-2.5"></textarea>
+      </label>
+      <div class="flex justify-end"><button class="btn btn-primary btn-sm">Add source</button></div>
+    </form>
+    {{else}}
+    <p class="mt-2 text-sm"><a href="/keys" class="text-clay-ink hover:underline">Connect Notion in Settings first</a></p>
+    {{end}}
+  </section>
+  {{end}}
+
+  <div class="flex justify-end border-t border-line pt-4">
+    <button type="button" class="btn btn-ghost btn-sm" x-on:click="close">Done</button>
+  </div>
+</div>
+{{end}}

@@ -12,11 +12,12 @@ import (
 	"time"
 )
 
-// Token grants read access to one page version until Exp.
+// Token grants read access to one page version until Exp. Public marks tokens issued through a public link.
 type Token struct {
 	PageID  string
 	Version int
 	Exp     time.Time
+	Public  bool
 }
 
 var ErrBadToken = errors.New("content: invalid or expired token")
@@ -25,7 +26,11 @@ var b64 = base64.RawURLEncoding
 
 // Sign returns "<payload>.<mac>", both base64url so the token is one path segment.
 func Sign(key []byte, t Token) string {
-	payload := b64.EncodeToString(fmt.Appendf(nil, "%s|%d|%d", t.PageID, t.Version, t.Exp.Unix()))
+	kind := "m"
+	if t.Public {
+		kind = "p"
+	}
+	payload := b64.EncodeToString(fmt.Appendf(nil, "%s|%d|%d|%s", t.PageID, t.Version, t.Exp.Unix(), kind))
 	return payload + "." + b64.EncodeToString(mac(key, payload))
 }
 
@@ -43,7 +48,7 @@ func Verify(key []byte, s string, now time.Time) (Token, error) {
 		return Token{}, ErrBadToken
 	}
 	parts := strings.Split(string(raw), "|")
-	if len(parts) != 3 {
+	if len(parts) != 4 || (parts[3] != "m" && parts[3] != "p") {
 		return Token{}, ErrBadToken
 	}
 	v, err1 := strconv.Atoi(parts[1])
@@ -51,7 +56,7 @@ func Verify(key []byte, s string, now time.Time) (Token, error) {
 	if err1 != nil || err2 != nil {
 		return Token{}, ErrBadToken
 	}
-	t := Token{PageID: parts[0], Version: v, Exp: time.Unix(exp, 0)}
+	t := Token{PageID: parts[0], Version: v, Exp: time.Unix(exp, 0), Public: parts[3] == "p"}
 	if !now.Before(t.Exp) {
 		return Token{}, ErrBadToken
 	}

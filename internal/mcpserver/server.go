@@ -22,10 +22,14 @@ import (
 
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
+	"teampages/internal/livedata"
 	"teampages/internal/pages"
 )
 
-const pageNotes = " New pages are private; share them on the web. Pages run sandboxed: no localStorage and no cookies."
+const pageNotes = " New pages are private; share them on the web. Pages run sandboxed: no localStorage and no cookies." +
+	" Page code can fetch attached Notion data as JSON from `${base}/_data/<name>`, where" +
+	" base = location.pathname.split(\"/\").slice(0, 3).join(\"/\"); attach sources first with set_data_sources (owner only)." +
+	" Public links get no data."
 
 // Clients that never send DELETE would otherwise leak sessions.
 const sessionIdleTimeout = 30 * time.Minute
@@ -89,24 +93,49 @@ type FileOut struct {
 }
 
 type ReadOut struct {
-	Version int       `json:"version"`
-	Files   []FileOut `json:"files"`
+	Version     int       `json:"version"`
+	Files       []FileOut `json:"files"`
+	DataSources []string  `json:"data_sources" jsonschema:"names of attached Notion sources, fetched at <base>/_data/<name>"`
+}
+
+type SourceIn struct {
+	Name       string   `json:"name" jsonschema:"1-40 lowercase letters, digits, - or _; page code fetches <base>/_data/<name>"`
+	Notion     string   `json:"notion" jsonschema:"Notion database or data source link or id"`
+	Properties []string `json:"properties,omitempty" jsonschema:"property names to return; omit for all"`
+}
+
+type SetDataSourcesIn struct {
+	PageID  string     `json:"page_id" jsonschema:"page id"`
+	Sources []SourceIn `json:"sources" jsonschema:"the complete list; replaces the current one, empty removes all"`
+}
+
+type SourceOut struct {
+	Name         string   `json:"name"`
+	Title        string   `json:"title" jsonschema:"Notion data source title"`
+	DataSourceID string   `json:"data_source_id"`
+	Properties   []string `json:"properties"`
+}
+
+type SetDataSourcesOut struct {
+	Sources []SourceOut `json:"sources"`
 }
 
 type handler struct {
 	svc       *pages.Service
+	data      *livedata.Service
 	users     func(ctx context.Context, id int64) (auth.User, error)
 	appOrigin string
 }
 
 // New returns the /mcp handler; every request must carry a valid API key.
-func New(keys *apikey.Service, svc *pages.Service, users func(ctx context.Context, id int64) (auth.User, error), appOrigin string) http.Handler {
-	h := &handler{svc: svc, users: users, appOrigin: appOrigin}
+func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, users func(ctx context.Context, id int64) (auth.User, error), appOrigin string) http.Handler {
+	h := &handler{svc: svc, data: data, users: users, appOrigin: appOrigin}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "artifold", Version: "1"}, nil)
 	mcp.AddTool(srv, &mcp.Tool{Name: "publish", Description: "Publish a new HTML page from a set of files." + pageNotes}, h.publish)
 	mcp.AddTool(srv, &mcp.Tool{Name: "update", Description: "Publish a new version of a page you can edit. Send the complete file set; files left out are dropped. On a conflict, call read and retry." + pageNotes}, h.update)
 	mcp.AddTool(srv, &mcp.Tool{Name: "list", Description: "List the pages you can view (owned, shared with you, or open to the team), newest first."}, h.list)
-	mcp.AddTool(srv, &mcp.Tool{Name: "read", Description: "Read the files of a page version. Text files include their content; binary files only their size."}, h.read)
+	mcp.AddTool(srv, &mcp.Tool{Name: "read", Description: "Read the files of a page version. Text files include their content; binary files only their size. data_sources lists the attached Notion sources."}, h.read)
+	mcp.AddTool(srv, &mcp.Tool{Name: "set_data_sources", Description: "Attach Notion databases to a page you own, replacing its whole list. Connect Notion in Settings first and share each database with the integration. Page code reads each source at <base>/_data/<name>."}, h.setDataSources)
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
 		&mcp.StreamableHTTPOptions{
 			MaxRequestBodyBytes: maxBodyBytes(svc.Limits()),
@@ -155,7 +184,7 @@ func toolErr(tool string, err error) error {
 	switch {
 	case errors.As(err, &ce):
 		return fmt.Errorf("conflict: current version is %d; call read and retry", ce.Current)
-	case errors.Is(err, pages.ErrInvalid):
+	case errors.Is(err, pages.ErrInvalid), errors.Is(err, livedata.ErrNotConnected):
 		return err
 	case errors.Is(err, pages.ErrNotFound):
 		return errors.New("not found")
@@ -254,25 +283,55 @@ func (h *handler) read(ctx context.Context, req *mcp.CallToolRequest, in ReadIn)
 	if err != nil {
 		return nil, ReadOut{}, toolErr("read", err)
 	}
-	version := in.Version
-	if version == 0 {
-		p, err := h.svc.Get(ctx, u, in.ID)
-		if err != nil {
-			return nil, ReadOut{}, toolErr("read", err)
-		}
-		version = p.CurrentVersion
+	p, err := h.svc.Get(ctx, u, in.ID)
+	if err != nil {
+		return nil, ReadOut{}, toolErr("read", err)
 	}
+	version := cmp.Or(in.Version, p.CurrentVersion)
 	files, err := h.svc.ReadFiles(ctx, u, in.ID, version)
 	if err != nil {
 		return nil, ReadOut{}, toolErr("read", err)
 	}
-	out := ReadOut{Version: version, Files: make([]FileOut, 0, len(files))}
+	var srcs []livedata.Source
+	// Trashed pages stay readable but serve no data.
+	if p.DeletedAt == nil {
+		if srcs, err = h.data.Sources(ctx, u, in.ID); err != nil {
+			return nil, ReadOut{}, toolErr("read", err)
+		}
+	}
+	out := ReadOut{Version: version, Files: make([]FileOut, 0, len(files)), DataSources: make([]string, 0, len(srcs))}
+	for _, s := range srcs {
+		out.DataSources = append(out.DataSources, s.Name)
+	}
 	for _, f := range files {
 		fo := FileOut{Path: f.Path, Size: len(f.Data), Binary: !isText(f)}
 		if !fo.Binary {
 			fo.Content = string(f.Data)
 		}
 		out.Files = append(out.Files, fo)
+	}
+	return nil, out, nil
+}
+
+func (h *handler) setDataSources(ctx context.Context, req *mcp.CallToolRequest, in SetDataSourcesIn) (*mcp.CallToolResult, SetDataSourcesOut, error) {
+	u, err := h.user(ctx, req)
+	if err != nil {
+		return nil, SetDataSourcesOut{}, toolErr("set_data_sources", err)
+	}
+	srcIn := make([]livedata.SourceInput, len(in.Sources))
+	for i, x := range in.Sources {
+		srcIn[i] = livedata.SourceInput{Name: x.Name, Notion: x.Notion, Properties: x.Properties}
+	}
+	srcs, err := h.data.SetSources(ctx, u, in.PageID, srcIn)
+	if errors.Is(err, pages.ErrForbidden) {
+		return nil, SetDataSourcesOut{}, errors.New("forbidden: only the page owner can set data sources")
+	}
+	if err != nil {
+		return nil, SetDataSourcesOut{}, toolErr("set_data_sources", err)
+	}
+	out := SetDataSourcesOut{Sources: make([]SourceOut, 0, len(srcs))}
+	for _, s := range srcs {
+		out.Sources = append(out.Sources, SourceOut{Name: s.Name, Title: s.Title, DataSourceID: s.DataSourceID, Properties: s.Properties})
 	}
 	return nil, out, nil
 }

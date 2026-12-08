@@ -10,6 +10,7 @@ import (
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
 	"teampages/internal/config"
+	"teampages/internal/livedata"
 	"teampages/internal/pages"
 )
 
@@ -22,6 +23,7 @@ type Deps struct {
 	MCP     http.Handler
 	API     http.Handler // JSON API for the mobile apps, mounted at /api/v1/
 	Content http.Handler
+	Data    *livedata.Service
 }
 
 func hostOf(origin string) string {
@@ -117,12 +119,17 @@ func appMux(deps Deps) http.Handler {
 	mux.Handle("POST /a/{id}/shares/delete", write(ph.shareAction(ph.removeShare)))
 	mux.Handle("POST /a/{id}/team-access", write(ph.shareAction(ph.teamAccess)))
 	mux.Handle("POST /a/{id}/public", write(ph.shareAction(ph.setPublicLink)))
+	mux.Handle("GET /a/{id}/data-sources", read(ph.dataSourcesDialog))
+	mux.Handle("POST /a/{id}/data-sources", write(ph.dataSourceAction(ph.addDataSource)))
+	mux.Handle("POST /a/{id}/data-sources/delete", write(ph.dataSourceAction(ph.removeDataSource)))
 	mux.HandleFunc("GET /p/{token}", ph.publicView)
-	mux.HandleFunc("GET /p/{token}/frame-url", ph.publicFrameURL)
+	mux.HandleFunc("GET /p/{token}/frame-url", ph.publicFrameURLJSON)
 	mux.Handle("GET /emails", read(ph.emails))
 	mux.Handle("GET /keys", read(ph.keys))
 	mux.Handle("POST /keys", write(ph.createKey))
 	mux.Handle("POST /keys/{id}/revoke", write(ph.revokeKey))
+	mux.Handle("POST /settings/notion", write(ph.connectNotion))
+	mux.Handle("POST /settings/notion/delete", write(ph.disconnectNotion))
 	mux.Handle("GET /admin/whitelist", read(ph.adminOnly(ph.whitelist)))
 	mux.Handle("POST /admin/whitelist", write(ph.adminOnly(ph.addAllowed)))
 	mux.Handle("POST /admin/whitelist/delete", write(ph.adminOnly(ph.removeAllowed)))

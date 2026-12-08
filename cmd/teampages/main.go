@@ -17,7 +17,9 @@ import (
 	"teampages/internal/config"
 	"teampages/internal/content"
 	"teampages/internal/db"
+	"teampages/internal/livedata"
 	"teampages/internal/mcpserver"
+	"teampages/internal/notion"
 	"teampages/internal/pages"
 	"teampages/internal/web"
 )
@@ -47,11 +49,17 @@ func newApp(cfg config.Config, d *sql.DB) (app, error) {
 	ps := pages.NewService(d, store, cfg.DataDir,
 		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, time.Now)
 	keys := apikey.NewService(d, store, time.Now)
+	sealer, err := notion.NewSealer(cfg.SigningKey)
+	if err != nil {
+		return app{}, err
+	}
+	data := livedata.NewService(d, ps, notion.New(), sealer, time.Now)
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Keys: keys, Pages: ps,
-		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, time.Now),
-		MCP:     mcpserver.New(keys, ps, store.UserByID, cfg.AppOrigin),
+		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, data, time.Now),
+		MCP:     mcpserver.New(keys, ps, data, store.UserByID, cfg.AppOrigin),
 		API:     api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps}),
+		Data:    data,
 	})
 	return app{handler, ps, store}, nil
 }

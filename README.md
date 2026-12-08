@@ -29,7 +29,8 @@ prototypes, one-off tools. One Go binary, one SQLite file.
   **public link** that anyone can open without signing in.
 - **Version history**: every upload is a version you can view or restore.
 - **Comments** and **pins** on each page.
-- **Claude Code over MCP**: `publish`, `update`, `list` and `read` tools with per-user API keys.
+- **Claude Code over MCP**: `publish`, `update`, `list`, `read` and `set_data_sources` tools with per-user API keys.
+- **Live Notion data**: attach a Notion database to a page and read it from page code.
 - **Google sign-in** with an email whitelist managed by the admin.
 - **Native apps** for [iOS](https://github.com/tinhbv101/artifold-ios) and
   [Android](https://github.com/tinhbv101/artifold-android) on a JSON API with PKCE sign-in.
@@ -103,7 +104,7 @@ upgrades) follow **[docs/deploy.md](docs/deploy.md)**.
 
 ## Publish from Claude Code (MCP)
 
-1. Sign in, open **API keys** and create a key. It is shown once.
+1. Sign in, open **Settings** and create a key in the **API keys** section. It is shown once.
 2. Run the command shown with the key, or:
 
    ```sh
@@ -113,7 +114,7 @@ upgrades) follow **[docs/deploy.md](docs/deploy.md)**.
 
 3. Ask Claude to "publish this as a page". New pages are private until you share them.
 
-The server offers `publish`, `update`, `list` and `read`. Notes for page authors:
+The server offers `publish`, `update`, `list`, `read` and `set_data_sources`. Notes for page authors:
 
 - Pages run in a sandboxed iframe on another origin: **no `localStorage`, `sessionStorage` or
   cookies**. Scripts, forms, popups, modals and downloads work. Keep state in memory or in the URL.
@@ -121,6 +122,26 @@ The server offers `publish`, `update`, `list` and `read`. Notes for page authors
 - `update` needs the complete file set; files left out are dropped.
 
 Removing an email from the whitelist revokes its sessions and API keys.
+
+### Notion data
+
+1. In Notion, create an **internal integration** and copy its token.
+2. Share each database the page needs with that integration (**Connections** in the database menu).
+3. In Artifold, open **Settings** and paste the token. It is stored encrypted and never shown again.
+4. Attach sources to a page you own: **Data sources** on its view page, or ask Claude to call
+   `set_data_sources`. Each source has a name such as `tasks`, a database link or id, and an
+   optional list of properties.
+5. Page code reads a source from `<base>/_data/<name>`:
+
+   ```js
+   const base = location.pathname.split("/").slice(0, 3).join("/");
+   const { rows } = await fetch(`${base}/_data/tasks`).then((r) => r.json());
+   ```
+
+The response is
+`{"source", "fetched_at", "truncated", "rows": [{"id", "url", "created_time", "last_edited_time", "props"}]}`,
+with each property flattened to a plain value in `props`. Results are cached for 60 seconds and
+capped at 2,000 rows (`truncated: true`). Public links get no data.
 
 ## JSON API
 

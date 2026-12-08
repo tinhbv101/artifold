@@ -162,6 +162,13 @@ start the service.
 
 Take a backup first.
 
+Before deploying the Notion data release, check that no page has a top-level `_data` folder, which
+that route would now shadow. This must print nothing:
+
+```sh
+sudo find /var/lib/teampages/pages -mindepth 3 -maxdepth 3 -name _data
+```
+
 ```sh
 make build
 rsync -avz bin/teampages deploy user@vps:/tmp/teampages/

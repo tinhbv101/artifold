@@ -97,6 +97,12 @@
           {{end}}
           {{if and .IsOwner (not .Page.DeletedAt)}}
           <div x-data="modal">
+            <button type="button" class="menu-item" x-on:click="open" hx-get="/a/{{.Page.ID}}/data-sources" hx-target="#data-sources-body">Data sources</button>
+            <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="Data sources">
+              <div id="data-sources-body">{{template "dialog-skeleton"}}</div>
+            </dialog>
+          </div>
+          <div x-data="modal">
             <button type="button" class="menu-item text-danger" x-on:click="open">Move to trash</button>
             <dialog x-ref="dlg" class="dialog">
               <form method="post" action="/a/{{.Page.ID}}/delete" class="space-y-5">

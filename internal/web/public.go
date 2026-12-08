@@ -45,14 +45,14 @@ func (h pageHandlers) publicView(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v := viewData{Title: p.Title, Page: pages.Page{Title: p.Title}, FrameURL: h.frameURL(p.ID, p.CurrentVersion),
+	v := viewData{Title: p.Title, Page: pages.Page{Title: p.Title}, FrameURL: h.publicFrameURL(p.ID, p.CurrentVersion),
 		RefreshMs: refreshMs(h.d.Cfg.ContentTokenTTL), PublicToken: r.PathValue("token")}
 	render(w, "public", "layout", http.StatusOK, v)
 }
 
-func (h pageHandlers) publicFrameURL(w http.ResponseWriter, r *http.Request) {
+func (h pageHandlers) publicFrameURLJSON(w http.ResponseWriter, r *http.Request) {
 	if p, ok := h.publicPage(w, r); ok {
-		writeFrameURL(w, h.frameURL(p.ID, p.CurrentVersion))
+		writeFrameURL(w, h.publicFrameURL(p.ID, p.CurrentVersion))
 	}
 }
 

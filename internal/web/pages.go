@@ -17,6 +17,7 @@ import (
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
 	"teampages/internal/content"
+	"teampages/internal/livedata"
 	"teampages/internal/pages"
 )
 
@@ -61,7 +62,7 @@ var tmpl = func() map[string]*template.Template {
 		"login": {"login.html"}, "list": {"list.html"}, "view": {"view.html"}, "new": {"new.html"},
 		"error": {"error.html"}, "admin": {"admin.html"}, "keys": {"keys.html", "_key_created.html"},
 		"share": {"_share_dialog.html"}, "versions": {"_versions_dialog.html"},
-		"public": {"public.html"},
+		"public": {"public.html"}, "data-sources": {"_data_sources_dialog.html"},
 	}
 	for name, files := range sets {
 		set := template.Must(base.Clone())
@@ -105,6 +106,8 @@ type viewData struct {
 	Allowed                       []auth.AllowedEmail
 	AdminEmail                    string
 	Next, AssetVersion            string
+	Notion                        livedata.Connection
+	Sources, Unreadable           []livedata.Source
 }
 
 type pageHandlers struct{ d Deps }
@@ -138,6 +141,8 @@ func (h pageHandlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 		status, msg = http.StatusForbidden, "you do not have permission to do that"
 	case errors.Is(err, pages.ErrInvalid), errors.Is(err, apikey.ErrBadName):
 		status, msg = http.StatusBadRequest, err.Error()
+	case errors.Is(err, livedata.ErrNotConnected):
+		status, msg = http.StatusConflict, err.Error()
 	case errors.As(err, &conflict):
 		status, msg = http.StatusConflict, fmt.Sprintf("page changed, reload (current version %d)", conflict.Current)
 	case errors.As(err, &tooBig):
@@ -192,10 +197,19 @@ func refreshMs(ttl time.Duration) int64 {
 	return max(ttl-time.Minute, time.Minute/2).Milliseconds()
 }
 
-// frameURL signs a short-lived token for one version of a page.
+// frameURL signs a short-lived member token for one version of a page.
 func (h pageHandlers) frameURL(id string, version int) string {
+	return h.signFrameURL(id, version, false)
+}
+
+// publicFrameURL signs a token for a public-link visitor.
+func (h pageHandlers) publicFrameURL(id string, version int) string {
+	return h.signFrameURL(id, version, true)
+}
+
+func (h pageHandlers) signFrameURL(id string, version int, public bool) string {
 	tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: id, Version: version,
-		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL)})
+		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), Public: public})
 	return content.URL(h.d.Cfg.ContentOrigin, tok, "index.html")
 }
 

@@ -1,6 +1,7 @@
 package content
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -64,5 +65,31 @@ func TestURL(t *testing.T) {
 	}
 	if got := URL("https://c.example", "TOK", ""); got != "https://c.example/t/TOK/" {
 		t.Fatalf("empty path: got %q", got)
+	}
+}
+
+func TestTokenKindRoundTrip(t *testing.T) {
+	key := []byte("test-key-0123456789")
+	now := time.Unix(1_800_000_000, 0)
+	for _, public := range []bool{false, true} {
+		s := Sign(key, Token{PageID: "p", Version: 1, Exp: now.Add(time.Minute), Public: public})
+		got, err := Verify(key, s, now)
+		if err != nil || got.Public != public {
+			t.Fatalf("public=%v: got %+v err %v", public, got, err)
+		}
+	}
+}
+
+func TestVerifyRejectsThreeFieldToken(t *testing.T) {
+	key := []byte("test-key-0123456789")
+	now := time.Unix(1_800_000_000, 0)
+	exp := now.Add(time.Minute).Unix()
+	// An unknown kind is refused too.
+	for _, raw := range []string{fmt.Sprintf("p|1|%d", exp), fmt.Sprintf("p|1|%d|x", exp)} {
+		payload := b64.EncodeToString([]byte(raw))
+		s := payload + "." + b64.EncodeToString(mac(key, payload))
+		if _, err := Verify(key, s, now); err != ErrBadToken {
+			t.Fatalf("%q: err = %v, want ErrBadToken", raw, err)
+		}
 	}
 }

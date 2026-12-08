@@ -193,7 +193,7 @@ func optTS(t *time.Time) *string {
 
 // frameURL signs a short-lived content URL for one version of a page.
 func (a api) frameURL(id string, version int) string {
-	tok := content.Sign(a.d.Cfg.SigningKey, content.Token{PageID: id, Version: version, Exp: time.Now().Add(a.d.Cfg.ContentTokenTTL)})
+	tok := content.Sign(a.d.Cfg.SigningKey, content.Token{PageID: id, Version: version, Exp: time.Now().Add(a.d.Cfg.ContentTokenTTL), Public: false})
 	return content.URL(a.d.Cfg.ContentOrigin, tok, "index.html")
 }
 

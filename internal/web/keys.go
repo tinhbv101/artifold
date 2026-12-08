@@ -6,12 +6,17 @@ import (
 	"strconv"
 
 	"teampages/internal/apikey"
+	"teampages/internal/livedata"
 )
 
 func (h pageHandlers) keys(w http.ResponseWriter, r *http.Request) {
-	v := h.data(r, "API keys")
+	v := h.data(r, "Settings")
 	list, err := h.d.Keys.List(r.Context(), v.User.ID)
 	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if v.Notion, err = h.d.Data.Connection(r.Context(), v.User); err != nil {
 		h.fail(w, r, err)
 		return
 	}
@@ -22,7 +27,7 @@ func (h pageHandlers) keys(w http.ResponseWriter, r *http.Request) {
 
 // createKey shows the plaintext once; the response must not be cached.
 func (h pageHandlers) createKey(w http.ResponseWriter, r *http.Request) {
-	v := h.data(r, "API keys")
+	v := h.data(r, "Settings")
 	plain, k, err := h.d.Keys.Create(r.Context(), v.User.ID, r.PostFormValue("name"))
 	if err != nil {
 		h.fail(w, r, err)
@@ -50,4 +55,35 @@ func (h pageHandlers) revokeKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/keys", http.StatusSeeOther)
+}
+
+// connectNotion connects or replaces the token; the response never echoes it.
+func (h pageHandlers) connectNotion(w http.ResponseWriter, r *http.Request) {
+	u := h.data(r, "").User
+	unreadable, err := h.d.Data.Connect(r.Context(), u, r.PostFormValue("token"))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	h.notionSection(w, r, unreadable)
+}
+
+func (h pageHandlers) disconnectNotion(w http.ResponseWriter, r *http.Request) {
+	if err := h.d.Data.Disconnect(r.Context(), h.data(r, "").User); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	h.notionSection(w, r, nil)
+}
+
+func (h pageHandlers) notionSection(w http.ResponseWriter, r *http.Request, unreadable []livedata.Source) {
+	v := h.data(r, "Settings")
+	var err error
+	if v.Notion, err = h.d.Data.Connection(r.Context(), v.User); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	v.Unreadable = unreadable
+	w.Header().Set("Cache-Control", "no-store")
+	render(w, "keys", "notion-section", http.StatusOK, v)
 }

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,8 @@ import (
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
 	"teampages/internal/db"
+	"teampages/internal/livedata"
+	"teampages/internal/notion"
 	"teampages/internal/pages"
 )
 
@@ -28,6 +31,7 @@ type env struct {
 	store *auth.Store
 	keys  *apikey.Service
 	pages *pages.Service
+	data  *livedata.Service
 }
 
 func newEnv(t *testing.T) *env {
@@ -41,9 +45,14 @@ func newEnv(t *testing.T) *env {
 	keys := apikey.NewService(d, store, time.Now)
 	ps := pages.NewService(d, store, t.TempDir(),
 		pages.Limits{MaxFileBytes: 6 << 20, MaxVersionBytes: 6 << 20, MaxFiles: 50}, time.Now)
-	srv := httptest.NewServer(New(keys, ps, store.UserByID, appOrigin))
+	sealer, err := notion.NewSealer([]byte("test signing key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := livedata.NewService(d, ps, &notion.Client{BaseURL: fakeNotion(t)}, sealer, time.Now)
+	srv := httptest.NewServer(New(keys, ps, data, store.UserByID, appOrigin))
 	t.Cleanup(srv.Close)
-	return &env{srv: srv, store: store, keys: keys, pages: ps}
+	return &env{srv: srv, store: store, keys: keys, pages: ps, data: data}
 }
 
 // user whitelists a user and returns it with a fresh API key.
@@ -319,4 +328,148 @@ func TestMCP_LargeUploadWithinLimits(t *testing.T) {
 	mustCall(t, e.session(t, key), "publish", PublishIn{Title: "big", Files: []FileIn{
 		{Path: "index.html", Content: "x"}, {Path: "big.bin", Content: big, Encoding: "base64"},
 	}}, &pub)
+}
+
+const notionToken = "secret-notion-0123456789"
+
+var dsID = strings.Repeat("a", 32)
+
+// fakeNotion answers the Notion endpoints livedata uses and returns its URL.
+func fakeNotion(t *testing.T) string {
+	t.Helper()
+	reply := func(w http.ResponseWriter, status int, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		json.NewEncoder(w).Encode(v)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/users/me", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, map[string]any{"bot": map[string]any{"workspace_name": "Acme"}})
+	})
+	mux.HandleFunc("GET /v1/data_sources/{id}", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, map[string]any{"id": r.PathValue("id"), "title": []any{map[string]any{"plain_text": "Tasks"}}})
+	})
+	mux.HandleFunc("POST /v1/data_sources/{id}/query", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, map[string]any{"results": []any{}, "has_more": false})
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+type setIn struct {
+	PageID  string `json:"page_id"`
+	Sources []any  `json:"sources"`
+}
+
+func source(name string) map[string]any {
+	return map[string]any{"name": name, "notion": dsID, "properties": []string{"Name"}}
+}
+
+// sharedPage publishes a page whose owner has connected Notion and shares it with an editor and a viewer.
+func sharedPage(t *testing.T, e *env) (oKey, edKey, vKey, id string) {
+	t.Helper()
+	owner, oKey := e.user(t, "a@example.com")
+	_, edKey = e.user(t, "editor@example.com")
+	_, vKey = e.user(t, "viewer@example.com")
+	ctx := context.Background()
+	if _, err := e.data.Connect(ctx, owner, notionToken); err != nil {
+		t.Fatal(err)
+	}
+	var pub PublishOut
+	mustCall(t, e.session(t, oKey), "publish", PublishIn{Title: "T", Files: site("x")}, &pub)
+	if err := e.pages.SetShare(ctx, owner, pub.ID, "editor@example.com", pages.RoleEdit); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.pages.SetShare(ctx, owner, pub.ID, "viewer@example.com", pages.RoleView); err != nil {
+		t.Fatal(err)
+	}
+	return oKey, edKey, vKey, pub.ID
+}
+
+func TestSetDataSources(t *testing.T) {
+	e := newEnv(t)
+	oKey, edKey, vKey, id := sharedPage(t, e)
+
+	var out SetDataSourcesOut
+	mustCall(t, e.session(t, oKey), "set_data_sources", setIn{PageID: id, Sources: []any{source("tasks")}}, &out)
+	if len(out.Sources) != 1 || out.Sources[0].Name != "tasks" || out.Sources[0].Title != "Tasks" ||
+		out.Sources[0].DataSourceID != dsID || !slices.Equal(out.Sources[0].Properties, []string{"Name"}) {
+		t.Errorf("owner set = %+v", out)
+	}
+
+	if msg := call(t, e.session(t, edKey), "set_data_sources", setIn{PageID: id, Sources: []any{source("x")}}, nil); !strings.Contains(msg, "forbidden") {
+		t.Errorf("editor set = %q, want forbidden", msg)
+	}
+	if msg := call(t, e.session(t, vKey), "set_data_sources", setIn{PageID: id, Sources: []any{source("x")}}, nil); !strings.Contains(msg, "forbidden") {
+		t.Errorf("viewer set = %q, want forbidden", msg)
+	}
+
+	msg := call(t, e.session(t, oKey), "set_data_sources", setIn{PageID: id, Sources: []any{source("Bad Name")}}, nil)
+	if !strings.Contains(msg, "Bad Name") || !strings.Contains(msg, "lowercase") {
+		t.Errorf("bad name = %q, want a readable reason", msg)
+	}
+
+	var read ReadOut
+	mustCall(t, e.session(t, oKey), "read", ReadIn{ID: id}, &read)
+	if !slices.Equal(read.DataSources, []string{"tasks"}) {
+		t.Errorf("failed calls changed sources: %v", read.DataSources)
+	}
+}
+
+func TestReadListsDataSources(t *testing.T) {
+	e := newEnv(t)
+	oKey, edKey, _, id := sharedPage(t, e)
+	var out ReadOut
+	mustCall(t, e.session(t, edKey), "read", ReadIn{ID: id}, &out)
+	if out.DataSources == nil || len(out.DataSources) != 0 {
+		t.Errorf("no sources = %#v, want empty list", out.DataSources)
+	}
+	mustCall(t, e.session(t, oKey), "set_data_sources", setIn{PageID: id, Sources: []any{source("tasks"), source("people")}}, nil)
+	mustCall(t, e.session(t, edKey), "read", ReadIn{ID: id}, &out)
+	if !slices.Equal(out.DataSources, []string{"people", "tasks"}) && !slices.Equal(out.DataSources, []string{"tasks", "people"}) {
+		t.Errorf("data_sources = %v", out.DataSources)
+	}
+}
+
+func TestNoTokenInToolResults(t *testing.T) {
+	e := newEnv(t)
+	oKey, _, _, id := sharedPage(t, e)
+	cs := e.session(t, oKey)
+	for _, c := range []struct {
+		name string
+		args any
+	}{
+		{"set_data_sources", setIn{PageID: id, Sources: []any{source("tasks")}}},
+		{"set_data_sources", setIn{PageID: id, Sources: []any{source("Bad Name")}}},
+		{"read", ReadIn{ID: id}},
+		{"list", ListIn{}},
+	} {
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: c.name, Arguments: c.args})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		b, _ := json.Marshal(res)
+		if strings.Contains(string(b), notionToken) {
+			t.Errorf("%s result leaks the Notion token: %s", c.name, b)
+		}
+	}
+}
+
+func TestReadTrashedPage(t *testing.T) {
+	e := newEnv(t)
+	owner, key := e.user(t, "a@example.com")
+	cs := e.session(t, key)
+	var pub PublishOut
+	mustCall(t, cs, "publish", PublishIn{Title: "T", Files: site("gone")}, &pub)
+	if err := e.pages.Delete(context.Background(), owner, pub.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []int{0, 1} {
+		var out ReadOut
+		mustCall(t, cs, "read", ReadIn{ID: pub.ID, Version: v}, &out)
+		if len(out.Files) != 1 || out.Files[0].Content != "gone" || out.DataSources == nil || len(out.DataSources) != 0 {
+			t.Errorf("version %d: %+v", v, out)
+		}
+	}
 }

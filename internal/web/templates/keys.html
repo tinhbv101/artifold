@@ -1,7 +1,9 @@
 {{define "content"}}
-<div class="mx-auto max-w-3xl space-y-6">
+<div class="mx-auto max-w-3xl space-y-10">
+  <h1 class="page-title">Settings</h1>
+  <section class="space-y-4" aria-labelledby="keys-title">
   <div>
-    <h1 class="page-title">API keys</h1>
+    <h2 id="keys-title" class="font-serif text-xl">API keys</h2>
     <p class="mt-1 text-sm text-muted">A key lets Claude Code publish and update pages for you over MCP. Treat it like a password.</p>
   </div>
   <form hx-post="/keys" hx-target="#key-created" data-reset class="card flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -13,7 +15,51 @@
   </form>
   <div id="key-created"></div>
   <div id="key-list">{{template "key-list" .}}</div>
+  </section>
+  <section class="space-y-4" aria-labelledby="notion-title">
+    <div>
+      <h2 id="notion-title" class="font-serif text-xl">Notion</h2>
+      <p class="mt-1 text-sm text-muted">Connect a Notion integration so your pages can show live data from databases shared with it.</p>
+    </div>
+    <div id="notion-section">{{template "notion-section" .}}</div>
+  </section>
 </div>
+{{end}}
+
+{{define "notion-section"}}
+{{if .Notion.Connected}}
+<div class="card space-y-4">
+  {{if .Notion.Unreadable}}
+  <p class="text-sm font-medium text-danger" role="alert">Reconnect Notion: the saved token can no longer be read</p>
+  {{else}}
+  <p class="text-sm font-medium">Connected to {{.Notion.Workspace}}</p>
+  {{end}}
+  {{with .Unreadable}}
+  <div class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="status">
+    <p>The new token cannot read these sources:</p>
+    <ul class="mt-1 list-disc pl-5">{{range .}}<li>{{.Name}} ({{.Title}})</li>{{end}}</ul>
+  </div>
+  {{end}}
+  <form hx-post="/settings/notion" hx-target="#notion-section" class="flex flex-col gap-3 sm:flex-row sm:items-end">
+    <label class="block flex-1">
+      <span class="text-sm font-medium">Replace token</span>
+      <input name="token" type="password" required autocomplete="off" placeholder="New integration token" class="input mt-1">
+    </label>
+    <button class="btn btn-ghost">Replace</button>
+  </form>
+  <form hx-post="/settings/notion/delete" hx-target="#notion-section" hx-confirm="Disconnect Notion? Your pages stop showing Notion data until you connect again.">
+    <button class="btn btn-ghost btn-sm text-danger">Disconnect</button>
+  </form>
+</div>
+{{else}}
+<form hx-post="/settings/notion" hx-target="#notion-section" class="card flex flex-col gap-3 sm:flex-row sm:items-end">
+  <label class="block flex-1">
+    <span class="text-sm font-medium">Integration token</span>
+    <input name="token" type="password" required autocomplete="off" placeholder="Paste your Notion integration token" class="input mt-1">
+  </label>
+  <button class="btn btn-primary">Connect</button>
+</form>
+{{end}}
 {{end}}
 
 {{define "key-list"}}

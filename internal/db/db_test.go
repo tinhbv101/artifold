@@ -128,3 +128,39 @@ func TestOpen_MigratesV1(t *testing.T) {
 		t.Errorf("user_version = %d, err = %v", ver, err)
 	}
 }
+
+func TestMigrateToV4(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v3.db")
+	d, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(schema + ";" + migrate2 + ";" + migrate3 + `; PRAGMA user_version = 3`); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+
+	d2, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer d2.Close()
+	for _, q := range []string{
+		`INSERT INTO users(id, email, created_at) VALUES (1, 'a@example.test', 1)`,
+		`INSERT INTO pages(id, owner_id, title, current_version, created_at, updated_at) VALUES ('p1', 1, 't', 1, 1, 1)`,
+		`INSERT INTO notion_connections(user_id, token_enc, workspace_name, created_at) VALUES (1, x'00', 'ws', 1)`,
+		`INSERT INTO page_data_sources(page_id, name, data_source_id, title, created_at) VALUES ('p1', 'tasks', 'abc', 'Tasks', 1)`,
+	} {
+		if _, err := d2.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	var props string
+	if err := d2.QueryRow(`SELECT properties FROM page_data_sources`).Scan(&props); err != nil || props != "[]" {
+		t.Errorf("properties = %q, err = %v", props, err)
+	}
+	var ver int
+	if err := d2.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 4 {
+		t.Errorf("user_version = %d, err = %v", ver, err)
+	}
+}

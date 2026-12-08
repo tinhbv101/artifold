@@ -268,3 +268,25 @@ func TestPurgeExpiredSessions(t *testing.T) {
 		t.Fatalf("left %d, err %v; want 1", left, err)
 	}
 }
+
+func TestRemoveAllowedDeletesNotionConnection(t *testing.T) {
+	s, d, _ := newTestStore(t)
+	ctx := context.Background()
+	if err := s.AddAllowed(ctx, "u@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	u, err := s.UpsertUser(ctx, "u@example.com", "U", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`INSERT INTO notion_connections(user_id, token_enc, workspace_name, created_at) VALUES (?, x'00', 'ws', 1)`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemoveAllowed(ctx, "u@example.com"); err != nil {
+		t.Fatalf("RemoveAllowed: %v", err)
+	}
+	var n int
+	if err := d.QueryRow(`SELECT count(*) FROM notion_connections`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("notion connections left: %d %v", n, err)
+	}
+}

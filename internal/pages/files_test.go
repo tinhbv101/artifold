@@ -116,3 +116,17 @@ func TestNormalizeUpload_DoesNotMutateInput(t *testing.T) {
 		t.Errorf("input mutated: %q", in[0].Path)
 	}
 }
+
+func TestUploadRejectsDataFolder(t *testing.T) {
+	for _, in := range [][]File{
+		files("index.html", "_data/x.json"),
+		files("site/index.html", "site/_data/x"),
+	} {
+		if _, err := NormalizeUpload(in, testLimits); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "_data") {
+			t.Errorf("%v: err = %v, want ErrInvalid about _data", paths(in), err)
+		}
+	}
+	if _, err := NormalizeUpload(files("index.html", "sub/_data/x.json"), testLimits); err != nil {
+		t.Errorf("nested _data: unexpected err %v", err)
+	}
+}

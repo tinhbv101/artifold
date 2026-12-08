@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"html"
 	"net/http"
@@ -19,6 +20,8 @@ import (
 	"teampages/internal/config"
 	"teampages/internal/content"
 	"teampages/internal/db"
+	"teampages/internal/livedata"
+	"teampages/internal/notion"
 	"teampages/internal/pages"
 )
 
@@ -26,7 +29,7 @@ const appCSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src
 
 var testCfg = config.Config{
 	AppOrigin: "http://localhost:8080", ContentOrigin: "http://127.0.0.1:8081",
-	GoogleClientID: "id", GoogleClientSecret: "secret", AdminEmail: "admin@x.com",
+	GoogleClientID: "id", GoogleClientSecret: "secret", AdminEmail: "admin@example.com",
 	SigningKey: []byte("0123456789abcdef0123456789abcdef"), SessionTTL: time.Hour,
 	ContentTokenTTL: 15 * time.Minute, MaxFileBytes: 1 << 20, MaxVersionBytes: 2 << 20, MaxVersionFiles: 20,
 }
@@ -37,6 +40,7 @@ type testEnv struct {
 	ps      *pages.Service
 	keys    *apikey.Service
 	dataDir string
+	db      *sql.DB
 }
 
 func newTestEnv(t *testing.T) testEnv {
@@ -56,10 +60,15 @@ func newTestEnv(t *testing.T) testEnv {
 	dataDir := filepath.Join(dir, "data")
 	ps := pages.NewService(d, store, dataDir,
 		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, time.Now)
-	ch := content.NewHandler(cfg.SigningKey, ps.FileOnDisk, time.Now)
+	ch := content.NewHandler(cfg.SigningKey, ps.FileOnDisk, nil, time.Now)
 	keys := apikey.NewService(d, store, time.Now)
 	apiH := api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps})
-	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH}), store, ps, keys, dataDir}
+	sealer, err := notion.NewSealer(cfg.SigningKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := livedata.NewService(d, ps, &notion.Client{BaseURL: fakeNotion(t)}, sealer, time.Now)
+	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data}), store, ps, keys, dataDir, d}
 }
 
 func newTestServer(t *testing.T) (http.Handler, *auth.Store) {
@@ -120,7 +129,7 @@ func TestLogout(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			srv, store := newTestServer(t)
 			ctx := context.Background()
-			u, err := store.UpsertUser(ctx, "admin@x.com", "A", "")
+			u, err := store.UpsertUser(ctx, "admin@example.com", "A", "")
 			if err != nil {
 				t.Fatal(err)
 			}
