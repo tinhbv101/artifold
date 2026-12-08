@@ -206,8 +206,28 @@
           var check = function () {
             if (document.visibilityState === "visible" && Date.now() - self.loadedAt > refreshMs) self.reload();
           };
-          document.addEventListener("visibilitychange", check);
-          window.addEventListener("focus", check);
+          // A member board keeps its stream alive on a live token; reloading would only drop it.
+          if (this.$root.dataset.live === undefined) {
+            document.addEventListener("visibilitychange", check);
+            window.addEventListener("focus", check);
+          }
+          // iOS ignores interactive-widget, so the board frame follows the visual viewport above the keyboard.
+          var vv = window.visualViewport;
+          if (this.$root.dataset.board !== undefined && vv) {
+            var css = document.documentElement.style;
+            var fit = function () {
+              css.setProperty("--board-top", vv.offsetTop + "px");
+              css.setProperty("--board-h", vv.height + "px");
+            };
+            vv.addEventListener("resize", fit);
+            vv.addEventListener("scroll", fit);
+            fit();
+          }
+        },
+        toggleBoard: function (e) {
+          var full = this.$root.classList.toggle("board-full");
+          e.currentTarget.setAttribute("aria-pressed", String(!full));
+          if (!full) window.scrollTo(0, 0);
         },
         reload: async function () {
           this.loadedAt = Date.now();

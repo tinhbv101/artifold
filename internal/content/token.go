@@ -13,11 +13,20 @@ import (
 )
 
 // Token grants read access to one page version until Exp. Public marks tokens issued through a public link.
+// UserID is the member viewer, 0 for public tokens and for old 4-part payloads.
 type Token struct {
 	PageID  string
 	Version int
 	Exp     time.Time
 	Public  bool
+	UserID  int64
+}
+
+// LiveToken lets one user write to a page's live data until Exp, outliving the content token.
+type LiveToken struct {
+	PageID string
+	UserID int64
+	Exp    time.Time
 }
 
 var ErrBadToken = errors.New("content: invalid or expired token")
@@ -30,25 +39,13 @@ func Sign(key []byte, t Token) string {
 	if t.Public {
 		kind = "p"
 	}
-	payload := b64.EncodeToString(fmt.Appendf(nil, "%s|%d|%d|%s", t.PageID, t.Version, t.Exp.Unix(), kind))
-	return payload + "." + b64.EncodeToString(mac(key, payload))
+	return signPayload(key, fmt.Sprintf("%s|%d|%d|%s|%d", t.PageID, t.Version, t.Exp.Unix(), kind, t.UserID))
 }
 
 func Verify(key []byte, s string, now time.Time) (Token, error) {
-	payload, sig, ok := strings.Cut(s, ".")
-	if !ok {
-		return Token{}, ErrBadToken
-	}
-	got, err := b64.DecodeString(sig)
-	if err != nil || !hmac.Equal(got, mac(key, payload)) {
-		return Token{}, ErrBadToken
-	}
-	raw, err := b64.DecodeString(payload)
-	if err != nil {
-		return Token{}, ErrBadToken
-	}
-	parts := strings.Split(string(raw), "|")
-	if len(parts) != 4 || (parts[3] != "m" && parts[3] != "p") {
+	parts, ok := verifyParts(key, s)
+	// 4 parts: payloads signed before tokens carried the user; they expire within the content TTL.
+	if !ok || (len(parts) != 4 && len(parts) != 5) || (parts[3] != "m" && parts[3] != "p") {
 		return Token{}, ErrBadToken
 	}
 	v, err1 := strconv.Atoi(parts[1])
@@ -57,10 +54,61 @@ func Verify(key []byte, s string, now time.Time) (Token, error) {
 		return Token{}, ErrBadToken
 	}
 	t := Token{PageID: parts[0], Version: v, Exp: time.Unix(exp, 0), Public: parts[3] == "p"}
+	if len(parts) == 5 {
+		uid, err := strconv.ParseInt(parts[4], 10, 64)
+		if err != nil || uid < 0 || (t.Public && uid != 0) {
+			return Token{}, ErrBadToken
+		}
+		t.UserID = uid
+	}
 	if !now.Before(t.Exp) {
 		return Token{}, ErrBadToken
 	}
 	return t, nil
+}
+
+// SignLive signs "live|page|uid|exp"; the leading tag and field order keep it from parsing as a content token.
+func SignLive(key []byte, t LiveToken) string {
+	return signPayload(key, fmt.Sprintf("live|%s|%d|%d", t.PageID, t.UserID, t.Exp.Unix()))
+}
+
+func VerifyLive(key []byte, s string, now time.Time) (LiveToken, error) {
+	parts, ok := verifyParts(key, s)
+	if !ok || len(parts) != 4 || parts[0] != "live" {
+		return LiveToken{}, ErrBadToken
+	}
+	uid, err1 := strconv.ParseInt(parts[2], 10, 64)
+	exp, err2 := strconv.ParseInt(parts[3], 10, 64)
+	if err1 != nil || err2 != nil || uid <= 0 {
+		return LiveToken{}, ErrBadToken
+	}
+	t := LiveToken{PageID: parts[1], UserID: uid, Exp: time.Unix(exp, 0)}
+	if !now.Before(t.Exp) {
+		return LiveToken{}, ErrBadToken
+	}
+	return t, nil
+}
+
+func signPayload(key []byte, raw string) string {
+	payload := b64.EncodeToString([]byte(raw))
+	return payload + "." + b64.EncodeToString(mac(key, payload))
+}
+
+// verifyParts checks the MAC and returns the payload's "|"-separated fields.
+func verifyParts(key []byte, s string) ([]string, bool) {
+	payload, sig, ok := strings.Cut(s, ".")
+	if !ok {
+		return nil, false
+	}
+	got, err := b64.DecodeString(sig)
+	if err != nil || !hmac.Equal(got, mac(key, payload)) {
+		return nil, false
+	}
+	raw, err := b64.DecodeString(payload)
+	if err != nil {
+		return nil, false
+	}
+	return strings.Split(string(raw), "|"), true
 }
 
 func mac(key []byte, payload string) []byte {

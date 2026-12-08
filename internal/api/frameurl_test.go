@@ -1,0 +1,61 @@
+package api
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"teampages/internal/content"
+)
+
+// tokenUser verifies a content URL's token and returns the user it is bound to.
+func tokenUser(t *testing.T, u string) int64 {
+	t.Helper()
+	seg := strings.SplitN(strings.TrimPrefix(u, testCfg.ContentOrigin+"/t/"), "/", 2)[0]
+	tok, err := content.Verify(testCfg.SigningKey, seg, time.Now())
+	if err != nil || tok.Public {
+		t.Fatalf("token %+v err %v", tok, err)
+	}
+	return tok.UserID
+}
+
+func TestFrameURLCarriesUser(t *testing.T) {
+	e := newEnv(t)
+	alice := e.signIn("alice@x.com")
+	p := alice.createPage("Board")
+	if p.ThumbURL == nil || tokenUser(t, *p.ThumbURL) != alice.id {
+		t.Fatalf("thumb url %v", p.ThumbURL)
+	}
+	detail := decode[pageBody](t, alice.do(http.MethodGet, "/api/v1/pages/"+p.ID, nil), http.StatusOK)
+	if got := tokenUser(t, detail.FrameURL); got != alice.id {
+		t.Errorf("detail frame url user = %d, want %d", got, alice.id)
+	}
+	fu := decode[struct{ URL string }](t, alice.do(http.MethodGet, "/api/v1/pages/"+p.ID+"/frame-url", nil), http.StatusOK)
+	if got := tokenUser(t, fu.URL); got != alice.id {
+		t.Errorf("frame-url user = %d, want %d", got, alice.id)
+	}
+	vs := decode[struct {
+		Versions []struct {
+			FrameURL string `json:"frame_url"`
+		}
+	}](t, alice.do(http.MethodGet, "/api/v1/pages/"+p.ID+"/versions", nil), http.StatusOK)
+	if len(vs.Versions) == 0 || tokenUser(t, vs.Versions[0].FrameURL) != alice.id {
+		t.Errorf("versions = %+v", vs)
+	}
+}
+
+// A board thumbnail would open a live stream per board and mark the user online.
+func TestBoardHasNoThumb(t *testing.T) {
+	e := newEnv(t)
+	alice := e.signIn("alice@x.com")
+	board := decode[pageBody](t, alice.upload("/api/v1/pages", map[string]string{"title": "Sơ đồ"}, "files",
+		map[string]string{"index.html": `<div id="board"></div><script src="_rt/whiteboard@1.js" defer></script>`}), http.StatusCreated)
+	if board.ThumbURL != nil {
+		t.Fatalf("create thumb = %v", *board.ThumbURL)
+	}
+	list := decode[struct{ Pages []pageBody }](t, alice.do(http.MethodGet, "/api/v1/pages", nil), http.StatusOK)
+	if len(list.Pages) != 1 || list.Pages[0].ThumbURL != nil {
+		t.Fatalf("list = %+v", list.Pages)
+	}
+}

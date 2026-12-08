@@ -21,9 +21,14 @@ type DataServer interface {
 	ServeData(w http.ResponseWriter, r *http.Request, pageID, name string)
 }
 
+// LiveServer answers /t/{token}/_live/{rest}; it verifies the token and method itself.
+type LiveServer interface {
+	ServeLive(w http.ResponseWriter, r *http.Request, rawTok, rest string)
+}
+
 // NewHandler serves GET /t/{token}/{path...} from the version directory the token names.
 // Routing is done by hand rather than ServeMux so traversal paths are never cleaned into a redirect.
-func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, data DataServer, now func() time.Time) http.Handler {
+func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, data DataServer, live LiveServer, now func() time.Time) http.Handler {
 	// No frame-ancestors: sandboxed pages have opaque origins, which no source matches, so it would block nested iframes.
 	// Clickjacking gains nothing here: the content host has no cookies and every URL carries a short-lived token.
 	csp := "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads"
@@ -40,12 +45,21 @@ func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, 
 			http.NotFound(w, r)
 			return
 		}
+		rawTok, rawPath, ok := strings.Cut(rest, "/")
+		// Before the method check: live routes take POST and accept live tokens, which Verify rejects.
+		if liveRest, isLive := strings.CutPrefix(rawPath, "_live/"); ok && isLive {
+			if live == nil {
+				writeJSONError(w, http.StatusNotFound, "not found")
+			} else {
+				live.ServeLive(w, r, rawTok, liveRest)
+			}
+			return
+		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			h.Set("Allow", "GET, HEAD")
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		rawTok, rawPath, ok := strings.Cut(rest, "/")
 		p, perr := url.PathUnescape(rawPath)
 		name, isData := strings.CutPrefix(p, "_data/")
 		tok, err := Verify(key, rawTok, now())

@@ -10,6 +10,7 @@ import (
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
 	"teampages/internal/config"
+	"teampages/internal/live"
 	"teampages/internal/livedata"
 	"teampages/internal/pages"
 )
@@ -24,6 +25,7 @@ type Deps struct {
 	API     http.Handler // JSON API for the mobile apps, mounted at /api/v1/
 	Content http.Handler
 	Data    *livedata.Service
+	Hub     *live.Hub // who is online on a live page
 }
 
 func hostOf(origin string) string {

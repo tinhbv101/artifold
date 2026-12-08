@@ -1,0 +1,293 @@
+// Package live keeps per-page realtime records with field-level last-write-wins.
+package live
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+)
+
+type Store struct {
+	db  *sql.DB
+	now func() time.Time
+}
+
+func NewStore(db *sql.DB, now func() time.Time) *Store {
+	return &Store{db: db, now: now}
+}
+
+type key struct{ coll, id string }
+
+// row is a record's state while a batch is being applied.
+type row struct {
+	data     json.RawMessage // nil when missing or deleted
+	dbSeq    int64
+	origLen  int
+	origLive bool
+	live     bool
+	changed  bool
+}
+
+// Apply validates and applies ops atomically as one batch with one new page seq.
+func (s *Store) Apply(ctx context.Context, pageID string, by Author, ops []Op, v Validator) (Result, error) {
+	return s.apply(ctx, pageID, by, ops, v, MaxOps)
+}
+
+// Seq returns the page seq; 0 means nothing was ever written.
+func (s *Store) Seq(ctx context.Context, pageID string) (int64, error) {
+	var seq int64
+	err := s.db.QueryRowContext(ctx, `SELECT seq FROM live_stores WHERE page_id = ?`, pageID).Scan(&seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return seq, err
+}
+
+// apply is Apply with a caller-chosen op cap, so a seed can land as one batch.
+func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, v Validator, maxOps int) (Result, error) {
+	if len(ops) == 0 {
+		return Result{}, &RefusedError{Reason: "không có thao tác"}
+	}
+	if len(ops) > maxOps {
+		return Result{}, limitErr("tối đa %d thao tác mỗi lần", maxOps)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Result{}, err
+	}
+	defer tx.Rollback()
+
+	var seq, size, records int64
+	err = tx.QueryRowContext(ctx, `SELECT seq, bytes, records FROM live_stores WHERE page_id = ?`, pageID).
+		Scan(&seq, &size, &records)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return Result{}, err
+	}
+
+	res := Result{Applied: []Record{}, Skipped: []string{}}
+	rows := map[key]*row{}
+	var order []key
+	for _, o := range ops {
+		if err := checkOpShape(o); err != nil {
+			return Result{}, err
+		}
+		k := key{o.Coll, o.ID}
+		r, ok := rows[k]
+		if !ok {
+			if r, err = loadRow(ctx, tx, pageID, k); err != nil {
+				return Result{}, err
+			}
+			rows[k] = r
+		}
+		if o.IfSeq != nil && r.dbSeq > *o.IfSeq {
+			return Result{}, &ConflictError{ID: o.ID}
+		}
+		if o.Op != "set" && !r.live {
+			res.Skipped = append(res.Skipped, o.ID)
+			continue
+		}
+		if err := applyOp(r, o, v); err != nil {
+			return Result{}, err
+		}
+		if !r.changed {
+			r.changed = true
+			order = append(order, k)
+		}
+	}
+	if len(order) == 0 {
+		res.Seq = seq
+		return res, nil
+	}
+
+	// Check page limits before any INSERT, so an oversized batch costs no writes.
+	for _, k := range order {
+		r := rows[k]
+		if r.origLive {
+			records--
+			size -= int64(r.origLen)
+		}
+		if r.live {
+			records++
+			size += int64(len(r.data))
+		}
+	}
+	if records > MaxRecords {
+		return Result{}, limitErr("tối đa %d phần tử mỗi trang", MaxRecords)
+	}
+	if size > MaxPageBytes {
+		return Result{}, limitErr("tối đa %d MB mỗi trang", MaxPageBytes>>20)
+	}
+
+	seq++
+	now := s.now().Unix()
+	for _, k := range order {
+		r := rows[k]
+		var data any // NULL for tombstones
+		if r.live {
+			data = string(r.data)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO live_records (page_id, coll, id, data, seq, updated_by, updated_at, deleted)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(page_id, coll, id) DO UPDATE SET data = excluded.data, seq = excluded.seq,
+				updated_by = excluded.updated_by, updated_at = excluded.updated_at, deleted = excluded.deleted`,
+			pageID, k.coll, k.id, data, seq, by.ID, now, !r.live); err != nil {
+			return Result{}, err
+		}
+		res.Applied = append(res.Applied, Record{Coll: k.coll, ID: k.id, Data: r.data, Seq: seq, Deleted: !r.live})
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO live_stores (page_id, seq, bytes, records) VALUES (?, ?, ?, ?)
+		ON CONFLICT(page_id) DO UPDATE SET seq = excluded.seq, bytes = excluded.bytes, records = excluded.records`,
+		pageID, seq, size, records); err != nil {
+		return Result{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Result{}, err
+	}
+	res.Seq = seq
+	return res, nil
+}
+
+func loadRow(ctx context.Context, tx *sql.Tx, pageID string, k key) (*row, error) {
+	var data sql.NullString
+	var deleted bool
+	r := &row{}
+	err := tx.QueryRowContext(ctx, `SELECT data, seq, deleted FROM live_records WHERE page_id = ? AND coll = ? AND id = ?`,
+		pageID, k.coll, k.id).Scan(&data, &r.dbSeq, &deleted)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !deleted && data.Valid {
+		r.data, r.origLen, r.origLive, r.live = json.RawMessage(data.String), len(data.String), true, true
+	}
+	return r, nil
+}
+
+func applyOp(r *row, o Op, v Validator) error {
+	if o.Op == "delete" {
+		r.data, r.live = nil, false
+		return nil
+	}
+	var obj map[string]json.RawMessage
+	if o.Op == "set" {
+		m, ok := parseObject(o.Data)
+		if !ok {
+			return refuse(o.ID, "dữ liệu phải là một đối tượng JSON")
+		}
+		obj = m
+	} else {
+		m, ok := parseObject(r.data)
+		if !ok {
+			return refuse(o.ID, "dữ liệu hiện tại bị hỏng")
+		}
+		for f, val := range o.Fields {
+			if isNull(val) {
+				delete(m, f)
+			} else {
+				m[f] = val
+			}
+		}
+		obj = m
+	}
+	if v != nil {
+		if err := v(o.Coll, o.ID, obj); err != nil {
+			return refuse(o.ID, err.Error())
+		}
+	}
+	b, err := marshal(obj)
+	if err != nil {
+		return refuse(o.ID, "dữ liệu không hợp lệ")
+	}
+	if len(b) > MaxRecordBytes {
+		return limitErr("phần tử %s vượt %d KB", o.ID, MaxRecordBytes>>10)
+	}
+	r.data, r.live = b, true
+	return nil
+}
+
+// Snapshot returns the page seq and every live record.
+func (s *Store) Snapshot(ctx context.Context, pageID string) (int64, []Record, error) {
+	seq, _, recs, err := s.query(ctx, pageID, `SELECT coll, id, data, seq, deleted FROM live_records
+		WHERE page_id = ? AND deleted = 0 ORDER BY seq, coll, id`, pageID)
+	return seq, recs, err
+}
+
+// Since returns every record changed after seq `after`, tombstones included, or ErrStale if some were purged.
+func (s *Store) Since(ctx context.Context, pageID string, after int64) (int64, []Record, error) {
+	seq, purged, recs, err := s.query(ctx, pageID, `SELECT coll, id, data, seq, deleted FROM live_records
+		WHERE page_id = ? AND seq > ? ORDER BY seq, coll, id`, pageID, after)
+	if err == nil && after < purged {
+		return 0, nil, ErrStale
+	}
+	return seq, recs, err
+}
+
+func (s *Store) query(ctx context.Context, pageID, q string, args ...any) (seq, purged int64, out []Record, err error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	defer tx.Rollback()
+	err = tx.QueryRowContext(ctx, `SELECT seq, purged_seq FROM live_stores WHERE page_id = ?`, pageID).Scan(&seq, &purged)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, nil, err
+	}
+	rs, err := tx.QueryContext(ctx, q, args...)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	defer rs.Close()
+	out = []Record{}
+	for rs.Next() {
+		var r Record
+		var data sql.NullString
+		if err := rs.Scan(&r.Coll, &r.ID, &data, &r.Seq, &r.Deleted); err != nil {
+			return 0, 0, nil, err
+		}
+		if data.Valid {
+			r.Data = json.RawMessage(data.String)
+		}
+		out = append(out, r)
+	}
+	return seq, purged, out, rs.Err()
+}
+
+// PurgeTombstones drops tombstones last touched before olderThan and raises each page's purged_seq.
+func (s *Store) PurgeTombstones(ctx context.Context, olderThan time.Time) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	cut := olderThan.Unix()
+	if _, err := tx.ExecContext(ctx, `UPDATE live_stores SET purged_seq = max(purged_seq,
+			(SELECT max(seq) FROM live_records r WHERE r.page_id = live_stores.page_id AND r.deleted = 1 AND r.updated_at < ?))
+		WHERE page_id IN (SELECT page_id FROM live_records WHERE deleted = 1 AND updated_at < ?)`, cut, cut); err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM live_records WHERE deleted = 1 AND updated_at < ?`, cut)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	return int(n), tx.Commit()
+}
+
+// marshal skips HTML escaping so stored bytes (and size limits) match the client's JSON.
+func marshal(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+}

@@ -36,3 +36,11 @@ func TestSlidesRuntimeNames(t *testing.T) {
 		}
 	}
 }
+
+func TestWhiteboardRuntimeNames(t *testing.T) {
+	for _, n := range []string{"whiteboard@1.js", "whiteboard@1.css"} {
+		if _, ok := byName[n]; !ok {
+			t.Errorf("%s not served", n)
+		}
+	}
+}

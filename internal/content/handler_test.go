@@ -1,9 +1,11 @@
 package content
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -38,7 +40,7 @@ func TestHandler(t *testing.T) {
 
 	key := []byte("k")
 	now := time.Unix(1_800_000_000, 0)
-	h := NewHandler(key, fileOnDisk, nil, func() time.Time { return now })
+	h := NewHandler(key, fileOnDisk, nil, nil, func() time.Time { return now })
 	valid := Sign(key, Token{PageID: testPageID, Version: 1, Exp: now.Add(15 * time.Minute)})
 	expired := Sign(key, Token{PageID: testPageID, Version: 1, Exp: now.Add(-time.Second)})
 
@@ -105,5 +107,58 @@ func TestHandler(t *testing.T) {
 				t.Error("leaked file outside version dir")
 			}
 		})
+	}
+}
+
+type fakeLive struct{ calls []string }
+
+func (f *fakeLive) ServeLive(w http.ResponseWriter, r *http.Request, rawTok, rest string) {
+	f.calls = append(f.calls, r.Method+" "+rawTok+" "+rest)
+	w.WriteHeader(299)
+}
+
+func TestContentHandlerRoutesLive(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	key := []byte("k")
+	now := time.Unix(1_800_000_000, 0)
+	live := &fakeLive{}
+	h := NewHandler(key, func(_ string, _ int, p string) string { return filepath.Join(dir, p) }, nil, live, func() time.Time { return now })
+	valid := Sign(key, Token{PageID: testPageID, Version: 1, Exp: now.Add(time.Minute), UserID: 1})
+
+	cases := []struct {
+		method, target string
+		status         int
+	}{
+		{"GET", "/t/anytoken/_live/stream?since=3", 299},
+		{"POST", "/t/anytoken/_live/ops", 299},
+		{"OPTIONS", "/t/anytoken/_live/presence", 299},
+		{"GET", "/t/" + valid + "/index.html", 200},
+		{"POST", "/t/" + valid + "/index.html", 405},
+		{"OPTIONS", "/t/" + valid + "/index.html", 405},
+		{"GET", "/t/" + valid + "/x/_live/stream", 404},
+	}
+	for _, c := range cases {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(c.method, c.target, nil))
+		if rec.Code != c.status {
+			t.Errorf("%s %s = %d, want %d", c.method, c.target, rec.Code, c.status)
+		}
+		if rec.Header().Get("Access-Control-Allow-Origin") != "*" {
+			t.Errorf("%s %s: no ACAO", c.method, c.target)
+		}
+	}
+	want := []string{"GET anytoken stream", "POST anytoken ops", "OPTIONS anytoken presence"}
+	if strings.Join(live.calls, "|") != strings.Join(want, "|") {
+		t.Errorf("calls = %v", live.calls)
+	}
+	// Without a live server the routes do not fall through to page files.
+	h = NewHandler(key, func(_ string, _ int, p string) string { return filepath.Join(dir, p) }, nil, nil, func() time.Time { return now })
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/t/"+valid+"/_live/stream", nil))
+	if rec.Code != 404 {
+		t.Errorf("nil live = %d", rec.Code)
 	}
 }

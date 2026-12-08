@@ -20,6 +20,7 @@ import (
 	"teampages/internal/config"
 	"teampages/internal/content"
 	"teampages/internal/db"
+	"teampages/internal/live"
 	"teampages/internal/livedata"
 	"teampages/internal/notion"
 	"teampages/internal/pages"
@@ -41,6 +42,7 @@ type testEnv struct {
 	keys    *apikey.Service
 	dataDir string
 	db      *sql.DB
+	hub     *live.Hub
 }
 
 func newTestEnv(t *testing.T) testEnv {
@@ -60,7 +62,7 @@ func newTestEnv(t *testing.T) testEnv {
 	dataDir := filepath.Join(dir, "data")
 	ps := pages.NewService(d, store, dataDir,
 		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, time.Now)
-	ch := content.NewHandler(cfg.SigningKey, ps.FileOnDisk, nil, time.Now)
+	ch := content.NewHandler(cfg.SigningKey, ps.FileOnDisk, nil, nil, time.Now)
 	keys := apikey.NewService(d, store, time.Now)
 	apiH := api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps})
 	sealer, err := notion.NewSealer(cfg.SigningKey)
@@ -68,7 +70,8 @@ func newTestEnv(t *testing.T) testEnv {
 		t.Fatal(err)
 	}
 	data := livedata.NewService(d, ps, &notion.Client{BaseURL: fakeNotion(t)}, sealer, time.Now)
-	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data}), store, ps, keys, dataDir, d}
+	hub := live.NewHub()
+	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data, Hub: hub}), store, ps, keys, dataDir, d, hub}
 }
 
 func newTestServer(t *testing.T) (http.Handler, *auth.Store) {

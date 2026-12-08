@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"html"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -276,6 +277,42 @@ func TestFrameURL(t *testing.T) {
 	}
 	if w := stranger.get("/a/" + p.ID + "/frame-url"); w.Code != http.StatusNotFound {
 		t.Fatalf("stranger code = %d", w.Code)
+	}
+}
+
+func TestFrameURLCarriesUser(t *testing.T) {
+	e := newTestEnv(t)
+	owner, editor := e.login(t, "owner@x.com"), e.login(t, "editor@x.com")
+	p := owner.create("Page")
+	if err := e.ps.SetShare(context.Background(), owner.user, p.ID, "editor@x.com", pages.RoleEdit); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []client{owner, editor} {
+		m := iframeSrc.FindStringSubmatch(c.get("/a/" + p.ID).Body.String())
+		if m == nil {
+			t.Fatalf("%s: no iframe", c.user.Email)
+		}
+		if tok := checkToken(t, html.UnescapeString(m[1]), p.ID, p.CurrentVersion); tok.UserID != c.user.ID || tok.Public {
+			t.Errorf("%s view: token %+v, want user %d", c.user.Email, tok, c.user.ID)
+		}
+		var got struct{ URL string }
+		if err := json.NewDecoder(c.get("/a/" + p.ID + "/frame-url").Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		if tok := checkToken(t, got.URL, p.ID, p.CurrentVersion); tok.UserID != c.user.ID {
+			t.Errorf("%s frame-url: token %+v, want user %d", c.user.Email, tok, c.user.ID)
+		}
+	}
+	m := publicURL.FindStringSubmatch(owner.form("/a/"+p.ID+"/public", url.Values{"on": {"1"}}).Body.String())
+	if m == nil {
+		t.Fatal("enable: no link")
+	}
+	src := iframeSrc.FindStringSubmatch(anon(e.srv, "/p/"+m[1]).Body.String())
+	if src == nil {
+		t.Fatal("public view: no iframe")
+	}
+	if tok := checkToken(t, html.UnescapeString(src[1]), p.ID, p.CurrentVersion); tok.UserID != 0 || !tok.Public {
+		t.Errorf("public token %+v, want user 0", tok)
 	}
 }
 

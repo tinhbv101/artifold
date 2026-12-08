@@ -59,11 +59,12 @@ func visibility(p pages.Page) string {
 	return "private"
 }
 
-func (a api) pageJSON(p pages.Page) pageJSON {
+func (a api) pageJSON(p pages.Page, uid int64) pageJSON {
 	out := pageJSON{ID: p.ID, Title: p.Title, Version: p.CurrentVersion, Owner: personJSON{p.OwnerEmail, p.OwnerName},
 		Role: wireRoles[p.MyRole], Visibility: visibility(p), Pinned: p.Pinned, DeletedAt: optTS(p.DeletedAt), UpdatedAt: ts(p.UpdatedAt)}
-	if p.DeletedAt == nil {
-		thumb := a.frameURL(p.ID, p.CurrentVersion)
+	// A board thumbnail would open a live stream and mark the user online.
+	if p.DeletedAt == nil && p.LiveKind != "board" {
+		thumb := a.frameURL(p.ID, p.CurrentVersion, uid)
 		out.ThumbURL = &thumb
 	}
 	return out
@@ -75,7 +76,7 @@ func (a api) reply(r *http.Request, u auth.User, id string) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, a.pageJSON(p), nil
+	return http.StatusOK, a.pageJSON(p, u.ID), nil
 }
 
 func (a api) listPages(r *http.Request, u auth.User) (int, any, error) {
@@ -89,7 +90,7 @@ func (a api) listPages(r *http.Request, u auth.User) (int, any, error) {
 	}
 	out := make([]pageJSON, 0, len(list))
 	for _, p := range list {
-		out = append(out, a.pageJSON(p))
+		out = append(out, a.pageJSON(p, u.ID))
 	}
 	return http.StatusOK, map[string]any{"pages": out}, nil
 }
@@ -103,7 +104,7 @@ func (a api) createPage(r *http.Request, u auth.User) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusCreated, a.pageJSON(p), nil
+	return http.StatusCreated, a.pageJSON(p, u.ID), nil
 }
 
 func (a api) getPage(r *http.Request, u auth.User) (int, any, error) {
@@ -111,7 +112,7 @@ func (a api) getPage(r *http.Request, u auth.User) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, pageDetailJSON{a.pageJSON(p), a.frameURL(p.ID, p.CurrentVersion), a.refreshMs()}, nil
+	return http.StatusOK, pageDetailJSON{a.pageJSON(p, u.ID), a.frameURL(p.ID, p.CurrentVersion, u.ID), a.refreshMs()}, nil
 }
 
 func (a api) frameURLHandler(r *http.Request, u auth.User) (int, any, error) {
@@ -119,7 +120,7 @@ func (a api) frameURLHandler(r *http.Request, u auth.User) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, map[string]any{"url": a.frameURL(p.ID, p.CurrentVersion), "refresh_after_ms": a.refreshMs()}, nil
+	return http.StatusOK, map[string]any{"url": a.frameURL(p.ID, p.CurrentVersion, u.ID), "refresh_after_ms": a.refreshMs()}, nil
 }
 
 func (a api) renamePage(r *http.Request, u auth.User) (int, any, error) {
@@ -165,7 +166,7 @@ func (a api) newVersion(r *http.Request, u auth.User) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, a.pageJSON(p), nil
+	return http.StatusOK, a.pageJSON(p, u.ID), nil
 }
 
 func (a api) listVersions(r *http.Request, u auth.User) (int, any, error) {
@@ -182,7 +183,7 @@ func (a api) listVersions(r *http.Request, u auth.User) (int, any, error) {
 	}
 	out := make([]versionJSON, 0, len(versions))
 	for _, v := range versions {
-		out = append(out, versionJSON{v.Number, ts(v.CreatedAt), v.AuthorEmail, a.frameURL(id, v.Number)})
+		out = append(out, versionJSON{v.Number, ts(v.CreatedAt), v.AuthorEmail, a.frameURL(id, v.Number, u.ID)})
 	}
 	return http.StatusOK, map[string]any{"versions": out}, nil
 }
@@ -196,7 +197,7 @@ func (a api) restoreVersion(r *http.Request, u auth.User) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, a.pageJSON(p), nil
+	return http.StatusOK, a.pageJSON(p, u.ID), nil
 }
 
 func (a api) pin(on bool) handler {

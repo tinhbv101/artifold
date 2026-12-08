@@ -275,3 +275,44 @@
     transition-duration: 0s !important;
   }
 }
+
+/* Unlayered so it beats the sheet and iframe utilities. On phones a board fills the screen so the
+   on-screen keyboard resizes the frame; --board-top/--board-h track the visual viewport (app.js).
+   The bar's dots button drops .board-full to reach the normal page. */
+.board-bar {
+  display: none;
+}
+@media (width < 48rem) {
+  body:has(.board-full) {
+    overflow: hidden;
+  }
+  .board-full .board-frame {
+    position: fixed;
+    inset: auto 0;
+    top: var(--board-top, 0px);
+    height: var(--board-h, 100dvh);
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    border: 0;
+    border-radius: 0;
+    background: var(--paper);
+  }
+  .board-bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.5rem;
+    height: 2.75rem;
+    padding: 0 0.75rem 0 0.25rem;
+    border-bottom: 1px solid var(--line);
+  }
+  .board-full .board-frame iframe {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+    border-radius: 0;
+  }
+}

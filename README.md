@@ -29,7 +29,7 @@ prototypes, one-off tools. One Go binary, one SQLite file.
   **public link** that anyone can open without signing in.
 - **Version history**: every upload is a version you can view or restore.
 - **Comments** and **pins** on each page.
-- **Claude Code over MCP**: `publish`, `update`, `list`, `read` and `set_data_sources` tools with per-user API keys.
+- **Claude Code over MCP**: `publish`, `update`, `list`, `read`, `set_data_sources`, `board_read` and `board_write` tools with per-user API keys.
 - **Live Notion data**: attach a Notion database to a page and read it from page code.
 - **Google sign-in** with an email whitelist managed by the admin.
 - **Native apps** for [iOS](https://github.com/tinhbv101/artifold-ios) and
@@ -114,7 +114,7 @@ upgrades) follow **[docs/deploy.md](docs/deploy.md)**.
 
 3. Ask Claude to "publish this as a page". New pages are private until you share them.
 
-The server offers `publish`, `update`, `list`, `read` and `set_data_sources`. Notes for page authors:
+The server offers `publish`, `update`, `list`, `read`, `set_data_sources`, `board_read` and `board_write`. Notes for page authors:
 
 - Pages run in a sandboxed iframe on another origin: **no `localStorage`, `sessionStorage` or
   cookies**. Scripts, forms, popups, modals and downloads work. Keep state in memory or in the URL.
@@ -167,6 +167,24 @@ file; nested files use `${base}/_rt/` (`base` as in Notion data).
   `{empty: true}`. Wrap the content in `<div id="dash-root">`; `dash.draw("name", fn)` renders
   into each `<div data-draw="name">`, and `dash.data(id)` returns
   `{status, data, columns, message}`.
+- **Whiteboard**: `<link rel="stylesheet" href="_rt/whiteboard@1.css">`, `<div id="board"></div>`
+  and `<script src="_rt/whiteboard@1.js" defer></script>`. A page whose root `index.html` loads this
+  script is a live board (marked "Bảng trắng" in the page list): everyone with access sees changes
+  as they happen, and editors can draw, on phones too. The view page shows who has it open.
+  - The board lives in the database, not in files, and page version restores never touch it.
+    Claude reads it with `board_read {id}` (view access; returns `seq`, `meta`, `elements` and
+    `editors_online`) and changes it with `board_write {id, ops, if_seq?}` (edit access). Read
+    first on a board others edit and write only what changes.
+  - A root `board.json` (`{meta, elements: {id: {...}}}`) seeds an empty board once, on first open
+    or first `board_read`; after that it is ignored. This is also how to bring over a claude.ai
+    board.
+  - Limits: 2,000 elements and 4 MB per board, 200 KB per element, 100 ops per write, 20 writes
+    per second per user per board. Element ids use `A-Z a-z 0-9 _ . ~ : @ + -`, up to 40 characters.
+  - Public links get a read-only board, with every name shown as "Thành viên".
+  - Behind a proxy, the live stream (server-sent events under `/t/*/_live/*` on the content
+    origin) must not be buffered or compressed. With Caddy, set `flush_interval -1` on the
+    content site's `reverse_proxy` and skip `encode` for `/t/*/_live/*`, as in
+    [`deploy/Caddyfile`](deploy/Caddyfile).
 
 A minimal deck:
 

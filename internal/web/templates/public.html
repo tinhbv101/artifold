@@ -1,5 +1,5 @@
 {{define "content"}}
-<div x-data="frame" data-endpoint="/p/{{.PublicToken}}/frame-url" data-refresh-ms="{{.RefreshMs}}" class="space-y-5">
+<div x-data="frame" data-endpoint="/p/{{.PublicToken}}/frame-url" data-refresh-ms="{{.RefreshMs}}"{{if .Board}} data-board{{end}} class="space-y-5{{if .Board}} board-full{{end}}">
   <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
     <div class="min-w-0">
       <p class="flex items-center gap-1.5 font-serif text-sm text-muted">{{template "logo-mark"}}Artifold</p>
@@ -12,7 +12,8 @@
       </button>
     </div>
   </div>
-  <div class="sheet p-1.5 sm:p-2">
+  <div class="sheet p-1.5 sm:p-2{{if .Board}} board-frame{{end}}">
+    {{if .Board}}<div class="board-bar"><span class="flex items-center gap-1.5 font-serif text-sm text-muted">{{template "logo-mark"}}Artifold</span><span class="truncate text-sm font-medium">{{.Page.Title}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="false" aria-label="Hiện trang đầy đủ" title="Hiện trang đầy đủ">{{template "icon-dots"}}</button></div>{{end}}
     <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen" class="block h-[80vh] w-full rounded-xl bg-white"></iframe>
   </div>
 </div>

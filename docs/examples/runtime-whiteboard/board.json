@@ -1,0 +1,292 @@
+{
+ "meta": {
+  "v": 1,
+  "title": "Kế hoạch ra mắt",
+  "order": [
+   "s1",
+   "s2",
+   "n1",
+   "n2",
+   "n3",
+   "b1",
+   "b2",
+   "b3",
+   "b4",
+   "b5",
+   "a1",
+   "a2",
+   "a3",
+   "a4",
+   "a5",
+   "tb",
+   "p1",
+   "t3",
+   "im",
+   "st",
+   "t4",
+   "t1",
+   "t2"
+  ]
+ },
+ "elements": {
+  "t1": {
+   "type": "text",
+   "x": 0,
+   "y": 0,
+   "text": "Kế hoạch ra mắt tính năng",
+   "size": "title"
+  },
+  "t2": {
+   "type": "text",
+   "x": 0,
+   "y": 72,
+   "wrap": 720,
+   "text": "Bảng mẫu cho runtime **whiteboard@1**: khối, ghi chú dán, mũi tên, khu vực, bảng, nét vẽ và hình ảnh."
+  },
+  "s1": {
+   "type": "container",
+   "x": 0,
+   "y": 170,
+   "w": 440,
+   "h": 300,
+   "text": "Ý tưởng",
+   "color": "yellow"
+  },
+  "n1": {
+   "type": "shape",
+   "kind": "rounded",
+   "x": 24,
+   "y": 194,
+   "w": 180,
+   "h": 120,
+   "color": "yellow",
+   "text": "Khảo sát người dùng\n- 12 cuộc phỏng vấn\n- 3 nhóm khách hàng",
+   "textAlign": "left"
+  },
+  "n2": {
+   "type": "shape",
+   "kind": "rounded",
+   "x": 236,
+   "y": 194,
+   "w": 180,
+   "h": 120,
+   "color": "yellow",
+   "text": "Phác thảo *luồng chính* trên điện thoại"
+  },
+  "n3": {
+   "type": "shape",
+   "kind": "rounded",
+   "x": 24,
+   "y": 330,
+   "w": 180,
+   "h": 120,
+   "color": "pink",
+   "text": "Rủi ro: **thời gian** và nhân lực"
+  },
+  "s2": {
+   "type": "container",
+   "x": 520,
+   "y": 170,
+   "w": 620,
+   "h": 300,
+   "text": "Thực hiện"
+  },
+  "b1": {
+   "type": "shape",
+   "kind": "rounded",
+   "x": 548,
+   "y": 206,
+   "w": 160,
+   "h": 70,
+   "color": "green",
+   "text": "Thiết kế"
+  },
+  "b2": {
+   "type": "shape",
+   "kind": "rect",
+   "x": 772,
+   "y": 206,
+   "w": 160,
+   "h": 70,
+   "color": "blue",
+   "text": "Xây dựng"
+  },
+  "b3": {
+   "type": "shape",
+   "kind": "ellipse",
+   "x": 548,
+   "y": 360,
+   "w": 160,
+   "h": 80,
+   "color": "peach",
+   "text": "Kiểm thử"
+  },
+  "b4": {
+   "type": "shape",
+   "kind": "diamond",
+   "x": 767,
+   "y": 340,
+   "w": 170,
+   "h": 110,
+   "color": "purple",
+   "text": "Đạt yêu cầu?"
+  },
+  "b5": {
+   "type": "shape",
+   "kind": "pill",
+   "x": 988,
+   "y": 211,
+   "w": 128,
+   "h": 60,
+   "color": "white",
+   "stroke": "terracotta",
+   "text": "Ra mắt",
+   "size": "large"
+  },
+  "a1": {
+   "type": "arrow",
+   "from": "b1",
+   "to": "b2"
+  },
+  "a2": {
+   "type": "arrow",
+   "from": "b2",
+   "to": "b5",
+   "color": "terracotta"
+  },
+  "a3": {
+   "type": "arrow",
+   "from": "b2",
+   "to": "b4",
+   "fromSide": "bottom",
+   "toSide": "top",
+   "label": "xong"
+  },
+  "a4": {
+   "type": "arrow",
+   "from": "b4",
+   "to": "b3",
+   "dash": true,
+   "label": "chưa đạt"
+  },
+  "a5": {
+   "type": "arrow",
+   "from": "n2",
+   "to": "b1",
+   "heads": [
+    "circle",
+    "arrow"
+   ],
+   "color": "blue"
+  },
+  "tb": {
+   "type": "table",
+   "x": 0,
+   "y": 530,
+   "cols": {
+    "c1": {
+     "at": 1,
+     "w": 170
+    },
+    "c2": {
+     "at": 2,
+     "w": 150
+    },
+    "c3": {
+     "at": 3,
+     "w": 200
+    }
+   },
+   "rows": {
+    "r1": {
+     "at": 1,
+     "c1": "Hạng mục",
+     "c2": "Phụ trách",
+     "c3": "Trạng thái"
+    },
+    "r2": {
+     "at": 2,
+     "c1": "Giao diện",
+     "c2": "Nhóm thiết kế",
+     "c3": "Đang làm"
+    },
+    "r3": {
+     "at": 3,
+     "c1": "Máy chủ",
+     "c2": "Nhóm nền tảng",
+     "c3": "Chưa bắt đầu"
+    },
+    "r4": {
+     "at": 4,
+     "c1": "Tài liệu",
+     "c2": "Nhóm sản phẩm",
+     "c3": "Xong"
+    }
+   },
+   "fills": {
+    "r4": {
+     "c3": "green"
+    }
+   }
+  },
+  "p1": {
+   "type": "stroke",
+   "x": 600,
+   "y": 560,
+   "color": "terracotta",
+   "width": 4,
+   "points": [
+    0,
+    40,
+    30,
+    0,
+    60,
+    40,
+    90,
+    0,
+    120,
+    40,
+    150,
+    0,
+    180,
+    40,
+    210,
+    10,
+    240,
+    30
+   ]
+  },
+  "t3": {
+   "type": "text",
+   "x": 600,
+   "y": 640,
+   "text": "Nét vẽ tay",
+   "color": "terracotta",
+   "size": "small"
+  },
+  "im": {
+   "type": "image",
+   "x": 1200,
+   "y": 170,
+   "w": 220,
+   "h": 160,
+   "alt": "Hình minh hoạ",
+   "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMjAgMTYwIj48cmVjdCB3aWR0aD0iMjIwIiBoZWlnaHQ9IjE2MCIgcng9IjE0IiBmaWxsPSIjY2ZlMWYzIi8+PGNpcmNsZSBjeD0iNjQiIGN5PSI3MCIgcj0iMzAiIGZpbGw9IiNmOWQ1YmQiLz48cGF0aCBkPSJNMjAgMTQwIEw5MCA4MCBMMTMwIDExNSBMMTYwIDkwIEwyMDUgMTQwIFoiIGZpbGw9IiM0ZjdmM2EiLz48dGV4dCB4PSIxMTAiIHk9IjM0IiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgZm9udC1zaXplPSIxNiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iIzJiMjYyMiI+SMOsbmggU1ZHPC90ZXh0Pjwvc3ZnPg=="
+  },
+  "st": {
+   "type": "sticker",
+   "x": 1200,
+   "y": 370,
+   "w": 120,
+   "h": 80,
+   "emoji": "vote"
+  },
+  "t4": {
+   "type": "text",
+   "x": 1200,
+   "y": 480,
+   "wrap": 240,
+   "text": "Tài liệu: [đặc tả](https://example.com/spec)\n1. Đọc trước buổi họp\n2. Góp ý vào bảng\n`whiteboard@1`"
+  }
+ }
+}

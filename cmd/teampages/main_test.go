@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"mime/multipart"
@@ -18,7 +20,9 @@ import (
 
 	"teampages/internal/auth"
 	"teampages/internal/config"
+	"teampages/internal/content"
 	"teampages/internal/db"
+	"teampages/internal/live"
 	"teampages/internal/pages"
 )
 
@@ -175,5 +179,124 @@ func TestMaintainKeepsRecentTrash(t *testing.T) {
 	maintain(ctx, a, time.Now().Add(29*24*time.Hour), cfg.TrashRetention)
 	if err := a.pages.Restore(ctx, u, p.ID); err != nil {
 		t.Fatalf("restore after early purge: %v", err)
+	}
+}
+
+func TestMaintainPurgesOldTombstones(t *testing.T) {
+	a, cfg := newTestApp(t)
+	ctx := context.Background()
+	u, err := a.store.UpsertUser(ctx, "owner@x.com", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := a.pages.Create(ctx, u, "P", []pages.File{{Path: "index.html", Data: []byte("x")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := live.Author{ID: u.ID}
+	if _, err := a.live.Apply(ctx, p.ID, by, []live.Op{{Op: "set", Coll: "elements", ID: "a", Data: []byte(`{}`)}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.live.Apply(ctx, p.ID, by, []live.Op{{Op: "delete", Coll: "elements", ID: "a"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	maintain(ctx, a, time.Now().Add(29*24*time.Hour), cfg.TrashRetention)
+	if _, recs, err := a.live.Since(ctx, p.ID, 0); err != nil || len(recs) != 1 {
+		t.Fatalf("tombstone purged early: %+v %v", recs, err)
+	}
+	maintain(ctx, a, time.Now().Add(31*24*time.Hour), cfg.TrashRetention)
+	if _, _, err := a.live.Since(ctx, p.ID, 0); !errors.Is(err, live.ErrStale) {
+		t.Fatalf("tombstone kept: %v", err)
+	}
+}
+
+// TestLiveStreamThroughApp exercises the real handler chain, Access adapter and OnAccessChange wiring.
+func TestLiveStreamThroughApp(t *testing.T) {
+	a, cfg := newTestApp(t)
+	ctx := context.Background()
+	owner, err := a.store.UpsertUser(ctx, "owner@x.com", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.store.AddAllowed(ctx, "friend@x.com"); err != nil {
+		t.Fatal(err)
+	}
+	friend, err := a.store.UpsertUser(ctx, "friend@x.com", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := a.pages.Create(ctx, owner, "B", []pages.File{{Path: "index.html", Data: []byte(`<script src="/_rt/whiteboard@1.js"></script>`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.pages.SetShare(ctx, owner, p.ID, friend.Email, pages.RoleEdit); err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(a.handler)
+	defer ts.Close()
+	do := func(method, path, body string) *http.Response {
+		t.Helper()
+		req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
+		req.Host = contentHost
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	tok := content.Sign(cfg.SigningKey, content.Token{PageID: p.ID, Version: 1, Exp: time.Now().Add(time.Minute), UserID: friend.ID})
+	resp := do("GET", "/t/"+tok+"/_live/stream?since=0", "")
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("stream = %d %v", resp.StatusCode, resp.Header)
+	}
+	lines := make(chan string, 100)
+	go func() {
+		defer close(lines)
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			if d, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
+				lines <- d
+			}
+		}
+	}()
+	next := func() string {
+		t.Helper()
+		select {
+		case d, ok := <-lines:
+			if !ok {
+				t.Fatal("stream closed")
+			}
+			return d
+		case <-time.After(5 * time.Second):
+			t.Fatal("timeout")
+		}
+		return ""
+	}
+	var hello struct {
+		Me        struct{ Name string }
+		LiveToken string
+	}
+	if err := json.Unmarshal([]byte(next()), &hello); err != nil || hello.Me.Name != "friend@x.com" || hello.LiveToken == "" {
+		t.Fatalf("hello = %+v, %v", hello, err)
+	}
+	r := do("POST", "/t/"+hello.LiveToken+"/_live/ops", `{"ops":[{"op":"set","coll":"el","id":"a","data":{"x":1}}]}`)
+	r.Body.Close()
+	if r.StatusCode != 200 {
+		t.Fatalf("ops = %d", r.StatusCode)
+	}
+	if b := next(); !strings.Contains(b, `"seq":1`) || !strings.Contains(b, `"id":"a"`) {
+		t.Errorf("batch = %s", b)
+	}
+	if err := a.pages.RemoveShare(ctx, owner, p.ID, friend.Email); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case _, ok := <-lines:
+		if ok {
+			t.Error("unexpected event after unshare")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("stream not closed after unshare")
 	}
 }

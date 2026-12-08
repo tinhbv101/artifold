@@ -17,6 +17,7 @@ import (
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
 	"teampages/internal/content"
+	"teampages/internal/live"
 	"teampages/internal/livedata"
 	"teampages/internal/pages"
 )
@@ -108,6 +109,8 @@ type viewData struct {
 	Next, AssetVersion            string
 	Notion                        livedata.Connection
 	Sources, Unreadable           []livedata.Source
+	Online                        []live.Author
+	Board                         bool // full-screen board frame on phones
 }
 
 type pageHandlers struct{ d Deps }
@@ -174,8 +177,9 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 	v.RefreshMs = refreshMs(h.d.Cfg.ContentTokenTTL)
 	v.Thumbs = make(map[string]string, len(list))
 	for _, p := range list {
-		if p.DeletedAt == nil {
-			v.Thumbs[p.ID] = h.frameURL(p.ID, p.CurrentVersion)
+		// A board thumbnail would open a live stream and show the browsing user as online.
+		if p.DeletedAt == nil && p.LiveKind != "board" {
+			v.Thumbs[p.ID] = h.frameURL(p.ID, p.CurrentVersion, v.User.ID)
 		}
 	}
 	w.Header().Set("Vary", "HX-Request")
@@ -197,19 +201,19 @@ func refreshMs(ttl time.Duration) int64 {
 	return max(ttl-time.Minute, time.Minute/2).Milliseconds()
 }
 
-// frameURL signs a short-lived member token for one version of a page.
-func (h pageHandlers) frameURL(id string, version int) string {
-	return h.signFrameURL(id, version, false)
+// frameURL signs a short-lived member token for one version of a page, bound to the viewer.
+func (h pageHandlers) frameURL(id string, version int, uid int64) string {
+	return h.signFrameURL(id, version, uid, false)
 }
 
 // publicFrameURL signs a token for a public-link visitor.
 func (h pageHandlers) publicFrameURL(id string, version int) string {
-	return h.signFrameURL(id, version, true)
+	return h.signFrameURL(id, version, 0, true)
 }
 
-func (h pageHandlers) signFrameURL(id string, version int, public bool) string {
+func (h pageHandlers) signFrameURL(id string, version int, uid int64, public bool) string {
 	tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: id, Version: version,
-		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), Public: public})
+		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), Public: public, UserID: uid})
 	return content.URL(h.d.Cfg.ContentOrigin, tok, "index.html")
 }
 
@@ -220,7 +224,7 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	v.Title, v.Page, v.FrameURL = p.Title, p, h.frameURL(p.ID, version)
+	v.Title, v.Page, v.FrameURL = p.Title, p, h.frameURL(p.ID, version, v.User.ID)
 	if version != p.CurrentVersion {
 		v.Version = version
 	}
@@ -231,6 +235,11 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	// A trashed page takes no writes but the owner's restore from trash.
 	v.CanEdit, v.IsOwner = p.MyRole >= pages.RoleEdit && p.DeletedAt == nil, p.MyRole == pages.RoleOwner
 	v.RefreshMs = refreshMs(h.d.Cfg.ContentTokenTTL)
+	if p.LiveKind == "board" && h.d.Hub != nil {
+		v.Online = h.d.Hub.Online(p.ID)
+	}
+	// Old versions and trashed boards keep the normal layout so their banners stay reachable.
+	v.Board = p.LiveKind == "board" && p.DeletedAt == nil && v.Version == 0
 	render(w, "view", "layout", http.StatusOK, v)
 }
 
@@ -241,7 +250,7 @@ func (h pageHandlers) frameURLJSON(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	writeFrameURL(w, h.frameURL(p.ID, version))
+	writeFrameURL(w, h.frameURL(p.ID, version, u.ID))
 }
 
 func writeFrameURL(w http.ResponseWriter, url string) {

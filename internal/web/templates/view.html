@@ -1,5 +1,5 @@
 {{define "content"}}
-<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}" class="space-y-5">
+<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{if .Board}} data-board data-live{{end}} class="space-y-5{{if .Board}} board-full{{end}}">
   {{if .Page.DeletedAt}}
   <div class="flex items-center justify-between gap-4 rounded-2xl border border-line bg-clay-soft px-5 py-3 text-sm text-clay-ink">
     <span>This page is in the trash.</span>
@@ -34,6 +34,7 @@
             <div id="versions-body">{{template "dialog-skeleton"}}</div>
           </dialog>
         </span>
+        {{if eq .Page.LiveKind "board"}}<span class="badge badge-ok">Bảng trắng</span>{{end}}
         {{if .Page.Public}}<span class="badge badge-clay" title="Anyone with the link can view the current version">{{template "icon-globe"}} Public link on</span>{{end}}
         {{if .IsOwner}}<span>Owned by you</span>{{else}}<span>{{.Page.OwnerEmail}}</span><span aria-hidden="true">·</span><span>Can {{.Page.MyRole.String}}</span>{{end}}
         <span aria-hidden="true">·</span>
@@ -66,6 +67,12 @@
           </form>
         </dialog>
       </div>
+      {{end}}
+      {{with .Online}}
+      <span class="mr-1 flex items-center gap-2" title="Đang xem: {{range $i, $a := .}}{{if $i}}, {{end}}{{$a.Name}}{{end}}">
+        <span class="flex -space-x-2" aria-hidden="true">{{range $i, $a := .}}{{if lt $i 4}}<span class="avatar avatar-on size-7 ring-2 ring-paper">{{printf "%.1s" $a.Name}}</span>{{end}}{{end}}</span>
+        <span class="text-[13px] text-muted">{{len .}} đang xem<span class="sr-only">: {{range $i, $a := .}}{{if $i}}, {{end}}{{$a.Name}}{{end}}</span></span>
+      </span>
       {{end}}
       {{if .IsOwner}}
       <div x-data="modal">
@@ -122,7 +129,8 @@
       {{end}}
     </div>
   </div>
-  <div class="sheet mt-2 p-1.5 sm:p-2">
+  <div class="sheet mt-2 p-1.5 sm:p-2{{if .Board}} board-frame{{end}}">
+    {{if .Board}}<div class="board-bar"><a href="/" class="btn-icon size-11" aria-label="Về danh sách trang">{{template "icon-arrow-left"}}</a><span class="truncate text-sm font-medium">{{.Page.Title}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="false" aria-label="Hiện trang đầy đủ" title="Hiện trang đầy đủ">{{template "icon-dots"}}</button></div>{{end}}
     <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen" class="block h-[78vh] w-full rounded-xl bg-white"></iframe>
   </div>
   <section id="comments" class="mx-auto max-w-3xl pt-6" aria-labelledby="comments-title">

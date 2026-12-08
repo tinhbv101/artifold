@@ -53,7 +53,11 @@ func (s *Service) SetShare(ctx context.Context, u auth.User, id, email string, r
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO page_shares(page_id, email, role) VALUES (?, ?, ?)
 		ON CONFLICT(page_id, email) DO UPDATE SET role = excluded.role`, id, email, r.String())
-	return err
+	if err != nil {
+		return err
+	}
+	s.accessChanged(id)
+	return nil
 }
 
 func (s *Service) RemoveShare(ctx context.Context, u auth.User, id, email string) error {
@@ -61,7 +65,11 @@ func (s *Service) RemoveShare(ctx context.Context, u auth.User, id, email string
 		return err
 	}
 	_, err := s.db.ExecContext(ctx, `DELETE FROM page_shares WHERE page_id = ? AND email = ?`, id, auth.NormalizeEmail(email))
-	return err
+	if err != nil {
+		return err
+	}
+	s.accessChanged(id)
+	return nil
 }
 
 // SetTeamAccess sets what every whitelisted user gets; RoleNone turns it off.
@@ -78,5 +86,9 @@ func (s *Service) SetTeamAccess(ctx context.Context, u auth.User, id string, r R
 		return fmt.Errorf("%w: team access %v", ErrInvalid, r)
 	}
 	_, err := s.db.ExecContext(ctx, `UPDATE pages SET team_access = ? WHERE id = ?`, team, id)
-	return err
+	if err != nil {
+		return err
+	}
+	s.accessChanged(id)
+	return nil
 }

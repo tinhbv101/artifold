@@ -2,6 +2,7 @@
 package pages
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -47,6 +48,7 @@ type Page struct {
 	Pinned                bool // by the viewing user
 	Public                bool // a public link is on
 	Shared                bool // shared with at least one email
+	LiveKind              string
 }
 
 type Tab string
@@ -69,6 +71,8 @@ type Service struct {
 	dataDir string
 	lim     Limits
 	now     func() time.Time
+	// onAccess is set once at startup, before serving.
+	onAccess func(pageID string)
 }
 
 func NewService(db *sql.DB, users *auth.Store, dataDir string, lim Limits, now func() time.Time) *Service {
@@ -77,11 +81,20 @@ func NewService(db *sql.DB, users *auth.Store, dataDir string, lim Limits, now f
 
 func (s *Service) Limits() Limits { return s.lim }
 
+// OnAccessChange registers fn to run after a committed change that may alter who can read a page or what it is.
+func (s *Service) OnAccessChange(fn func(pageID string)) { s.onAccess = fn }
+
+func (s *Service) accessChanged(id string) {
+	if s.onAccess != nil {
+		s.onAccess(id)
+	}
+}
+
 // The share and pin joins take the viewer's email and ID as the first two bind parameters.
 const pageSelect = `SELECT p.id, p.title, u.email, u.name, p.owner_id, p.team_access, p.current_version,
 	p.created_at, p.updated_at, p.deleted_at, s.role, pin.user_id IS NOT NULL,
 	EXISTS (SELECT 1 FROM page_links l WHERE l.page_id = p.id),
-	EXISTS (SELECT 1 FROM page_shares sh WHERE sh.page_id = p.id)
+	EXISTS (SELECT 1 FROM page_shares sh WHERE sh.page_id = p.id), p.live_kind
 	FROM pages p JOIN users u ON u.id = p.owner_id
 	LEFT JOIN page_shares s ON s.page_id = p.id AND s.email = ?
 	LEFT JOIN page_pins pin ON pin.page_id = p.id AND pin.user_id = ? `
@@ -92,7 +105,7 @@ func scanPage(row interface{ Scan(...any) error }, u auth.User) (Page, error) {
 	var created, updated int64
 	var deleted sql.NullInt64
 	if err := row.Scan(&p.ID, &p.Title, &p.OwnerEmail, &p.OwnerName, &p.OwnerID, &team, &p.CurrentVersion,
-		&created, &updated, &deleted, &share, &p.Pinned, &p.Public, &p.Shared); err != nil {
+		&created, &updated, &deleted, &share, &p.Pinned, &p.Public, &p.Shared, &p.LiveKind); err != nil {
 		return Page{}, err
 	}
 	p.CreatedAt, p.UpdatedAt = time.Unix(created, 0).UTC(), time.Unix(updated, 0).UTC()
@@ -136,6 +149,44 @@ func (s *Service) Get(ctx context.Context, u auth.User, id string) (Page, error)
 	return s.authorize(ctx, u, id, RoleView)
 }
 
+// Access is Get by user id for token holders; a de-whitelisted user or a trashed page gives ErrNotFound.
+func (s *Service) Access(ctx context.Context, userID int64, pageID string) (Page, error) {
+	u, err := s.users.UserByID(ctx, userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Page{}, ErrNotFound
+	}
+	if err != nil {
+		return Page{}, err
+	}
+	// Tokens outlive whitelist removal, so re-check it on every use.
+	ok, err := s.users.IsAllowed(ctx, u.Email)
+	if err != nil {
+		return Page{}, err
+	}
+	if !ok {
+		return Page{}, ErrNotFound
+	}
+	p, err := s.authorize(ctx, u, pageID, RoleView)
+	if err != nil {
+		return Page{}, err
+	}
+	if p.DeletedAt != nil {
+		return Page{}, ErrNotFound
+	}
+	return p, nil
+}
+
+// LiveKind is "board" when the root index.html loads the whiteboard runtime.
+// Plain substring match: the spec only asks that the page references the runtime.
+func LiveKind(files []File) string {
+	for _, f := range files {
+		if f.Path == "index.html" && bytes.Contains(f.Data, []byte("_rt/whiteboard@1.js")) {
+			return "board"
+		}
+	}
+	return ""
+}
+
 func validTitle(t string) (string, error) {
 	t = strings.TrimSpace(t)
 	if n := utf8.RuneCountInString(t); n == 0 || n > maxTitleRunes {
@@ -168,8 +219,8 @@ func (s *Service) Create(ctx context.Context, u auth.User, title string, files [
 	}
 	now := s.now().Unix()
 	err = s.storeVersion(ctx, id, 1, files, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO pages(id, owner_id, title, current_version, created_at, updated_at)
-			VALUES (?, ?, ?, 1, ?, ?)`, id, u.ID, title, now, now); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO pages(id, owner_id, title, current_version, created_at, updated_at, live_kind)
+			VALUES (?, ?, ?, 1, ?, ?, ?)`, id, u.ID, title, now, now, LiveKind(files)); err != nil {
 			return err
 		}
 		return insertVersion(ctx, tx, id, 1, u.ID, now, files)
@@ -213,13 +264,14 @@ func (s *Service) NewVersion(ctx context.Context, u auth.User, id string, baseVe
 		if err := insertVersion(ctx, tx, id, version, u.ID, now, files); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE pages SET current_version = ?, updated_at = ?, title = COALESCE(?, title)
-			WHERE id = ?`, version, now, newTitle, id)
+		_, err = tx.ExecContext(ctx, `UPDATE pages SET current_version = ?, updated_at = ?, title = COALESCE(?, title),
+			live_kind = ? WHERE id = ?`, version, now, newTitle, LiveKind(files), id)
 		return err
 	})
 	if err != nil {
 		return Page{}, err
 	}
+	s.accessChanged(id)
 	return s.Get(ctx, u, id)
 }
 
@@ -332,7 +384,11 @@ func (s *Service) Delete(ctx context.Context, u auth.User, id string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM page_pins WHERE page_id = ?`, id); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.accessChanged(id)
+	return nil
 }
 
 func (s *Service) Restore(ctx context.Context, u auth.User, id string) error {
@@ -418,6 +474,7 @@ func (s *Service) PurgeTrash(ctx context.Context, olderThan time.Time) (int, err
 	}
 	var errs []error
 	for _, id := range ids {
+		s.accessChanged(id)
 		errs = append(errs, os.RemoveAll(filepath.Join(s.dataDir, "pages", id)))
 	}
 	return len(ids), errors.Join(errs...)

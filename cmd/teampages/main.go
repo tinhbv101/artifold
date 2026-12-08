@@ -17,6 +17,7 @@ import (
 	"teampages/internal/config"
 	"teampages/internal/content"
 	"teampages/internal/db"
+	"teampages/internal/live"
 	"teampages/internal/livedata"
 	"teampages/internal/mcpserver"
 	"teampages/internal/notion"
@@ -32,12 +33,30 @@ const (
 	idleTimeout      = 2 * time.Minute
 	shutdownGrace    = 30 * time.Second
 	maintenanceEvery = time.Hour
+	// Long enough for any reconnecting client to have seen the delete.
+	tombstoneRetention = 30 * 24 * time.Hour
 )
 
 type app struct {
 	handler http.Handler
 	pages   *pages.Service
 	store   *auth.Store
+	live    *live.Store
+	hub     *live.Hub
+}
+
+// liveAccess gives the live routes page access and display names.
+type liveAccess struct {
+	*pages.Service
+	users *auth.Store
+}
+
+func (a liveAccess) UserName(ctx context.Context, id int64) (string, error) {
+	u, err := a.users.UserByID(ctx, id)
+	if u.Name == "" {
+		return u.Email, err
+	}
+	return u.Name, err
 }
 
 func newApp(cfg config.Config, d *sql.DB) (app, error) {
@@ -54,14 +73,19 @@ func newApp(cfg config.Config, d *sql.DB) (app, error) {
 		return app{}, err
 	}
 	data := livedata.NewService(d, ps, notion.New(), sealer, time.Now)
+	liveStore, hub := live.NewStore(d, time.Now), live.NewHub()
+	ps.OnAccessChange(hub.CloseAll)
+	liveSrv := live.NewServer(liveStore, hub, liveAccess{ps, store}, cfg.SigningKey,
+		map[string]live.Validator{"board": live.BoardValidator}, time.Now)
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Keys: keys, Pages: ps,
-		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, data, time.Now),
-		MCP:     mcpserver.New(keys, ps, data, store.UserByID, cfg.AppOrigin),
+		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, data, liveSrv, time.Now),
+		MCP:     mcpserver.New(keys, ps, data, liveSrv, store.UserByID, cfg.AppOrigin),
 		API:     api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps}),
 		Data:    data,
+		Hub:     hub,
 	})
-	return app{handler, ps, store}, nil
+	return app{handler, ps, store, liveStore, hub}, nil
 }
 
 // maintain purges trash older than retention and expired sessions; errors are only logged.
@@ -73,6 +97,9 @@ func maintain(ctx context.Context, a app, now time.Time, retention time.Duration
 	}
 	if _, err := a.store.PurgeExpiredSessions(ctx); err != nil {
 		log.Printf("purge sessions: %v", err)
+	}
+	if _, err := a.live.PurgeTombstones(ctx, now.Add(-tombstoneRetention)); err != nil {
+		log.Printf("purge tombstones: %v", err)
 	}
 }
 
@@ -120,6 +147,7 @@ func run() error {
 
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: a.handler, ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout: readTimeout, WriteTimeout: writeTimeout, IdleTimeout: idleTimeout}
+	srv.RegisterOnShutdown(a.hub.Shutdown)
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	log.Printf("listening on %s (app %s, content %s)", cfg.ListenAddr, cfg.AppOrigin, cfg.ContentOrigin)

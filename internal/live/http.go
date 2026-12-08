@@ -1,0 +1,572 @@
+package live
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"log"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"teampages/internal/content"
+	"teampages/internal/pages"
+)
+
+const (
+	LiveTokenTTL      = 12 * time.Hour
+	pingEvery         = 25 * time.Second
+	maxBody           = 1 << 20
+	maxPresenceBody   = 64 << 10
+	batchesPerSecond  = 20
+	presencePerSecond = 10
+	writeWait         = 10 * time.Second
+	maxStreamsPerPage = 100
+	maxStreamsPerUser = 8  // per member per page
+	maxPublicStreams  = 50 // per page
+	publicName        = "Thành viên"
+)
+
+// ErrNotLive refuses writes to a page that is not a live page of a known kind.
+var ErrNotLive = errors.New("không phải bảng trắng")
+
+var palette = []string{"#e5484d", "#f76b15", "#ffc53d", "#46a758", "#12a594", "#0090ff", "#8e4ec6", "#d6409f"}
+
+func colorFor(uid int64) string {
+	if uid < 0 {
+		uid = -uid
+	}
+	return palette[uid%int64(len(palette))]
+}
+
+// colorForClient colours a public viewer by connection, so nothing links it to a user.
+func colorForClient(id string) string {
+	h := fnv.New32a()
+	h.Write([]byte(id))
+	return palette[h.Sum32()%uint32(len(palette))]
+}
+
+// Access is what the live routes need from pages and users; roles are always looked up, never trusted from tokens.
+type Access interface {
+	Access(ctx context.Context, userID int64, pageID string) (pages.Page, error)
+	UserName(ctx context.Context, id int64) (string, error)
+	PublicLiveKind(ctx context.Context, pageID string) (string, error)
+	OwnerVersion(ctx context.Context, pageID string) (owner int64, version int, err error)
+	FileOnDisk(id string, version int, path string) string
+}
+
+type Server struct {
+	store *Store
+	hub   *Hub
+	pages Access
+	key   []byte
+	kinds map[string]Validator
+	now   func() time.Time
+	ping  time.Duration
+	// writeWait bounds each stream write so a client that stops reading frees its goroutine.
+	writeWait time.Duration
+
+	writeMu sync.Mutex // keeps broadcasts in seq order
+	// Guarded by writeMu: seeds not to retry, and seed attempts (for tests).
+	seedFailed  map[seedKey]bool
+	seedApplies int
+
+	rateMu sync.Mutex
+	rate   map[rateKey]*window
+
+	streamMu sync.Mutex
+	streams  map[string]*pageStreams
+}
+
+type seedKey struct {
+	page    string
+	version int
+}
+
+type rateKey struct {
+	uid      int64
+	page     string
+	presence bool
+}
+
+// pageStreams counts a page's open stream handlers, which outlive their hub subscription until they return.
+type pageStreams struct {
+	total, public int
+	users         map[int64]int
+}
+
+func NewServer(store *Store, hub *Hub, pages Access, key []byte, kinds map[string]Validator, now func() time.Time) *Server {
+	return &Server{store: store, hub: hub, pages: pages, key: key, kinds: kinds, now: now, ping: pingEvery,
+		writeWait: writeWait, rate: map[rateKey]*window{}, streams: map[string]*pageStreams{}, seedFailed: map[seedKey]bool{}}
+}
+
+// ServeLive answers /t/{tok}/_live/{rest}; it verifies the token itself.
+func (s *Server) ServeLive(w http.ResponseWriter, r *http.Request, rawTok, rest string) {
+	method := map[string]string{"stream": http.MethodGet, "ops": http.MethodPost, "presence": http.MethodPost}[rest]
+	switch {
+	case method == "":
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+	case r.Method == http.MethodOptions:
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST")
+		w.WriteHeader(http.StatusNoContent)
+	case r.Method != method:
+		w.Header().Set("Allow", method)
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+	case rest == "stream":
+		s.stream(w, r, rawTok)
+	case rest == "ops":
+		s.ops(w, r, rawTok)
+	default:
+		s.presence(w, r, rawTok)
+	}
+}
+
+// authorize re-reads the viewer's access; status is 0 when the page is live and readable.
+func (s *Server) authorize(ctx context.Context, pageID string, uid int64, public bool) (kind string, canEdit bool, status int) {
+	var err error
+	if public {
+		kind, err = s.pages.PublicLiveKind(ctx, pageID)
+	} else {
+		var p pages.Page
+		p, err = s.pages.Access(ctx, uid, pageID)
+		kind, canEdit = p.LiveKind, p.MyRole >= pages.RoleEdit
+	}
+	switch _, known := s.kinds[kind]; {
+	case errors.Is(err, pages.ErrNotFound):
+		return "", false, http.StatusForbidden
+	case err != nil:
+		log.Printf("live access %s: %v", pageID, err)
+		return "", false, http.StatusInternalServerError
+	case kind == "" || !known:
+		return "", false, http.StatusNotFound
+	}
+	return kind, canEdit, 0
+}
+
+var statusText = map[int]string{
+	http.StatusForbidden:           "không có quyền truy cập",
+	http.StatusNotFound:            ErrNotLive.Error(),
+	http.StatusInternalServerError: "lỗi máy chủ",
+}
+
+func (s *Server) author(ctx context.Context, uid int64) (Author, error) {
+	name, err := s.pages.UserName(ctx, uid)
+	return Author{ID: uid, Name: name}, err
+}
+
+type self struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Color   string `json:"color"`
+	CanEdit bool   `json:"canEdit"`
+	Client  string `json:"client"`
+}
+
+type hello struct {
+	Seq       int64     `json:"seq"`
+	Me        self      `json:"me"`
+	LiveToken string    `json:"liveToken,omitempty"`
+	Snapshot  *[]Record `json:"snapshot,omitempty"`
+	Changes   *[]Record `json:"changes,omitempty"`
+}
+
+type by struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Color string `json:"color,omitempty"`
+}
+
+// acquireStream reserves a stream slot, or reports false when a cap is reached.
+func (s *Server) acquireStream(pageID string, uid int64, public bool) (release func(), ok bool) {
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
+	ps := s.streams[pageID]
+	if ps == nil {
+		ps = &pageStreams{users: map[int64]int{}}
+	}
+	if ps.total >= maxStreamsPerPage || (public && ps.public >= maxPublicStreams) ||
+		(!public && ps.users[uid] >= maxStreamsPerUser) {
+		return nil, false
+	}
+	s.streams[pageID] = ps
+	ps.total++
+	if public {
+		ps.public++
+	} else {
+		ps.users[uid]++
+	}
+	return func() {
+		s.streamMu.Lock()
+		defer s.streamMu.Unlock()
+		ps.total--
+		if public {
+			ps.public--
+		} else if ps.users[uid]--; ps.users[uid] == 0 {
+			delete(ps.users, uid)
+		}
+		if ps.total == 0 {
+			delete(s.streams, pageID)
+		}
+	}, true
+}
+
+func (s *Server) openStreams(pageID string) int {
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
+	if ps := s.streams[pageID]; ps != nil {
+		return ps.total
+	}
+	return 0
+}
+
+func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
+	ctx, now := r.Context(), s.now()
+	var pageID string
+	var uid int64
+	var exp time.Time
+	public := false
+	if lt, err := content.VerifyLive(s.key, rawTok, now); err == nil {
+		pageID, uid = lt.PageID, lt.UserID
+	} else if ct, err := content.Verify(s.key, rawTok, now); err == nil && (ct.Public || ct.UserID > 0) {
+		pageID, uid, public, exp = ct.PageID, ct.UserID, ct.Public, ct.Exp
+	} else {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": statusText[http.StatusForbidden]})
+		return
+	}
+	kind, canEdit, status := s.authorize(ctx, pageID, uid, public)
+	if status != 0 {
+		writeJSON(w, status, map[string]string{"error": statusText[status]})
+		return
+	}
+	a := Author{Name: publicName}
+	h := hello{}
+	if !public {
+		var err error
+		if a, err = s.author(ctx, uid); err != nil {
+			log.Printf("live user %d: %v", uid, err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
+			return
+		}
+		h.LiveToken = content.SignLive(s.key, content.LiveToken{PageID: pageID, UserID: uid, Exp: now.Add(LiveTokenTTL)})
+	}
+	release, ok := s.acquireStream(pageID, uid, public)
+	if !ok {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "quá nhiều kết nối tới trang này"})
+		return
+	}
+	defer release()
+	if kind == boardKind {
+		if err := s.seedCurrent(ctx, pageID); err != nil {
+			log.Printf("live seed %s: %v", pageID, err)
+		}
+	}
+	c := NewClient(a, canEdit, public)
+	h.Me = self{ID: a.ID, Name: a.Name, Color: colorFor(a.ID), CanEdit: canEdit, Client: c.ID}
+	if public {
+		h.Me.Color = colorForClient(c.ID)
+	}
+
+	// Subscribe before reading so no batch committed in between is lost; hello's seq filters duplicates.
+	unsubscribe := s.hub.Subscribe(pageID, c)
+	// Every exit, including a failed access re-check, tells the others this cursor is gone.
+	defer func() {
+		unsubscribe()
+		if c.CanEdit {
+			gone, _ := json.Marshal(map[string]any{"client": c.ID, "gone": true})
+			s.hub.Publish(pageID, Event{Name: "presence", Data: gone})
+		}
+	}()
+	if err := s.fillHello(ctx, pageID, r.URL.Query().Get("since"), &h); err != nil {
+		log.Printf("live hello %s: %v", pageID, err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
+		return
+	}
+	data, err := json.Marshal(h)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
+		return
+	}
+
+	hd := w.Header()
+	hd.Set("Content-Type", "text/event-stream")
+	hd.Set("Cache-Control", "no-store")
+	hd.Set("X-Accel-Buffering", "no")
+	rc := http.NewResponseController(w)
+	// The server's read timeout would cut a long-lived stream; each write sets its own deadline in send.
+	if err := rc.SetReadDeadline(time.Time{}); err != nil {
+		log.Printf("live stream deadline: %v", err)
+	}
+	w.WriteHeader(http.StatusOK)
+	if s.sendEvent(w, rc, "hello", data) != nil {
+		return
+	}
+	tick := time.NewTicker(s.ping)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.Done():
+			return
+		case ev := <-c.Events():
+			if ev.Seq != 0 && ev.Seq <= h.Seq {
+				continue
+			}
+			if s.sendEvent(w, rc, ev.Name, c.payload(ev)) != nil {
+				return
+			}
+		case <-tick.C:
+			// Public viewers have no live token; the page reloads them with a fresh content token.
+			if public && !s.now().Before(exp) {
+				return
+			}
+			// Also catches access lost without an OnAccessChange, such as whitelist removal.
+			if _, ce, st := s.authorize(ctx, pageID, uid, public); st != 0 || ce != canEdit {
+				return
+			}
+			if s.send(w, rc, []byte(": ping\n\n")) != nil {
+				return
+			}
+		}
+	}
+}
+
+// fillHello sends the changes after since when they can be replayed, else a full snapshot.
+func (s *Server) fillHello(ctx context.Context, pageID, sinceRaw string, h *hello) error {
+	since, _ := strconv.ParseInt(sinceRaw, 10, 64)
+	if since > 0 {
+		seq, recs, err := s.store.Since(ctx, pageID, since)
+		if err != nil && !errors.Is(err, ErrStale) {
+			return err
+		}
+		if err == nil && since <= seq {
+			h.Seq, h.Changes = seq, &recs
+			return nil
+		}
+	}
+	seq, recs, err := s.store.Snapshot(ctx, pageID)
+	h.Seq, h.Snapshot = seq, &recs
+	return err
+}
+
+func (s *Server) sendEvent(w http.ResponseWriter, rc *http.ResponseController, name string, data []byte) error {
+	return s.send(w, rc, fmt.Appendf(nil, "event: %s\ndata: %s\n\n", name, data))
+}
+
+func (s *Server) send(w http.ResponseWriter, rc *http.ResponseController, chunk []byte) error {
+	// Wall clock, not s.now: deadlines are enforced by the network stack.
+	if err := rc.SetWriteDeadline(time.Now().Add(s.writeWait)); err != nil {
+		return err
+	}
+	if _, err := w.Write(chunk); err != nil {
+		return err
+	}
+	return rc.Flush()
+}
+
+// write applies ops and broadcasts the records that changed; the lock keeps broadcasts in seq order.
+func (s *Server) write(ctx context.Context, pageID, kind string, a Author, ops []Op) (Result, error) {
+	v, ok := s.kinds[kind]
+	if !ok {
+		return Result{}, ErrNotLive
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.commit(ctx, pageID, a, ops, v, MaxOps)
+}
+
+// commit applies and broadcasts one batch; the caller holds writeMu.
+func (s *Server) commit(ctx context.Context, pageID string, a Author, ops []Op, v Validator, maxOps int) (Result, error) {
+	res, err := s.store.apply(ctx, pageID, a, ops, v, maxOps)
+	if err != nil || len(res.Applied) == 0 {
+		return res, err
+	}
+	// Merged records, not the request's ops, so skipped ops never reach clients.
+	out := make([]Op, len(res.Applied))
+	for i, rec := range res.Applied {
+		out[i] = Op{Op: "set", Coll: rec.Coll, ID: rec.ID, Data: rec.Data}
+		if rec.Deleted {
+			out[i] = Op{Op: "delete", Coll: rec.Coll, ID: rec.ID}
+		}
+	}
+	type batch struct {
+		Seq int64 `json:"seq"`
+		By  by    `json:"by"`
+		Ops []Op  `json:"ops"`
+	}
+	b := batch{Seq: res.Seq, By: by{a.ID, a.Name, colorFor(a.ID)}, Ops: out}
+	data, err := json.Marshal(b)
+	if err != nil {
+		return res, err
+	}
+	b.By = by{Name: publicName}
+	pub, err := json.Marshal(b)
+	if err != nil {
+		return res, err
+	}
+	s.hub.Publish(pageID, Event{Name: "batch", Data: data, Public: pub, Seq: res.Seq})
+	return res, nil
+}
+
+func (s *Server) allow(k rateKey, perSecond int) bool {
+	s.rateMu.Lock()
+	defer s.rateMu.Unlock()
+	now := s.now()
+	if len(s.rate) > 1000 {
+		for k, w := range s.rate {
+			if now.Sub(w.start) >= time.Second {
+				delete(s.rate, k)
+			}
+		}
+	}
+	if s.rate[k] == nil {
+		s.rate[k] = &window{}
+	}
+	return s.rate[k].allow(now, perSecond)
+}
+
+// writer resolves a live-token POST to an editor, writing the refusal when it is not one.
+func (s *Server) writer(w http.ResponseWriter, r *http.Request, rawTok string) (content.LiveToken, string, bool, bool) {
+	lt, err := content.VerifyLive(s.key, rawTok, s.now())
+	if err != nil {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": statusText[http.StatusForbidden]})
+		return lt, "", false, false
+	}
+	kind, canEdit, status := s.authorize(r.Context(), lt.PageID, lt.UserID, false)
+	if status != 0 {
+		writeJSON(w, status, map[string]string{"error": statusText[status]})
+		return lt, "", false, false
+	}
+	return lt, kind, canEdit, true
+}
+
+// decodeBody reads a size-capped JSON body, writing 413 or 400 on failure.
+func decodeBody(w http.ResponseWriter, r *http.Request, limit int64, v any) bool {
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v)
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "dữ liệu quá lớn"})
+	case err != nil:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "dữ liệu không hợp lệ"})
+	default:
+		return true
+	}
+	return false
+}
+
+func (s *Server) ops(w http.ResponseWriter, r *http.Request, rawTok string) {
+	lt, kind, canEdit, ok := s.writer(w, r, rawTok)
+	if !ok {
+		return
+	}
+	if !canEdit {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "bạn chỉ có quyền xem"})
+		return
+	}
+	if !s.allow(rateKey{lt.UserID, lt.PageID, false}, batchesPerSecond) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "thao tác quá nhanh, hãy thử lại"})
+		return
+	}
+	var body struct {
+		Ops           []Op   `json:"ops"`
+		ClientBatchID string `json:"client_batch_id"`
+	}
+	if !decodeBody(w, r, maxBody, &body) {
+		return
+	}
+	a, err := s.author(r.Context(), lt.UserID)
+	if err != nil {
+		log.Printf("live user %d: %v", lt.UserID, err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
+		return
+	}
+	res, err := s.write(r.Context(), lt.PageID, kind, a, body.Ops)
+	var refused *RefusedError
+	var conflict *ConflictError
+	switch {
+	case errors.As(err, &refused):
+		ids := refused.IDs
+		if ids == nil {
+			ids = []string{}
+		}
+		writeJSON(w, http.StatusConflict, map[string]any{"error": refused.Reason, "refused": ids})
+	case errors.As(err, &conflict):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": ErrConflict.Error(), "refused": []string{conflict.ID}})
+	case errors.Is(err, ErrLimit):
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": err.Error()})
+	case err != nil:
+		log.Printf("live write %s: %v", lt.PageID, err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"seq": res.Seq, "skipped": res.Skipped})
+	}
+}
+
+type cursor struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+func (s *Server) presence(w http.ResponseWriter, r *http.Request, rawTok string) {
+	lt, _, canEdit, ok := s.writer(w, r, rawTok)
+	if !ok {
+		return
+	}
+	var body struct {
+		Client    string   `json:"client"`
+		Cursor    *cursor  `json:"cursor"`
+		Selection []string `json:"selection"`
+	}
+	if !decodeBody(w, r, maxPresenceBody, &body) {
+		return
+	}
+	c := s.hub.client(lt.PageID, body.Client)
+	switch {
+	case c == nil || c.Author.ID != lt.UserID:
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "kết nối đã đóng"})
+		return
+	case !canEdit:
+		w.WriteHeader(http.StatusNoContent) // viewers' presence is ignored
+		return
+	case !s.allow(rateKey{lt.UserID, lt.PageID, true}, presencePerSecond):
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "thao tác quá nhanh, hãy thử lại"})
+		return
+	}
+	for _, id := range body.Selection {
+		if !idRe.MatchString(id) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "mã phần tử không hợp lệ"})
+			return
+		}
+	}
+	if body.Selection == nil {
+		body.Selection = []string{}
+	}
+	type presence struct {
+		Client    string   `json:"client"`
+		By        by       `json:"by"`
+		Cursor    *cursor  `json:"cursor"`
+		Selection []string `json:"selection"`
+	}
+	// Re-encoded from typed fields so only a cursor and ids ever reach other viewers.
+	p := presence{c.ID, by{c.Author.ID, c.Author.Name, colorFor(c.Author.ID)}, body.Cursor, body.Selection}
+	data, err1 := json.Marshal(p)
+	p.By = by{Name: publicName, Color: colorForClient(c.ID)}
+	pub, err2 := json.Marshal(p)
+	if err := errors.Join(err1, err2); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
+		return
+	}
+	s.hub.Publish(lt.PageID, Event{Name: "presence", Data: data, Public: pub, Skip: c})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}

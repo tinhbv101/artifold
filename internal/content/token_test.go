@@ -93,3 +93,96 @@ func TestVerifyRejectsThreeFieldToken(t *testing.T) {
 		}
 	}
 }
+
+func TestSignVerifyCarriesUser(t *testing.T) {
+	key := []byte("test-key-0123456789")
+	now := time.Unix(1_800_000_000, 0)
+	got, err := Verify(key, Sign(key, Token{PageID: "p", Version: 2, Exp: now.Add(time.Minute), UserID: 42}), now)
+	if err != nil || got.UserID != 42 || got.Public {
+		t.Fatalf("got %+v err %v", got, err)
+	}
+}
+
+// signRaw signs a hand-built payload, as an older or foreign signer would.
+func signRaw(key []byte, raw string) string {
+	payload := b64.EncodeToString([]byte(raw))
+	return payload + "." + b64.EncodeToString(mac(key, payload))
+}
+
+func TestVerifyAcceptsOldPayload(t *testing.T) {
+	key := []byte("test-key-0123456789")
+	now := time.Unix(1_800_000_000, 0)
+	s := signRaw(key, fmt.Sprintf("p|3|%d|m", now.Add(time.Minute).Unix()))
+	got, err := Verify(key, s, now)
+	if err != nil || got.PageID != "p" || got.Version != 3 || got.UserID != 0 {
+		t.Fatalf("got %+v err %v", got, err)
+	}
+}
+
+func TestVerifyRejectsBadUser(t *testing.T) {
+	key := []byte("test-key-0123456789")
+	now := time.Unix(1_800_000_000, 0)
+	exp := now.Add(time.Minute).Unix()
+	for _, raw := range []string{
+		fmt.Sprintf("p|1|%d|m|x", exp),
+		fmt.Sprintf("p|1|%d|m|-1", exp),
+		fmt.Sprintf("p|1|%d|p|7", exp), // public tokens carry no user
+		fmt.Sprintf("p|1|%d|m|1|extra", exp),
+	} {
+		if _, err := Verify(key, signRaw(key, raw), now); err != ErrBadToken {
+			t.Fatalf("%q: err = %v, want ErrBadToken", raw, err)
+		}
+	}
+}
+
+func TestLiveTokenRoundTrip(t *testing.T) {
+	key := []byte("test-key-0123456789")
+	now := time.Unix(1_800_000_000, 0)
+	lt := LiveToken{PageID: "7f0c3c1e-2b1a-4d5e-9f00-112233445566", UserID: 42, Exp: now.Add(12 * time.Hour)}
+	s := SignLive(key, lt)
+	if strings.Contains(s, "/") {
+		t.Fatalf("token contains '/': %q", s)
+	}
+	got, err := VerifyLive(key, s, now)
+	if err != nil || got.PageID != lt.PageID || got.UserID != 42 || !got.Exp.Equal(lt.Exp) {
+		t.Fatalf("got %+v err %v", got, err)
+	}
+	if _, err := VerifyLive([]byte("other-key"), s, now); err != ErrBadToken {
+		t.Fatalf("other key: err = %v", err)
+	}
+}
+
+func TestLiveTokenIsNotContentToken(t *testing.T) {
+	key := []byte("test-key-0123456789")
+	now := time.Unix(1_800_000_000, 0)
+	exp := now.Add(time.Hour)
+	live := SignLive(key, LiveToken{PageID: "p", UserID: 1, Exp: exp})
+	if _, err := Verify(key, live, now); err != ErrBadToken {
+		t.Fatalf("live as content: err = %v", err)
+	}
+	for _, tok := range []Token{
+		{PageID: "p", Version: 1, Exp: exp, UserID: 1},
+		{PageID: "live", Version: 1, Exp: exp, UserID: 1},
+		{PageID: "p", Version: 1, Exp: exp, Public: true},
+	} {
+		if _, err := VerifyLive(key, Sign(key, tok), now); err != ErrBadToken {
+			t.Fatalf("content %+v as live: err = %v", tok, err)
+		}
+	}
+	// An old 4-part content token whose page id is "live" still does not parse as live.
+	old := signRaw(key, fmt.Sprintf("live|1|%d|m", exp.Unix()))
+	if _, err := VerifyLive(key, old, now); err != ErrBadToken {
+		t.Fatalf("old content as live: err = %v", err)
+	}
+}
+
+func TestLiveTokenExpires(t *testing.T) {
+	key := []byte("test-key-0123456789")
+	now := time.Unix(1_800_000_000, 0)
+	s := SignLive(key, LiveToken{PageID: "p", UserID: 1, Exp: now.Add(time.Minute)})
+	for _, at := range []time.Time{now.Add(time.Minute), now.Add(time.Hour)} {
+		if _, err := VerifyLive(key, s, at); err != ErrBadToken {
+			t.Fatalf("at %v: err = %v", at, err)
+		}
+	}
+}

@@ -5,6 +5,10 @@ app.example.com {
 }
 
 content.example.com {
-	encode zstd gzip
-	reverse_proxy 127.0.0.1:18640
+	# Live streams (SSE) must not be compressed or buffered, or events arrive late or never.
+	@compressible not path /t/*/_live/*
+	encode @compressible zstd gzip
+	reverse_proxy 127.0.0.1:18640 {
+		flush_interval -1
+	}
 }

@@ -17,6 +17,7 @@ import (
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
 	"teampages/internal/db"
+	"teampages/internal/live"
 	"teampages/internal/livedata"
 	"teampages/internal/notion"
 	"teampages/internal/pages"
@@ -33,6 +34,18 @@ type env struct {
 	keys  *apikey.Service
 	pages *pages.Service
 	data  *livedata.Service
+	hub   *live.Hub
+}
+
+// liveAccess names users by email, like the app does for users without a name.
+type liveAccess struct {
+	*pages.Service
+	users *auth.Store
+}
+
+func (a liveAccess) UserName(ctx context.Context, id int64) (string, error) {
+	u, err := a.users.UserByID(ctx, id)
+	return u.Email, err
 }
 
 func newEnv(t *testing.T) *env {
@@ -51,9 +64,12 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	data := livedata.NewService(d, ps, &notion.Client{BaseURL: fakeNotion(t)}, sealer, time.Now)
-	srv := httptest.NewServer(New(keys, ps, data, store.UserByID, appOrigin))
+	hub := live.NewHub()
+	boards := live.NewServer(live.NewStore(d, time.Now), hub, liveAccess{ps, store}, []byte("test signing key"),
+		map[string]live.Validator{"board": live.BoardValidator}, time.Now)
+	srv := httptest.NewServer(New(keys, ps, data, boards, store.UserByID, appOrigin))
 	t.Cleanup(srv.Close)
-	return &env{srv: srv, store: store, keys: keys, pages: ps, data: data}
+	return &env{srv: srv, store: store, keys: keys, pages: ps, data: data, hub: hub}
 }
 
 // user whitelists a user and returns it with a fresh API key.
@@ -491,5 +507,103 @@ func TestPublishDescriptionListsRuntimes(t *testing.T) {
 		if !strings.Contains(desc, name) {
 			t.Errorf("publish description lacks %q", name)
 		}
+	}
+}
+
+func TestPublishDescriptionMentionsWhiteboard(t *testing.T) {
+	e := newEnv(t)
+	_, key := e.user(t, "a@example.com")
+	res, err := e.session(t, key).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, tl := range res.Tools {
+		if tl.Name != "publish" && tl.Name != "update" {
+			continue
+		}
+		seen++
+		for _, want := range []string{"board_write", "whiteboard@1.js", "whiteboard@1.css", `<div id="board"></div>`} {
+			if !strings.Contains(tl.Description, want) {
+				t.Errorf("%s description lacks %q", tl.Name, want)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Errorf("found %d of publish/update", seen)
+	}
+}
+
+func TestMCPBoardReadWrite(t *testing.T) {
+	e := newEnv(t)
+	owner, oKey := e.user(t, "a@example.com")
+	_, edKey := e.user(t, "editor@example.com")
+	_, vKey := e.user(t, "viewer@example.com")
+	ctx := context.Background()
+	var pub PublishOut
+	mustCall(t, e.session(t, oKey), "publish", PublishIn{Title: "B", Files: []FileIn{
+		{Path: "index.html", Content: `<link rel="stylesheet" href="_rt/whiteboard@1.css"><div id="board"></div><script src="_rt/whiteboard@1.js" defer></script>`},
+		{Path: "board.json", Content: `{"meta":{"v":1,"title":"Seed","order":["e1"]},"elements":{"e1":{"type":"text","x":0,"y":0,"text":"Hi"}}}`},
+	}}, &pub)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(e.pages.SetShare(ctx, owner, pub.ID, "editor@example.com", pages.RoleEdit))
+	must(e.pages.SetShare(ctx, owner, pub.ID, "viewer@example.com", pages.RoleView))
+
+	// The viewer's first read seeds from board.json.
+	vs := e.session(t, vKey)
+	var rd BoardReadOut
+	mustCall(t, vs, "board_read", BoardReadIn{ID: pub.ID}, &rd)
+	if rd.Seq != 1 || rd.Meta["title"] != "Seed" || len(rd.Elements) != 1 || rd.Elements[0]["id"] != "e1" ||
+		rd.Elements[0]["text"] != "Hi" || rd.EditorsOnline == nil {
+		t.Fatalf("board_read = %+v", rd)
+	}
+	set := BoardOp{Op: "set", Coll: "elements", ID: "e2", Data: map[string]any{"type": "shape", "kind": "rect", "x": 0, "y": 0, "w": 10, "h": 10}}
+	if msg := call(t, vs, "board_write", BoardWriteIn{ID: pub.ID, Ops: []BoardOp{set}}, nil); !strings.Contains(msg, "forbidden") {
+		t.Fatalf("viewer board_write error = %q", msg)
+	}
+
+	// An editor's write reaches open streams, attributed to them.
+	c := live.NewClient(live.Author{ID: owner.ID, Name: "a@example.com"}, true, false)
+	defer e.hub.Subscribe(pub.ID, c)()
+	es := e.session(t, edKey)
+	var wr BoardWriteOut
+	mustCall(t, es, "board_write", BoardWriteIn{ID: pub.ID, Ops: []BoardOp{set}}, &wr)
+	if wr.Seq != 2 {
+		t.Fatalf("board_write seq = %d", wr.Seq)
+	}
+	select {
+	case ev := <-c.Events():
+		if ev.Name != "batch" || !strings.Contains(string(ev.Data), `"e2"`) || !strings.Contains(string(ev.Data), "editor@example.com") {
+			t.Fatalf("event %s %s", ev.Name, ev.Data)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no batch event")
+	}
+	mustCall(t, es, "board_read", BoardReadIn{ID: pub.ID}, &rd)
+	if rd.Seq != 2 || len(rd.Elements) != 2 || !slices.Equal(rd.EditorsOnline, []string{"a@example.com"}) {
+		t.Fatalf("board_read after write = %+v", rd)
+	}
+
+	// Refusals and conflicts name the ids.
+	bad := BoardOp{Op: "set", Coll: "elements", ID: "e3", Data: map[string]any{"type": "text"}}
+	if msg := call(t, es, "board_write", BoardWriteIn{ID: pub.ID, Ops: []BoardOp{bad}}, nil); !strings.Contains(msg, "e3") {
+		t.Fatalf("refused error = %q", msg)
+	}
+	old := int64(1)
+	stale := BoardOp{Op: "patch", Coll: "elements", ID: "e2", Fields: map[string]any{"x": 5}, IfSeq: &old}
+	if msg := call(t, es, "board_write", BoardWriteIn{ID: pub.ID, Ops: []BoardOp{stale}}, nil); !strings.Contains(msg, "conflict") || !strings.Contains(msg, "e2") {
+		t.Fatalf("conflict error = %q", msg)
+	}
+
+	// Pages without the whiteboard runtime are not boards.
+	var plain PublishOut
+	mustCall(t, e.session(t, oKey), "publish", PublishIn{Title: "P", Files: site("x")}, &plain)
+	if msg := call(t, e.session(t, oKey), "board_read", BoardReadIn{ID: plain.ID}, nil); msg == "" {
+		t.Fatal("board_read on a plain page succeeded")
 	}
 }
