@@ -25,7 +25,10 @@ type Deps struct {
 	API     http.Handler // JSON API for the mobile apps, mounted at /api/v1/
 	Content http.Handler
 	Data    *livedata.Service
-	Hub     *live.Hub // who is online on a live page
+	Hub     *live.Hub    // who is online on a live page
+	Live    *live.Server // sheet export
+	// LiveLabels maps a live kind to its badge text.
+	LiveLabels map[string]string
 }
 
 func hostOf(origin string) string {
@@ -107,6 +110,7 @@ func appMux(deps Deps) http.Handler {
 	mux.Handle("POST /pages", upload(ph.create))
 	mux.Handle("GET /a/{id}", read(ph.view))
 	mux.Handle("GET /a/{id}/frame-url", read(ph.frameURLJSON))
+	mux.Handle("GET /a/{id}/export.xlsx", read(ph.export))
 	mux.Handle("POST /a/{id}/versions", upload(ph.newVersion))
 	mux.Handle("GET /a/{id}/versions", read(ph.versionsDialog))
 	mux.Handle("POST /a/{id}/versions/{v}/restore", write(ph.action(ph.restoreVersion)))

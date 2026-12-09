@@ -21,9 +21,13 @@ func TestLiveKindDetection(t *testing.T) {
 		{"nested", []File{{Path: "index.html", Data: []byte("x")}, {Path: "sub/index.html", Data: []byte(boardShell)}}, ""},
 	}
 	for _, c := range cases {
-		if got := LiveKind(c.files); got != c.want {
+		if got := LiveKind(c.files, testMarkers); got != c.want {
 			t.Errorf("%s: LiveKind = %q, want %q", c.name, got, c.want)
 		}
+	}
+	// An empty marker matches nothing, so "a" (sorted first) must not claim every page.
+	if got := LiveKind(site("hello"), map[string]string{"a": "", "board": "_rt/whiteboard@1.js"}); got != "" {
+		t.Errorf("empty marker: LiveKind = %q", got)
 	}
 }
 

@@ -1,0 +1,127 @@
+/* Artifold Sheet runtime: grid drawn by sheet@1.js. */
+:root{color-scheme:light dark;
+--sh-paper:#f7f3ec;--sh-card:#fffdf9;--sh-ink:#2b2622;--sh-muted:#7a6f63;--sh-line:#e6dccd;--sh-grid:#ece4d8;
+--sh-headbg:#efe8dd;--sh-hl:#e2d6c4;--sh-sel:#3a6ea5;--sh-selbg:rgb(58 110 165/.08);--sh-clay:#b94e28;--sh-lost:#b3261e;
+--sh-sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+--sh-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{
+--sh-paper:#1b1815;--sh-card:#24201c;--sh-ink:#ede6db;--sh-muted:#a3978a;--sh-line:#3a332c;--sh-grid:#332d27;
+--sh-headbg:#2b2621;--sh-hl:#40382f;--sh-sel:#7aa7dc;--sh-selbg:rgb(122 167 220/.12);--sh-clay:#e07a52;--sh-lost:#ff8a80}}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--sh-paper)}
+
+#sheet.sh-on{position:fixed;inset:0;box-sizing:border-box;display:flex;flex-direction:column;font:13px/1.4 var(--sh-sans);color:var(--sh-ink);background:var(--sh-paper);
+-webkit-tap-highlight-color:transparent;
+padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#sheet [hidden]{display:none!important}
+
+/* Connection state and who is online, at the right of the formula bar */
+.sh-side{flex:none;display:flex;align-items:center;gap:6px;max-width:55%;padding:0 8px}
+.sh-status{min-width:0;padding:1px 9px;border:1px solid var(--sh-line);border-radius:999px;background:var(--sh-paper);color:var(--sh-muted);
+font-size:12px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sh-status.sh-lost{color:var(--sh-lost);border-color:currentColor}
+.sh-ro{flex:none}
+.sh-people{display:flex;flex-direction:row-reverse;flex:none;padding-left:6px}
+.sh-avatar{display:grid;place-items:center;width:24px;height:24px;margin-left:-5px;border:2px solid var(--sh-card);border-radius:50%;
+color:#fff;font-size:11px;font-weight:650;box-sizing:border-box}
+.sh-avatar.sh-more-av{background:var(--sh-muted)}
+
+/* Formula bar */
+.sh-bar{flex:none;display:flex;align-items:stretch;height:36px;border-bottom:1px solid var(--sh-line);background:var(--sh-card)}
+.sh-addr{flex:none;width:88px;padding:0 10px;border-right:1px solid var(--sh-line);line-height:35px;font-variant-numeric:tabular-nums;
+white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sh-fx{flex:none;padding:0 10px;line-height:35px;font-style:italic;color:var(--sh-muted)}
+.sh-input{flex:1;min-width:0;margin:0;padding:8px 10px 0 0;border:0;outline:0;resize:none;background:none;color:inherit;font:inherit;
+line-height:19px;white-space:pre;overflow:hidden;user-select:text;-webkit-user-select:text}
+.sh-input:focus{box-shadow:inset 0 -2px 0 var(--sh-sel)}
+
+/* Toolbar (editors only) */
+.sh-tools{flex:none;display:flex;align-items:center;gap:4px;padding:3px 6px;overflow-x:auto;scrollbar-width:none;
+border-bottom:1px solid var(--sh-line);background:var(--sh-paper)}
+.sh-grp{flex:none;display:flex;align-items:center;gap:1px;padding-right:4px;border-right:1px solid var(--sh-line)}
+.sh-grp:last-child{border-right:0}
+.sh-tb{flex:none;position:relative;min-width:28px;height:28px;padding:0 7px;border:0;border-radius:6px;background:none;color:var(--sh-ink);
+font:inherit;font-size:13px;line-height:28px;text-align:center;cursor:pointer;white-space:nowrap}
+.sh-tb[aria-pressed=true]{background:var(--sh-hl)}
+.sh-b{font-weight:700}.sh-i{font-style:italic;font-family:Georgia,serif}
+.sh-color input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.sh-fmt{height:28px;border:1px solid var(--sh-line);border-radius:6px;background:var(--sh-card);color:var(--sh-ink);font:inherit;font-size:13px}
+.sh-tb:focus-visible,.sh-fmt:focus-visible{outline:2px solid var(--sh-clay);outline-offset:-2px}
+
+/* Virtualised grid: sticky headers, absolutely placed cells */
+.sh-scroll{flex:1;min-height:0;position:relative;overflow:auto;overscroll-behavior:contain;outline:none;background:var(--sh-card);
+touch-action:manipulation;-webkit-touch-callout:none}
+.sh-space{position:relative}
+.sh-colhead{position:sticky;top:0;z-index:3}
+.sh-corner{position:sticky;left:0;z-index:4;width:48px;background:var(--sh-headbg);
+box-shadow:inset -1px -1px 0 var(--sh-line)}
+.sh-rowhead{position:sticky;left:0;z-index:2;width:48px;background:var(--sh-headbg);box-shadow:inset -1px 0 0 var(--sh-line)}
+.sh-ch,.sh-rh{position:absolute;box-sizing:border-box;color:var(--sh-muted);text-align:center;font-size:12px;
+font-variant-numeric:tabular-nums;user-select:none;-webkit-user-select:none;background:var(--sh-headbg)}
+.sh-ch{top:0;height:24px;line-height:23px;border-right:1px solid var(--sh-line);border-bottom:1px solid var(--sh-line)}
+.sh-rh{left:0;width:48px;border-bottom:1px solid var(--sh-line);border-right:1px solid var(--sh-line)}
+.sh-ch.sh-hl,.sh-rh.sh-hl{background:var(--sh-hl);color:var(--sh-ink);font-weight:600}
+.sh-cells{position:absolute;z-index:1;left:48px;top:24px;user-select:none;-webkit-user-select:none}
+.sh-c{position:absolute;box-sizing:border-box;padding:0 6px;border-right:1px solid var(--sh-grid);border-bottom:1px solid var(--sh-grid);
+background:var(--sh-card);white-space:pre;overflow:hidden;text-align:left}
+.sh-colhead .sh-c{box-shadow:0 1px 0 var(--sh-line)}
+.sh-num{text-align:right;font-variant-numeric:tabular-nums}
+.sh-bool{text-align:center}
+.sh-err{text-align:center;color:var(--sh-lost);font-weight:600}
+.sh-c.sh-wide{z-index:1}
+/* Cell editor: invisible at the active cell until an edit starts, so keys and IME land in it */
+.sh-ed{position:absolute;z-index:5;box-sizing:border-box;margin:0;padding:3px 6px 0;border:0;outline:0;resize:none;overflow:hidden;
+font:inherit;line-height:18px;white-space:pre;background:transparent;color:transparent;caret-color:transparent;opacity:0;pointer-events:none}
+.sh-ed.sh-editing{opacity:1;color:var(--sh-ink);caret-color:auto;background:var(--sh-card);pointer-events:auto;
+box-shadow:0 0 0 2px var(--sh-sel),0 4px 14px rgb(0 0 0/.16)}
+.sh-ed[readonly].sh-editing{box-shadow:0 0 0 2px var(--sh-lost)}
+.sh-rz{position:absolute;top:0;right:-3px;width:6px;height:100%;z-index:1;cursor:col-resize}
+.sh-guide{position:absolute;z-index:5;width:2px;margin-left:47px;background:var(--sh-sel);pointer-events:none}
+.sh-menu{position:absolute;z-index:12;min-width:200px;max-height:calc(100% - 8px);overflow-y:auto;box-sizing:border-box;padding:4px;border:1px solid var(--sh-line);border-radius:10px;background:var(--sh-card);
+box-shadow:0 8px 28px rgb(0 0 0/.18)}
+.sh-mi{display:block;width:100%;padding:7px 12px;border:0;border-radius:6px;background:none;color:var(--sh-ink);font:inherit;text-align:left;cursor:pointer}
+.sh-mi:hover,.sh-mi:focus-visible{background:var(--sh-hl);outline:0}
+.sh-sep{height:1px;margin:4px 6px;background:var(--sh-line)}
+.sh-tabname{flex:none;width:140px;height:28px;margin:3px 0;padding:0 8px;border:1px solid var(--sh-sel);border-radius:6px;background:var(--sh-card);
+color:var(--sh-ink);font:inherit}
+.sh-sel{position:absolute;z-index:2;box-sizing:border-box;border:2px solid var(--sh-sel);background:var(--sh-selbg);pointer-events:none}
+.sh-peers{position:absolute;inset:0;z-index:1;pointer-events:none}
+.sh-peer{position:absolute;box-sizing:border-box;border:2px solid}
+.sh-tag{position:absolute;left:-2px;bottom:100%;padding:0 6px;border-radius:4px 4px 4px 0;color:#fff;font-size:11px;font-weight:600;
+line-height:16px;white-space:nowrap}
+.sh-tag.sh-in{bottom:auto;top:100%;border-radius:0 4px 4px 4px}
+.sh-more{position:absolute;left:8px;height:32px;padding:0 14px;border:1px solid var(--sh-line);border-radius:8px;background:var(--sh-paper);
+color:var(--sh-ink);font:inherit;cursor:pointer}
+.sh-more:focus-visible,.sh-tab:focus-visible{outline:2px solid var(--sh-clay);outline-offset:1px}
+.sh-empty{padding:48px 16px;text-align:center;color:var(--sh-muted)}
+
+/* Tab strip */
+.sh-tabs{flex:none;display:flex;gap:2px;padding:0 8px;overflow-x:auto;scrollbar-width:none;border-top:1px solid var(--sh-line);background:var(--sh-paper)}
+.sh-tab{flex:none;max-width:200px;height:34px;padding:0 14px;border:0;border-bottom:2px solid transparent;background:none;color:var(--sh-muted);
+font:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.sh-tab[aria-pressed=true]{color:var(--sh-ink);font-weight:600;border-bottom-color:var(--sh-clay);background:var(--sh-card)}
+@media (hover:hover){.sh-tab:hover,.sh-more:hover,.sh-tb:hover{background:rgb(127 127 127/.12)}}
+
+.sh-toast{position:absolute;z-index:10;left:50%;bottom:calc(56px + env(safe-area-inset-bottom));transform:translateX(-50%);
+max-width:min(480px,calc(100% - 24px));padding:8px 14px;border-radius:10px;background:var(--sh-ink);color:var(--sh-paper);
+box-shadow:0 4px 16px rgb(0 0 0/.18)}
+
+/* Touch (last pointer was touch or pen): 44 px targets */
+.sh-touch .sh-tab,.sh-touch .sh-more,.sh-touch .sh-fmt,.sh-touch .sh-mi{min-height:44px}
+.sh-touch .sh-addtab{min-width:44px}
+.sh-touch .sh-tb{min-width:44px;height:44px;line-height:44px}
+.sh-touch .sh-bar{height:44px}
+.sh-touch .sh-addr,.sh-touch .sh-fx{line-height:43px}
+.sh-touch .sh-input{padding-top:12px}
+/* Selection handles: a 44 px target centred on the corner around a small knob */
+.sh-hd{position:absolute;z-index:3;width:44px;height:44px;margin:-22px 0 0 -22px;touch-action:none}
+.sh-hd::after{content:"";position:absolute;left:16px;top:16px;width:12px;height:12px;box-sizing:border-box;border:2px solid var(--sh-sel);
+border-radius:50%;background:var(--sh-card)}
+/* Phones: the toolbar sits at the bottom, right above the keyboard; tabs give way while typing */
+@media (max-width:819px),(max-height:500px){
+.sh-touch .sh-scroll{order:2}
+.sh-touch .sh-tools{order:3;border-top:1px solid var(--sh-line);border-bottom:0}
+.sh-touch .sh-tabs{order:4}
+.sh-touch.sh-typing .sh-tabs{display:none}
+.sh-touch .sh-toast{bottom:calc(108px + env(safe-area-inset-bottom))}}
+@media (max-width:600px){.sh-addr{width:56px;padding:0 8px}.sh-fx{padding:0 6px}.sh-side{padding:0 6px}}
+.sh-ed.sh-orphan{width:320px;height:96px;padding:6px 8px;overflow:auto;border-radius:6px;box-shadow:0 0 0 2px var(--sh-lost),0 6px 18px rgba(0,0,0,.18)}

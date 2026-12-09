@@ -165,7 +165,7 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(func() { d.Close() })
 	c := &clock{t: time.Date(2026, 12, 8, 9, 30, 0, 0, time.UTC)}
 	users := auth.NewStore(d, "admin@example.com", time.Hour, c.now)
-	ps := pages.NewService(d, users, t.TempDir(), pages.Limits{MaxFileBytes: 1 << 20, MaxVersionBytes: 1 << 22, MaxFiles: 100}, c.now)
+	ps := pages.NewService(d, users, t.TempDir(), pages.Limits{MaxFileBytes: 1 << 20, MaxVersionBytes: 1 << 22, MaxFiles: 100}, nil, c.now)
 	sealer, err := notion.NewSealer([]byte("test-signing-key"))
 	if err != nil {
 		t.Fatal(err)

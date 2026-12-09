@@ -39,7 +39,7 @@ func newEnv(t *testing.T) *env {
 	c := &clock{t: time.Unix(1_700_000_000, 0)}
 	users := auth.NewStore(d, "admin@example.com", time.Hour, c.now)
 	dataDir := t.TempDir()
-	return &env{svc: NewService(d, users, dataDir, testLimits, c.now), users: users, dataDir: dataDir, clock: c}
+	return &env{svc: NewService(d, users, dataDir, testLimits, testMarkers, c.now), users: users, dataDir: dataDir, clock: c}
 }
 
 // user whitelists and creates a user.

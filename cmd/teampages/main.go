@@ -18,6 +18,7 @@ import (
 	"teampages/internal/content"
 	"teampages/internal/db"
 	"teampages/internal/live"
+	"teampages/internal/live/sheet"
 	"teampages/internal/livedata"
 	"teampages/internal/mcpserver"
 	"teampages/internal/notion"
@@ -43,6 +44,7 @@ type app struct {
 	store   *auth.Store
 	live    *live.Store
 	hub     *live.Hub
+	liveSrv *live.Server
 }
 
 // liveAccess gives the live routes page access and display names.
@@ -65,8 +67,9 @@ func newApp(cfg config.Config, d *sql.DB) (app, error) {
 	if err != nil {
 		return app{}, err
 	}
+	kinds := []live.Kind{live.Board, sheet.Kind}
 	ps := pages.NewService(d, store, cfg.DataDir,
-		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, time.Now)
+		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, live.Markers(kinds), time.Now)
 	keys := apikey.NewService(d, store, time.Now)
 	sealer, err := notion.NewSealer(cfg.SigningKey)
 	if err != nil {
@@ -76,19 +79,21 @@ func newApp(cfg config.Config, d *sql.DB) (app, error) {
 	liveStore, hub := live.NewStore(d, time.Now), live.NewHub()
 	ps.OnAccessChange(hub.CloseAll)
 	liveSrv := live.NewServer(liveStore, hub, liveAccess{ps, store}, cfg.SigningKey,
-		map[string]live.Validator{"board": live.BoardValidator}, time.Now)
+		kinds, time.Now)
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Keys: keys, Pages: ps,
-		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, data, liveSrv, time.Now),
-		MCP:     mcpserver.New(keys, ps, data, liveSrv, store.UserByID, cfg.AppOrigin),
-		API:     api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps}),
-		Data:    data,
-		Hub:     hub,
+		Content:    content.NewHandler(cfg.SigningKey, ps.FileOnDisk, data, liveSrv, time.Now),
+		MCP:        mcpserver.New(keys, ps, data, liveSrv, store.UserByID, cfg.AppOrigin),
+		API:        api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv}),
+		Data:       data,
+		Hub:        hub,
+		Live:       liveSrv,
+		LiveLabels: live.Labels(kinds),
 	})
-	return app{handler, ps, store, liveStore, hub}, nil
+	return app{handler, ps, store, liveStore, hub, liveSrv}, nil
 }
 
-// maintain purges trash older than retention and expired sessions; errors are only logged.
+// maintain purges trash older than retention and expired sessions, and compacts sheets; errors are only logged.
 func maintain(ctx context.Context, a app, now time.Time, retention time.Duration) {
 	if n, err := a.pages.PurgeTrash(ctx, now.Add(-retention)); err != nil {
 		log.Printf("purge trash: %v", err)
@@ -100,6 +105,15 @@ func maintain(ctx context.Context, a app, now time.Time, retention time.Duration
 	}
 	if _, err := a.live.PurgeTombstones(ctx, now.Add(-tombstoneRetention)); err != nil {
 		log.Printf("purge tombstones: %v", err)
+	}
+	ids, err := a.pages.LivePageIDs(ctx, sheet.Kind.Name)
+	if err != nil {
+		log.Printf("list sheets: %v", err)
+	}
+	for _, id := range ids {
+		if _, err := sheet.Compact(ctx, a.liveSrv, id, now); err != nil {
+			log.Printf("compact sheet %s: %v", id, err)
+		}
 	}
 }
 

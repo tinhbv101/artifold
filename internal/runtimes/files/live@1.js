@@ -1,0 +1,499 @@
+// Artifold live sync core: the page's live records via <base>/_live/ (stream, ops, presence). Copied from whiteboard@1.js.
+(() => {
+  const FLUSH_MS = 100, PRESENCE_MS = 125, HEARTBEAT_MS = 10000, PUBLIC_TTL = 14 * 60000, MAX_RETRY = 5;
+
+  const num = (v, d) => (Number.isFinite(v) ? v : d);
+  const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  // Null-prototype copy, so an id or field named __proto__ stays an ordinary key.
+  const dict = (src) => Object.assign(Object.create(null), src);
+
+  // Merge rules of internal/live/store.go; returns a new state ({coll: {id: data}}) and the skipped ids.
+  function applyOps(state, ops) {
+    const next = dict(state), copied = new Set(), skipped = [];
+    for (const o of ops) {
+      const cur = next[o.coll];
+      if ((o.op !== 'set' && !(cur && Object.hasOwn(cur, o.id))) || (o.op === 'patch' && !isObj(o.fields))) {
+        skipped.push(o.id);
+        continue;
+      }
+      if (!copied.has(o.coll)) {
+        next[o.coll] = dict(cur);
+        copied.add(o.coll);
+      }
+      const recs = next[o.coll];
+      if (o.op === 'delete') delete recs[o.id];
+      else if (o.op === 'set') recs[o.id] = o.data;
+      else if (o.op === 'patch') {
+        const m = dict(recs[o.id]);
+        for (const [k, v] of Object.entries(o.fields)) {
+          if (v === null) delete m[k];
+          else m[k] = v;
+        }
+        recs[o.id] = m;
+      }
+    }
+    return { state: next, skipped };
+  }
+
+  // Ops that undo `ops` when applied after them; built against a running copy of `before`, then reversed.
+  function invert(ops, before) {
+    let st = before;
+    const out = [];
+    for (const o of ops) {
+      const cur = st[o.coll], had = Boolean(cur) && Object.hasOwn(cur, o.id), old = had ? cur[o.id] : undefined;
+      const k = { coll: o.coll, id: o.id };
+      if (o.op === 'patch') {
+        if (had && isObj(o.fields)) {
+          const f = dict();
+          for (const key of Object.keys(o.fields)) f[key] = isObj(old) && Object.hasOwn(old, key) ? old[key] : null;
+          out.push({ op: 'patch', ...k, fields: f });
+        }
+      } else if (had) out.push({ op: 'set', ...k, data: old });
+      else if (o.op === 'set') out.push({ op: 'delete', ...k });
+      st = applyOps(st, [o]).state;
+    }
+    return out.reverse();
+  }
+
+  const MAX_OPS = 100, MAX_BYTES = 900000;
+  const noop = () => {};
+  const opIds = (ops) => [...new Set(ops.map((o) => o.id))];
+
+  // Server skipped ids that a set in the same batch did not bring back.
+  function netSkipped(ops, skipped) {
+    const made = new Set(ops.filter((o) => o.op === 'set').map((o) => o.id));
+    return [...new Set(skipped.filter((id) => !made.has(id)))];
+  }
+
+  // Local edits not yet confirmed by the stream: queued -> in flight (one batch) -> acked (until the stream reaches its seq).
+  // Entries are {op, g, own}: g is the push that queued the op (take() keeps a push in one batch when it fits, so a
+  // record and the cells that need it travel together), own is every push folded into it. A push is open until none of
+  // its entries is queued or in flight. report(own, id) is told which pushes lost an op to a refusal or skip.
+  function Outbox(server, seq = 0) {
+    let queue = [], inflight = null, acked = [], gid = 0;
+    const opsOf = (es) => es.map((e) => e.op);
+    const live = () => (inflight || []).concat(queue);
+    const pendingOps = () => [...acked.flatMap((b) => b.ops), ...opsOf(live())];
+    function prune() {
+      const done = acked.filter((b) => b.seq <= seq);
+      acked = acked.filter((b) => b.seq > seq);
+      return opIds(done.flatMap((b) => b.ops));
+    }
+    const has = (st, o) => Boolean(st[o.coll]) && Object.hasOwn(st[o.coll], o.id);
+    // The entry without what names a record in gone: null when the record itself names one (e.g. its tab),
+    // else with fields keyed by one (e.g. cells of a refused col) removed and gone ids taken out of arrays
+    // (e.g. meta tabs); a patched array back to the server's value is dropped. lost collects the changed fields.
+    function cut(e, gone, view, known) {
+      const o = e.op;
+      if (gone.has(o.id)) return null;
+      const rec = o.op === 'set' ? o.data : o.op === 'patch' && has(view, o) ? view[o.coll][o.id] : null;
+      if (isObj(rec) && Object.values(rec).some((v) => typeof v === 'string' && gone.has(v))) return null;
+      const f = o.op === 'set' ? o.data : o.op === 'patch' ? o.fields : null;
+      if (!isObj(f)) return e;
+      const g = dict(), lost = new Set(e.lost);
+      const was = has(known, o) && isObj(known[o.coll][o.id]) ? known[o.coll][o.id] : {};
+      for (const [k, v] of Object.entries(f)) {
+        if (gone.has(k)) {
+          lost.add(k);
+          continue;
+        }
+        const kept = Array.isArray(v) ? v.filter((x) => !gone.has(x)) : v;
+        if (kept === v || kept.length === v.length) g[k] = v;
+        else {
+          lost.add(k);
+          if (o.op === 'set' || JSON.stringify(kept) !== JSON.stringify(was[k])) g[k] = kept;
+        }
+      }
+      if (lost.size === (e.lost?.size || 0)) return e;
+      if (o.op === 'patch' && !Object.keys(g).length) return null;
+      return { ...e, lost, op: o.op === 'set' ? { ...o, data: g } : { ...o, fields: g } };
+    }
+    // Pushes that wrote a field, for an op's own list when one of its fields is refused.
+    const writers = (o, gid) => {
+      const f = o.op === 'set' ? o.data : o.fields, by = dict();
+      if (isObj(f)) for (const k of Object.keys(f)) by[k] = new Set([gid]);
+      return by;
+    };
+    return {
+      get seq() { return seq; },
+      get pending() { return pendingOps().length; },
+      get busy() { return inflight !== null; },
+      view: () => applyOps(server, pendingOps()).state,
+      // Ids with ops not yet answered by the server.
+      unsent: () => new Set(live().map((e) => e.op.id)),
+      // Pushes not yet answered by the server.
+      open: () => new Set(live().flatMap((e) => [...e.own])),
+      push(ops) {
+        gid++;
+        for (const o of ops) {
+          let last = -1;
+          for (let i = queue.length - 1; i >= 0; i--) if (queue[i].op.coll === o.coll && queue[i].op.id === o.id) { last = i; break; }
+          const prev = queue[last]?.op;
+          // Folding moves the op ahead of any later set, which may be the record its cell needs.
+          const settled = last >= 0 && !queue.slice(last + 1).some((q) => q.op.op === 'set');
+          let op = null;
+          // Only queued ops merge; a patch folds into the queued patch or set of the same record.
+          if (settled && o.op === 'patch' && isObj(o.fields) && prev?.op === 'patch') op = { ...prev, fields: dict({ ...prev.fields, ...o.fields }) };
+          else if (settled && o.op === 'patch' && isObj(o.fields) && prev?.op === 'set' && isObj(prev.data)) {
+            op = { ...prev, data: applyOps({ c: { r: prev.data } }, [{ op: 'patch', coll: 'c', id: 'r', fields: o.fields }]).state.c.r };
+          }
+          if (op) {
+            const by = dict(queue[last].by);
+            for (const k of Object.keys(o.fields)) by[k] = new Set([...(by[k] || []), gid]);
+            queue[last] = { ...queue[last], op, own: new Set([...queue[last].own, gid]), by };
+          } else queue.push({ op: o, g: gid, own: new Set([gid]), by: writers(o, gid) });
+        }
+        return gid;
+      },
+      take(max = MAX_OPS) {
+        if (inflight || !queue.length) return null;
+        // Whole pushes while they fit; a push larger than max is split.
+        let n = 0;
+        while (n < queue.length) {
+          let end = n;
+          while (end < queue.length && queue[end].g === queue[n].g) end++;
+          if (end > max) break;
+          n = end;
+        }
+        if (n === 0) n = Math.min(max, queue.length);
+        while (n > 1 && JSON.stringify(opsOf(queue.slice(0, n))).length > MAX_BYTES) n = Math.ceil(n / 2);
+        inflight = queue.splice(0, n);
+        return opsOf(inflight);
+      },
+      // 200 reply: skipped ids were not applied (deleted meanwhile), so they leave pending at once.
+      ack(at, skipped = [], report = noop) {
+        const es = inflight || [], sk = new Set(netSkipped(opsOf(es), skipped));
+        inflight = null;
+        for (const e of es) if (sk.has(e.op.id)) report(e.own, e.op.id);
+        acked.push({ seq: at, ops: opsOf(es.filter((e) => !sk.has(e.op.id))) });
+        return [...new Set([...skipped, ...prune()])];
+      },
+      // 409/413 with ids: the batch's ops for those ids roll back, the rest is resent; null refuses the whole batch.
+      // A refused new record takes along every queued or in-flight op that needs it. Returns ids to re-render.
+      refuse(ids, report = noop) {
+        const batch = inflight || [], all = batch.concat(queue), bad = new Set(ids || opIds(opsOf(batch)));
+        inflight = null;
+        // Records the server has, counting acked batches the stream has not echoed yet.
+        const known = applyOps(server, acked.flatMap((b) => b.ops)).state, view = applyOps(known, opsOf(all)).state;
+        const gone = new Set();
+        let cur = all.map((e, i) => (i < batch.length && bad.has(e.op.id) ? null : e));
+        for (let grew = true; grew;) {
+          grew = false;
+          cur = cur.map((e) => e && cut(e, gone, view, known));
+          cur.forEach((e, i) => {
+            const o = all[i].op;
+            if (!e && o.op === 'set' && !has(known, o) && !gone.has(o.id)) {
+              gone.add(o.id);
+              grew = true;
+            }
+          });
+        }
+        const out = new Set();
+        all.forEach((e, i) => {
+          if (cur[i] === e) return;
+          out.add(e.op.id);
+          // Stripped only: refuse the pushes that wrote what was removed (the op's pushes if none is known).
+          const ws = cur[i] && [...cur[i].lost].flatMap((k) => [...(e.by?.[k] || [])]);
+          report(ws?.length ? new Set(ws) : e.own, e.op.id);
+        });
+        queue = cur.filter(Boolean).map(({ lost, ...e }) => e);
+        return [...out];
+      },
+      // Edit rights lost: nothing unsent may stay on screen.
+      dropAll(report = noop) {
+        const dropped = live();
+        inflight = null;
+        queue = [];
+        for (const e of dropped) report(e.own, e.op.id);
+        return opIds(opsOf(dropped));
+      },
+      retry() {
+        if (inflight) queue = inflight.concat(queue);
+        inflight = null;
+      },
+      // A stream batch: returns ids of own batches it confirmed.
+      remote(at, ops) {
+        server = applyOps(server, ops).state;
+        seq = Math.max(seq, at);
+        return prune();
+      },
+      reset(next, at) {
+        server = next;
+        seq = at;
+        return prune();
+      },
+    };
+  }
+
+  // Stream records (snapshot or changes) as ops; a tombstone is a delete.
+  const recordsToOps = (recs) => recs.map((r) =>
+    (r.deleted ? { op: 'delete', coll: r.coll, id: r.id } : { op: 'set', coll: r.coll, id: r.id, data: r.data }));
+
+  // One live connection: stream with reconnects, paced op batches, presence. Callbacks are optional.
+  function connect(opts = {}) {
+    const on = (name) => (typeof opts[name] === 'function' ? opts[name] : noop);
+    const onHello = on('onHello'), onBatch = on('onBatch'), onPresence = on('onPresence'), onGone = on('onGone');
+    const onStatus = on('onStatus'), onSettle = on('onSettle'), onNotice = on('onNotice');
+    const base = opts.base ?? location.pathname.split('/').slice(0, 3).join('/'), loadedAt = Date.now();
+    let seq = 0, me = null, liveTok = null, es = null, live = false, retry = 0, batchN = 0, closed = false, view = null;
+    let outbox = Outbox({});
+    // 'wait' while the reconnect a 403 triggered is pending, so its own hello doesn't re-arm a retry loop.
+    let flushTimer = 0, lastFlush = 0, failures = 0, retried403 = false;
+    let presBody = {}, lastSent = 0, presTimer = 0;
+    const waiters = new Map(), colls = new Map();
+    const state = () => view || (view = outbox.view());
+    // The Outbox speaks in ids; callers get {coll, id}, from the colls of their own sends.
+    const refsOf = (ids) => ids.flatMap((id) => [...(colls.get(id) || [])].map((coll) => ({ coll, id })));
+    const changed = () => { view = null; };
+
+    const guard = (e) => {
+      if (!outbox.pending) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    if (typeof addEventListener === 'function') addEventListener('beforeunload', guard);
+
+    // A send settles once none of its own ops is queued or in flight, whatever later edits wait.
+    function wake() {
+      const open = outbox.open();
+      for (const [g, w] of waiters) {
+        if (open.has(g)) continue;
+        waiters.delete(g);
+        w.resolve({ ok: !w.refused.length, refused: w.refused, skipped: w.skipped, error: w.error });
+      }
+    }
+    // Outbox report callback: records which sends lost which ids.
+    const blame = (field, error) => (own, id) => {
+      for (const g of own) {
+        const w = waiters.get(g);
+        if (!w) continue;
+        if (!w[field].includes(id)) w[field].push(id);
+        if (error) w.error = error;
+      }
+    };
+
+    function send(ops) {
+      if (!Array.isArray(ops) || !ops.length) return Promise.resolve({ ok: true, refused: [], skipped: [] });
+      if (!me?.canEdit || closed) return Promise.resolve({ ok: false, refused: opIds(ops), skipped: [], error: 'Bạn không có quyền sửa' });
+      for (const o of ops) {
+        if (!colls.has(o.id)) colls.set(o.id, new Set());
+        colls.get(o.id).add(o.coll);
+      }
+      const g = outbox.push(ops);
+      changed();
+      scheduleFlush();
+      return new Promise((resolve) => waiters.set(g, { refused: [], skipped: [], resolve }));
+    }
+
+    // Pending shrank: the caller shows server state again for those ids.
+    function settle(ids) {
+      changed();
+      if (ids.length) onSettle(refsOf(ids), state());
+      wake();
+    }
+
+    function scheduleFlush(delay) {
+      if (flushTimer || outbox.busy) return;
+      flushTimer = setTimeout(flush, delay ?? Math.max(0, FLUSH_MS - (Date.now() - lastFlush)));
+    }
+    // One batch in flight, at most every 100 ms (the server allows 20 per second).
+    async function flush() {
+      flushTimer = 0;
+      if (!canSend()) return; // the next hello resumes
+      const ops = outbox.take();
+      if (!ops) return;
+      lastFlush = Date.now();
+      let r = null, body = {};
+      try {
+        // A hung request would block the outbox; a timeout turns it into a retry.
+        r = await post('ops', { ops, client_batch_id: `${me.client}:${++batchN}` }, AbortSignal.timeout(15000));
+        body = await r.json().catch(() => ({}));
+      } catch (_) {
+        r = null;
+      }
+      if (r?.ok) {
+        failures = 0;
+        const skipped = Array.isArray(body.skipped) ? body.skipped : [], gone = netSkipped(ops, skipped);
+        settle(outbox.ack(num(body.seq, 0), skipped, blame('skipped')));
+        if (gone.length) onNotice('Một số thay đổi không được lưu vì dữ liệu đã bị xoá');
+      } else if (!r || r.status === 429 || r.status >= 500) {
+        // Rate limit, outage or server error: keep the edits and resend later.
+        outbox.retry();
+        failures++;
+        if (failures >= 3 && r?.status !== 429) onNotice('Chưa lưu được — đang thử lại');
+        return scheduleFlush(Math.min(10000, FLUSH_MS * 2 ** failures));
+      } else if (r.status === 403 && !retried403 && es) {
+        // Maybe a stale live token or a role change: reconnect for a fresh hello, then retry once.
+        retried403 = 'wait';
+        outbox.retry();
+        es.close();
+        es = null;
+        open();
+        return;
+      } else if (r.status === 403) {
+        // Stream already closed by the revoke, or a second 403: edit rights are gone.
+        return revoke();
+      } else {
+        const sets = opIds(ops.filter((o) => o.op === 'set'));
+        // Too large: drop the new records and resend the plain edits once.
+        const ids = r.status === 409 && Array.isArray(body.refused) && body.refused.length ? body.refused
+          : r.status === 413 && sets.length && sets.length < opIds(ops).length ? sets : null;
+        const msg = typeof body.error === 'string' && body.error ? body.error : '';
+        settle(outbox.refuse(ids, blame('refused', msg)));
+        onNotice('Không lưu được thay đổi' + (msg ? ': ' + msg : ''));
+      }
+      if (r.ok) retried403 = false;
+      scheduleFlush();
+    }
+
+    // Access gone without a view-only hello (403 on POST, or the stream refused): same as one.
+    function revoke() {
+      if (!me?.canEdit) return;
+      me = { ...me, canEdit: false };
+      lostRights(true);
+    }
+    function lostRights(wasEditor) {
+      const had = outbox.pending;
+      outbox.retry();
+      const ids = outbox.dropAll(blame('refused', 'Bạn không còn quyền sửa'));
+      settle(ids);
+      if (wasEditor || ids.length) onGone(refsOf(ids));
+      if (had && ids.length) onNotice('Bạn không còn quyền sửa — các thay đổi chưa lưu đã bị huỷ');
+    }
+
+    // ---- presence ----
+    // Only after this stream's hello, so the server knows me.client.
+    const canSend = () => Boolean(me?.canEdit && liveTok && live && !closed);
+    function post(path, body, signal) {
+      // A string body goes as text/plain, so the opaque-origin fetch needs no CORS preflight.
+      return fetch(`/t/${liveTok}/_live/${path}`, { method: 'POST', body: JSON.stringify(body), signal });
+    }
+    function flushPresence() {
+      presTimer = 0;
+      if (!canSend()) return;
+      lastSent = Date.now();
+      // Presence is best-effort; a lost update is replaced by the next one or the heartbeat.
+      post('presence', { ...presBody, client: me.client }).catch(() => {});
+    }
+    function presence(body) {
+      if (isObj(body)) presBody = body;
+      if (!canSend() || presTimer) return;
+      presTimer = setTimeout(flushPresence, Math.max(0, PRESENCE_MS - (Date.now() - lastSent)));
+    }
+    const heartbeat = setInterval(() => { if (canSend() && Date.now() - lastSent > HEARTBEAT_MS - 500) flushPresence(); }, HEARTBEAT_MS);
+
+    // ---- connection ----
+    // A stream batch lands on the server copy; own pending edits are re-applied on top.
+    // Returns {coll, id} of the batch's records and of own edits it confirmed (their view may change).
+    function applyRemote(ops, at) {
+      const refs = refsOf(outbox.remote(at, ops)), seen = new Set(refs.map((r) => r.coll + '\n' + r.id));
+      changed();
+      for (const o of ops) if (!seen.has(o.coll + '\n' + o.id)) seen.add(o.coll + '\n' + o.id), refs.push({ coll: o.coll, id: o.id });
+      return refs;
+    }
+
+    function hello(h0) {
+      const wasEditor = Boolean(me?.canEdit);
+      me = h0.me;
+      live = true;
+      if (h0.liveToken) liveTok = h0.liveToken;
+      retry = 0;
+      retried403 = retried403 === 'wait';
+      if (h0.snapshot) {
+        // Own unconfirmed edits survive a reconnect and are re-applied on the fresh snapshot.
+        outbox.reset(applyOps({}, recordsToOps(h0.snapshot)).state, num(h0.seq, 0));
+        changed();
+      } else applyRemote(recordsToOps(h0.changes || []), num(h0.seq, 0));
+      seq = num(h0.seq, 0);
+      if (!me?.canEdit) lostRights(wasEditor);
+      onStatus('');
+      onHello(h0, state());
+      wake();
+      // Back online: send pending edits now, not after the last failure's backoff.
+      clearTimeout(flushTimer);
+      flushTimer = 0;
+      failures = 0;
+      scheduleFlush(0);
+      // Announce at once so others list this editor before the first heartbeat.
+      presence();
+    }
+
+    const listen = (src, name, fn) => src.addEventListener(name, (e) => {
+      let d;
+      // The server only sends JSON; a garbled event is dropped and the next reconnect resyncs.
+      try { d = JSON.parse(e.data); } catch (_) { return; }
+      fn(d);
+    });
+
+    // EventSource hides the HTTP status; after repeated failures one fetch tells a refusal from a network outage.
+    async function refused(url) {
+      const ac = new AbortController();
+      try {
+        const r = await fetch(url, { signal: ac.signal });
+        ac.abort();
+        return r.status === 401 || r.status === 403 || r.status === 404;
+      } catch (_) {
+        return false; // offline or server down: keep retrying
+      }
+    }
+
+    function open() {
+      if (closed) return;
+      onStatus('Đang kết nối…');
+      live = false;
+      const url = (liveTok ? '/t/' + liveTok : base) + '/_live/stream' + (seq ? '?since=' + seq : '');
+      const src = es = new EventSource(url);
+      listen(src, 'hello', hello);
+      listen(src, 'batch', (b) => {
+        if (!(b.seq > seq) || !Array.isArray(b.ops)) return;
+        const refs = applyRemote(b.ops, b.seq);
+        seq = b.seq;
+        onBatch(b.ops, state(), refs);
+        wake();
+      });
+      listen(src, 'presence', (p) => {
+        if (p?.client && p.client !== me?.client) onPresence(p);
+      });
+      // EventSource would retry the first URL forever; reconnect by hand with the live token and since.
+      src.onerror = async () => {
+        src.close();
+        if (es !== src) return;
+        es = null;
+        live = false;
+        if (!liveTok && Date.now() - loadedAt > PUBLIC_TTL) return onStatus('Mất kết nối · tải lại trang để xem tiếp');
+        onStatus('Mất kết nối');
+        if (++retry >= MAX_RETRY && await refused(url)) {
+          revoke();
+          return onStatus('Mất quyền truy cập hoặc phiên đã hết — tải lại trang');
+        }
+        setTimeout(open, Math.min(30000, 1000 * 2 ** (retry - 1)) * (0.5 + Math.random() / 2));
+      };
+    }
+
+    function close() {
+      if (closed) return;
+      closed = true;
+      if (typeof removeEventListener === 'function') removeEventListener('beforeunload', guard);
+      for (const w of waiters.values()) w.resolve({ ok: false, refused: [], skipped: [], closed: true });
+      waiters.clear();
+      live = false;
+      es?.close();
+      es = null;
+      clearTimeout(flushTimer);
+      clearTimeout(presTimer);
+      clearInterval(heartbeat);
+    }
+
+    open();
+    return {
+      get me() { return me; },
+      get state() { return state(); },
+      get seq() { return seq; },
+      get live() { return live; },
+      get outbox() { return outbox; },
+      send, presence, revoke, close,
+    };
+  }
+
+  window.Live = { connect, applyOps, invert, Outbox, netSkipped, recordsToOps };
+})();

@@ -46,7 +46,7 @@ func (h pageHandlers) publicView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := viewData{Title: p.Title, Page: pages.Page{Title: p.Title, LiveKind: p.LiveKind}, FrameURL: h.publicFrameURL(p.ID, p.CurrentVersion),
-		RefreshMs: refreshMs(h.d.Cfg.ContentTokenTTL), PublicToken: r.PathValue("token"), Board: p.LiveKind == "board"}
+		RefreshMs: refreshMs(h.d.Cfg.ContentTokenTTL), PublicToken: r.PathValue("token"), Live: p.LiveKind != ""}
 	render(w, "public", "layout", http.StatusOK, v)
 }
 

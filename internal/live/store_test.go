@@ -62,7 +62,7 @@ func del(id string) Op { return Op{Op: "delete", Coll: "elements", ID: id} }
 
 func (e *env) apply(t *testing.T, ops ...Op) int64 {
 	t.Helper()
-	res, err := e.s.Apply(ctx, "p1", me, ops, nil)
+	res, err := e.s.Apply(ctx, "p1", me, ops, nil, Board.Limits)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -107,7 +107,7 @@ func refusedIDs(t *testing.T, err error) []string {
 
 func TestSetThenSnapshot(t *testing.T) {
 	e := newEnv(t)
-	res, err := e.s.Apply(ctx, "p1", me, []Op{set("elements", "a", `{"type":"shape","x":1}`), set("board", "meta", `{"v":1}`)}, nil)
+	res, err := e.s.Apply(ctx, "p1", me, []Op{set("elements", "a", `{"type":"shape","x":1}`), set("board", "meta", `{"v":1}`)}, nil, Board.Limits)
 	if err != nil || res.Seq != 1 || len(res.Applied) != 2 || res.Applied[0].Seq != 1 || res.Skipped == nil {
 		t.Fatalf("Apply = %+v %v", res, err)
 	}
@@ -170,7 +170,7 @@ func TestPatchAfterDeleteSkipped(t *testing.T) {
 	e.apply(t, del("a"))                        // 2
 
 	// Every op skipped: nothing written, seq not bumped.
-	res, err := e.s.Apply(ctx, "p1", me, []Op{patch("a", map[string]string{"x": "2"}), del("a"), patch("missing", map[string]string{"x": "1"})}, nil)
+	res, err := e.s.Apply(ctx, "p1", me, []Op{patch("a", map[string]string{"x": "2"}), del("a"), patch("missing", map[string]string{"x": "1"})}, nil, Board.Limits)
 	if err != nil || res.Seq != 2 || len(res.Applied) != 0 || strings.Join(res.Skipped, ",") != "a,a,missing" {
 		t.Fatalf("all skipped = %+v %v", res, err)
 	}
@@ -179,7 +179,7 @@ func TestPatchAfterDeleteSkipped(t *testing.T) {
 	}
 
 	// Mixed batch: the other ops still apply.
-	res, err = e.s.Apply(ctx, "p1", me, []Op{set("elements", "b", `{"y":1}`), patch("a", map[string]string{"x": "2"})}, nil)
+	res, err = e.s.Apply(ctx, "p1", me, []Op{set("elements", "b", `{"y":1}`), patch("a", map[string]string{"x": "2"})}, nil, Board.Limits)
 	if err != nil || res.Seq != 3 || len(res.Applied) != 1 || res.Applied[0].ID != "b" || strings.Join(res.Skipped, ",") != "a" {
 		t.Fatalf("mixed = %+v %v", res, err)
 	}
@@ -203,20 +203,20 @@ func TestSameIDInOneBatch(t *testing.T) {
 		}
 	}
 	// set -> patch
-	res, err := e.s.Apply(ctx, "p1", me, []Op{set("elements", "a", `{"x":1}`), patch("a", map[string]string{"y": "2"})}, nil)
+	res, err := e.s.Apply(ctx, "p1", me, []Op{set("elements", "a", `{"x":1}`), patch("a", map[string]string{"y": "2"})}, nil, Board.Limits)
 	if err != nil || len(res.Applied) != 1 || string(res.Applied[0].Data) != `{"x":1,"y":2}` {
 		t.Fatalf("set->patch = %+v %v", res, err)
 	}
 	check(1, int64(len(`{"x":1,"y":2}`)))
 	// patch -> delete
-	res, err = e.s.Apply(ctx, "p1", me, []Op{patch("a", map[string]string{"x": "5"}), del("a")}, nil)
+	res, err = e.s.Apply(ctx, "p1", me, []Op{patch("a", map[string]string{"x": "5"}), del("a")}, nil, Board.Limits)
 	if err != nil || len(res.Applied) != 1 || !res.Applied[0].Deleted {
 		t.Fatalf("patch->delete = %+v %v", res, err)
 	}
 	check(0, 0)
 	// delete -> set, on a live record
 	e.apply(t, set("elements", "b", `{"x":1}`))
-	res, err = e.s.Apply(ctx, "p1", me, []Op{del("b"), set("elements", "b", `{"z":10}`)}, nil)
+	res, err = e.s.Apply(ctx, "p1", me, []Op{del("b"), set("elements", "b", `{"z":10}`)}, nil, Board.Limits)
 	if err != nil || len(res.Applied) != 1 || res.Applied[0].Deleted || len(res.Skipped) != 0 {
 		t.Fatalf("delete->set = %+v %v", res, err)
 	}
@@ -236,11 +236,11 @@ func TestBatchIsAtomic(t *testing.T) {
 		}
 		return nil
 	}
-	_, err := e.s.Apply(ctx, "p1", me, []Op{set("elements", "b", `{"y":1}`), patch("a", map[string]string{"x": "9"}), set("elements", "bad", `{}`)}, v)
+	_, err := e.s.Apply(ctx, "p1", me, []Op{set("elements", "b", `{"y":1}`), patch("a", map[string]string{"x": "9"}), set("elements", "bad", `{}`)}, v, Board.Limits)
 	if ids := refusedIDs(t, err); ids[0] != "bad" || err.Error() != bad.Error() {
 		t.Fatalf("err = %v ids=%v", err, ids)
 	}
-	_, err = e.s.Apply(ctx, "p1", me, []Op{set("elements", "b", `{"y":1}`), set("elements", "c", `[1]`)}, nil)
+	_, err = e.s.Apply(ctx, "p1", me, []Op{set("elements", "b", `{"y":1}`), set("elements", "c", `[1]`)}, nil, Board.Limits)
 	refusedIDs(t, err)
 	seq, recs, _ := e.s.Snapshot(ctx, "p1")
 	if seq != 1 || len(recs) != 1 || e.obj(t, "a")["x"] != float64(1) {
@@ -261,7 +261,7 @@ func TestIfSeqConflict(t *testing.T) {
 	stale := patch("a", map[string]string{"x": "3"})
 	stale.IfSeq = &one
 	var ce *ConflictError
-	if _, err := e.s.Apply(ctx, "p1", me, []Op{stale}, nil); !errors.Is(err, ErrConflict) || !errors.As(err, &ce) || ce.ID != stale.ID {
+	if _, err := e.s.Apply(ctx, "p1", me, []Op{stale}, nil, Board.Limits); !errors.Is(err, ErrConflict) || !errors.As(err, &ce) || ce.ID != stale.ID {
 		t.Fatalf("err = %v, want ErrConflict for %s", err, stale.ID)
 	}
 	if e.obj(t, "a")["x"] != float64(2) {
@@ -282,13 +282,13 @@ func TestLimits(t *testing.T) {
 	for i := range ops {
 		ops[i] = set("elements", fmt.Sprint("o", i), `{}`)
 	}
-	_, err := e.s.Apply(ctx, "p1", me, ops, nil)
+	_, err := e.s.Apply(ctx, "p1", me, ops, nil, Board.Limits)
 	isLimit(err)
 	e.apply(t, ops[:MaxOps]...)
 
 	// Record size.
 	big := `{"s":"` + strings.Repeat("x", MaxRecordBytes) + `"}`
-	_, err = e.s.Apply(ctx, "p1", me, []Op{set("elements", "big", big)}, nil)
+	_, err = e.s.Apply(ctx, "p1", me, []Op{set("elements", "big", big)}, nil, Board.Limits)
 	isLimit(err)
 
 	// Records per page: fill up to the limit, then one more fails; a delete frees a slot.
@@ -299,7 +299,7 @@ func TestLimits(t *testing.T) {
 		}
 		e.apply(t, batch...)
 	}
-	_, err = e.s.Apply(ctx, "p1", me, []Op{set("elements", "extra", `{}`)}, nil)
+	_, err = e.s.Apply(ctx, "p1", me, []Op{set("elements", "extra", `{}`)}, nil, Board.Limits)
 	isLimit(err)
 	e.apply(t, del("o0"), set("elements", "extra", `{}`))
 	if _, _, n := e.counters(t); n != MaxRecords {
@@ -313,9 +313,9 @@ func TestLimits(t *testing.T) {
 	for i := 0; i*(MaxRecordBytes-12) <= MaxPageBytes; i++ {
 		fill = append(fill, set("elements", fmt.Sprint("b", i), chunk))
 	}
-	_, err = e.s.Apply(ctx, "p2", me, fill, nil)
+	_, err = e.s.Apply(ctx, "p2", me, fill, nil, Board.Limits)
 	isLimit(err)
-	if _, err := e.s.Apply(ctx, "p2", me, fill[:len(fill)-2], nil); err != nil {
+	if _, err := e.s.Apply(ctx, "p2", me, fill[:len(fill)-2], nil, Board.Limits); err != nil {
 		t.Fatalf("under page limit: %v", err)
 	}
 }
@@ -339,7 +339,7 @@ func TestBadIDsAndColls(t *testing.T) {
 		patch("a", map[string]string{}),
 	}
 	for _, o := range bad {
-		if _, err := e.s.Apply(ctx, "p1", me, []Op{o}, nil); err == nil {
+		if _, err := e.s.Apply(ctx, "p1", me, []Op{o}, nil, Board.Limits); err == nil {
 			t.Errorf("accepted %+v", o)
 		}
 	}
@@ -374,7 +374,7 @@ func TestSeqMonotonic(t *testing.T) {
 		}
 	}
 	e.page(t, "p2")
-	if res, _ := e.s.Apply(ctx, "p2", me, []Op{set("elements", "a", `{}`)}, nil); res.Seq != 1 {
+	if res, _ := e.s.Apply(ctx, "p2", me, []Op{set("elements", "a", `{}`)}, nil, Board.Limits); res.Seq != 1 {
 		t.Fatalf("p2 seq = %d", res.Seq)
 	}
 }

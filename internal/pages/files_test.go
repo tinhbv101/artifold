@@ -10,6 +10,9 @@ import (
 
 var testLimits = Limits{MaxFileBytes: 10 << 20, MaxVersionBytes: 30 << 20, MaxFiles: 200}
 
+// testMarkers mirrors the board's registry entry; pages cannot import live.
+var testMarkers = map[string]string{"board": "_rt/whiteboard@1.js"}
+
 func TestValidatePath(t *testing.T) {
 	tests := []struct {
 		p  string

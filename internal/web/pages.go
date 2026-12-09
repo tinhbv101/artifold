@@ -18,6 +18,7 @@ import (
 	"teampages/internal/auth"
 	"teampages/internal/content"
 	"teampages/internal/live"
+	"teampages/internal/live/sheet"
 	"teampages/internal/livedata"
 	"teampages/internal/pages"
 )
@@ -110,7 +111,9 @@ type viewData struct {
 	Notion                        livedata.Connection
 	Sources, Unreadable           []livedata.Source
 	Online                        []live.Author
-	Board                         bool // full-screen board frame on phones
+	Live                          bool   // full-screen live frame on phones
+	ExportURL                     string // .xlsx download for sheet pages
+	LiveLabels                    map[string]string
 }
 
 type pageHandlers struct{ d Deps }
@@ -120,7 +123,7 @@ func (h pageHandlers) data(r *http.Request, title string) viewData {
 	tok, _ := auth.SessionTokenFrom(r.Context())
 	c := h.d.Cfg
 	return viewData{User: u, CSRF: auth.CSRFToken(c.SigningKey, tok), Title: title, AppOrigin: c.AppOrigin,
-		MaxFiles: c.MaxVersionFiles, MaxFileBytes: c.MaxFileBytes, MaxVersionBytes: c.MaxVersionBytes}
+		MaxFiles: c.MaxVersionFiles, MaxFileBytes: c.MaxFileBytes, MaxVersionBytes: c.MaxVersionBytes, LiveLabels: h.d.LiveLabels}
 }
 
 func render(w http.ResponseWriter, name, block string, status int, v viewData) {
@@ -177,8 +180,8 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 	v.RefreshMs = refreshMs(h.d.Cfg.ContentTokenTTL)
 	v.Thumbs = make(map[string]string, len(list))
 	for _, p := range list {
-		// A board thumbnail would open a live stream and show the browsing user as online.
-		if p.DeletedAt == nil && p.LiveKind != "board" {
+		// A live thumbnail would open a live stream and show the browsing user as online.
+		if p.DeletedAt == nil && p.LiveKind == "" {
 			v.Thumbs[p.ID] = h.frameURL(p.ID, p.CurrentVersion, v.User.ID)
 		}
 	}
@@ -235,12 +238,32 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	// A trashed page takes no writes but the owner's restore from trash.
 	v.CanEdit, v.IsOwner = p.MyRole >= pages.RoleEdit && p.DeletedAt == nil, p.MyRole == pages.RoleOwner
 	v.RefreshMs = refreshMs(h.d.Cfg.ContentTokenTTL)
-	if p.LiveKind == "board" && h.d.Hub != nil {
+	if p.LiveKind != "" && h.d.Hub != nil {
 		v.Online = h.d.Hub.Online(p.ID)
 	}
-	// Old versions and trashed boards keep the normal layout so their banners stay reachable.
-	v.Board = p.LiveKind == "board" && p.DeletedAt == nil && v.Version == 0
+	// Old versions and trashed live pages keep the normal layout so their banners stay reachable.
+	v.Live = p.LiveKind != "" && p.DeletedAt == nil && v.Version == 0
+	if p.LiveKind == sheet.Kind.Name && p.DeletedAt == nil {
+		v.ExportURL = "/a/" + p.ID + "/export.xlsx"
+	}
 	render(w, "view", "layout", http.StatusOK, v)
+}
+
+// export downloads a sheet page as .xlsx; a page that is not a sheet is not found.
+func (h pageHandlers) export(w http.ResponseWriter, r *http.Request) {
+	u, _ := auth.UserFrom(r.Context())
+	err := sheet.ServeExport(w, r, h.d.Live, u.ID, r.PathValue("id"))
+	switch {
+	case errors.Is(err, sheet.ErrBusy):
+		w.Header().Set("Retry-After", "10")
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+	case errors.Is(err, sheet.ErrHeavy):
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+	case errors.Is(err, live.ErrNotLive):
+		h.fail(w, r, pages.ErrNotFound)
+	case err != nil:
+		h.fail(w, r, err)
+	}
 }
 
 func (h pageHandlers) frameURLJSON(w http.ResponseWriter, r *http.Request) {

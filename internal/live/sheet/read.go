@@ -1,0 +1,130 @@
+package sheet
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+)
+
+// MaxReadCells caps the area one sheet_read returns.
+const MaxReadCells = 5000
+
+type TabInfo struct {
+	Name string `json:"name"`
+	Rows int    `json:"rows"`
+	Cols int    `json:"cols"`
+}
+
+type CellOut struct {
+	A1    string         `json:"a1"`
+	Input any            `json:"input,omitempty" jsonschema:"as typed, formulas in A1 form; absent for a formatted empty cell"`
+	Value any            `json:"value" jsonschema:"computed value: number, text, true/false, an error code such as #DIV/0!, or null"`
+	Error bool           `json:"error,omitempty" jsonschema:"true when value is an error code"`
+	Fmt   map[string]any `json:"fmt,omitempty"`
+}
+
+type ReadResult struct {
+	Tabs      []TabInfo
+	Tab       string // name of the tab read
+	Range     string // area read, such as A1:D20; "" when nothing is there
+	Cells     []CellOut
+	Truncated bool
+}
+
+// Read lists a tab's cells with values computed now; the default range is A1 to the last cell with input.
+// A workbook too heavy to compute gives ErrHeavy.
+func Read(ctx context.Context, g *Grid, tabName, rng string, now time.Time) (ReadResult, error) {
+	res := ReadResult{Tabs: []TabInfo{}, Cells: []CellOut{}}
+	for _, t := range g.tabs {
+		r, c := g.Extent(t.ID)
+		res.Tabs = append(res.Tabs, TabInfo{t.Name, r, c})
+	}
+	if len(g.tabs) == 0 {
+		return res, nil
+	}
+	t := g.tabs[0]
+	if tabName != "" {
+		var ok bool
+		if t, ok = g.TabByName(tabName); !ok {
+			return res, &UnknownTabError{Name: tabName}
+		}
+	}
+	res.Tab = t.Name
+	n, c := g.Extent(t.ID)
+	r0, c0, r1, c1 := 1, 1, 0, 0
+	if rng == "" {
+		r1, c1 = g.used(t.ID)
+	} else {
+		var err error
+		if r0, c0, r1, c1, err = parseRange(rng); err != nil {
+			return res, err
+		}
+		if r0 == 0 {
+			r0, r1 = 1, n
+		}
+		if c0 == 0 {
+			c0, c1 = 1, c
+		}
+		r1, c1 = min(r1, n), min(c1, c)
+	}
+	if r0 > r1 || c0 > c1 {
+		return res, nil
+	}
+	if width := c1 - c0 + 1; (r1-r0+1)*width > MaxReadCells {
+		r1, res.Truncated = r0+MaxReadCells/width-1, true
+	}
+	res.Range = a1(r0, c0) + ":" + a1(r1, c1)
+	vals, err := evalBudget(ctx, g, now)
+	if err != nil {
+		return ReadResult{Tabs: res.Tabs, Cells: []CellOut{}}, err
+	}
+	for r := r0; r <= r1; r++ {
+		rowID, _ := g.RowID(t.ID, r)
+		var row map[string]json.RawMessage
+		_ = json.Unmarshal(g.raw[rkey{"rows", rowID}], &row)
+		for col := c0; col <= c1; col++ {
+			colID, _ := g.ColID(t.ID, col)
+			var cell map[string]any
+			if raw, ok := row[colID]; !ok || json.Unmarshal(raw, &cell) != nil {
+				continue
+			}
+			v := vals[CellKey{t.ID, rowID, colID}]
+			out := CellOut{A1: a1(r, col), Input: cell["in"], Value: jsonValue(v), Error: v.Kind == KindErr}
+			if s, ok := out.Input.(string); ok {
+				out.Input = ToA1Form(g, t.ID, s)
+			}
+			out.Fmt, _ = cell["fmt"].(map[string]any)
+			if out.Input != nil || out.Fmt != nil {
+				res.Cells = append(res.Cells, out)
+			}
+		}
+	}
+	return res, nil
+}
+
+// used is the last row and column rank holding an input; 0, 0 for an empty tab.
+func (g *Grid) used(tab string) (rows, cols int) {
+	ra, ca := g.rows[tab], g.cols[tab]
+	for i, id := range ra.ids {
+		for colID := range g.inputs[id] {
+			if r := ca.rank[colID]; r > 0 {
+				rows, cols = i+1, max(cols, r)
+			}
+		}
+	}
+	return rows, cols
+}
+
+func jsonValue(v Value) any {
+	switch v.Kind {
+	case KindNum:
+		return v.Num
+	case KindStr:
+		return v.Str
+	case KindBool:
+		return v.Bool
+	case KindErr:
+		return v.Err
+	}
+	return nil
+}

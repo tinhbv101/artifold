@@ -1,11 +1,14 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 
 	"teampages/internal/auth"
+	"teampages/internal/live"
+	"teampages/internal/live/sheet"
 	"teampages/internal/pages"
 )
 
@@ -25,6 +28,7 @@ type pageJSON struct {
 	DeletedAt  *string    `json:"deleted_at"`
 	UpdatedAt  string     `json:"updated_at"`
 	ThumbURL   *string    `json:"thumb_url"`
+	ExportURL  *string    `json:"export_url"`
 }
 
 type pageDetailJSON struct {
@@ -62,12 +66,33 @@ func visibility(p pages.Page) string {
 func (a api) pageJSON(p pages.Page, uid int64) pageJSON {
 	out := pageJSON{ID: p.ID, Title: p.Title, Version: p.CurrentVersion, Owner: personJSON{p.OwnerEmail, p.OwnerName},
 		Role: wireRoles[p.MyRole], Visibility: visibility(p), Pinned: p.Pinned, DeletedAt: optTS(p.DeletedAt), UpdatedAt: ts(p.UpdatedAt)}
-	// A board thumbnail would open a live stream and mark the user online.
-	if p.DeletedAt == nil && p.LiveKind != "board" {
+	// A live thumbnail would open a live stream and mark the user online.
+	if p.DeletedAt == nil && p.LiveKind == "" {
 		thumb := a.frameURL(p.ID, p.CurrentVersion, uid)
 		out.ThumbURL = &thumb
 	}
+	if p.LiveKind == sheet.Kind.Name && p.DeletedAt == nil {
+		export := a.d.Cfg.AppOrigin + "/api/v1/pages/" + p.ID + "/export.xlsx"
+		out.ExportURL = &export
+	}
 	return out
+}
+
+// export streams a sheet page as .xlsx; a page that is not a sheet is not found.
+func (a api) export(w http.ResponseWriter, r *http.Request) {
+	u, _ := auth.UserFrom(r.Context())
+	err := sheet.ServeExport(w, r, a.d.Live, u.ID, r.PathValue("id"))
+	switch {
+	case errors.Is(err, sheet.ErrBusy):
+		w.Header().Set("Retry-After", "10")
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+	case errors.Is(err, sheet.ErrHeavy):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, live.ErrNotLive):
+		a.fail(w, r, pages.ErrNotFound)
+	case err != nil:
+		a.fail(w, r, err)
+	}
 }
 
 // reply fetches the page again so writes answer with its current state.

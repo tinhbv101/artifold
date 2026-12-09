@@ -66,7 +66,7 @@ const boardJSON = `{"meta":{"v":1,"title":"Seed","order":["e1","e2"]},
 func newSeedEnv(t *testing.T, files ...pages.File) *httpEnv {
 	t.Helper()
 	e := newHTTPEnv(t)
-	e.srv.kinds["board"] = BoardValidator
+	e.srv.Register(Board)
 	if len(files) > 0 {
 		var err error
 		e.page, err = e.ps.NewVersion(context.Background(), e.owner, e.page.ID, 1,

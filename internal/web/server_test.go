@@ -61,17 +61,29 @@ func newTestEnv(t *testing.T) testEnv {
 	}
 	dataDir := filepath.Join(dir, "data")
 	ps := pages.NewService(d, store, dataDir,
-		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, time.Now)
+		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, live.Markers(testKinds), time.Now)
 	ch := content.NewHandler(cfg.SigningKey, ps.FileOnDisk, nil, nil, time.Now)
 	keys := apikey.NewService(d, store, time.Now)
-	apiH := api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps})
 	sealer, err := notion.NewSealer(cfg.SigningKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	data := livedata.NewService(d, ps, &notion.Client{BaseURL: fakeNotion(t)}, sealer, time.Now)
 	hub := live.NewHub()
-	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data, Hub: hub}), store, ps, keys, dataDir, d, hub}
+	liveSrv := live.NewServer(live.NewStore(d, time.Now), hub, liveAccess{ps, store}, cfg.SigningKey, testKinds, time.Now)
+	apiH := api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv})
+	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data, Hub: hub, Live: liveSrv, LiveLabels: live.Labels(testKinds)}), store, ps, keys, dataDir, d, hub}
+}
+
+// liveAccess names users by email, as the app does for users without a name.
+type liveAccess struct {
+	*pages.Service
+	users *auth.Store
+}
+
+func (a liveAccess) UserName(ctx context.Context, id int64) (string, error) {
+	u, err := a.users.UserByID(ctx, id)
+	return u.Email, err
 }
 
 func newTestServer(t *testing.T) (http.Handler, *auth.Store) {

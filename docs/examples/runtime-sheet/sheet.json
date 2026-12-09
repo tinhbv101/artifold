@@ -1,0 +1,29 @@
+[
+ {"rename_tab": ["Trang tính 1", "Chi phí"]},
+ {"add_tab": "Lịch"},
+ {"tab": "Chi phí", "set": "A1", "inputs": [
+  ["Hạng mục", "Số lượng", "Đơn giá", "Thành tiền", "Tỉ lệ", "Hạn chót"],
+  ["Thuê hội trường", 1, 12000000, "=B2*C2", "=D2/$D$8", "=DATE(2027,1,15)"],
+  ["Âm thanh, ánh sáng", 1, 8500000, "=B3*C3", "=D3/$D$8", "=DATE(2027,1,20)"],
+  ["Tiệc trà", 120, 85000, "=B4*C4", "=D4/$D$8", "=DATE(2027,1,25)"],
+  ["In ấn", 300, 4500, "=B5*C5", "=D5/$D$8", "=DATE(2027,1,10)"],
+  ["Quà tặng", 120, 150000, "=B6*C6", "=D6/$D$8", "=DATE(2027,1,22)"],
+  ["Dự phòng", 1, 5000000, "=B7*C7", "=D7/$D$8", null],
+  ["Tổng cộng", "=SUM(B2:B7)", null, "=SUM(D2:D7)", "=SUM(E2:E7)", "=MAX(F2:F7)"],
+  ["Trung bình mỗi khách", null, null, "=D8/B4", null, null],
+  ["Còn lại so với 60 triệu", null, null, "=60000000-D8", null, "=IF(D10<0;\"Vượt\";\"Trong ngân sách\")"]
+ ]},
+ {"tab": "Chi phí", "format": "C2:D10", "fmt": {"k": "cur", "cur": "VND"}},
+ {"tab": "Chi phí", "format": "E2:E8", "fmt": {"k": "pct", "d": 1}},
+ {"tab": "Chi phí", "format": "F2:F8", "fmt": {"k": "date"}},
+ {"tab": "Chi phí", "format": "B2:B8", "fmt": {"k": "num"}},
+ {"tab": "Lịch", "set": "A1", "inputs": [
+  ["Ngày", "Việc", "Phụ trách", "Xong"],
+  ["=DATE(2027,1,5)", "Chốt danh sách khách", "Lan", true],
+  ["=A2+5", "Đặt hội trường", "Minh", true],
+  ["=A3+7", "Gửi thư mời", "Lan", false],
+  ["=A4+10", "Tổng duyệt", "Cả nhóm", false],
+  ["Số việc xong", "=COUNTIF(D2:D5;TRUE)", "trên", "=COUNTA(B2:B5)"]
+ ]},
+ {"tab": "Lịch", "format": "A2:A5", "fmt": {"k": "date"}}
+]

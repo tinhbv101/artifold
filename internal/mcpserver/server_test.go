@@ -18,6 +18,7 @@ import (
 	"teampages/internal/auth"
 	"teampages/internal/db"
 	"teampages/internal/live"
+	"teampages/internal/live/sheet"
 	"teampages/internal/livedata"
 	"teampages/internal/notion"
 	"teampages/internal/pages"
@@ -58,7 +59,7 @@ func newEnv(t *testing.T) *env {
 	store := auth.NewStore(d, "admin@example.com", time.Hour, time.Now)
 	keys := apikey.NewService(d, store, time.Now)
 	ps := pages.NewService(d, store, t.TempDir(),
-		pages.Limits{MaxFileBytes: 6 << 20, MaxVersionBytes: 6 << 20, MaxFiles: 50}, time.Now)
+		pages.Limits{MaxFileBytes: 6 << 20, MaxVersionBytes: 6 << 20, MaxFiles: 50}, live.Markers([]live.Kind{live.Board, sheet.Kind}), time.Now)
 	sealer, err := notion.NewSealer([]byte("test signing key"))
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +67,7 @@ func newEnv(t *testing.T) *env {
 	data := livedata.NewService(d, ps, &notion.Client{BaseURL: fakeNotion(t)}, sealer, time.Now)
 	hub := live.NewHub()
 	boards := live.NewServer(live.NewStore(d, time.Now), hub, liveAccess{ps, store}, []byte("test signing key"),
-		map[string]live.Validator{"board": live.BoardValidator}, time.Now)
+		[]live.Kind{live.Board, sheet.Kind}, time.Now)
 	srv := httptest.NewServer(New(keys, ps, data, boards, store.UserByID, appOrigin))
 	t.Cleanup(srv.Close)
 	return &env{srv: srv, store: store, keys: keys, pages: ps, data: data, hub: hub}

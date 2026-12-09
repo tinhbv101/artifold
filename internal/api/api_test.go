@@ -20,6 +20,7 @@ import (
 	"teampages/internal/auth"
 	"teampages/internal/config"
 	"teampages/internal/db"
+	"teampages/internal/live"
 	"teampages/internal/pages"
 )
 
@@ -45,9 +46,10 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(func() { d.Close() })
 	store := auth.NewStore(d, testCfg.AdminEmail, testCfg.SessionTTL, time.Now)
 	ps := pages.NewService(d, store, t.TempDir(),
-		pages.Limits{MaxFileBytes: testCfg.MaxFileBytes, MaxVersionBytes: testCfg.MaxVersionBytes, MaxFiles: testCfg.MaxVersionFiles}, time.Now)
+		pages.Limits{MaxFileBytes: testCfg.MaxFileBytes, MaxVersionBytes: testCfg.MaxVersionBytes, MaxFiles: testCfg.MaxVersionFiles}, live.Markers(testKinds), time.Now)
 	keys := apikey.NewService(d, store, time.Now)
-	return &env{t, New(Deps{Cfg: testCfg, Auth: store, Keys: keys, Pages: ps}), store, keys}
+	liveSrv := live.NewServer(live.NewStore(d, time.Now), live.NewHub(), liveAccess{ps}, testCfg.SigningKey, testKinds, time.Now)
+	return &env{t, New(Deps{Cfg: testCfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv}), store, keys}
 }
 
 type client struct {
@@ -144,6 +146,7 @@ type pageBody struct {
 	DeletedAt  *string `json:"deleted_at"`
 	UpdatedAt  string  `json:"updated_at"`
 	ThumbURL   *string `json:"thumb_url"`
+	ExportURL  *string `json:"export_url"`
 	FrameURL   string  `json:"frame_url"`
 	RefreshMs  int64   `json:"refresh_after_ms"`
 }

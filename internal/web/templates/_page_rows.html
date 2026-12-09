@@ -12,7 +12,7 @@
     <div class="card-body">
       <a href="/a/{{.ID}}" title="{{.Title}}" class="card-title after:absolute after:inset-0">{{.Title}}</a>
       <p class="card-meta">
-        {{if eq .LiveKind "board"}}<span class="badge badge-ok">Bảng trắng</span>{{end}}
+        {{with index $.LiveLabels .LiveKind}}<span class="badge badge-ok">{{.}}</span>{{end}}
         {{if .DeletedAt}}In trash
         {{else if eq .MyRole.String "owner"}}{{if .Public}}<span class="text-clay-ink">Public link</span>{{else if eq .TeamAccess.String "none"}}Private{{else}}<span class="text-clay-ink">Team</span>{{end}}
         {{else}}<span class="truncate" title="{{.OwnerEmail}}">{{.OwnerEmail}}</span>{{end}}

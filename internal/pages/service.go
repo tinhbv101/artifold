@@ -8,8 +8,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -70,13 +72,14 @@ type Service struct {
 	users   *auth.Store
 	dataDir string
 	lim     Limits
+	markers map[string]string // live kind name -> runtime marker
 	now     func() time.Time
 	// onAccess is set once at startup, before serving.
 	onAccess func(pageID string)
 }
 
-func NewService(db *sql.DB, users *auth.Store, dataDir string, lim Limits, now func() time.Time) *Service {
-	return &Service{db: db, users: users, dataDir: dataDir, lim: lim, now: now}
+func NewService(db *sql.DB, users *auth.Store, dataDir string, lim Limits, markers map[string]string, now func() time.Time) *Service {
+	return &Service{db: db, users: users, dataDir: dataDir, lim: lim, markers: markers, now: now}
 }
 
 func (s *Service) Limits() Limits { return s.lim }
@@ -176,12 +179,36 @@ func (s *Service) Access(ctx context.Context, userID int64, pageID string) (Page
 	return p, nil
 }
 
-// LiveKind is "board" when the root index.html loads the whiteboard runtime.
+// LivePageIDs lists untrashed pages whose current version is of the given live kind, for maintenance.
+func (s *Service) LivePageIDs(ctx context.Context, kind string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM pages WHERE live_kind = ? AND deleted_at IS NULL ORDER BY id`, kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// LiveKind names the kind whose runtime marker the root index.html references, or "" for a plain page.
 // Plain substring match: the spec only asks that the page references the runtime.
-func LiveKind(files []File) string {
+func LiveKind(files []File, markers map[string]string) string {
 	for _, f := range files {
-		if f.Path == "index.html" && bytes.Contains(f.Data, []byte("_rt/whiteboard@1.js")) {
-			return "board"
+		if f.Path != "index.html" {
+			continue
+		}
+		// Sorted, so a page referencing two runtimes always gets the same kind.
+		for _, name := range slices.Sorted(maps.Keys(markers)) {
+			if m := markers[name]; m != "" && bytes.Contains(f.Data, []byte(m)) {
+				return name
+			}
 		}
 	}
 	return ""
@@ -220,7 +247,7 @@ func (s *Service) Create(ctx context.Context, u auth.User, title string, files [
 	now := s.now().Unix()
 	err = s.storeVersion(ctx, id, 1, files, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO pages(id, owner_id, title, current_version, created_at, updated_at, live_kind)
-			VALUES (?, ?, ?, 1, ?, ?, ?)`, id, u.ID, title, now, now, LiveKind(files)); err != nil {
+			VALUES (?, ?, ?, 1, ?, ?, ?)`, id, u.ID, title, now, now, LiveKind(files, s.markers)); err != nil {
 			return err
 		}
 		return insertVersion(ctx, tx, id, 1, u.ID, now, files)
@@ -265,7 +292,7 @@ func (s *Service) NewVersion(ctx context.Context, u auth.User, id string, baseVe
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE pages SET current_version = ?, updated_at = ?, title = COALESCE(?, title),
-			live_kind = ? WHERE id = ?`, version, now, newTitle, LiveKind(files), id)
+			live_kind = ? WHERE id = ?`, version, now, newTitle, LiveKind(files, s.markers), id)
 		return err
 	})
 	if err != nil {

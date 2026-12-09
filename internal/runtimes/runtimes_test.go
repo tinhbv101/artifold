@@ -44,3 +44,11 @@ func TestWhiteboardRuntimeNames(t *testing.T) {
 		}
 	}
 }
+
+func TestSheetRuntimeNames(t *testing.T) {
+	for _, n := range []string{"live@1.js", "sheet-engine@1.js", "sheet-edit@1.js", "sheet@1.js", "sheet@1.css"} {
+		if _, ok := byName[n]; !ok {
+			t.Errorf("%s not served", n)
+		}
+	}
+}

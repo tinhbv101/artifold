@@ -14,6 +14,7 @@ import (
 	"teampages/internal/auth"
 	"teampages/internal/config"
 	"teampages/internal/content"
+	"teampages/internal/live"
 	"teampages/internal/pages"
 )
 
@@ -22,6 +23,7 @@ type Deps struct {
 	Auth  *auth.Store
 	Keys  *apikey.Service
 	Pages *pages.Service
+	Live  *live.Server // sheet export
 }
 
 type api struct{ d Deps }
@@ -52,6 +54,7 @@ func New(d Deps) http.Handler {
 	mux.Handle("DELETE /api/v1/pages/{id}", j(a.trashPage))
 	mux.Handle("POST /api/v1/pages/{id}/restore", j(a.restorePage))
 	mux.Handle("GET /api/v1/pages/{id}/frame-url", j(a.frameURLHandler))
+	mux.Handle("GET /api/v1/pages/{id}/export.xlsx", a.bearer(http.HandlerFunc(a.export)))
 	mux.Handle("POST /api/v1/pages/{id}/versions", upload(a.newVersion))
 	mux.Handle("GET /api/v1/pages/{id}/versions", j(a.listVersions))
 	mux.Handle("POST /api/v1/pages/{id}/versions/{v}/restore", j(a.restoreVersion))

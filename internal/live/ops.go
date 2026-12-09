@@ -9,13 +9,16 @@ import (
 	"strings"
 )
 
-// Limits from the spec; constants for now, may become config later.
+// Limits from the spec; MaxRecords and MaxPageBytes are the board's, other kinds set their own.
 const (
 	MaxRecords     = 2000
 	MaxRecordBytes = 200 << 10
 	MaxPageBytes   = 4 << 20
 	MaxOps         = 100
 )
+
+// Limits caps one page's live records and their total bytes.
+type Limits struct{ MaxRecords, MaxBytes int }
 
 var (
 	ErrLimit    = errors.New("vượt giới hạn")
@@ -47,11 +50,53 @@ type Record struct {
 	Data    json.RawMessage `json:"data,omitempty"`
 	Seq     int64           `json:"seq"`
 	Deleted bool            `json:"deleted,omitempty"`
+	Updated int64           `json:"-"` // unix seconds of the last write, for maintenance
 }
 
 // Validator checks the merged object of a set or patch; its error text is shown to users.
 // It runs inside Apply's transaction on a single-connection pool, so it must not touch the database.
 type Validator func(coll, id string, data map[string]json.RawMessage) error
+
+// Kind is one type of live page; register it on the Server before serving.
+type Kind struct {
+	Name     string // pages.live_kind
+	Marker   string // runtime path whose reference in the root index.html makes a page this kind
+	SeedFile string // root file that seeds a never-written store
+	Label    string // badge text in the app
+	Validate Validator
+	Limits
+	ParseSeed func([]byte) ([]Op, error) // nil: the kind never seeds; gets nil when the seed file is missing
+	Check     Checker                    // nil: no page-level rules
+	// Reclaim returns ops that free records without changing what users see, given the snapshot and the
+	// batch that hit MaxRecords (nil when the batch is recomputed after); browser and edit writes apply them
+	// once, then retry. nil: the batch is refused.
+	Reclaim func(recs []Record, batch []Op) []Op
+}
+
+// Checker enforces page-level rules on a merged batch; read returns a collection's live records as the batch leaves them.
+// It runs inside Apply's transaction; a plain error refuses the batch with its text, ErrLimit and RefusedError pass as is.
+type Checker func(read func(coll string) ([]Record, error), ops []Op) error
+
+// ValidID reports whether s follows the store's id rule.
+func ValidID(s string) bool { return idRe.MatchString(s) && strings.Trim(s, ".") != "" }
+
+// Markers maps kind name to runtime marker, for pages.LiveKind.
+func Markers(kinds []Kind) map[string]string {
+	m := make(map[string]string, len(kinds))
+	for _, k := range kinds {
+		m[k.Name] = k.Marker
+	}
+	return m
+}
+
+// Labels maps kind name to its badge text.
+func Labels(kinds []Kind) map[string]string {
+	m := make(map[string]string, len(kinds))
+	for _, k := range kinds {
+		m[k.Name] = k.Label
+	}
+	return m
+}
 
 // Result of Apply; Skipped lists ids of patch/delete ops dropped because the record was missing or deleted.
 type Result struct {
@@ -81,7 +126,7 @@ func checkOpShape(o Op) error {
 	if !collRe.MatchString(o.Coll) {
 		return refuse(o.ID, "tên nhóm không hợp lệ")
 	}
-	if !idRe.MatchString(o.ID) || strings.Trim(o.ID, ".") == "" {
+	if !ValidID(o.ID) {
 		return refuse(o.ID, "mã phần tử không hợp lệ")
 	}
 	switch o.Op {
@@ -107,6 +152,11 @@ func parseObject(raw json.RawMessage) (map[string]json.RawMessage, bool) {
 }
 
 func isNull(v json.RawMessage) bool { return string(bytes.TrimSpace(v)) == "null" }
+
+// recordCapError is the page's record cap, so a kind with Reclaim can free records and retry.
+type recordCapError struct{ error }
+
+func (e recordCapError) Unwrap() error { return e.error }
 
 func limitErr(format string, a ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrLimit}, a...)...)

@@ -60,10 +60,12 @@ func newHTTPEnv(t *testing.T) *httpEnv {
 	t.Cleanup(func() { d.Close() })
 	e := &httpEnv{key: []byte("test-key"), clock: &testClock{t: time.Unix(1_800_000_000, 0)}}
 	e.users = auth.NewStore(d, "admin@example.com", time.Hour, e.clock.now)
-	e.ps = pages.NewService(d, e.users, t.TempDir(), pages.Limits{MaxFileBytes: 1 << 20, MaxVersionBytes: 1 << 20, MaxFiles: 10}, e.clock.now)
+	e.ps = pages.NewService(d, e.users, t.TempDir(), pages.Limits{MaxFileBytes: 1 << 20, MaxVersionBytes: 1 << 20, MaxFiles: 10}, Markers(testKinds), e.clock.now)
 	e.hub = NewHub()
 	e.ps.OnAccessChange(e.hub.CloseAll)
-	e.srv = NewServer(NewStore(d, e.clock.now), e.hub, testAccess{e.ps, e.users}, e.key, map[string]Validator{"board": nil}, e.clock.now)
+	board := Board
+	board.Validate = nil
+	e.srv = NewServer(NewStore(d, e.clock.now), e.hub, testAccess{e.ps, e.users}, e.key, []Kind{board}, e.clock.now)
 	e.owner, e.editor, e.viewer = e.user(t, "owner@example.com"), e.user(t, "editor@example.com"), e.user(t, "viewer@example.com")
 	ctx := context.Background()
 	e.page, err = e.ps.Create(ctx, e.owner, "board", []pages.File{{Path: "index.html", Data: []byte(boardShell)}})

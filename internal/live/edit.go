@@ -1,0 +1,121 @@
+package live
+
+import (
+	"context"
+
+	"teampages/internal/pages"
+)
+
+// EditFunc turns a snapshot into one batch; it may run again on a newer snapshot, so it must not have side effects.
+type EditFunc func(seq int64, recs []Record) ([]Op, error)
+
+// View is a live page as one member sees it.
+type View struct {
+	Page    pages.Page
+	Seq     int64
+	Records []Record
+	Online  []Author // editors with an open stream
+}
+
+// View returns a live page of kind for any member who can view it, seeding it on first touch.
+func (s *Server) View(ctx context.Context, userID int64, pageID, kind string) (View, error) {
+	p, _, err := s.livePage(ctx, userID, pageID, kind)
+	if err != nil {
+		return View{}, err
+	}
+	seq, recs, err := s.store.Snapshot(ctx, pageID)
+	if err != nil {
+		return View{}, err
+	}
+	return View{Page: p, Seq: seq, Records: recs, Online: s.hub.Editors(pageID)}, nil
+}
+
+// Update runs fn for an editor and commits its ops as one batch, broadcast like a browser POST.
+func (s *Server) Update(ctx context.Context, userID int64, pageID, kind string, maxOps int, fn EditFunc) (int64, error) {
+	p, k, err := s.livePage(ctx, userID, pageID, kind)
+	if err != nil {
+		return 0, err
+	}
+	if p.MyRole < pages.RoleEdit {
+		return 0, pages.ErrForbidden
+	}
+	if !s.allow(rateKey{userID, pageID, false}, batchesPerSecond) {
+		return 0, ErrRate
+	}
+	a, err := s.author(ctx, userID)
+	if err != nil {
+		return 0, err
+	}
+	return s.edit(ctx, pageID, k, a, maxOps, fn)
+}
+
+// EditAsSystem is Update for server maintenance: no access check, attributed to no user (id 0).
+func (s *Server) EditAsSystem(ctx context.Context, pageID, kind string, maxOps int, fn EditFunc) (int64, error) {
+	k, ok := s.kinds[kind]
+	if !ok {
+		return 0, ErrNotLive
+	}
+	return s.edit(ctx, pageID, k, Author{}, maxOps, fn)
+}
+
+// optimisticTries is how many unlocked computes edit tries before computing under the lock.
+const optimisticTries = 3
+
+// edit runs editOnce, and once more after a reclaim when the batch hit the record cap.
+func (s *Server) edit(ctx context.Context, pageID string, k Kind, a Author, maxOps int, fn EditFunc) (int64, error) {
+	seq, err := s.editOnce(ctx, pageID, k, a, maxOps, fn)
+	if s.reclaim(ctx, pageID, k, nil, err) { // fn recomputes from the reclaimed snapshot, so nothing to protect
+		seq, err = s.editOnce(ctx, pageID, k, a, maxOps, fn)
+	}
+	return seq, err
+}
+
+// editOnce computes outside writeMu and commits only if the page seq is unchanged; after optimisticTries
+// misses it computes under the lock, so a busy page still makes progress. fn may run more than once.
+func (s *Server) editOnce(ctx context.Context, pageID string, k Kind, a Author, maxOps int, fn EditFunc) (int64, error) {
+	for range optimisticTries {
+		seq, ops, err := s.compute(ctx, pageID, fn)
+		if err != nil || len(ops) == 0 {
+			return seq, err
+		}
+		if res, ok, err := s.commitIfSeq(ctx, pageID, seq, a, ops, k, maxOps); ok || err != nil {
+			return res.Seq, err
+		}
+	}
+	return s.lockedEdit(ctx, pageID, k, a, maxOps, fn)
+}
+
+func (s *Server) compute(ctx context.Context, pageID string, fn EditFunc) (int64, []Op, error) {
+	seq, recs, err := s.store.Snapshot(ctx, pageID)
+	if err != nil {
+		return 0, nil, err
+	}
+	ops, err := fn(seq, recs)
+	return seq, ops, err
+}
+
+// commitIfSeq commits when the page is still at seq; ok is false when another write got there first.
+func (s *Server) commitIfSeq(ctx context.Context, pageID string, seq int64, a Author, ops []Op, k Kind, maxOps int) (res Result, ok bool, err error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock() // deferred so a panic in commit or a publish cannot leave the lock held
+	cur, err := s.store.Seq(ctx, pageID)
+	if err != nil || cur != seq {
+		return Result{}, false, err
+	}
+	res, err = s.commit(ctx, pageID, a, ops, k, maxOps)
+	return res, true, err
+}
+
+func (s *Server) lockedEdit(ctx context.Context, pageID string, k Kind, a Author, maxOps int, fn EditFunc) (int64, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	seq, ops, err := s.compute(ctx, pageID, fn)
+	if err != nil || len(ops) == 0 {
+		return seq, err
+	}
+	res, err := s.commit(ctx, pageID, a, ops, k, maxOps)
+	return res.Seq, err
+}
+
+// Editors lists users who can edit and have the page open.
+func (s *Server) Editors(pageID string) []Author { return s.hub.Editors(pageID) }

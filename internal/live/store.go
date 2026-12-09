@@ -32,8 +32,8 @@ type row struct {
 }
 
 // Apply validates and applies ops atomically as one batch with one new page seq.
-func (s *Store) Apply(ctx context.Context, pageID string, by Author, ops []Op, v Validator) (Result, error) {
-	return s.apply(ctx, pageID, by, ops, v, MaxOps)
+func (s *Store) Apply(ctx context.Context, pageID string, by Author, ops []Op, v Validator, lim Limits) (Result, error) {
+	return s.apply(ctx, pageID, by, ops, v, MaxOps, lim, nil)
 }
 
 // Seq returns the page seq; 0 means nothing was ever written.
@@ -47,7 +47,7 @@ func (s *Store) Seq(ctx context.Context, pageID string) (int64, error) {
 }
 
 // apply is Apply with a caller-chosen op cap, so a seed can land as one batch.
-func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, v Validator, maxOps int) (Result, error) {
+func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, v Validator, maxOps int, lim Limits, check Checker) (Result, error) {
 	if len(ops) == 0 {
 		return Result{}, &RefusedError{Reason: "không có thao tác"}
 	}
@@ -114,11 +114,11 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, v
 			size += int64(len(r.data))
 		}
 	}
-	if records > MaxRecords {
-		return Result{}, limitErr("tối đa %d phần tử mỗi trang", MaxRecords)
+	if records > int64(lim.MaxRecords) {
+		return Result{}, recordCapError{limitErr("tối đa %d phần tử mỗi trang", lim.MaxRecords)}
 	}
-	if size > MaxPageBytes {
-		return Result{}, limitErr("tối đa %d MB mỗi trang", MaxPageBytes>>20)
+	if size > int64(lim.MaxBytes) {
+		return Result{}, limitErr("tối đa %d MB mỗi trang", lim.MaxBytes>>20)
 	}
 
 	seq++
@@ -138,6 +138,11 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, v
 		}
 		res.Applied = append(res.Applied, Record{Coll: k.coll, ID: k.id, Data: r.data, Seq: seq, Deleted: !r.live})
 	}
+	if check != nil {
+		if err := runCheck(ctx, tx, pageID, ops, check); err != nil {
+			return Result{}, err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO live_stores (page_id, seq, bytes, records) VALUES (?, ?, ?, ?)
 		ON CONFLICT(page_id) DO UPDATE SET seq = excluded.seq, bytes = excluded.bytes, records = excluded.records`,
 		pageID, seq, size, records); err != nil {
@@ -148,6 +153,46 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, v
 	}
 	res.Seq = seq
 	return res, nil
+}
+
+// runCheck runs after the batch's INSERTs, so reads through tx see the merged result.
+func runCheck(ctx context.Context, tx *sql.Tx, pageID string, ops []Op, check Checker) error {
+	var readErr error
+	read := func(coll string) ([]Record, error) {
+		recs, err := readColl(ctx, tx, pageID, coll)
+		if err != nil {
+			readErr = err
+		}
+		return recs, err
+	}
+	err := check(read, ops)
+	var refused *RefusedError
+	if readErr != nil {
+		return readErr
+	}
+	if err == nil || errors.Is(err, ErrLimit) || errors.As(err, &refused) {
+		return err
+	}
+	return &RefusedError{Reason: err.Error()}
+}
+
+func readColl(ctx context.Context, tx *sql.Tx, pageID, coll string) ([]Record, error) {
+	rs, err := tx.QueryContext(ctx, `SELECT id, data, seq FROM live_records WHERE page_id = ? AND coll = ? AND deleted = 0`, pageID, coll)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	out := []Record{}
+	for rs.Next() {
+		r := Record{Coll: coll}
+		var data string
+		if err := rs.Scan(&r.ID, &data, &r.Seq); err != nil {
+			return nil, err
+		}
+		r.Data = json.RawMessage(data)
+		out = append(out, r)
+	}
+	return out, rs.Err()
 }
 
 func loadRow(ctx context.Context, tx *sql.Tx, pageID string, k key) (*row, error) {
@@ -212,14 +257,14 @@ func applyOp(r *row, o Op, v Validator) error {
 
 // Snapshot returns the page seq and every live record.
 func (s *Store) Snapshot(ctx context.Context, pageID string) (int64, []Record, error) {
-	seq, _, recs, err := s.query(ctx, pageID, `SELECT coll, id, data, seq, deleted FROM live_records
+	seq, _, recs, err := s.query(ctx, pageID, `SELECT coll, id, data, seq, deleted, updated_at FROM live_records
 		WHERE page_id = ? AND deleted = 0 ORDER BY seq, coll, id`, pageID)
 	return seq, recs, err
 }
 
 // Since returns every record changed after seq `after`, tombstones included, or ErrStale if some were purged.
 func (s *Store) Since(ctx context.Context, pageID string, after int64) (int64, []Record, error) {
-	seq, purged, recs, err := s.query(ctx, pageID, `SELECT coll, id, data, seq, deleted FROM live_records
+	seq, purged, recs, err := s.query(ctx, pageID, `SELECT coll, id, data, seq, deleted, updated_at FROM live_records
 		WHERE page_id = ? AND seq > ? ORDER BY seq, coll, id`, pageID, after)
 	if err == nil && after < purged {
 		return 0, nil, ErrStale
@@ -246,7 +291,7 @@ func (s *Store) query(ctx context.Context, pageID, q string, args ...any) (seq, 
 	for rs.Next() {
 		var r Record
 		var data sql.NullString
-		if err := rs.Scan(&r.Coll, &r.ID, &data, &r.Seq, &r.Deleted); err != nil {
+		if err := rs.Scan(&r.Coll, &r.ID, &data, &r.Seq, &r.Deleted, &r.Updated); err != nil {
 			return 0, 0, nil, err
 		}
 		if data.Valid {

@@ -18,8 +18,11 @@ import (
 const (
 	maxStrokeNumbers = 8000
 	maxImageSrc      = 200 << 10
-	boardKind        = "board"
 )
+
+// Board is the whiteboard kind.
+var Board = Kind{Name: "board", Marker: "_rt/whiteboard@1.js", SeedFile: "board.json", Label: "Bảng trắng",
+	Validate: BoardValidator, Limits: Limits{MaxRecords, MaxPageBytes}, ParseSeed: parseSeed}
 
 // ErrRate refuses writes above the per-user batch rate.
 var ErrRate = errors.New("thao tác quá nhanh, hãy thử lại")
@@ -102,47 +105,59 @@ func isNumber(raw json.RawMessage) bool {
 	return ok
 }
 
-// SeedIfEmpty loads a never-written board from the version's root board.json as one batch by the page owner.
-func (s *Server) SeedIfEmpty(ctx context.Context, pageID string, version int) error {
-	v, ok := s.kinds[boardKind]
-	if !ok {
+// SeedIfEmpty loads a never-written store from the version's root seed file as one batch by the page owner.
+func (s *Server) SeedIfEmpty(ctx context.Context, k Kind, pageID string, version int) error {
+	if k.ParseSeed == nil {
 		return nil
 	}
 	// One hold of the lock for check and apply, so concurrent opens seed once.
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	seq, err := s.store.Seq(ctx, pageID)
-	k := seedKey{pageID, version}
-	if err != nil || seq > 0 || s.seedFailed[k] {
+	sk := seedKey{pageID, version}
+	if err != nil || seq > 0 || s.seedFailed[sk] {
 		return err
 	}
-	b, err := os.ReadFile(s.pages.FileOnDisk(pageID, version, "board.json"))
+	b, err := os.ReadFile(s.pages.FileOnDisk(pageID, version, k.SeedFile))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	if errors.Is(err, os.ErrNotExist) {
+		b, err = nil, nil
+	}
 	var ops []Op
 	if err == nil {
-		ops, err = parseSeed(b)
+		ops, err = k.ParseSeed(b)
 	}
 	if err == nil && len(ops) > 0 {
 		s.seedApplies++
-		if err = s.commitSeed(ctx, pageID, ops, v); err == nil {
+		if err = s.commitSeed(ctx, pageID, ops, k); err == nil {
 			return nil
 		}
 		var refused *RefusedError
 		if !errors.Is(err, ErrLimit) && !errors.As(err, &refused) {
 			return err // transient: retry on the next open
 		}
+		// A refused seed file falls back to the kind's default content, if it has one.
+		if def, derr := k.ParseSeed(nil); b != nil && derr == nil && len(def) > 0 {
+			log.Printf("live seed %s: %v; seeding the default", pageID, err)
+			if err = s.commitSeed(ctx, pageID, def, k); err == nil {
+				return nil
+			}
+		}
 	}
 	// A missing, broken or refused seed stays that way for this version, so opens stop re-applying it.
 	if len(s.seedFailed) > 1000 {
 		clear(s.seedFailed)
 	}
-	s.seedFailed[k] = true
+	s.seedFailed[sk] = true
 	return err
 }
 
 func parseSeed(b []byte) ([]Op, error) {
+	if b == nil {
+		return nil, nil
+	}
 	var file struct {
 		Meta     json.RawMessage            `json:"meta"`
 		Elements map[string]json.RawMessage `json:"elements"`
@@ -160,7 +175,7 @@ func parseSeed(b []byte) ([]Op, error) {
 	return ops, nil
 }
 
-func (s *Server) commitSeed(ctx context.Context, pageID string, ops []Op, v Validator) error {
+func (s *Server) commitSeed(ctx context.Context, pageID string, ops []Op, k Kind) error {
 	owner, _, err := s.pages.OwnerVersion(ctx, pageID)
 	if err != nil {
 		return err
@@ -170,12 +185,15 @@ func (s *Server) commitSeed(ctx context.Context, pageID string, ops []Op, v Vali
 		return err
 	}
 	// Record, byte and page limits still apply; only the per-batch op cap is lifted.
-	_, err = s.commit(ctx, pageID, a, ops, v, MaxRecords+1)
+	_, err = s.commit(ctx, pageID, a, ops, k, k.MaxRecords+1)
 	return err
 }
 
 // seedCurrent seeds from the current version, never the version a token was signed for.
-func (s *Server) seedCurrent(ctx context.Context, pageID string) error {
+func (s *Server) seedCurrent(ctx context.Context, k Kind, pageID string) error {
+	if k.ParseSeed == nil {
+		return nil
+	}
 	if seq, err := s.store.Seq(ctx, pageID); err != nil || seq > 0 {
 		return err
 	}
@@ -183,30 +201,31 @@ func (s *Server) seedCurrent(ctx context.Context, pageID string) error {
 	if err != nil {
 		return err
 	}
-	return s.SeedIfEmpty(ctx, pageID, version)
+	return s.SeedIfEmpty(ctx, k, pageID, version)
 }
 
-// boardPage authorizes a user on a live page, seeding it on first touch.
-func (s *Server) boardPage(ctx context.Context, userID int64, pageID string) (pages.Page, Validator, error) {
+// livePage authorizes a user on a live page of kind want, seeding it on first touch.
+func (s *Server) livePage(ctx context.Context, userID int64, pageID, want string) (pages.Page, Kind, error) {
 	p, err := s.pages.Access(ctx, userID, pageID)
 	if err != nil {
-		return p, nil, err
+		return p, Kind{}, err
 	}
-	v, ok := s.kinds[p.LiveKind]
-	if !ok {
-		return p, nil, ErrNotLive
-	}
-	if p.LiveKind == boardKind {
-		if err := s.SeedIfEmpty(ctx, pageID, p.CurrentVersion); err != nil {
-			log.Printf("live seed %s: %v", pageID, err)
+	k, ok := s.kinds[p.LiveKind]
+	if !ok || k.Name != want {
+		if !ok {
+			return p, Kind{}, &NotLiveError{}
 		}
+		return p, Kind{}, &NotLiveError{Kind: k.Name}
 	}
-	return p, v, nil
+	if err := s.SeedIfEmpty(ctx, k, pageID, p.CurrentVersion); err != nil {
+		log.Printf("live seed %s: %v", pageID, err)
+	}
+	return p, k, nil
 }
 
 // Read returns a board for any member who can view it; online lists editors with an open stream.
 func (s *Server) Read(ctx context.Context, userID int64, pageID string) (seq int64, meta json.RawMessage, elements []Record, online []Author, err error) {
-	if _, _, err = s.boardPage(ctx, userID, pageID); err != nil {
+	if _, _, err = s.livePage(ctx, userID, pageID, Board.Name); err != nil {
 		return 0, nil, nil, nil, err
 	}
 	seq, recs, err := s.store.Snapshot(ctx, pageID)
@@ -227,7 +246,7 @@ func (s *Server) Read(ctx context.Context, userID int64, pageID string) (seq int
 
 // Write applies ops for a user with edit access and broadcasts them like a browser POST.
 func (s *Server) Write(ctx context.Context, userID int64, pageID string, ops []Op) (int64, error) {
-	p, v, err := s.boardPage(ctx, userID, pageID)
+	p, k, err := s.livePage(ctx, userID, pageID, Board.Name)
 	if err != nil {
 		return 0, err
 	}
@@ -243,6 +262,6 @@ func (s *Server) Write(ctx context.Context, userID int64, pageID string, ops []O
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	res, err := s.commit(ctx, pageID, a, ops, v, MaxOps)
+	res, err := s.commit(ctx, pageID, a, ops, k, MaxOps)
 	return res.Seq, err
 }

@@ -4,7 +4,9 @@ package mcpserver
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +26,7 @@ import (
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
 	"teampages/internal/live"
+	"teampages/internal/live/sheet"
 	"teampages/internal/livedata"
 	"teampages/internal/pages"
 )
@@ -45,7 +48,19 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" stroke {x, y, points}, table {x, y, cols, rows}, image {x, y, w, h, src: data:image/...}; new ids e1, e2, ...." +
 	" Lead with a title and short summary, one block per thing people move, at most 4 colours each meaning one thing, about 1500x750 with 24 px gaps (64 where arrows run)." +
 	" Tables for point-by-point comparison, time left to right, align centres of what an arrow joins; add new ids to meta.order." +
-	" Read before changing a board others edit and write only what changes; never rebuild it."
+	" Read before changing a board others edit and write only what changes; never rebuild it." +
+	" Sheets: _rt/sheet@1.css + <div id=\"sheet\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/sheet-edit@1.js\" defer> + <script src=\"_rt/sheet@1.js\" defer>, in that order;" +
+	" the sheet is live and shared, so its content goes through sheet_read/sheet_write, not files" +
+	" (a root sheet.json seeds an empty sheet once: {\"tabs\":{\"name\":[[row…]…]}} in tab order, or a sheet_write op list run on a new sheet whose one tab is \"Trang tính 1\";" +
+	" without it a new sheet has that tab with 26 columns and 50 rows)." +
+	" sheet_write ops are A1-addressed, applied in order and atomically, each with an optional tab name: {set:\"B2\", input, fmt?}," +
+	" {set:\"A1\" or \"A1:C2\", inputs:[[…]]}, {clear:\"A1:C9\"}, {format:\"C:C\", fmt}, {insert_rows|delete_rows|insert_cols|delete_cols:{at, count}}," +
+	" {add_tab:name}, {rename_tab:[old, new]}, {delete_tab:name}. Inputs are read as typed: numbers, true/false, text ('=x stays text)," +
+	" formulas starting with = in A1 form (A1, $B$2, A1:C9, A:A, 2:2, 'Tab name'!B2); text such as 1.500 reads as 1500 (vi-VN), so send numbers as JSON numbers," +
+	" dates as =DATE(y,m,d) or serials with fmt date. fmt = {k: num|cur|pct|date|text, d?: decimals, cur?: VND|USD|EUR}." +
+	" Writing past the last row or column grows the sheet; one call may change at most 2,000 records (each touched row, column or tab counts once)." +
+	" Functions: SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, COUNTIF, SUMIF, IF, IFERROR, AND, OR, NOT, ROUND, ROUNDUP, ROUNDDOWN, ABS, INT, MOD," +
+	" VLOOKUP, XLOOKUP, MATCH, INDEX, CONCAT, LEN, LEFT, RIGHT, MID, UPPER, LOWER, TRIM, TEXT, TODAY, NOW, DATE, YEAR, MONTH, DAY."
 
 // Clients that never send DELETE would otherwise leak sessions.
 const sessionIdleTimeout = 30 * time.Minute
@@ -165,6 +180,33 @@ type BoardWriteOut struct {
 	Seq int64 `json:"seq" jsonschema:"board version after the write"`
 }
 
+type SheetReadIn struct {
+	ID    string `json:"id" jsonschema:"page id of a sheet page"`
+	Tab   string `json:"tab,omitempty" jsonschema:"tab name; default the first tab"`
+	Range string `json:"range,omitempty" jsonschema:"A1 range such as A1:F40, C:C or 2:5; default A1 to the last cell with content"`
+}
+
+type SheetReadOut struct {
+	Seq           int64           `json:"seq" jsonschema:"sheet version; pass as if_seq to sheet_write to refuse writing over newer changes"`
+	Title         string          `json:"title"`
+	Tabs          []sheet.TabInfo `json:"tabs" jsonschema:"every tab in order with its row and column count"`
+	Tab           string          `json:"tab" jsonschema:"the tab read"`
+	Range         string          `json:"range" jsonschema:"the area read; empty when the tab has no content"`
+	Cells         []sheet.CellOut `json:"cells" jsonschema:"cells with content or a number format, row by row"`
+	Truncated     bool            `json:"truncated,omitempty" jsonschema:"true when the area was cut to 5,000 cells; read the rest by range"`
+	EditorsOnline []string        `json:"editors_online" jsonschema:"names of editors with the sheet open"`
+}
+
+type SheetWriteIn struct {
+	ID    string       `json:"id" jsonschema:"page id of a sheet page"`
+	Ops   []sheet.A1Op `json:"ops" jsonschema:"A1-addressed ops, applied in order and atomically"`
+	IfSeq *int64       `json:"if_seq,omitempty" jsonschema:"refuse when the sheet changed after this seq (from sheet_read)"`
+}
+
+type SheetWriteOut struct {
+	Seq int64 `json:"seq" jsonschema:"sheet version after the write"`
+}
+
 type handler struct {
 	svc       *pages.Service
 	data      *livedata.Service
@@ -184,6 +226,10 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_data_sources", Description: "Attach Notion databases to a page you own, replacing its whole list. Connect Notion in Settings first and share each database with the integration. Page code reads each source at <base>/_data/<name>."}, h.setDataSources)
 	mcp.AddTool(srv, &mcp.Tool{Name: "board_read", Description: "Read a whiteboard page's live board: meta, elements and who is editing now. Any member who can view the page may read."}, h.boardRead)
 	mcp.AddTool(srv, &mcp.Tool{Name: "board_write", Description: "Change a whiteboard page's live board (edit access needed); people watching see it at once under your name. Send only what changes. Ops are {op: set|patch|delete, coll, id, data|fields, if_seq?}."}, h.boardWrite)
+	mcp.AddTool(srv, &mcp.Tool{Name: "sheet_read", Description: "Read a sheet page's live cells: input as typed (formulas in A1 form) and the computed value, plus its tabs and who is editing now. Any member who can view the page may read."}, h.sheetRead)
+	mcp.AddTool(srv, &mcp.Tool{Name: "sheet_write", Description: "Change a sheet page's live cells with A1-addressed ops (edit access needed); people watching see it at once under your name." +
+		" Ops: {set:\"B2\", input, fmt?}, {set:\"A1:C2\", inputs:[[…]]}, {clear:range}, {format:range, fmt}, {insert_rows|delete_rows|insert_cols|delete_cols:{at, count}}," +
+		" {add_tab:name}, {rename_tab:[old, new]}, {delete_tab:name}, each with an optional tab. Read first and write only what changes; at most 2,000 record changes per call."}, h.sheetWrite)
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
 		&mcp.StreamableHTTPOptions{
 			MaxRequestBodyBytes: maxBodyBytes(svc.Limits()),
@@ -389,21 +435,32 @@ func isText(f pages.File) bool {
 	return textExts[ext] && utf8.Valid(f.Data)
 }
 
-// boardErr names the refused ids so Claude can fix just those ops.
-func boardErr(tool string, err error) error {
+// liveTools names each live kind and its tools, for errors that point Claude at the right ones.
+var liveTools = map[string]struct{ noun, read, write, marker string }{
+	live.Board.Name: {"whiteboard", "board_read", "board_write", live.Board.Marker},
+	sheet.Kind.Name: {"sheet", "sheet_read", "sheet_write", sheet.Kind.Marker},
+}
+
+// liveErr names the refused ids so Claude can fix just those ops; want is the kind the tool works on.
+func liveErr(tool, want string, err error) error {
 	var refused *live.RefusedError
 	var conflict *live.ConflictError
+	var notLive *live.NotLiveError
+	w := liveTools[want]
 	switch {
 	case errors.As(err, &refused) && len(refused.IDs) == 0:
 		return fmt.Errorf("refused: %s", refused.Reason)
 	case errors.As(err, &refused):
 		return fmt.Errorf("refused (%s): %s", strings.Join(refused.IDs, ", "), refused.Reason)
 	case errors.As(err, &conflict):
-		return fmt.Errorf("conflict on %s: it changed after if_seq; call board_read and retry", conflict.ID)
+		return fmt.Errorf("conflict on %s: it changed after if_seq; call %s and retry", conflict.ID, w.read)
 	case errors.Is(err, live.ErrLimit), errors.Is(err, live.ErrRate):
 		return err
-	case errors.Is(err, live.ErrNotLive):
-		return errors.New("not a whiteboard page: its index.html must load _rt/whiteboard@1.js")
+	case errors.As(err, &notLive):
+		if other, ok := liveTools[notLive.Kind]; ok {
+			return fmt.Errorf("not a %s page: this page is a %s; use %s and %s", w.noun, other.noun, other.read, other.write)
+		}
+		return fmt.Errorf("not a %s page: its index.html must load %s", w.noun, w.marker)
 	}
 	return toolErr(tool, err)
 }
@@ -415,7 +472,7 @@ func (h *handler) boardRead(ctx context.Context, req *mcp.CallToolRequest, in Bo
 	}
 	seq, meta, els, online, err := h.boards.Read(ctx, u.ID, in.ID)
 	if err != nil {
-		return nil, BoardReadOut{}, boardErr("board_read", err)
+		return nil, BoardReadOut{}, liveErr("board_read", live.Board.Name, err)
 	}
 	out := BoardReadOut{Seq: seq, Meta: map[string]any{}, Elements: make([]map[string]any, 0, len(els)), EditorsOnline: make([]string, 0, len(online))}
 	if meta != nil {
@@ -461,7 +518,68 @@ func (h *handler) boardWrite(ctx context.Context, req *mcp.CallToolRequest, in B
 	}
 	seq, err := h.boards.Write(ctx, u.ID, in.ID, ops)
 	if err != nil {
-		return nil, BoardWriteOut{}, boardErr("board_write", err)
+		return nil, BoardWriteOut{}, liveErr("board_write", live.Board.Name, err)
 	}
 	return nil, BoardWriteOut{Seq: seq}, nil
+}
+
+func (h *handler) sheetRead(ctx context.Context, req *mcp.CallToolRequest, in SheetReadIn) (*mcp.CallToolResult, SheetReadOut, error) {
+	u, err := h.user(ctx, req)
+	if err != nil {
+		return nil, SheetReadOut{}, toolErr("sheet_read", err)
+	}
+	release, err := sheet.AcquireRead(ctx)
+	if err != nil {
+		return nil, SheetReadOut{}, err // busy, in Vietnamese
+	}
+	defer release()
+	v, err := h.boards.View(ctx, u.ID, in.ID, sheet.Kind.Name)
+	if err != nil {
+		return nil, SheetReadOut{}, liveErr("sheet_read", sheet.Kind.Name, err)
+	}
+	res, err := sheet.Read(ctx, sheet.Load(v.Records), in.Tab, in.Range, time.Now())
+	if err != nil {
+		return nil, SheetReadOut{}, err // an unknown tab, a bad range or ErrHeavy, already in Vietnamese
+	}
+	out := SheetReadOut{Seq: v.Seq, Title: v.Page.Title, Tabs: res.Tabs, Tab: res.Tab, Range: res.Range, Cells: res.Cells,
+		Truncated: res.Truncated, EditorsOnline: make([]string, 0, len(v.Online))}
+	for _, a := range v.Online {
+		out.EditorsOnline = append(out.EditorsOnline, a.Name)
+	}
+	return nil, out, nil
+}
+
+func (h *handler) sheetWrite(ctx context.Context, req *mcp.CallToolRequest, in SheetWriteIn) (*mcp.CallToolResult, SheetWriteOut, error) {
+	u, err := h.user(ctx, req)
+	if err != nil {
+		return nil, SheetWriteOut{}, toolErr("sheet_write", err)
+	}
+	ids, err := idGen()
+	if err != nil {
+		return nil, SheetWriteOut{}, toolErr("sheet_write", err)
+	}
+	seq, err := h.boards.Update(ctx, u.ID, in.ID, sheet.Kind.Name, sheet.MaxWriteOps, func(seq int64, recs []live.Record) ([]live.Op, error) {
+		if in.IfSeq != nil && seq > *in.IfSeq {
+			return nil, &live.ConflictError{ID: "the sheet"}
+		}
+		ops, err := sheet.Expand(sheet.Load(recs), in.Ops, ids)
+		if err != nil {
+			return nil, &live.RefusedError{Reason: err.Error()}
+		}
+		return ops, nil
+	})
+	if err != nil {
+		return nil, SheetWriteOut{}, liveErr("sheet_write", sheet.Kind.Name, err)
+	}
+	return nil, SheetWriteOut{Seq: seq}, nil
+}
+
+// idGen makes ids for one call: a random prefix, so calls never collide, and a counter.
+func idGen() (func() string, error) {
+	b := make([]byte, 4)
+	if _, err := rand.Read(b); err != nil {
+		return nil, err
+	}
+	prefix, n := "m"+hex.EncodeToString(b)+":", 0
+	return func() string { n++; return prefix + strconv.Itoa(n) }, nil
 }

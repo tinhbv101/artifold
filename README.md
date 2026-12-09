@@ -185,6 +185,24 @@ file; nested files use `${base}/_rt/` (`base` as in Notion data).
     origin) must not be buffered or compressed. With Caddy, set `flush_interval -1` on the
     content site's `reverse_proxy` and skip `encode` for `/t/*/_live/*`, as in
     [`deploy/Caddyfile`](deploy/Caddyfile).
+- **Sheets**: `<link rel="stylesheet" href="_rt/sheet@1.css">`, `<div id="sheet"></div>`,
+  `<script src="_rt/live@1.js" defer></script>`, `<script src="_rt/sheet-engine@1.js" defer></script>`,
+  `<script src="_rt/sheet-edit@1.js" defer></script>` and `<script src="_rt/sheet@1.js" defer></script>`, in that order.
+  A page whose root `index.html` loads `sheet@1.js` is a live spreadsheet (marked "Bảng tính"):
+  editors change cells together, viewers and public links see it live, read-only.
+  - Like a board, the sheet lives in the database. Claude reads it with
+    `sheet_read {id, tab?, range?}` (cells with `input` in A1 form and `value` computed by the
+    server) and changes it with `sheet_write {id, ops, if_seq?}` using A1 ops such as
+    `{set:"B2", input:"=SUM(B3:B9)"}`, `{clear:"A1:C9"}`, `{format:"C2:C9", fmt:{k:"cur", cur:"VND"}}`,
+    `{insert_rows:{at:5, count:2}}` or `{add_tab:"Chi phí"}`.
+  - A root `sheet.json` (the same op list, or `{tabs:{name:[[row…]…]}}`) seeds an empty sheet once.
+  - Formulas: about 40 Excel functions (SUM, IF, VLOOKUP, XLOOKUP, TEXT, DATE, …); `;` is accepted
+    as the argument separator. Dates are Excel serial numbers.
+  - Signed-in members with view access download it as `.xlsx` ("Tải .xlsx" on the view page,
+    `GET /a/<id>/export.xlsx`): formulas with cached values (Excel recalculates on open), number
+    formats, column widths, bold/italic/colours, one worksheet per tab.
+  - Limits: 10,000 records and 8 MB per sheet, 20 tabs, 200 columns per tab, 10,000 characters
+    per cell, 2,000 record ops per `sheet_write`.
 
 A minimal deck:
 
@@ -214,6 +232,8 @@ The mobile apps use `/api/v1` on the app origin. The full contract is in the
 - **Errors** are `{"error": "…"}` with the same status codes as the web. A version conflict (409)
   also carries `current_version`.
 - **Roles** are `owner`, `editor` and `viewer`. Team access is `none`, `viewer` or `editor`.
+- **Sheets**: a sheet page's JSON has `export_url` (otherwise `null`), which returns the `.xlsx`
+  with the same Bearer token.
 - Nothing extra is needed on the proxy or in Google: `/auth/mobile/start` reuses `/auth/callback`.
 
 ## Related repositories

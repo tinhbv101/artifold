@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 	"teampages/internal/content"
 	"teampages/internal/db"
 	"teampages/internal/live"
+	"teampages/internal/live/sheet"
 	"teampages/internal/pages"
 )
 
@@ -89,7 +91,7 @@ func newTestApp(t *testing.T) (app, config.Config) {
 	dir := t.TempDir()
 	cfg := config.Config{
 		AppOrigin: "http://" + appHost, ContentOrigin: "http://" + contentHost, DataDir: dir,
-		AdminEmail: "admin@x.com", GoogleClientID: "id", GoogleClientSecret: "secret",
+		AdminEmail: "admin@example.com", GoogleClientID: "id", GoogleClientSecret: "secret",
 		SigningKey: []byte("0123456789abcdef0123456789abcdef"), SessionTTL: time.Hour,
 		ContentTokenTTL: 15 * time.Minute, TrashRetention: 30 * 24 * time.Hour,
 		MaxFileBytes: 1 << 20, MaxVersionBytes: 2 << 20, MaxVersionFiles: 20,
@@ -109,8 +111,8 @@ func newTestApp(t *testing.T) (app, config.Config) {
 func TestEndToEnd(t *testing.T) {
 	a, cfg := newTestApp(t)
 	dir := cfg.DataDir
-	owner := signIn(t, a.handler, a.store, cfg.SigningKey, "owner@x.com")
-	friend := signIn(t, a.handler, a.store, cfg.SigningKey, "friend@x.com")
+	owner := signIn(t, a.handler, a.store, cfg.SigningKey, "owner@example.com")
+	friend := signIn(t, a.handler, a.store, cfg.SigningKey, "friend@example.com")
 
 	// 1. Owner uploads a page.
 	w := owner.upload("Report", "index.html", "<h1>hello team</h1>")
@@ -121,7 +123,7 @@ func TestEndToEnd(t *testing.T) {
 	id := strings.TrimPrefix(loc, "/a/")
 
 	// 2. Owner shares view with friend (email case and spaces must not matter).
-	if w := owner.form(loc+"/shares", url.Values{"email": {" Friend@X.com "}, "role": {"view"}}); w.Code != http.StatusOK {
+	if w := owner.form(loc+"/shares", url.Values{"email": {" Friend@Example.com "}, "role": {"view"}}); w.Code != http.StatusOK {
 		t.Fatalf("share: %d %s", w.Code, w.Body)
 	}
 
@@ -138,7 +140,7 @@ func TestEndToEnd(t *testing.T) {
 	}
 
 	// 4. Owner removes the share; friend gets 404.
-	if w := owner.form(loc+"/shares/delete", url.Values{"email": {"friend@x.com"}}); w.Code != http.StatusOK {
+	if w := owner.form(loc+"/shares/delete", url.Values{"email": {"friend@example.com"}}); w.Code != http.StatusOK {
 		t.Fatalf("unshare: %d %s", w.Code, w.Body)
 	}
 	if w := friend.do(http.MethodGet, loc, nil, ""); w.Code != http.StatusNotFound {
@@ -165,7 +167,7 @@ func TestEndToEnd(t *testing.T) {
 func TestMaintainKeepsRecentTrash(t *testing.T) {
 	a, cfg := newTestApp(t)
 	ctx := context.Background()
-	u, err := a.store.UpsertUser(ctx, "owner@x.com", "", "")
+	u, err := a.store.UpsertUser(ctx, "owner@example.com", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +187,7 @@ func TestMaintainKeepsRecentTrash(t *testing.T) {
 func TestMaintainPurgesOldTombstones(t *testing.T) {
 	a, cfg := newTestApp(t)
 	ctx := context.Background()
-	u, err := a.store.UpsertUser(ctx, "owner@x.com", "", "")
+	u, err := a.store.UpsertUser(ctx, "owner@example.com", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,10 +196,10 @@ func TestMaintainPurgesOldTombstones(t *testing.T) {
 		t.Fatal(err)
 	}
 	by := live.Author{ID: u.ID}
-	if _, err := a.live.Apply(ctx, p.ID, by, []live.Op{{Op: "set", Coll: "elements", ID: "a", Data: []byte(`{}`)}}, nil); err != nil {
+	if _, err := a.live.Apply(ctx, p.ID, by, []live.Op{{Op: "set", Coll: "elements", ID: "a", Data: []byte(`{}`)}}, nil, live.Board.Limits); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.live.Apply(ctx, p.ID, by, []live.Op{{Op: "delete", Coll: "elements", ID: "a"}}, nil); err != nil {
+	if _, err := a.live.Apply(ctx, p.ID, by, []live.Op{{Op: "delete", Coll: "elements", ID: "a"}}, nil, live.Board.Limits); err != nil {
 		t.Fatal(err)
 	}
 	maintain(ctx, a, time.Now().Add(29*24*time.Hour), cfg.TrashRetention)
@@ -210,18 +212,56 @@ func TestMaintainPurgesOldTombstones(t *testing.T) {
 	}
 }
 
+func TestMaintainCompactsSheets(t *testing.T) {
+	a, cfg := newTestApp(t)
+	ctx := context.Background()
+	u, err := a.store.UpsertUser(ctx, "owner@example.com", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := a.pages.Create(ctx, u, "S", []pages.File{{Path: "index.html", Data: []byte(`<script src="_rt/sheet@1.js"></script>`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.liveSrv.SeedIfEmpty(ctx, sheet.Kind, p.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	ids := func() string { n++; return fmt.Sprint("d", n) }
+	if _, err := a.liveSrv.EditAsSystem(ctx, p.ID, "sheet", sheet.MaxWriteOps, func(_ int64, recs []live.Record) ([]live.Op, error) {
+		return sheet.Expand(sheet.Load(recs), []sheet.A1Op{{DeleteRows: &sheet.Span{At: 50}}}, ids)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		_, recs, err := a.live.Snapshot(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(recs)
+	}
+	maintain(ctx, a, time.Now().Add(29*24*time.Hour), cfg.TrashRetention)
+	if got := count(); got != 78 {
+		t.Fatalf("records after early maintain = %d", got)
+	}
+	maintain(ctx, a, time.Now().Add(31*24*time.Hour), cfg.TrashRetention)
+	if got := count(); got != 77 {
+		t.Fatalf("records after maintain = %d, want the gone row dropped", got)
+	}
+}
+
 // TestLiveStreamThroughApp exercises the real handler chain, Access adapter and OnAccessChange wiring.
 func TestLiveStreamThroughApp(t *testing.T) {
 	a, cfg := newTestApp(t)
 	ctx := context.Background()
-	owner, err := a.store.UpsertUser(ctx, "owner@x.com", "", "")
+	owner, err := a.store.UpsertUser(ctx, "owner@example.com", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.store.AddAllowed(ctx, "friend@x.com"); err != nil {
+	if err := a.store.AddAllowed(ctx, "friend@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	friend, err := a.store.UpsertUser(ctx, "friend@x.com", "", "")
+	friend, err := a.store.UpsertUser(ctx, "friend@example.com", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +317,7 @@ func TestLiveStreamThroughApp(t *testing.T) {
 		Me        struct{ Name string }
 		LiveToken string
 	}
-	if err := json.Unmarshal([]byte(next()), &hello); err != nil || hello.Me.Name != "friend@x.com" || hello.LiveToken == "" {
+	if err := json.Unmarshal([]byte(next()), &hello); err != nil || hello.Me.Name != "friend@example.com" || hello.LiveToken == "" {
 		t.Fatalf("hello = %+v, %v", hello, err)
 	}
 	r := do("POST", "/t/"+hello.LiveToken+"/_live/ops", `{"ops":[{"op":"set","coll":"el","id":"a","data":{"x":1}}]}`)

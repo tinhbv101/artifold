@@ -31,7 +31,13 @@ const (
 )
 
 // ErrNotLive refuses writes to a page that is not a live page of a known kind.
-var ErrNotLive = errors.New("không phải bảng trắng")
+var ErrNotLive = errors.New("trang này không phải bảng trắng hay bảng tính")
+
+// NotLiveError is ErrNotLive for a page that is live under another kind, or not live ("").
+type NotLiveError struct{ Kind string }
+
+func (e *NotLiveError) Error() string        { return ErrNotLive.Error() }
+func (e *NotLiveError) Is(target error) bool { return target == ErrNotLive }
 
 var palette = []string{"#e5484d", "#f76b15", "#ffc53d", "#46a758", "#12a594", "#0090ff", "#8e4ec6", "#d6409f"}
 
@@ -63,7 +69,7 @@ type Server struct {
 	hub   *Hub
 	pages Access
 	key   []byte
-	kinds map[string]Validator
+	kinds map[string]Kind // written only before serving
 	now   func() time.Time
 	ping  time.Duration
 	// writeWait bounds each stream write so a client that stops reading frees its goroutine.
@@ -76,6 +82,9 @@ type Server struct {
 
 	rateMu sync.Mutex
 	rate   map[rateKey]*window
+
+	reclaimMu   sync.Mutex
+	reclaimNone map[string]int64 // page -> seq at which Reclaim found nothing to free
 
 	streamMu sync.Mutex
 	streams  map[string]*pageStreams
@@ -98,9 +107,23 @@ type pageStreams struct {
 	users         map[int64]int
 }
 
-func NewServer(store *Store, hub *Hub, pages Access, key []byte, kinds map[string]Validator, now func() time.Time) *Server {
-	return &Server{store: store, hub: hub, pages: pages, key: key, kinds: kinds, now: now, ping: pingEvery,
-		writeWait: writeWait, rate: map[rateKey]*window{}, streams: map[string]*pageStreams{}, seedFailed: map[seedKey]bool{}}
+func NewServer(store *Store, hub *Hub, pages Access, key []byte, kinds []Kind, now func() time.Time) *Server {
+	s := &Server{store: store, hub: hub, pages: pages, key: key, kinds: map[string]Kind{}, now: now, ping: pingEvery,
+		writeWait: writeWait, rate: map[rateKey]*window{}, streams: map[string]*pageStreams{}, seedFailed: map[seedKey]bool{},
+		reclaimNone: map[string]int64{}}
+	for _, k := range kinds {
+		s.Register(k)
+	}
+	return s
+}
+
+// Register adds or replaces a kind; call it before serving.
+func (s *Server) Register(k Kind) { s.kinds[k.Name] = k }
+
+// Kind returns a registered kind by name.
+func (s *Server) Kind(name string) (Kind, bool) {
+	k, ok := s.kinds[name]
+	return k, ok
 }
 
 // ServeLive answers /t/{tok}/_live/{rest}; it verifies the token itself.
@@ -258,10 +281,8 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 		return
 	}
 	defer release()
-	if kind == boardKind {
-		if err := s.seedCurrent(ctx, pageID); err != nil {
-			log.Printf("live seed %s: %v", pageID, err)
-		}
+	if err := s.seedCurrent(ctx, s.kinds[kind], pageID); err != nil {
+		log.Printf("live seed %s: %v", pageID, err)
 	}
 	c := NewClient(a, canEdit, public)
 	h.Me = self{ID: a.ID, Name: a.Name, Color: colorFor(a.ID), CanEdit: canEdit, Client: c.ID}
@@ -369,18 +390,26 @@ func (s *Server) send(w http.ResponseWriter, rc *http.ResponseController, chunk 
 
 // write applies ops and broadcasts the records that changed; the lock keeps broadcasts in seq order.
 func (s *Server) write(ctx context.Context, pageID, kind string, a Author, ops []Op) (Result, error) {
-	v, ok := s.kinds[kind]
+	k, ok := s.kinds[kind]
 	if !ok {
 		return Result{}, ErrNotLive
 	}
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	return s.commit(ctx, pageID, a, ops, v, MaxOps)
+	res, err := s.lockedCommit(ctx, pageID, a, ops, k, MaxOps)
+	if s.reclaim(ctx, pageID, k, ops, err) {
+		res, err = s.lockedCommit(ctx, pageID, a, ops, k, MaxOps)
+	}
+	return res, err
 }
 
-// commit applies and broadcasts one batch; the caller holds writeMu.
-func (s *Server) commit(ctx context.Context, pageID string, a Author, ops []Op, v Validator, maxOps int) (Result, error) {
-	res, err := s.store.apply(ctx, pageID, a, ops, v, maxOps)
+func (s *Server) lockedCommit(ctx context.Context, pageID string, a Author, ops []Op, k Kind, maxOps int) (Result, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.commit(ctx, pageID, a, ops, k, maxOps)
+}
+
+// commit applies and broadcasts one batch under the kind's rules; the caller holds writeMu.
+func (s *Server) commit(ctx context.Context, pageID string, a Author, ops []Op, k Kind, maxOps int) (Result, error) {
+	res, err := s.store.apply(ctx, pageID, a, ops, k.Validate, maxOps, k.Limits, k.Check)
 	if err != nil || len(res.Applied) == 0 {
 		return res, err
 	}
@@ -409,6 +438,50 @@ func (s *Server) commit(ctx context.Context, pageID string, a Author, ops []Op, 
 	}
 	s.hub.Publish(pageID, Event{Name: "batch", Data: data, Public: pub, Seq: res.Seq})
 	return res, nil
+}
+
+// reclaim frees records after err hit the record cap, as one batch by no user; true when the caller should
+// retry once. It computes outside writeMu and commits only if the page is still at the snapshot's seq;
+// a page with nothing to free is not rescanned until its seq changes.
+func (s *Server) reclaim(ctx context.Context, pageID string, k Kind, batch []Op, err error) bool {
+	if k.Reclaim == nil || !errors.As(err, new(recordCapError)) {
+		return false
+	}
+	// Check the memo before the costly snapshot read.
+	if cur, err := s.store.Seq(ctx, pageID); err == nil {
+		s.reclaimMu.Lock()
+		none := s.reclaimNone[pageID] == cur
+		s.reclaimMu.Unlock()
+		if none {
+			return false
+		}
+	}
+	seq, recs, err := s.store.Snapshot(ctx, pageID)
+	if err != nil {
+		log.Printf("live reclaim %s: %v", pageID, err)
+		return false
+	}
+	s.reclaimMu.Lock()
+	none := s.reclaimNone[pageID] == seq
+	s.reclaimMu.Unlock()
+	if none {
+		return false
+	}
+	free := k.Reclaim(recs, batch)
+	if len(free) == 0 {
+		s.reclaimMu.Lock()
+		if len(s.reclaimNone) > 1000 {
+			clear(s.reclaimNone)
+		}
+		s.reclaimNone[pageID] = seq
+		s.reclaimMu.Unlock()
+		return false
+	}
+	_, ok, err := s.commitIfSeq(ctx, pageID, seq, Author{}, free, k, len(free))
+	if err != nil {
+		log.Printf("live reclaim %s: %v", pageID, err)
+	}
+	return ok && err == nil
 }
 
 func (s *Server) allow(k rateKey, perSecond int) bool {
