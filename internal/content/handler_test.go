@@ -40,7 +40,7 @@ func TestHandler(t *testing.T) {
 
 	key := []byte("k")
 	now := time.Unix(1_800_000_000, 0)
-	h := NewHandler(key, fileOnDisk, nil, nil, func() time.Time { return now })
+	h := NewHandler(key, fileOnDisk, nil, nil, nil, func() time.Time { return now })
 	valid := Sign(key, Token{PageID: testPageID, Version: 1, Exp: now.Add(15 * time.Minute)})
 	expired := Sign(key, Token{PageID: testPageID, Version: 1, Exp: now.Add(-time.Second)})
 
@@ -125,7 +125,7 @@ func TestContentHandlerRoutesLive(t *testing.T) {
 	key := []byte("k")
 	now := time.Unix(1_800_000_000, 0)
 	live := &fakeLive{}
-	h := NewHandler(key, func(_ string, _ int, p string) string { return filepath.Join(dir, p) }, nil, live, func() time.Time { return now })
+	h := NewHandler(key, func(_ string, _ int, p string) string { return filepath.Join(dir, p) }, nil, nil, live, func() time.Time { return now })
 	valid := Sign(key, Token{PageID: testPageID, Version: 1, Exp: now.Add(time.Minute), UserID: 1})
 
 	cases := []struct {
@@ -155,7 +155,7 @@ func TestContentHandlerRoutesLive(t *testing.T) {
 		t.Errorf("calls = %v", live.calls)
 	}
 	// Without a live server the routes do not fall through to page files.
-	h = NewHandler(key, func(_ string, _ int, p string) string { return filepath.Join(dir, p) }, nil, nil, func() time.Time { return now })
+	h = NewHandler(key, func(_ string, _ int, p string) string { return filepath.Join(dir, p) }, nil, nil, nil, func() time.Time { return now })
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/t/"+valid+"/_live/stream", nil))
 	if rec.Code != 404 {

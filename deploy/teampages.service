@@ -19,6 +19,8 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 ReadWritePaths=/var/lib/teampages
+# Chrome profiles for thumbnails (TP_CHROME_TMP=/var/lib/teampages-chrome/profiles): RAM-backed and capped, so a page cannot fill the data disk.
+TemporaryFileSystem=/var/lib/teampages-chrome:size=256M,mode=1777
 
 [Install]
 WantedBy=multi-user.target

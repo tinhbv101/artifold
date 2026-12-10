@@ -76,7 +76,7 @@ func newHTTPEnv(t *testing.T) *httpEnv {
 	must(t, e.ps.SetShare(ctx, e.owner, e.page.ID, e.viewer.Email, pages.RoleView))
 
 	// Short server timeouts prove streams clear their deadlines.
-	ts := httptest.NewUnstartedServer(content.NewHandler(e.key, e.ps.FileOnDisk, nil, e.srv, e.clock.now))
+	ts := httptest.NewUnstartedServer(content.NewHandler(e.key, e.ps.FileOnDisk, nil, nil, e.srv, e.clock.now))
 	ts.Config.ReadTimeout, ts.Config.WriteTimeout = 300*time.Millisecond, 300*time.Millisecond
 	ts.Start()
 	t.Cleanup(func() { e.hub.Shutdown(); ts.Close() })

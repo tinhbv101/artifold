@@ -125,3 +125,27 @@ func TestLoad_Errors(t *testing.T) {
 		})
 	}
 }
+
+func TestLoad_Chrome(t *testing.T) {
+	env := validEnv()
+	c, err := Load(getenv(env))
+	if err != nil || c.Chrome != "" {
+		t.Fatalf("unset: Chrome = %q, err = %v", c.Chrome, err)
+	}
+	env["TP_CHROME"] = "/opt/chrome/chrome"
+	if c, err = Load(getenv(env)); err != nil || c.Chrome != "/opt/chrome/chrome" {
+		t.Fatalf("set: Chrome = %q, err = %v", c.Chrome, err)
+	}
+}
+
+func TestLoad_ChromeTmp(t *testing.T) {
+	env := validEnv()
+	c, err := Load(getenv(env))
+	if err != nil || c.ChromeTmp != "/var/lib/teampages/tmp" {
+		t.Fatalf("unset: ChromeTmp = %q, err = %v", c.ChromeTmp, err)
+	}
+	env["TP_CHROME_TMP"] = "/var/lib/teampages-chrome/profiles"
+	if c, err = Load(getenv(env)); err != nil || c.ChromeTmp != "/var/lib/teampages-chrome/profiles" {
+		t.Fatalf("set: ChromeTmp = %q, err = %v", c.ChromeTmp, err)
+	}
+}

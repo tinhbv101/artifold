@@ -174,9 +174,8 @@
   .peek-sheet {
     @apply relative h-full overflow-hidden rounded-t-lg border border-b-0 border-line bg-white shadow-sm transition duration-200 group-hover:-translate-y-1;
   }
-  /* A 4x viewport scaled to a quarter: the page lays out at ~1200px and fits the sheet. */
-  .peek-sheet iframe {
-    @apply pointer-events-none absolute top-0 left-0 h-[400%] w-[400%] origin-top-left scale-25 border-0 bg-white;
+  .peek-sheet img {
+    @apply absolute inset-0 size-full object-cover object-top;
   }
   .peek-blank {
     @apply flex flex-col gap-2 p-[8%];

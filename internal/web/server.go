@@ -29,6 +29,10 @@ type Deps struct {
 	Live    *live.Server // sheet export
 	// LiveLabels maps a live kind to its badge text.
 	LiveLabels map[string]string
+	// Thumbs says whether a page version's thumbnail JPEG exists; nil means none do.
+	Thumbs interface {
+		Has(pageID string, version int) bool
+	}
 }
 
 func hostOf(origin string) string {
@@ -42,8 +46,8 @@ func hostOf(origin string) string {
 func NewServer(deps Deps) http.Handler {
 	appHost, contentHost := hostOf(deps.Cfg.AppOrigin), hostOf(deps.Cfg.ContentOrigin)
 	app := appMux(deps)
-	csp := "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com; frame-src " +
-		deps.Cfg.ContentOrigin + "; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"
+	csp := "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com " +
+		deps.Cfg.ContentOrigin + "; frame-src " + deps.Cfg.ContentOrigin + "; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.EqualFold(r.Host, contentHost):

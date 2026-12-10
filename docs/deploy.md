@@ -135,6 +135,72 @@ Add the two site blocks from `deploy/Caddyfile` to `/etc/caddy/Caddyfile`, then
 `sudo systemctl reload caddy`. Caddy gets the certificates itself. Do not add
 `header_up Host ...`: the app needs the original Host.
 
+## Thumbnails
+
+Page previews are rendered on the server by `chrome-headless-shell` (Chrome for Testing). Without
+`TP_CHROME` the server runs as usual and pages show no preview image.
+
+1. Install the binary under `/opt`. From the Chrome for Testing "last known good versions" JSON,
+   take the **Stable** channel, platform `linux64`, download `chrome-headless-shell`, then:
+
+   ```sh
+   sudo unzip -o chrome-headless-shell-linux64.zip -d /opt
+   sudo chown -R root:root /opt/chrome-headless-shell-linux64
+   ldd /opt/chrome-headless-shell-linux64/chrome-headless-shell | grep 'not found'   # install each missing lib with apt
+   sudo apt install fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
+   ```
+
+2. Ubuntu 24.04 blocks unprivileged user namespaces, which Chrome's sandbox needs. Allow them for
+   this binary only, in `/etc/apparmor.d/chrome-headless-shell`:
+
+   ```
+   abi <abi/4.0>,
+   include <tunables/global>
+
+   profile chrome-headless-shell /opt/chrome-headless-shell-linux64/chrome-headless-shell flags=(unconfined) {
+     userns,
+   }
+   ```
+
+   ```sh
+   sudo apparmor_parser -r /etc/apparmor.d/chrome-headless-shell
+   ```
+
+   Never add `--no-sandbox`: if the sandbox cannot start, the server turns thumbnails off.
+
+3. In `/etc/teampages.env` set:
+
+   ```sh
+   TP_CHROME=/opt/chrome-headless-shell-linux64/chrome-headless-shell
+   TP_CHROME_TMP=/var/lib/teampages-chrome/profiles
+   ```
+
+   `deploy/teampages.service` mounts a 256 MB tmpfs at `/var/lib/teampages-chrome`, visible only to
+   the service, so Chrome profiles never touch the data disk. `TP_CHROME_TMP` must be a folder
+   inside it (the server creates it with mode 0700). Create the mount point once and re-install the
+   unit (step 5):
+
+   ```sh
+   sudo install -d -m 0755 /var/lib/teampages-chrome
+   ```
+
+4. Restart and check the log:
+
+   ```sh
+   sudo systemctl restart teampages
+   sudo journalctl -u teampages -b | grep -E 'thumbnails (enabled|disabled:)'
+   ```
+
+   `thumbnails enabled` means Chrome started sandboxed. `thumbnails disabled: <reason>` names what
+   failed (missing library, sandbox, folder permissions). Then publish a test page and check that a
+   480x360 JPEG appears under `/var/lib/teampages/pages/<id>/thumbs/`.
+
+**Updates.** Chrome for Testing never updates itself, and any member can publish a page that
+Chrome opens. Once a month, and whenever Chrome ships a security release, download the current
+Stable `chrome-headless-shell` again, replace `/opt/chrome-headless-shell-linux64` (step 1; keep the
+same path so the AppArmor profile still matches), then `sudo systemctl restart teampages` and check
+the log as in step 4.
+
 ## Backup
 
 All state lives in `TP_DATA_DIR` (`/var/lib/teampages`): `app.db` (SQLite) and `pages/` (files).

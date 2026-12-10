@@ -5,7 +5,7 @@
   <li class="card-item group">
     <div class="peek" aria-hidden="true" inert>
       <div class="peek-sheet">
-        {{with index $.Thumbs .ID}}<iframe src="{{.}}" loading="lazy" tabindex="-1" sandbox="allow-scripts" title=""></iframe>
+        {{with index $.Thumbs .ID}}<img src="{{.}}" loading="lazy" decoding="async" alt="">
         {{else}}<div class="peek-blank"><span></span><span></span><span></span></div>{{end}}
       </div>
     </div>

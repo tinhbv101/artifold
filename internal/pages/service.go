@@ -75,7 +75,8 @@ type Service struct {
 	markers map[string]string // live kind name -> runtime marker
 	now     func() time.Time
 	// onAccess is set once at startup, before serving.
-	onAccess func(pageID string)
+	onAccess  func(pageID string)
+	onVersion func(pageID string, version int, ownerID int64)
 }
 
 func NewService(db *sql.DB, users *auth.Store, dataDir string, lim Limits, markers map[string]string, now func() time.Time) *Service {
@@ -86,6 +87,15 @@ func (s *Service) Limits() Limits { return s.lim }
 
 // OnAccessChange registers fn to run after a committed change that may alter who can read a page or what it is.
 func (s *Service) OnAccessChange(fn func(pageID string)) { s.onAccess = fn }
+
+// OnNewVersion registers fn to run after a committed new version of a plain (non-live) page.
+func (s *Service) OnNewVersion(fn func(pageID string, version int, ownerID int64)) { s.onVersion = fn }
+
+func (s *Service) versionAdded(id string, version int, ownerID int64, liveKind string) {
+	if s.onVersion != nil && liveKind == "" {
+		s.onVersion(id, version, ownerID)
+	}
+}
 
 func (s *Service) accessChanged(id string) {
 	if s.onAccess != nil {
@@ -197,6 +207,32 @@ func (s *Service) LivePageIDs(ctx context.Context, kind string) ([]string, error
 	return ids, rows.Err()
 }
 
+// ThumbTarget is a page version that should have a thumbnail.
+type ThumbTarget struct {
+	ID      string
+	Version int
+	OwnerID int64
+}
+
+// ThumbTargets lists untrashed plain pages at their current version, for the thumbnail backfill.
+func (s *Service) ThumbTargets(ctx context.Context) ([]ThumbTarget, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, current_version, owner_id FROM pages
+		WHERE live_kind = '' AND deleted_at IS NULL ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ThumbTarget
+	for rows.Next() {
+		var t ThumbTarget
+		if err := rows.Scan(&t.ID, &t.Version, &t.OwnerID); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
 // LiveKind names the kind whose runtime marker the root index.html references, or "" for a plain page.
 // Plain substring match: the spec only asks that the page references the runtime.
 func LiveKind(files []File, markers map[string]string) string {
@@ -244,10 +280,10 @@ func (s *Service) Create(ctx context.Context, u auth.User, title string, files [
 	if err != nil {
 		return Page{}, err
 	}
-	now := s.now().Unix()
+	now, kind := s.now().Unix(), LiveKind(files, s.markers)
 	err = s.storeVersion(ctx, id, 1, files, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO pages(id, owner_id, title, current_version, created_at, updated_at, live_kind)
-			VALUES (?, ?, ?, 1, ?, ?, ?)`, id, u.ID, title, now, now, LiveKind(files, s.markers)); err != nil {
+			VALUES (?, ?, ?, 1, ?, ?, ?)`, id, u.ID, title, now, now, kind); err != nil {
 			return err
 		}
 		return insertVersion(ctx, tx, id, 1, u.ID, now, files)
@@ -255,12 +291,14 @@ func (s *Service) Create(ctx context.Context, u auth.User, title string, files [
 	if err != nil {
 		return Page{}, err
 	}
+	s.versionAdded(id, 1, u.ID, kind)
 	return s.Get(ctx, u, id)
 }
 
 // NewVersion publishes a full new file set on top of baseVersion, optionally renaming the page.
 func (s *Service) NewVersion(ctx context.Context, u auth.User, id string, baseVersion int, files []File, title *string) (Page, error) {
-	if _, err := s.authorize(ctx, u, id, RoleEdit); err != nil {
+	p, err := s.authorize(ctx, u, id, RoleEdit)
+	if err != nil {
 		return Page{}, err
 	}
 	var newTitle sql.NullString
@@ -271,11 +309,10 @@ func (s *Service) NewVersion(ctx context.Context, u auth.User, id string, baseVe
 		}
 		newTitle = sql.NullString{String: t, Valid: true}
 	}
-	files, err := NormalizeUpload(files, s.lim)
-	if err != nil {
+	if files, err = NormalizeUpload(files, s.lim); err != nil {
 		return Page{}, err
 	}
-	version, now := baseVersion+1, s.now().Unix()
+	version, now, kind := baseVersion+1, s.now().Unix(), LiveKind(files, s.markers)
 	err = s.storeVersion(ctx, id, version, files, func(tx *sql.Tx) error {
 		var cur int
 		err := tx.QueryRowContext(ctx, `SELECT current_version FROM pages WHERE id = ? AND deleted_at IS NULL`, id).Scan(&cur)
@@ -292,13 +329,14 @@ func (s *Service) NewVersion(ctx context.Context, u auth.User, id string, baseVe
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE pages SET current_version = ?, updated_at = ?, title = COALESCE(?, title),
-			live_kind = ? WHERE id = ?`, version, now, newTitle, LiveKind(files, s.markers), id)
+			live_kind = ? WHERE id = ?`, version, now, newTitle, kind, id)
 		return err
 	})
 	if err != nil {
 		return Page{}, err
 	}
 	s.accessChanged(id)
+	s.versionAdded(id, version, p.OwnerID, kind)
 	return s.Get(ctx, u, id)
 }
 

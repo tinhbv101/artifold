@@ -26,7 +26,7 @@ import (
 	"teampages/internal/pages"
 )
 
-const appCSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com; frame-src http://127.0.0.1:8081; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"
+const appCSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com http://127.0.0.1:8081; frame-src http://127.0.0.1:8081; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"
 
 var testCfg = config.Config{
 	AppOrigin: "http://localhost:8080", ContentOrigin: "http://127.0.0.1:8081",
@@ -43,7 +43,13 @@ type testEnv struct {
 	dataDir string
 	db      *sql.DB
 	hub     *live.Hub
+	thumb   *fakeThumbs
 }
+
+// fakeThumbs reports every thumbnail as rendered unless has is false.
+type fakeThumbs struct{ has bool }
+
+func (f *fakeThumbs) Has(string, int) bool { return f.has }
 
 func newTestEnv(t *testing.T) testEnv {
 	t.Helper()
@@ -62,7 +68,7 @@ func newTestEnv(t *testing.T) testEnv {
 	dataDir := filepath.Join(dir, "data")
 	ps := pages.NewService(d, store, dataDir,
 		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, live.Markers(testKinds), time.Now)
-	ch := content.NewHandler(cfg.SigningKey, ps.FileOnDisk, nil, nil, time.Now)
+	ch := content.NewHandler(cfg.SigningKey, ps.FileOnDisk, nil, nil, nil, time.Now)
 	keys := apikey.NewService(d, store, time.Now)
 	sealer, err := notion.NewSealer(cfg.SigningKey)
 	if err != nil {
@@ -71,8 +77,9 @@ func newTestEnv(t *testing.T) testEnv {
 	data := livedata.NewService(d, ps, &notion.Client{BaseURL: fakeNotion(t)}, sealer, time.Now)
 	hub := live.NewHub()
 	liveSrv := live.NewServer(live.NewStore(d, time.Now), hub, liveAccess{ps, store}, cfg.SigningKey, testKinds, time.Now)
-	apiH := api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv})
-	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data, Hub: hub, Live: liveSrv, LiveLabels: live.Labels(testKinds)}), store, ps, keys, dataDir, d, hub}
+	th := &fakeThumbs{has: true}
+	apiH := api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th})
+	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data, Hub: hub, Live: liveSrv, LiveLabels: live.Labels(testKinds), Thumbs: th}), store, ps, keys, dataDir, d, hub, th}
 }
 
 // liveAccess names users by email, as the app does for users without a name.

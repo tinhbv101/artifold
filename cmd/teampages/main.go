@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -24,6 +26,7 @@ import (
 	"teampages/internal/mcpserver"
 	"teampages/internal/notion"
 	"teampages/internal/pages"
+	"teampages/internal/thumbs"
 	"teampages/internal/web"
 )
 
@@ -37,6 +40,9 @@ const (
 	maintenanceEvery = time.Hour
 	// Long enough for any reconnecting client to have seen the delete.
 	tombstoneRetention = 30 * 24 * time.Hour
+	chromeCheckTimeout = 30 * time.Second
+	// One render takes at most 20 s; a leaked render token must not stay useful for long.
+	renderTokenTTL = 2 * time.Minute
 )
 
 type app struct {
@@ -46,6 +52,7 @@ type app struct {
 	live    *live.Store
 	hub     *live.Hub
 	liveSrv *live.Server
+	thumbs  *thumbs.Service
 }
 
 // liveAccess gives the live routes page access and display names.
@@ -62,7 +69,8 @@ func (a liveAccess) UserName(ctx context.Context, id int64) (string, error) {
 	return u.Name, err
 }
 
-func newApp(cfg config.Config, d *sql.DB) (app, error) {
+// newApp wires the services; a nil renderer disables thumbnail rendering.
+func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	store := auth.NewStore(d, cfg.AdminEmail, cfg.SessionTTL, time.Now)
 	google, err := auth.NewGoogle(cfg, store)
 	if err != nil {
@@ -79,19 +87,106 @@ func newApp(cfg config.Config, d *sql.DB) (app, error) {
 	data := livedata.NewService(d, ps, notion.New(), sealer, time.Now)
 	liveStore, hub := live.NewStore(d, time.Now), live.NewHub()
 	ps.OnAccessChange(hub.CloseAll)
+	th := thumbs.NewService(cfg.DataDir, r, thumbFrameURL(cfg, ps))
+	ps.OnNewVersion(th.Enqueue)
 	liveSrv := live.NewServer(liveStore, hub, liveAccess{ps, store}, cfg.SigningKey,
 		kinds, time.Now)
+	thumbPath := func(id string, v int) string { return thumbs.Path(cfg.DataDir, id, v) }
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Keys: keys, Pages: ps,
-		Content:    content.NewHandler(cfg.SigningKey, ps.FileOnDisk, data, liveSrv, time.Now),
+		Content:    content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, time.Now),
 		MCP:        mcpserver.New(keys, ps, data, liveSrv, store.UserByID, cfg.AppOrigin),
-		API:        api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv}),
+		API:        api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th}),
 		Data:       data,
 		Hub:        hub,
 		Live:       liveSrv,
 		LiveLabels: live.Labels(kinds),
+		Thumbs:     th,
 	})
-	return app{handler, ps, store, liveStore, hub, liveSrv}, nil
+	return app{handler, ps, store, liveStore, hub, liveSrv, th}, nil
+}
+
+// thumbFrameURL signs a short-lived member URL with no user, so page JS that leaks it cannot act as the owner on live routes.
+// It returns "" unless the owner can still open the page and version is current, so no error page is captured.
+func thumbFrameURL(cfg config.Config, ps *pages.Service) func(ctx context.Context, pageID string, version int, ownerID int64) string {
+	return func(ctx context.Context, id string, version int, ownerID int64) string {
+		p, err := ps.Access(ctx, ownerID, id)
+		if err != nil {
+			if !errors.Is(err, pages.ErrNotFound) && ctx.Err() == nil {
+				log.Printf("thumbs: access %s: %v", id, err)
+			}
+			return ""
+		}
+		if p.CurrentVersion != version || p.LiveKind != "" {
+			return ""
+		}
+		tok := content.Sign(cfg.SigningKey, content.Token{PageID: id, Version: version, Exp: time.Now().Add(renderTokenTTL)})
+		return content.URL(cfg.ContentOrigin, tok, "index.html")
+	}
+}
+
+// newRenderer starts the guard proxy and checks Chrome with profiles under tmpDir; it returns nil when thumbnails are off or Chrome cannot run.
+func newRenderer(ctx context.Context, bin, tmpDir string) (thumbs.Renderer, func()) {
+	if bin == "" {
+		return nil, func() {}
+	}
+	// MkdirAll keeps an existing dir's mode, so tighten it explicitly.
+	if err := errors.Join(os.MkdirAll(tmpDir, 0o700), os.Chmod(tmpDir, 0o700)); err != nil {
+		log.Printf("thumbnails disabled: %v", err)
+		return nil, func() {}
+	}
+	removeStaleProfiles(tmpDir)
+	proxy, err := thumbs.NewProxy(nil)
+	if err != nil {
+		log.Printf("thumbnails disabled: %v", err)
+		return nil, func() {}
+	}
+	closeProxy := func() {
+		if err := proxy.Close(); err != nil {
+			log.Printf("close thumbnail proxy: %v", err)
+		}
+	}
+	c := thumbs.NewChrome(bin, tmpDir, proxy.Addr())
+	cctx, cancel := context.WithTimeout(ctx, chromeCheckTimeout)
+	defer cancel()
+	if err := c.Check(cctx); err != nil {
+		log.Printf("thumbnails disabled: %v", err)
+		closeProxy()
+		return nil, func() {}
+	}
+	log.Print("thumbnails enabled")
+	return c, closeProxy
+}
+
+// removeStaleProfiles deletes Chrome profiles left behind by a crash or kill.
+func removeStaleProfiles(tmpDir string) {
+	stale, err := filepath.Glob(filepath.Join(tmpDir, "chrome-*"))
+	if err != nil {
+		log.Printf("thumbs: list stale profiles: %v", err)
+		return
+	}
+	for _, dir := range stale {
+		if err := os.RemoveAll(dir); err != nil {
+			log.Printf("thumbs: remove stale profile: %v", err)
+		}
+	}
+}
+
+// startThumbs runs the render worker and queues missing thumbnails, both until ctx ends.
+func startThumbs(ctx context.Context, a app) {
+	go a.thumbs.Run(ctx)
+	go backfill(ctx, a.pages, a.thumbs)
+}
+
+func backfill(ctx context.Context, ps *pages.Service, th *thumbs.Service) {
+	targets, err := ps.ThumbTargets(ctx)
+	if err != nil {
+		log.Printf("thumbnail backfill: %v", err)
+		return
+	}
+	for _, t := range targets {
+		th.Enqueue(t.ID, t.Version, t.OwnerID) // no-op when the file already exists
+	}
 }
 
 // maintain purges trash older than retention and expired sessions, and compacts sheets and designs; errors are only logged.
@@ -157,20 +252,30 @@ func run() error {
 		return err
 	}
 	defer d.Close()
-	a, err := newApp(cfg, d)
-	if err != nil {
-		return err
-	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	renderer, closeProxy := newRenderer(ctx, cfg.Chrome, cfg.ChromeTmp)
+	defer closeProxy()
+	a, err := newApp(cfg, d, renderer)
+	if err != nil {
+		return err
+	}
 	go maintainLoop(ctx, a, cfg.TrashRetention)
 
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: a.handler, ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout: readTimeout, WriteTimeout: writeTimeout, IdleTimeout: idleTimeout}
 	srv.RegisterOnShutdown(a.hub.Shutdown)
+	ln, err := net.Listen("tcp", cfg.ListenAddr)
+	if err != nil {
+		return err
+	}
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
+	go func() { errc <- srv.Serve(ln) }()
+	// Renders load pages through this server, so they start only once it accepts connections.
+	if renderer != nil {
+		startThumbs(ctx, a)
+	}
 	log.Printf("listening on %s (app %s, content %s)", cfg.ListenAddr, cfg.AppOrigin, cfg.ContentOrigin)
 
 	select {

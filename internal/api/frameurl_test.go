@@ -59,3 +59,30 @@ func TestBoardHasNoThumb(t *testing.T) {
 		t.Fatalf("list = %+v", list.Pages)
 	}
 }
+
+func TestThumbURLOnlyWhenRendered(t *testing.T) {
+	e := newEnv(t)
+	alice := e.signIn("alice@example.com")
+	p := alice.createPage("Doc")
+	board := decode[pageBody](t, alice.upload("/api/v1/pages", map[string]string{"title": "B"}, "files",
+		map[string]string{"index.html": `<div id="board"></div><script src="_rt/whiteboard@1.js" defer></script>`}), http.StatusCreated)
+	get := func(id string) pageBody {
+		return decode[pageBody](t, alice.do(http.MethodGet, "/api/v1/pages/"+id, nil), http.StatusOK)
+	}
+
+	e.thumb.has = false
+	if got := get(p.ID).ThumbURL; got != nil {
+		t.Errorf("unrendered thumb = %v", *got)
+	}
+	e.thumb.has = true
+	got := get(p.ID).ThumbURL
+	if got == nil || !strings.HasPrefix(*got, testCfg.ContentOrigin+"/t/") || !strings.HasSuffix(*got, "/_thumb.jpg") {
+		t.Fatalf("rendered thumb = %v", got)
+	}
+	if tokenUser(t, *got) != alice.id {
+		t.Errorf("thumb token not bound to caller")
+	}
+	if got := get(board.ID).ThumbURL; got != nil {
+		t.Errorf("live page thumb = %v", *got)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,10 @@ type Config struct {
 	MaxFileBytes, MaxVersionBytes                                                                 int64
 	MaxVersionFiles                                                                               int
 	ContentTokenTTL, SessionTTL, TrashRetention                                                   time.Duration
+	// Chrome is the headless Chrome binary for thumbnails; empty disables them.
+	Chrome string
+	// ChromeTmp holds Chrome's throwaway profiles; a size-capped tmpfs keeps them off the data disk.
+	ChromeTmp string
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -51,6 +56,10 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	c.SigningKey = key
 
+	c.Chrome = getenv("TP_CHROME")
+	if c.ChromeTmp = getenv("TP_CHROME_TMP"); c.ChromeTmp == "" {
+		c.ChromeTmp = filepath.Join(c.DataDir, "tmp")
+	}
 	if c.ListenAddr = getenv("TP_LISTEN_ADDR"); c.ListenAddr == "" {
 		c.ListenAddr = "127.0.0.1:18640"
 	}

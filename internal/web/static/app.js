@@ -24,6 +24,12 @@
   document.addEventListener("click", function (e) { closeMenus(e.target); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeMenus(null); });
 
+  // A thumbnail whose token expired before the rows refresh leaves the sheet blank, not a broken-image icon.
+  document.addEventListener("error", function (e) {
+    var t = e.target;
+    if (t && t.tagName === "IMG" && t.closest(".peek-sheet")) t.remove();
+  }, true);
+
   // The list's thumbnail tokens expire; re-fetch the rows before they do, and on return to a stale tab.
   document.addEventListener("DOMContentLoaded", function () {
     var rows = document.getElementById("rows");

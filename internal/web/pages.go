@@ -88,7 +88,7 @@ type viewData struct {
 	Tabs             []tab
 	Tab, Query       string
 	Pages            []pages.Page
-	Thumbs           map[string]string // page ID -> content URL for the list preview
+	Thumbs           map[string]string // page ID -> thumbnail URL for the list preview
 	Page             pages.Page
 	FrameURL         string
 	Version          int // previewed old version; 0 when showing the current one
@@ -180,9 +180,8 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 	v.RefreshMs = refreshMs(h.d.Cfg.ContentTokenTTL)
 	v.Thumbs = make(map[string]string, len(list))
 	for _, p := range list {
-		// A live thumbnail would open a live stream and show the browsing user as online.
-		if p.DeletedAt == nil && p.LiveKind == "" {
-			v.Thumbs[p.ID] = h.frameURL(p.ID, p.CurrentVersion, v.User.ID)
+		if p.DeletedAt == nil && p.LiveKind == "" && h.d.Thumbs != nil && h.d.Thumbs.Has(p.ID, p.CurrentVersion) {
+			v.Thumbs[p.ID] = h.signURL(p.ID, p.CurrentVersion, v.User.ID, false, "_thumb.jpg")
 		}
 	}
 	w.Header().Set("Vary", "HX-Request")
@@ -206,18 +205,18 @@ func refreshMs(ttl time.Duration) int64 {
 
 // frameURL signs a short-lived member token for one version of a page, bound to the viewer.
 func (h pageHandlers) frameURL(id string, version int, uid int64) string {
-	return h.signFrameURL(id, version, uid, false)
+	return h.signURL(id, version, uid, false, "index.html")
 }
 
 // publicFrameURL signs a token for a public-link visitor.
 func (h pageHandlers) publicFrameURL(id string, version int) string {
-	return h.signFrameURL(id, version, 0, true)
+	return h.signURL(id, version, 0, true, "index.html")
 }
 
-func (h pageHandlers) signFrameURL(id string, version int, uid int64, public bool) string {
+func (h pageHandlers) signURL(id string, version int, uid int64, public bool, path string) string {
 	tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: id, Version: version,
 		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), Public: public, UserID: uid})
-	return content.URL(h.d.Cfg.ContentOrigin, tok, "index.html")
+	return content.URL(h.d.Cfg.ContentOrigin, tok, path)
 }
 
 func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {

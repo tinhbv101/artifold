@@ -158,7 +158,7 @@ func TestTitleEscaped(t *testing.T) {
 		if !strings.Contains(body, "&lt;img") {
 			t.Fatalf("%s: escaped title missing", path)
 		}
-		if strings.Contains(body, "<img") || strings.Contains(body, `hx-get="/x"`) {
+		if strings.Contains(body, "<img src=x") || strings.Contains(body, `hx-get="/x"`) {
 			t.Fatalf("%s: unescaped title in %q", path, body)
 		}
 		if !regexp.MustCompile(`title="&lt;img`).MatchString(body) {
@@ -346,16 +346,16 @@ func TestDeleteRestore(t *testing.T) {
 	if err := e.ps.SetShare(context.Background(), owner.user, p.ID, "editor@x.com", pages.RoleEdit); err != nil {
 		t.Fatal(err)
 	}
-	// Live pages get a sandboxed preview signed for that page; trashed ones must not, their content is no longer served.
-	const thumb = `<iframe src="`
+	// Rendered pages get a thumbnail signed for that page; trashed ones must not, their content is no longer served.
+	const thumb = `_thumb.jpg`
 	for _, hx := range []string{"", "true"} {
 		w := owner.get("/?tab=mine", "HX-Request", hx)
 		if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
 			t.Errorf("HX-Request=%q: Cache-Control = %q, want no-store (thumbnail tokens expire)", hx, cc)
 		}
 		m := thumbSrc.FindStringSubmatch(w.Body.String())
-		if m == nil || !strings.Contains(w.Body.String(), `sandbox="allow-scripts"`) {
-			t.Fatalf("HX-Request=%q: live page has no sandboxed thumbnail", hx)
+		if m == nil {
+			t.Fatalf("HX-Request=%q: page has no thumbnail", hx)
 		}
 		tok, err := content.Verify(testCfg.SigningKey, m[1], time.Now())
 		if err != nil || tok.PageID != p.ID || tok.Version != p.CurrentVersion {
@@ -398,4 +398,19 @@ func TestRename(t *testing.T) {
 	}
 }
 
-var thumbSrc = regexp.MustCompile(`<iframe src="[^"]*/t/([^/"]+)/index\.html"`)
+var thumbSrc = regexp.MustCompile(`<img src="[^"]*/t/([^/"]+)/_thumb\.jpg"`)
+
+func TestListThumbImage(t *testing.T) {
+	e := newTestEnv(t)
+	owner := e.login(t, "owner@example.com")
+	owner.create("Page")
+	body := owner.get("/?tab=mine").Body.String()
+	if !thumbSrc.MatchString(body) || !strings.Contains(body, `loading="lazy"`) || strings.Contains(body, "<iframe") || strings.Contains(body, "peek-blank") {
+		t.Fatalf("rendered page: want <img> thumbnail and no iframe:\n%s", body)
+	}
+	e.thumb.has = false
+	body = owner.get("/?tab=mine").Body.String()
+	if strings.Contains(body, "_thumb.jpg") || strings.Count(body, "peek-blank") != 1 || strings.Contains(body, "<iframe") {
+		t.Fatalf("unrendered page: want blank placeholder:\n%s", body)
+	}
+}

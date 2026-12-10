@@ -35,7 +35,13 @@ type env struct {
 	h     http.Handler
 	store *auth.Store
 	keys  *apikey.Service
+	thumb *fakeThumbs
 }
+
+// fakeThumbs reports every thumbnail as rendered unless has is false.
+type fakeThumbs struct{ has bool }
+
+func (f *fakeThumbs) Has(string, int) bool { return f.has }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
@@ -49,7 +55,8 @@ func newEnv(t *testing.T) *env {
 		pages.Limits{MaxFileBytes: testCfg.MaxFileBytes, MaxVersionBytes: testCfg.MaxVersionBytes, MaxFiles: testCfg.MaxVersionFiles}, live.Markers(testKinds), time.Now)
 	keys := apikey.NewService(d, store, time.Now)
 	liveSrv := live.NewServer(live.NewStore(d, time.Now), live.NewHub(), liveAccess{ps}, testCfg.SigningKey, testKinds, time.Now)
-	return &env{t, New(Deps{Cfg: testCfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv}), store, keys}
+	th := &fakeThumbs{has: true}
+	return &env{t, New(Deps{Cfg: testCfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th}), store, keys, th}
 }
 
 type client struct {

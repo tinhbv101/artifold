@@ -23,7 +23,7 @@ func runtimeEnv(t *testing.T) (http.Handler, func(bool) string) {
 	}
 	key := []byte("k")
 	now := time.Unix(1_800_000_000, 0)
-	h := NewHandler(key, func(string, int, string) string { return dir }, nil, nil, func() time.Time { return now })
+	h := NewHandler(key, func(string, int, string) string { return dir }, nil, nil, nil, func() time.Time { return now })
 	tok := func(public bool) string {
 		return Sign(key, Token{PageID: testPageID, Version: 1, Exp: now.Add(time.Minute), Public: public})
 	}

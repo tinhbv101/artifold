@@ -28,7 +28,8 @@ type LiveServer interface {
 
 // NewHandler serves GET /t/{token}/{path...} from the version directory the token names.
 // Routing is done by hand rather than ServeMux so traversal paths are never cleaned into a redirect.
-func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, data DataServer, live LiveServer, now func() time.Time) http.Handler {
+// thumbPath locates the stored thumbnail for /t/{token}/_thumb.jpg; nil or "" means none.
+func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, thumbPath func(pageID string, version int) string, data DataServer, live LiveServer, now func() time.Time) http.Handler {
 	// No frame-ancestors: sandboxed pages have opaque origins, which no source matches, so it would block nested iframes.
 	// Clickjacking gains nothing here: the content host has no cookies and every URL carries a short-lived token.
 	csp := "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads"
@@ -75,7 +76,11 @@ func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, 
 			http.NotFound(w, r)
 			return
 		}
-		// Checked before file serving so no page file can shadow the data or runtime routes.
+		// Checked before file serving so no page file can shadow the data, runtime or thumbnail routes.
+		if p == "_thumb.jpg" {
+			serveThumb(w, r, thumbPath, tok)
+			return
+		}
 		if isData {
 			serveData(w, r, data, tok, name)
 			return
@@ -104,6 +109,32 @@ func serveFile(w http.ResponseWriter, r *http.Request, fileOnDisk func(string, i
 	}
 	w.Header().Set("Content-Type", ctype)
 	w.Header().Set("Cache-Control", "private, max-age=900") // matches the token TTL
+	http.ServeContent(w, r, "", fi.ModTime(), f)
+}
+
+func serveThumb(w http.ResponseWriter, r *http.Request, thumbPath func(string, int) string, tok Token) {
+	var fp string
+	if thumbPath != nil {
+		fp = thumbPath(tok.PageID, tok.Version)
+	}
+	if fp == "" {
+		http.NotFound(w, r)
+		return
+	}
+	f, err := os.Open(fp)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	// A version's thumbnail never changes, so it may outlive the token that fetched it.
+	w.Header().Set("Cache-Control", "private, max-age=86400")
 	http.ServeContent(w, r, "", fi.ModTime(), f)
 }
 

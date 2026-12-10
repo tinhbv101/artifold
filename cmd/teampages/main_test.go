@@ -27,6 +27,7 @@ import (
 	"teampages/internal/live/design"
 	"teampages/internal/live/sheet"
 	"teampages/internal/pages"
+	"teampages/internal/thumbs"
 )
 
 const appHost, contentHost = "localhost:8080", "127.0.0.1:8080"
@@ -89,6 +90,11 @@ var iframeSrc = regexp.MustCompile(`<iframe[^>]*src="([^"]+)"`)
 
 func newTestApp(t *testing.T) (app, config.Config) {
 	t.Helper()
+	return newTestAppWith(t, nil)
+}
+
+func newTestAppWith(t *testing.T, r thumbs.Renderer) (app, config.Config) {
+	t.Helper()
 	dir := t.TempDir()
 	cfg := config.Config{
 		AppOrigin: "http://" + appHost, ContentOrigin: "http://" + contentHost, DataDir: dir,
@@ -102,7 +108,7 @@ func newTestApp(t *testing.T) (app, config.Config) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	a, err := newApp(cfg, d)
+	a, err := newApp(cfg, d, r)
 	if err != nil {
 		t.Fatal(err)
 	}

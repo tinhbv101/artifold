@@ -24,6 +24,10 @@ type Deps struct {
 	Keys  *apikey.Service
 	Pages *pages.Service
 	Live  *live.Server // sheet export
+	// Thumbs says whether a page version's thumbnail JPEG exists; nil means none do.
+	Thumbs interface {
+		Has(pageID string, version int) bool
+	}
 }
 
 type api struct{ d Deps }
@@ -196,8 +200,12 @@ func optTS(t *time.Time) *string {
 
 // frameURL signs a short-lived content URL for one version of a page, bound to the caller.
 func (a api) frameURL(id string, version int, uid int64) string {
+	return a.contentURL(id, version, uid, "index.html")
+}
+
+func (a api) contentURL(id string, version int, uid int64, path string) string {
 	tok := content.Sign(a.d.Cfg.SigningKey, content.Token{PageID: id, Version: version, Exp: time.Now().Add(a.d.Cfg.ContentTokenTTL), UserID: uid})
-	return content.URL(a.d.Cfg.ContentOrigin, tok, "index.html")
+	return content.URL(a.d.Cfg.ContentOrigin, tok, path)
 }
 
 // refreshMs is when clients re-fetch content URLs: a minute before the token expires, as on the web.
