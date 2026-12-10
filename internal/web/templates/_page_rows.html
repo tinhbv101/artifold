@@ -19,6 +19,8 @@
         <span aria-hidden="true">·</span>
         <time class="whitespace-nowrap" datetime="{{.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{.UpdatedAt.Format "Jan 2, 2006 · 15:04"}} UTC">{{ago .UpdatedAt}}</time>
       </p>
+      {{if .SnippetMatch}}<p class="card-snippet">{{slice .Snippet 0 (index .SnippetMatch 0)}}<mark>{{slice .Snippet (index .SnippetMatch 0) (index .SnippetMatch 1)}}</mark>{{slice .Snippet (index .SnippetMatch 1)}}</p>
+      {{else if .Snippet}}<p class="card-snippet">{{.Snippet}}</p>{{end}}
     </div>
     {{if not .DeletedAt}}
     <form method="post" action="/a/{{.ID}}/pin" hx-post="/a/{{.ID}}/pin" hx-swap="none" class="card-pin{{if .Pinned}} card-pin-on{{end}}">
@@ -40,7 +42,7 @@
 <div class="empty mt-2">
   {{if .Query}}
   <p class="font-serif text-xl">No pages match “{{.Query}}”</p>
-  <p class="mt-1 text-sm text-muted">Try another name.</p>
+  <p class="mt-1 text-sm text-muted">Try other words.</p>
   {{else if eq .Tab "shared"}}
   <p class="font-serif text-xl">Nothing shared with you yet</p>
   <p class="mt-1 text-sm text-muted">Pages teammates share with you show up here.</p>

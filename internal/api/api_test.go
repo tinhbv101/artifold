@@ -36,6 +36,7 @@ type env struct {
 	store *auth.Store
 	keys  *apikey.Service
 	thumb *fakeThumbs
+	ps    *pages.Service
 }
 
 // fakeThumbs reports every thumbnail as rendered unless has is false.
@@ -56,7 +57,7 @@ func newEnv(t *testing.T) *env {
 	keys := apikey.NewService(d, store, time.Now)
 	liveSrv := live.NewServer(live.NewStore(d, time.Now), live.NewHub(), liveAccess{ps}, testCfg.SigningKey, testKinds, time.Now)
 	th := &fakeThumbs{has: true}
-	return &env{t, New(Deps{Cfg: testCfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th}), store, keys, th}
+	return &env{t, New(Deps{Cfg: testCfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th}), store, keys, th, ps}
 }
 
 type client struct {

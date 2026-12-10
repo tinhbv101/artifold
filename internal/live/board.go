@@ -22,7 +22,7 @@ const (
 
 // Board is the whiteboard kind.
 var Board = Kind{Name: "board", Marker: "_rt/whiteboard@1.js", SeedFile: "board.json", Label: "Bảng trắng",
-	Validate: BoardValidator, Limits: Limits{MaxRecords: MaxRecords, MaxBytes: MaxPageBytes}, ParseSeed: parseSeed}
+	Validate: BoardValidator, Limits: Limits{MaxRecords: MaxRecords, MaxBytes: MaxPageBytes}, ParseSeed: parseSeed, Text: BoardText}
 
 // ErrRate refuses writes above the per-user batch rate.
 var ErrRate = errors.New("thao tác quá nhanh, hãy thử lại")

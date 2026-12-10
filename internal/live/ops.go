@@ -78,6 +78,8 @@ type Kind struct {
 	// System edits pass Author{ID: 0}. nil: no-op.
 	Stamp   func(a Author, op Op, old, merged map[string]json.RawMessage, now time.Time) (map[string]json.RawMessage, error)
 	Private []string // collections withheld from public-link viewers
+	// Text returns the page's searchable plain text from a snapshot. nil: the page is indexed by title only.
+	Text func(recs []Record) string
 }
 
 // public drops records of the kind's private collections.

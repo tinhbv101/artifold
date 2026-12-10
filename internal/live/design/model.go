@@ -17,7 +17,7 @@ import (
 // Kind is the design live kind.
 var Kind = live.Kind{Name: "design", Marker: "_rt/design@1.js", SeedFile: "design.json", Label: "Thiết kế",
 	Validate: Validate, Check: Check, Stamp: Stamp, ParseSeed: ParseSeed, Reclaim: reclaimOps,
-	Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 8 << 20, MaxRecordBytes: 1 << 20}, Private: []string{"comments"}}
+	Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 8 << 20, MaxRecordBytes: 1 << 20}, Private: []string{"comments"}, Text: Text}
 
 // Gap is the horizontal space between artboards placed side by side.
 const Gap = 80

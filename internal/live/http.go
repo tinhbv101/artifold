@@ -88,6 +88,8 @@ type Server struct {
 
 	streamMu sync.Mutex
 	streams  map[string]*pageStreams
+
+	onCommit func(pageID string) // set once before serving
 }
 
 type seedKey struct {
@@ -440,6 +442,9 @@ func (s *Server) commit(ctx context.Context, pageID string, a Author, ops []Op, 
 		return res, err
 	}
 	s.hub.Publish(pageID, Event{Name: "batch", Data: data, Public: pub, Seq: res.Seq})
+	if s.onCommit != nil {
+		s.onCommit(pageID)
+	}
 	return res, nil
 }
 

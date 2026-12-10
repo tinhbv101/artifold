@@ -24,8 +24,11 @@ var migrate4 string
 //go:embed migrate_5.sql
 var migrate5 string
 
+//go:embed migrate_6.sql
+var migrate6 string
+
 // migrations[i] takes the database from user_version i to i+1; schema.sql stays frozen as v1.
-var migrations = []string{schema, migrate2, migrate3, migrate4, migrate5}
+var migrations = []string{schema, migrate2, migrate3, migrate4, migrate5, migrate6}
 
 var schemaVersion = len(migrations)
 

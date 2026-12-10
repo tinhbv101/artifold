@@ -31,6 +31,9 @@ type pageJSON struct {
 	ExportURL  *string    `json:"export_url"`
 	// Live kind ("board", "sheet", "design"); omitted for a plain page.
 	Kind string `json:"kind,omitempty"`
+	// Search results only: plain snippet text and the first match's [start, end) byte offsets in it.
+	Snippet      string `json:"snippet,omitempty"`
+	SnippetMatch []int  `json:"snippet_match,omitempty"`
 }
 
 type pageDetailJSON struct {
@@ -67,7 +70,8 @@ func visibility(p pages.Page) string {
 
 func (a api) pageJSON(p pages.Page, uid int64) pageJSON {
 	out := pageJSON{ID: p.ID, Title: p.Title, Version: p.CurrentVersion, Owner: personJSON{p.OwnerEmail, p.OwnerName},
-		Role: wireRoles[p.MyRole], Visibility: visibility(p), Pinned: p.Pinned, DeletedAt: optTS(p.DeletedAt), UpdatedAt: ts(p.UpdatedAt), Kind: p.LiveKind}
+		Role: wireRoles[p.MyRole], Visibility: visibility(p), Pinned: p.Pinned, DeletedAt: optTS(p.DeletedAt), UpdatedAt: ts(p.UpdatedAt), Kind: p.LiveKind,
+		Snippet: p.Snippet, SnippetMatch: p.SnippetMatch}
 	// Null until the JPEG exists so clients never cache an error response as the thumbnail.
 	if p.DeletedAt == nil && p.LiveKind == "" && a.d.Thumbs != nil && a.d.Thumbs.Has(p.ID, p.CurrentVersion) {
 		thumb := a.contentURL(p.ID, p.CurrentVersion, uid, "_thumb.jpg")

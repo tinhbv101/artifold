@@ -15,7 +15,7 @@ import (
 // Kind is the spreadsheet live kind.
 var Kind = live.Kind{Name: "sheet", Marker: "_rt/sheet@1.js", SeedFile: "sheet.json", Label: "Bảng tính",
 	Validate: Validate, Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 8 << 20}, Check: Check, ParseSeed: parseSeed,
-	Reclaim: reclaimOps}
+	Reclaim: reclaimOps, Text: Text}
 
 // ErrOutside means an address is well formed but beyond the tab's extent.
 var ErrOutside = errors.New("ô nằm ngoài phạm vi trang tính")

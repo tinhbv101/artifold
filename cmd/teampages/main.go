@@ -26,6 +26,7 @@ import (
 	"teampages/internal/mcpserver"
 	"teampages/internal/notion"
 	"teampages/internal/pages"
+	"teampages/internal/search"
 	"teampages/internal/thumbs"
 	"teampages/internal/web"
 )
@@ -53,6 +54,7 @@ type app struct {
 	hub     *live.Hub
 	liveSrv *live.Server
 	thumbs  *thumbs.Service
+	search  *search.Indexer
 }
 
 // liveAccess gives the live routes page access and display names.
@@ -91,6 +93,9 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	ps.OnNewVersion(th.Enqueue)
 	liveSrv := live.NewServer(liveStore, hub, liveAccess{ps, store}, cfg.SigningKey,
 		kinds, time.Now)
+	idx := search.NewIndexer(ps.SearchIndex(), searchRender(ps, liveStore, liveSrv.Kind), time.Now)
+	ps.OnIndex(idx.Enqueue)
+	liveSrv.OnCommit(idx.EnqueueLive)
 	thumbPath := func(id string, v int) string { return thumbs.Path(cfg.DataDir, id, v) }
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Keys: keys, Pages: ps,
@@ -103,7 +108,78 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		LiveLabels: live.Labels(kinds),
 		Thumbs:     th,
 	})
-	return app{handler, ps, store, liveStore, hub, liveSrv, th}, nil
+	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx}, nil
+}
+
+// searchRender gives the indexer a page's title and text: files for plain pages, records for live ones.
+func searchRender(ps *pages.Service, ls *live.Store, kind func(string) (live.Kind, bool)) search.Render {
+	return func(ctx context.Context, id string) (string, string, bool, error) {
+		doc, err := ps.IndexDoc(ctx, id)
+		if errors.Is(err, pages.ErrNotFound) {
+			return "", "", false, nil
+		}
+		if err != nil {
+			return "", "", false, err
+		}
+		k, ok := kind(doc.LiveKind)
+		if doc.LiveKind == "" || !ok || k.Text == nil {
+			return doc.Title, doc.Body, true, nil
+		}
+		seq, recs, err := ls.Snapshot(ctx, id)
+		if err != nil {
+			return "", "", false, err
+		}
+		if seq == 0 && k.ParseSeed != nil {
+			// Never opened, so never seeded: read the seed file without committing it.
+			if recs, err = seedRecords(ps.FileOnDisk(id, doc.Version, k.SeedFile), k); err != nil {
+				return "", "", false, err
+			}
+		}
+		return doc.Title, k.Text(recs), true, nil
+	}
+}
+
+// seedRecords turns a seed file's set ops into records; a missing file gives none.
+func seedRecords(path string, k live.Kind) ([]live.Record, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	ops, err := k.ParseSeed(b)
+	if err != nil {
+		log.Printf("search: seed %s: %v", path, err)
+		return nil, nil // a bad seed still indexes the title
+	}
+	recs := make([]live.Record, 0, len(ops))
+	for _, o := range ops {
+		if o.Op == "set" {
+			recs = append(recs, live.Record{Coll: o.Coll, ID: o.ID, Data: o.Data})
+		}
+	}
+	return recs, nil
+}
+
+// startSearch runs the index worker, drops orphan rows and queues unindexed pages until ctx ends; wait returns once the worker stops.
+func startSearch(ctx context.Context, a app) (wait func()) {
+	done := make(chan struct{})
+	go func() { a.search.Run(ctx); close(done) }()
+	go func() {
+		if _, err := a.pages.DeleteOrphanIndexRows(ctx); err != nil {
+			log.Printf("search orphans: %v", err)
+		}
+		ids, err := a.pages.UnindexedPageIDs(ctx)
+		if err != nil {
+			log.Printf("search backfill: %v", err)
+			return
+		}
+		for _, id := range ids {
+			a.search.Enqueue(id)
+		}
+	}()
+	return func() { <-done }
 }
 
 // thumbFrameURL signs a short-lived member URL with no user, so page JS that leaks it cannot act as the owner on live routes.
@@ -272,6 +348,9 @@ func run() error {
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
+	waitSearch := startSearch(ctx, a)
+	// The worker writes to the DB, so it must stop before the deferred d.Close; stop also covers a Serve error.
+	defer func() { stop(); waitSearch() }()
 	// Renders load pages through this server, so they start only once it accepts connections.
 	if renderer != nil {
 		startThumbs(ctx, a)

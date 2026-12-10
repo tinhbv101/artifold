@@ -225,7 +225,49 @@ func TestMigrate5(t *testing.T) {
 		}
 		defer d2.Close()
 		var ver int
-		if err := d2.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 5 {
+		if err := d2.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != schemaVersion {
+			t.Errorf("user_version = %d, err = %v", ver, err)
+		}
+		check(t, d2)
+	})
+}
+
+func TestMigrate6(t *testing.T) {
+	check := func(t *testing.T, d *sql.DB) {
+		t.Helper()
+		if _, err := d.Exec(`INSERT INTO page_search(page_id, title, body) VALUES ('p1', 'Hồi sức', 'khám buồng')`); err != nil {
+			t.Fatal(err)
+		}
+		var id string
+		if err := d.QueryRow(`SELECT page_id FROM page_search WHERE page_search MATCH '"kham"* AND "buong"*'`).Scan(&id); err != nil || id != "p1" {
+			t.Errorf("match = %q, err = %v", id, err)
+		}
+	}
+	t.Run("fresh", func(t *testing.T) {
+		d, err := Open(filepath.Join(t.TempDir(), "a.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		check(t, d)
+	})
+	t.Run("from v5", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "v5.db")
+		d, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.Exec(schema + ";" + migrate2 + ";" + migrate3 + ";" + migrate4 + ";" + migrate5 + `; PRAGMA user_version = 5`); err != nil {
+			t.Fatal(err)
+		}
+		d.Close()
+		d2, err := Open(path)
+		if err != nil {
+			t.Fatalf("Open: %v", err)
+		}
+		defer d2.Close()
+		var ver int
+		if err := d2.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 6 {
 			t.Errorf("user_version = %d, err = %v", ver, err)
 		}
 		check(t, d2)

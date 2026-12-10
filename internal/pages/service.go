@@ -21,6 +21,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 
 	"teampages/internal/auth"
+	"teampages/internal/search"
 )
 
 const maxTitleRunes = 200
@@ -51,6 +52,9 @@ type Page struct {
 	Public                bool // a public link is on
 	Shared                bool // shared with at least one email
 	LiveKind              string
+	// Set only in search results: plain snippet text and the first match's [start, end) byte offsets in it.
+	Snippet      string
+	SnippetMatch []int
 }
 
 type Tab string
@@ -77,10 +81,12 @@ type Service struct {
 	// onAccess is set once at startup, before serving.
 	onAccess  func(pageID string)
 	onVersion func(pageID string, version int, ownerID int64)
+	onIndex   func(pageID string)
+	index     *search.Index
 }
 
 func NewService(db *sql.DB, users *auth.Store, dataDir string, lim Limits, markers map[string]string, now func() time.Time) *Service {
-	return &Service{db: db, users: users, dataDir: dataDir, lim: lim, markers: markers, now: now}
+	return &Service{db: db, users: users, dataDir: dataDir, lim: lim, markers: markers, now: now, index: search.New(db)}
 }
 
 func (s *Service) Limits() Limits { return s.lim }
@@ -292,6 +298,7 @@ func (s *Service) Create(ctx context.Context, u auth.User, title string, files [
 		return Page{}, err
 	}
 	s.versionAdded(id, 1, u.ID, kind)
+	s.indexChanged(id)
 	return s.Get(ctx, u, id)
 }
 
@@ -337,6 +344,7 @@ func (s *Service) NewVersion(ctx context.Context, u auth.User, id string, baseVe
 	}
 	s.accessChanged(id)
 	s.versionAdded(id, version, p.OwnerID, kind)
+	s.indexChanged(id)
 	return s.Get(ctx, u, id)
 }
 
@@ -425,6 +433,7 @@ func (s *Service) Rename(ctx context.Context, u auth.User, id, title string) err
 	if n == 0 {
 		return ErrNotFound // trashed or purged since authorize
 	}
+	s.indexChanged(id)
 	return nil
 }
 
@@ -471,7 +480,7 @@ var tabWhere = map[Tab]string{
 	TabTrash:  `p.owner_id = ? AND p.deleted_at IS NOT NULL`,
 }
 
-// List returns the tab's pages, pinned first then newest, filtered by a case-insensitive title substring.
+// List returns the tab's pages, pinned first then newest; a query keeps title or content matches, title matches first.
 func (s *Service) List(ctx context.Context, u auth.User, f ListFilter) ([]Page, error) {
 	where, ok := tabWhere[f.Tab]
 	if !ok {
@@ -483,18 +492,23 @@ func (s *Service) List(ctx context.Context, u auth.User, f ListFilter) ([]Page, 
 		return nil, err
 	}
 	defer rows.Close()
-	q := strings.ToLower(strings.TrimSpace(f.Query))
 	var out []Page
 	for rows.Next() {
 		p, err := scanPage(rows, u)
 		if err != nil {
 			return nil, err
 		}
-		if strings.Contains(strings.ToLower(p.Title), q) {
-			out = append(out, p)
-		}
+		out = append(out, p)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// The pool has one connection: the search below needs it back.
+	rows.Close()
+	if q := strings.TrimSpace(f.Query); q != "" {
+		return s.match(ctx, out, q)
+	}
+	return out, nil
 }
 
 // ReadFiles returns every file of a version; version 0 means the current one.
@@ -539,7 +553,10 @@ func (s *Service) PurgeTrash(ctx context.Context, olderThan time.Time) (int, err
 	}
 	var errs []error
 	for _, id := range ids {
+		// Synchronous, so the purged text leaves the disk even if the index queue is lost.
+		errs = append(errs, s.index.Delete(ctx, id))
 		s.accessChanged(id)
+		s.indexChanged(id)
 		errs = append(errs, os.RemoveAll(filepath.Join(s.dataDir, "pages", id)))
 	}
 	return len(ids), errors.Join(errs...)
