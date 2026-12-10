@@ -40,6 +40,12 @@ func TestDesignPageJSON(t *testing.T) {
 	if p.ThumbURL != nil || p.ExportURL != nil {
 		t.Fatalf("design thumb = %v, export = %v", p.ThumbURL, p.ExportURL)
 	}
+	if p.Kind != "design" {
+		t.Fatalf("design kind = %q", p.Kind)
+	}
+	if plain := alice.createPage("Báo cáo"); plain.Kind != "" {
+		t.Fatalf("plain kind = %q", plain.Kind)
+	}
 }
 
 // Only sheets get an export_url, and it works with the bearer token alone.

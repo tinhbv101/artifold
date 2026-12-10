@@ -147,6 +147,7 @@ type pageBody struct {
 	UpdatedAt  string  `json:"updated_at"`
 	ThumbURL   *string `json:"thumb_url"`
 	ExportURL  *string `json:"export_url"`
+	Kind       string  `json:"kind"`
 	FrameURL   string  `json:"frame_url"`
 	RefreshMs  int64   `json:"refresh_after_ms"`
 }

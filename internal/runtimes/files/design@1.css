@@ -77,6 +77,8 @@ border-radius:10px;background:var(--dz-card);box-shadow:0 8px 24px rgb(0 0 0/.18
 /* Focus, prototype and present overlay */
 .dz-over{position:absolute;inset:0;z-index:10;display:flex;flex-direction:column;background:var(--dz-paper);outline:none}
 .dz-over[data-mode=present],.dz-over[data-mode=proto]{background:#111;color:#eee}
+/* Fullscreen leaves #design's padding behind: keep the bar clear of the notch. */
+.dz-over:fullscreen{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .dz-obar{flex:none;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 10px;border-bottom:1px solid var(--dz-line);
 background:var(--dz-card);overflow-x:auto;scrollbar-width:none}
 .dz-over[data-mode=present] .dz-obar,.dz-over[data-mode=proto] .dz-obar{background:#1c1c1c;border-color:#333}
