@@ -146,6 +146,27 @@ padding:10px 12px;border:1px solid var(--dz-lost);border-radius:10px;background:
 
 .dz-toast{position:absolute;z-index:20;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:min(560px,90%);
 padding:8px 14px;border-radius:10px;background:var(--dz-ink);color:var(--dz-paper);box-shadow:0 6px 20px rgb(0 0 0/.2)}
-@media (max-width:640px){.dz-grp .dz-btn{padding:0 7px}.dz-title{min-width:40px}
-/* Phones comment too: keep the button on screen, before the scrolled part of the bar */
-.dz-bar>.dz-title{order:-2}.dz-cgrp{order:-1}}
+/* Board title bars that would sit under the board above (see headRoom) */
+.dz-nohead>.dz-head{visibility:hidden}
+@media (max-width:640px){.dz-grp .dz-btn{padding:0 7px}
+/* Phones comment too: the comment button comes first */
+.dz-cgrp{order:-1}
+/* Every control fits without scrolling: pinch zooms, fit becomes an icon, the page title is in the app's own bar */
+.dz-zstep,.dz-bar>.dz-title{display:none}
+/* Read-only is also said in the comment panel; a connection status replaces the avatars and ellipsises */
+.dz-bar{gap:4px;padding:0 6px}.dz-ro{display:none}.dz-side{flex:1 1 auto;min-width:0;justify-content:flex-end}.dz-people{min-width:0;overflow:hidden}
+.dz-status{min-width:0;overflow:hidden;text-overflow:ellipsis}.dz-status:not([hidden])~.dz-people{display:none}
+.dz-icon{font-size:0}.dz-icon::before{content:attr(data-icon);font-size:18px}
+/* The thread panel is hidden there, so its button would do nothing */
+.dz-over[data-mode=present] .dz-ocmt,.dz-over[data-mode=proto] .dz-ocmt{display:none}}
+/* Touch: every control takes at least a 44 px hit area; pins and small labels grow it with an invisible box */
+@media (pointer:coarse){
+.dz-btn,.dz-chip{height:44px;min-width:44px}
+.dz-cfilter{height:44px}
+.dz-cnum{position:relative}
+.dz-pin::after,.dz-cnum::after{content:"";position:absolute;left:50%;top:50%;width:44px;height:44px;transform:translate(-50%,-50%)}
+.dz-board .dz-pin::after{width:calc(44px / var(--dz-z));height:calc(44px / var(--dz-z))}
+/* Title bars are 44 px tall and clip, so their (transparent) 44 px buttons never reach another board's bar */
+.dz-head{height:calc(44px / var(--dz-z));overflow:hidden}
+.dz-hbtn{height:100%;min-width:calc(44px / var(--dz-z))}
+.dz-over[data-mode=present] .dz-stage{touch-action:none}}

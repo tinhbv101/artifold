@@ -278,11 +278,11 @@
 
 /* Unlayered so it beats the sheet and iframe utilities. On phones a board fills the screen so the
    on-screen keyboard resizes the frame; --board-top/--board-h track the visual viewport (app.js).
-   The bar's dots button drops .board-full to reach the normal page. */
+   The bar's dots button drops .board-full to reach the normal page. Phones in landscape get it too. */
 .board-bar {
   display: none;
 }
-@media (width < 48rem) {
+@media (width < 48rem), (pointer: coarse) and (max-height: 29.99rem) {
   body:has(.board-full) {
     overflow: hidden;
   }

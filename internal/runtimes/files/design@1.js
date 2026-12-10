@@ -1,8 +1,8 @@
 // Artifold Design runtime: a live canvas of HTML artboards, each in a sandboxed blob: iframe (see design spec).
 (() => {
   const KINDS = { web: [1440, 900], mobile: [390, 844], slide: [1920, 1080], doc: [1200, 1600], other: [1440, 900] };
-  const MAX_FRAMES = 12, MIN_FRAME_PX = 120, MAX_H = 10000, GROW_STEP = 32, MAX_GROWS = 3, MINZ = 0.1, MAXZ = 2, PEER_TTL = 30000;
-  const UNDO_MAX = 100, DRAG_PX = 3, EDIT_MIN_W = 640;
+  const MAX_FRAMES = 12, MIN_FRAME_PX = 120, MAX_H = 10000, GROW_STEP = 32, MAX_GROWS = 3, MINZ = 0.1, FIT_MINZ = 0.02, MAXZ = 2, PEER_TTL = 30000;
+  const UNDO_MAX = 100, DRAG_PX = 3, EDIT_MIN_W = 640, TAP_PX = 8, TAP_MS = 500, SWIPE_PX = 50;
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const own = (o, k) => (isObj(o) && Object.hasOwn(o, k) ? o[k] : undefined);
   const fin = (v, d) => (Number.isFinite(v) ? v : d);
@@ -194,15 +194,35 @@
     return (doc.doctype ? '<!DOCTYPE ' + doc.doctype.name + '>' : '') + doc.documentElement.outerHTML;
   }
 
-  // View that shows every board centred (zoom 10–100%); null for a canvas not laid out yet.
+  // View that shows every board centred (zoom 2–100%); null for a canvas not laid out yet.
   function fitView(boards, W, H) {
     if (!(W > 0 && H > 0)) return null;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const b of boards) x0 = Math.min(x0, b.x), y0 = Math.min(y0, b.y), x1 = Math.max(x1, b.x + b.w), y1 = Math.max(y1, b.y + b.h);
     if (!boards.length) [x0, y0, x1, y1] = [0, 0, 0, 0];
     const pad = 48, head = 28;
-    const z = clamp(Math.min((W - 2 * pad) / Math.max(x1 - x0, 1), (H - 2 * pad - head) / Math.max(y1 - y0, 1)), MINZ, 1);
+    const z = clamp(Math.min((W - 2 * pad) / Math.max(x1 - x0, 1), (H - 2 * pad - head) / Math.max(y1 - y0, 1)), FIT_MINZ, 1);
     return { x: (W - (x1 - x0) * z) / 2 - x0 * z, y: (H - (y1 - y0) * z + head) / 2 - y0 * z, z };
+  }
+
+  // Free world units above each board up to the nearest board overlapping it sideways (null: none); the title bar needs room there.
+  function headRoom(boards) {
+    const out = new Map();
+    for (const b of boards) {
+      let g = null;
+      for (const o of boards) if (o !== b && o.y < b.y && o.x < b.x + b.w && o.x + o.w > b.x) g = Math.min(g ?? Infinity, b.y - o.y - o.h);
+      out.set(b.id, g);
+    }
+    return out;
+  }
+
+  // Manual zoom: 10–200%, or down to the last fit (fitZ) when that fit is below 10%.
+  const zoomTo = (z, factor, fitZ) => clamp(z * factor, Math.min(MINZ, fitZ), MAXZ);
+
+  // A pointer's press-to-release move: 'tap' (still and short), 'next'/'prev' (sideways swipe left/right) or null.
+  function gesture(dx, dy, ms) {
+    if (Math.hypot(dx, dy) <= TAP_PX && ms < TAP_MS) return 'tap';
+    return Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'next' : 'prev') : null;
   }
 
   // Focus and prototype fit the width up to 100% (scroll for the rest); present fits both sides.
@@ -263,8 +283,9 @@
 
     const bar = h('div', 'dz-bar', root), titleEl = h('div', 'dz-title', bar);
     const zoomG = h('div', 'dz-grp', bar);
-    const zOut = button(zoomG, '−', 'Thu nhỏ'), zPct = button(zoomG, '100%', 'Về 100%'), zIn = button(zoomG, '+', 'Phóng to');
-    const zFit = button(zoomG, 'Vừa màn hình', 'Vừa màn hình');
+    const zOut = button(zoomG, '−', 'Thu nhỏ', 'dz-btn dz-zstep'), zPct = button(zoomG, '100%', 'Về 100%', 'dz-btn dz-zstep');
+    const zIn = button(zoomG, '+', 'Phóng to', 'dz-btn dz-zstep'), zFit = button(zoomG, 'Vừa màn hình', 'Vừa màn hình', 'dz-btn dz-icon');
+    zFit.dataset.icon = '⤢';
     const editG = h('div', 'dz-grp', bar), undoBtn = button(editG, '↶', 'Hoàn tác (Ctrl+Z)'), redoBtn = button(editG, '↷', 'Làm lại (Ctrl+Y)');
     const runG = h('div', 'dz-grp', bar);
     const protoBtn = button(runG, 'Chạy thử', 'Chạy thử nguyên mẫu'), presentBtn = button(runG, 'Trình chiếu', 'Trình chiếu các slide');
@@ -285,7 +306,7 @@
     toastEl.setAttribute('role', 'status');
     roEl.hidden = statusEl.hidden = emptyEl.hidden = over.hidden = toastEl.hidden = editG.hidden = true;
 
-    let state = {}, d = load({}), me = null, frame = 0, settleTimer = 0, toastTimer = 0;
+    let state = {}, d = load({}), me = null, frame = 0, settleTimer = 0, toastTimer = 0, rooms = new Map(), fitZ = MINZ;
     let mode = null, overFrame = null, moved = false, lastEdit = null;
     const view = { x: 0, y: 0, z: 1 };
     const nodes = new Map(), frames = new Map(), docH = new Map(), peers = new Map();
@@ -353,6 +374,7 @@
       docH.set(id, g);
       const n = nodes.get(id);
       if (n) n.el.style.height = px(heightOf(b));
+      measure();
       if (mode?.id === id) layoutOver();
     }
 
@@ -402,6 +424,7 @@
       if (menu && !seen.has(menu.id)) closeMenu();
       undoBtn.disabled = !undoSt.length;
       redoBtn.disabled = !redoSt.length;
+      measure();
       emptyEl.hidden = boards.length > 0;
       protoBtn.disabled = !boards.length;
       presentBtn.disabled = !boards.some((b) => b.kind === 'slide');
@@ -416,7 +439,14 @@
       world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`;
       root.style.setProperty('--dz-z', view.z);
       zPct.textContent = Math.round(view.z * 100) + '%';
+      heads();
     }
+    // A title bar taller than the gap above its board would sit under the board above; editors keep it as the drag handle.
+    function heads() {
+      const headPx = matchMedia('(pointer: coarse)').matches ? 44 : 26, keep = editable();
+      for (const [id, n] of nodes) n.el.classList.toggle('dz-nohead', !keep && rooms.get(id) != null && rooms.get(id) * view.z < headPx);
+    }
+    const measure = () => { rooms = headRoom(d.order().map((b) => ({ ...b, h: heightOf(b) }))); heads(); };
     // Frames are added or removed once pan/zoom settles, so moving stays smooth.
     function schedule() {
       frame ||= requestAnimationFrame(paint);
@@ -425,7 +455,7 @@
     }
     function zoomAt(cx, cy, factor) {
       moved = true;
-      const r = canvas.getBoundingClientRect(), z = clamp(view.z * factor, MINZ, MAXZ);
+      const r = canvas.getBoundingClientRect(), z = zoomTo(view.z, factor, fitZ);
       const x = (cx - r.left - view.x) / view.z, y = (cy - r.top - view.y) / view.z;
       view.x = cx - r.left - x * z;
       view.y = cy - r.top - y * z;
@@ -440,6 +470,7 @@
       const r = canvas.getBoundingClientRect(), v = fitView(d.order().map((b) => ({ ...b, h: heightOf(b) })), r.width, r.height);
       if (!v) return false;
       Object.assign(view, v);
+      fitZ = v.z;
       schedule();
       return true;
     }
@@ -464,7 +495,7 @@
       if (e.target.closest('button,input') || (e.pointerType === 'mouse' && e.button > 1)) return;
       const head = editable() && !space && e.button === 0 && e.isPrimary ? e.target.closest('.dz-head') : null;
       if (head) return pickBoard(e, head.parentElement.dataset.id);
-      pan0 = e.isPrimary ? { x: e.clientX, y: e.clientY } : null;
+      pan0 = e.isPrimary ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
       // A new primary pointer means earlier ones ended without an up event.
       if (e.isPrimary && pointers.size) pointers.clear(), pinch = null;
       canvas.setPointerCapture(e.pointerId);
@@ -497,6 +528,16 @@
       if (drag?.pid === e.pointerId) return endDrag();
       // A click on the background (no pan) clears the selection.
       if (pan0 && e.type === 'pointerup' && Math.hypot(e.clientX - pan0.x, e.clientY - pan0.y) < DRAG_PX && sel.size && !e.shiftKey) select([]);
+      // Touch has no double-click: a tap on a board opens it (a second finger clears pan0, so pinches never do).
+      if (pan0 && e.type === 'pointerup' && matchMedia('(pointer: coarse)').matches && gesture(e.clientX - pan0.x, e.clientY - pan0.y, e.timeStamp - pan0.t) === 'tap') {
+        const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('.dz-board');
+        if (el) {
+          openMode('focus', el.dataset.id);
+          // The tap's synthetic click (iOS) must not land in the new view or its frame.
+          over.style.pointerEvents = 'none';
+          setTimeout(() => { over.style.pointerEvents = ''; }, 350);
+        }
+      }
       pan0 = null;
       if (!pointers.delete(e.pointerId)) return;
       if (pointers.size < 2) pinch = null;
@@ -643,14 +684,15 @@
     prevBtn.addEventListener('click', () => go(slideAt() - 1));
     nextBtn.addEventListener('click', () => go(slideAt() + 1));
     dlBtn.addEventListener('click', () => download(mode.id));
-    // Present: a click on the left or right half, or a swipe, changes slide (the frame takes no pointer events).
-    let downX = null;
-    stage.addEventListener('pointerdown', (e) => { downX = mode?.k === 'present' ? e.clientX : null; });
+    // Present: a tap or click on the left or right half, or a sideways swipe, changes slide (the frame takes no pointer events).
+    let down = null;
+    stage.addEventListener('pointerdown', (e) => { down = mode?.k === 'present' ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null; });
     stage.addEventListener('pointerup', (e) => {
-      if (downX === null) return;
-      const dx = e.clientX - downX, r = stage.getBoundingClientRect();
-      downX = null;
-      go(slideAt() + (Math.abs(dx) >= 50 ? (dx < 0 ? 1 : -1) : e.clientX - r.left < r.width / 2 ? -1 : 1));
+      if (!down) return;
+      const g = gesture(e.clientX - down.x, e.clientY - down.y, e.timeStamp - down.t), r = stage.getBoundingClientRect();
+      down = null;
+      if (g === 'next' || g === 'prev') go(slideAt() + (g === 'next' ? 1 : -1));
+      else if (g === 'tap' || e.pointerType === 'mouse') go(slideAt() + (e.clientX - r.left < r.width / 2 ? -1 : 1));
     });
 
     document.addEventListener('keydown', (e) => {
@@ -930,7 +972,7 @@
 
     // ---- sync ----
     function setStatus(text) {
-      statusEl.textContent = text;
+      statusEl.textContent = statusEl.title = text;
       statusEl.hidden = !text;
       statusEl.classList.toggle('dz-lost', text !== '' && text !== 'Đang kết nối…');
     }
@@ -1003,7 +1045,7 @@
     };
   }
 
-  window.DesignCore = { load, visibleFrames, fitView, growDoc, route, withBridge, token, readMessage, editPath, nodeAt, isEditable, textOf, setText, applyTextEdit, hear, fitScale, presentKey, fileName };
+  window.DesignCore = { load, visibleFrames, fitView, headRoom, gesture, zoomTo, growDoc, route, withBridge, token, readMessage, editPath, nodeAt, isEditable, textOf, setText, applyTextEdit, hear, fitScale, presentKey, fileName };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();

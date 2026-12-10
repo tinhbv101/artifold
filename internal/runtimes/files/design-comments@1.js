@@ -74,7 +74,7 @@
     const grp = h('div', 'dz-grp dz-cgrp');
     api.bar.insertBefore(grp, api.side);
     const tBtn = button(grp, 'Bình luận', 'Bình luận (C)');
-    const oBtn = button(api.obar, 'Bình luận', 'Bình luận');
+    const oBtn = button(api.obar, 'Bình luận', 'Bình luận', 'dz-btn dz-ocmt');
     api.obar.insertBefore(oBtn, api.oBefore);
 
     const panel = h('aside', 'dz-cpanel', root), head = h('div', 'dz-chead', panel);

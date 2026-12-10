@@ -347,7 +347,7 @@ test('undo skips a record changed remotely since, and keeps the rest', () => {
   assert.deepEqual(plain(E.forget(entry, ['a']).changes.map((c) => c.id)), ['b', 'b']);
 });
 
-test('fitView: no fit for a zero-size canvas; otherwise all boards centred, zoom 10–100%', () => {
+test('fitView: no fit for a zero-size canvas; otherwise all boards centred, zoom 2–100%', () => {
   const bs = [{ x: 0, y: 0, w: 1000, h: 500 }, { x: 1100, y: 0, w: 900, h: 500 }];
   assert.equal(D.fitView(bs, 0, 600), null);
   assert.equal(D.fitView(bs, 800, 0), null);
@@ -355,8 +355,54 @@ test('fitView: no fit for a zero-size canvas; otherwise all boards centred, zoom
   assert.equal(v.z, 0.5);
   assert.deepEqual(plain([v.x, v.y]), [48, 251]);
   assert.equal(D.fitView(bs, 4000, 4000).z, 1);
-  assert.equal(D.fitView(bs, 150, 150).z, 0.1);
+  assert.equal(D.fitView(bs, 150, 150).z, (150 - 96) / 2000);
+  assert.equal(D.fitView(bs, 60, 60).z, 0.02);
   assert.deepEqual(plain(D.fitView([], 400, 300)), { x: 200, y: 164, z: 1 });
+});
+
+test('fitView: a phone fits the 4-artboard sample whole, inside the margin, centred', () => {
+  const bs = [{ x: 0, y: 0, w: 1440, h: 900 }, { x: 1540, y: 0, w: 390, h: 844 }, { x: 0, y: 1000, w: 1920, h: 1080 }, { x: 2020, y: 1000, w: 1920, h: 1080 }];
+  for (const [W, H] of [[390, 756], [360, 552]]) {
+    const v = D.fitView(bs, W, H), x0 = v.x, x1 = v.x + 3940 * v.z, y0 = v.y, y1 = v.y + 2080 * v.z;
+    assert.ok(x0 >= 47.9 && x1 <= W - 47.9, `x ${x0}..${x1} in ${W}`);
+    assert.ok(y0 >= 47.9 + 28 && y1 <= H - 47.9, `y ${y0}..${y1} in ${H}`);
+    assert.ok(Math.abs(x0 - (W - x1)) < 1e-6);
+  }
+});
+
+test('zoomTo: manual zoom stays within 10–200%, or down to the last fit when that fit was below 10%', () => {
+  assert.equal(D.zoomTo(0.5, 0.01, 1), 0.1);
+  assert.equal(D.zoomTo(1.5, 2, 1), 2);
+  assert.equal(D.zoomTo(0.5, 0.5, 1), 0.25);
+  // A pinch that jitters above a 7.5% fit can still zoom back out to it, not below.
+  assert.equal(D.zoomTo(0.08, 0.5, 0.075), 0.075);
+  assert.equal(D.zoomTo(0.075, 1 / 1.25, 0.075), 0.075);
+  assert.equal(D.zoomTo(0.075, 1.25, 0.075), 0.075 * 1.25);
+});
+
+test('headRoom: free space above each board under boards that overlap it sideways', () => {
+  const bs = [
+    { id: 'a', x: 0, y: 0, w: 1440, h: 900 }, { id: 'b', x: 1540, y: 0, w: 390, h: 844 },
+    { id: 'c', x: 0, y: 1000, w: 1920, h: 1080 }, { id: 'd', x: 2020, y: 1000, w: 1920, h: 1080 },
+    { id: 'e', x: 100, y: 1500, w: 50, h: 50 },
+  ];
+  assert.deepEqual(plain(Object.fromEntries(D.headRoom(bs))), { a: null, b: null, c: 100, d: null, e: -580 });
+  // Touching edges are not an overlap; the nearest board above wins.
+  assert.deepEqual(plain(Object.fromEntries(D.headRoom([{ id: 'p', x: 0, y: 0, w: 10, h: 10 }, { id: 'q', x: 10, y: 50, w: 10, h: 10 }, { id: 'r', x: 0, y: 30, w: 20, h: 5 }, { id: 's', x: 5, y: 100, w: 5, h: 5 }]))),
+    { p: null, q: 15, r: 20, s: 65 });
+});
+
+test('gesture: tap is short and still; a swipe is mostly sideways past 50 px; anything else is nothing', () => {
+  assert.equal(D.gesture(0, 0, 100), 'tap');
+  assert.equal(D.gesture(5, -6, 499), 'tap');
+  assert.equal(D.gesture(0, 8, 499), 'tap');
+  assert.equal(D.gesture(6, 6, 100), null);
+  assert.equal(D.gesture(0, 0, 500), null);
+  assert.equal(D.gesture(-51, 10, 900), 'next');
+  assert.equal(D.gesture(60, -59, 200), 'prev');
+  assert.equal(D.gesture(-50, 0, 200), null);
+  assert.equal(D.gesture(-80, 80, 200), null);
+  assert.equal(D.gesture(5, 200, 200), null);
 });
 
 // ---- comments (design-comments@1.js) ----
