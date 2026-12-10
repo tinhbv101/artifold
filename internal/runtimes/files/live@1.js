@@ -130,7 +130,8 @@
           for (let i = queue.length - 1; i >= 0; i--) if (queue[i].op.coll === o.coll && queue[i].op.id === o.id) { last = i; break; }
           const prev = queue[last]?.op;
           // Folding moves the op ahead of any later set, which may be the record its cell needs.
-          const settled = last >= 0 && !queue.slice(last + 1).some((q) => q.op.op === 'set');
+          // A guarded op (if_seq) must reach the server exactly as written, so nothing folds into or out of it.
+          const settled = last >= 0 && !queue.slice(last + 1).some((q) => q.op.op === 'set') && o.if_seq == null && prev.if_seq == null;
           let op = null;
           // Only queued ops merge; a patch folds into the queued patch or set of the same record.
           if (settled && o.op === 'patch' && isObj(o.fields) && prev?.op === 'patch') op = { ...prev, fields: dict({ ...prev.fields, ...o.fields }) };
@@ -259,7 +260,9 @@
       for (const [g, w] of waiters) {
         if (open.has(g)) continue;
         waiters.delete(g);
-        w.resolve({ ok: !w.refused.length, refused: w.refused, skipped: w.skipped, error: w.error });
+        const r = { ok: !w.refused.length, refused: w.refused, skipped: w.skipped, error: w.error };
+        if (w.seq != null) r.seq = w.seq;
+        w.resolve(r);
       }
     }
     // Outbox report callback: records which sends lost which ids.
@@ -282,7 +285,9 @@
       const g = outbox.push(ops);
       changed();
       scheduleFlush();
-      return new Promise((resolve) => waiters.set(g, { refused: [], skipped: [], resolve }));
+      // A guarded send learns the seq its batch got, so its caller can guard the next write with it.
+      const guarded = ops.some((o) => o.if_seq != null);
+      return new Promise((resolve) => waiters.set(g, { refused: [], skipped: [], resolve, guarded }));
     }
 
     // Pending shrank: the caller shows server state again for those ids.
@@ -314,7 +319,9 @@
       if (r?.ok) {
         failures = 0;
         const skipped = Array.isArray(body.skipped) ? body.skipped : [], gone = netSkipped(ops, skipped);
-        settle(outbox.ack(num(body.seq, 0), skipped, blame('skipped')));
+        const at = num(body.seq, 0), open0 = outbox.open(), done = outbox.ack(at, skipped, blame('skipped')), open1 = outbox.open();
+        for (const g of open0) if (!open1.has(g) && waiters.get(g)?.guarded) waiters.get(g).seq = at;
+        settle(done);
         if (gone.length) onNotice('Một số thay đổi không được lưu vì dữ liệu đã bị xoá');
       } else if (!r || r.status === 429 || r.status >= 500) {
         // Rate limit, outage or server error: keep the edits and resend later.

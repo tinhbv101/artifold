@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 )
 
 // Limits from the spec; MaxRecords and MaxPageBytes are the board's, other kinds set their own.
@@ -17,8 +19,8 @@ const (
 	MaxOps         = 100
 )
 
-// Limits caps one page's live records and their total bytes.
-type Limits struct{ MaxRecords, MaxBytes int }
+// Limits caps one page's live records, their total bytes and one record's bytes (0: MaxRecordBytes).
+type Limits struct{ MaxRecords, MaxBytes, MaxRecordBytes int }
 
 var (
 	ErrLimit    = errors.New("vượt giới hạn")
@@ -71,6 +73,25 @@ type Kind struct {
 	// batch that hit MaxRecords (nil when the batch is recomputed after); browser and edit writes apply them
 	// once, then retry. nil: the batch is refused.
 	Reclaim func(recs []Record, batch []Op) []Op
+	// Stamp runs after the merge and before Validate (old nil on create, or on a delete of a record that does not
+	// parse; merged nil on delete) and returns the object to store; its error refuses the op with its text.
+	// System edits pass Author{ID: 0}. nil: no-op.
+	Stamp   func(a Author, op Op, old, merged map[string]json.RawMessage, now time.Time) (map[string]json.RawMessage, error)
+	Private []string // collections withheld from public-link viewers
+}
+
+// public drops records of the kind's private collections.
+func (k Kind) public(recs []Record) []Record {
+	if len(k.Private) == 0 {
+		return recs
+	}
+	out := []Record{}
+	for _, r := range recs {
+		if !slices.Contains(k.Private, r.Coll) {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // Checker enforces page-level rules on a merged batch; read returns a collection's live records as the batch leaves them.

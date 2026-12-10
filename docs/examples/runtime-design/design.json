@@ -1,0 +1,29 @@
+{
+ "artboards": [
+  {
+   "name": "Trang chủ",
+   "kind": "web",
+   "html": "<!DOCTYPE html><html lang=\"vi\"><head><meta charset=\"utf-8\"><style>\nbody{margin:0;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#1f2430;background:#f6f4ef}\nheader{display:flex;justify-content:space-between;align-items:center;padding:24px 80px}\n.logo{font-weight:700;font-size:22px}\n.hero{padding:120px 80px;max-width:760px}\nh1{font-size:64px;line-height:1.1;margin:0 0 24px}\np{font-size:20px;color:#5b6070;margin:0 0 40px}\nbutton{font:inherit;font-size:18px;padding:16px 32px;border:0;border-radius:12px;background:#2f6fed;color:#fff;cursor:pointer}\n</style></head><body>\n<header><span class=\"logo\">Lịch Hẹn</span><nav>Tính năng · Bảng giá · Hỗ trợ</nav></header>\n<section class=\"hero\"><h1>Đặt lịch hẹn trong ba chạm</h1>\n<p>Khách tự chọn giờ trống, bạn nhận thông báo ngay. Không cần gọi điện qua lại.</p>\n<button data-goto=\"Đăng ký\">Dùng thử miễn phí</button></section>\n</body></html>",
+   "start": 1
+  },
+  {
+   "name": "Đăng ký",
+   "kind": "mobile",
+   "html": "<!DOCTYPE html><html lang=\"vi\"><head><meta charset=\"utf-8\"><style>\nbody{margin:0;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#1f2430;background:#fff;padding:24px}\na{color:#2f6fed;text-decoration:none;font-size:16px}\nh1{font-size:28px;margin:32px 0 24px}\nlabel{display:block;font-size:14px;color:#5b6070;margin:16px 0 6px}\ninput{box-sizing:border-box;width:100%;font:inherit;font-size:16px;padding:12px;border:1px solid #d5d8e0;border-radius:10px}\nbutton{width:100%;margin-top:32px;font:inherit;font-size:17px;padding:14px;border:0;border-radius:12px;background:#2f6fed;color:#fff}\n</style></head><body>\n<a href=\"#artboard:Trang chủ\">← Quay lại</a>\n<h1>Tạo tài khoản</h1>\n<label for=\"n\">Họ và tên</label><input id=\"n\" placeholder=\"Nguyễn Văn A\">\n<label for=\"e\">Email</label><input id=\"e\" type=\"email\" placeholder=\"ban@example.com\">\n<button>Đăng ký</button>\n</body></html>"
+  },
+  {
+   "name": "Giới thiệu",
+   "kind": "slide",
+   "x": 0,
+   "y": 1000,
+   "html": "<!DOCTYPE html><html lang=\"vi\"><head><meta charset=\"utf-8\"><style>\nbody{margin:0;height:100vh;display:flex;flex-direction:column;justify-content:center;padding:0 160px;box-sizing:border-box;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#1f2430;color:#ffffff}\nh1{font-size:96px;margin:0 0 32px}\np{font-size:40px;margin:0;opacity:.8}\n</style></head><body><h1>Lịch Hẹn</h1><p>Đặt lịch hẹn cho tiệm nhỏ, không cần gọi điện</p></body></html>"
+  },
+  {
+   "name": "Kế hoạch",
+   "kind": "slide",
+   "x": 2020,
+   "y": 1000,
+   "html": "<!DOCTYPE html><html lang=\"vi\"><head><meta charset=\"utf-8\"><style>\nbody{margin:0;height:100vh;display:flex;flex-direction:column;justify-content:center;padding:0 160px;box-sizing:border-box;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#f6f4ef;color:#1f2430}\nh1{font-size:96px;margin:0 0 32px}\np{font-size:40px;margin:0;opacity:.8}\n</style></head><body><h1>Ra mắt quý 1</h1><p>Bản thử nghiệm cho 20 tiệm, thu phản hồi trong 4 tuần</p></body></html>"
+  }
+ ]
+}

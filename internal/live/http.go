@@ -300,7 +300,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 			s.hub.Publish(pageID, Event{Name: "presence", Data: gone})
 		}
 	}()
-	if err := s.fillHello(ctx, pageID, r.URL.Query().Get("since"), &h); err != nil {
+	if err := s.fillHello(ctx, pageID, r.URL.Query().Get("since"), s.kinds[kind], public, &h); err != nil {
 		log.Printf("live hello %s: %v", pageID, err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
 		return
@@ -355,8 +355,15 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 	}
 }
 
-// fillHello sends the changes after since when they can be replayed, else a full snapshot.
-func (s *Server) fillHello(ctx context.Context, pageID, sinceRaw string, h *hello) error {
+// fillHello sends the changes after since when they can be replayed, else a full snapshot;
+// public viewers get neither's private collections.
+func (s *Server) fillHello(ctx context.Context, pageID, sinceRaw string, k Kind, public bool, h *hello) error {
+	filter := func(recs []Record) []Record {
+		if public {
+			return k.public(recs)
+		}
+		return recs
+	}
 	since, _ := strconv.ParseInt(sinceRaw, 10, 64)
 	if since > 0 {
 		seq, recs, err := s.store.Since(ctx, pageID, since)
@@ -364,11 +371,13 @@ func (s *Server) fillHello(ctx context.Context, pageID, sinceRaw string, h *hell
 			return err
 		}
 		if err == nil && since <= seq {
+			recs = filter(recs)
 			h.Seq, h.Changes = seq, &recs
 			return nil
 		}
 	}
 	seq, recs, err := s.store.Snapshot(ctx, pageID)
+	recs = filter(recs)
 	h.Seq, h.Snapshot = seq, &recs
 	return err
 }
@@ -409,35 +418,40 @@ func (s *Server) lockedCommit(ctx context.Context, pageID string, a Author, ops 
 
 // commit applies and broadcasts one batch under the kind's rules; the caller holds writeMu.
 func (s *Server) commit(ctx context.Context, pageID string, a Author, ops []Op, k Kind, maxOps int) (Result, error) {
-	res, err := s.store.apply(ctx, pageID, a, ops, k.Validate, maxOps, k.Limits, k.Check)
+	res, err := s.store.apply(ctx, pageID, a, ops, k, maxOps)
 	if err != nil || len(res.Applied) == 0 {
 		return res, err
-	}
-	// Merged records, not the request's ops, so skipped ops never reach clients.
-	out := make([]Op, len(res.Applied))
-	for i, rec := range res.Applied {
-		out[i] = Op{Op: "set", Coll: rec.Coll, ID: rec.ID, Data: rec.Data}
-		if rec.Deleted {
-			out[i] = Op{Op: "delete", Coll: rec.Coll, ID: rec.ID}
-		}
 	}
 	type batch struct {
 		Seq int64 `json:"seq"`
 		By  by    `json:"by"`
 		Ops []Op  `json:"ops"`
 	}
-	b := batch{Seq: res.Seq, By: by{a.ID, a.Name, colorFor(a.ID)}, Ops: out}
+	// Merged records, not the request's ops, so skipped ops never reach clients.
+	b := batch{Seq: res.Seq, By: by{a.ID, a.Name, colorFor(a.ID)}, Ops: batchOps(res.Applied)}
 	data, err := json.Marshal(b)
 	if err != nil {
 		return res, err
 	}
-	b.By = by{Name: publicName}
+	// Public viewers still get the seq when every op is private, so their seq tracking stays in step.
+	b.By, b.Ops = by{Name: publicName}, batchOps(k.public(res.Applied))
 	pub, err := json.Marshal(b)
 	if err != nil {
 		return res, err
 	}
 	s.hub.Publish(pageID, Event{Name: "batch", Data: data, Public: pub, Seq: res.Seq})
 	return res, nil
+}
+
+func batchOps(recs []Record) []Op {
+	out := make([]Op, len(recs))
+	for i, rec := range recs {
+		out[i] = Op{Op: "set", Coll: rec.Coll, ID: rec.ID, Data: rec.Data}
+		if rec.Deleted {
+			out[i] = Op{Op: "delete", Coll: rec.Coll, ID: rec.ID}
+		}
+	}
+	return out
 }
 
 // reclaim frees records after err hit the record cap, as one batch by no user; true when the caller should

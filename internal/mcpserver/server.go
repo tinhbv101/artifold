@@ -26,6 +26,7 @@ import (
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
 	"teampages/internal/live"
+	"teampages/internal/live/design"
 	"teampages/internal/live/sheet"
 	"teampages/internal/livedata"
 	"teampages/internal/pages"
@@ -60,7 +61,14 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" dates as =DATE(y,m,d) or serials with fmt date. fmt = {k: num|cur|pct|date|text, d?: decimals, cur?: VND|USD|EUR}." +
 	" Writing past the last row or column grows the sheet; one call may change at most 2,000 records (each touched row, column or tab counts once)." +
 	" Functions: SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, COUNTIF, SUMIF, IF, IFERROR, AND, OR, NOT, ROUND, ROUNDUP, ROUNDDOWN, ABS, INT, MOD," +
-	" VLOOKUP, XLOOKUP, MATCH, INDEX, CONCAT, LEN, LEFT, RIGHT, MID, UPPER, LOWER, TRIM, TEXT, TODAY, NOW, DATE, YEAR, MONTH, DAY."
+	" VLOOKUP, XLOOKUP, MATCH, INDEX, CONCAT, LEN, LEFT, RIGHT, MID, UPPER, LOWER, TRIM, TEXT, TODAY, NOW, DATE, YEAR, MONTH, DAY." +
+	" Design: _rt/design@1.css + <div id=\"design\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/design-edit@1.js\" defer> + <script src=\"_rt/design-comments@1.js\" defer> + <script src=\"_rt/design-text@1.js\" defer> + <script src=\"_rt/design@1.js\" defer>, in that order;" +
+	" a canvas of HTML artboards (screens, slides, one-pagers) that people move, comment on and edit as text, live and shared, so its content goes through design_read/design_write, not files" +
+	" (a root design.json {\"artboards\":[{name, kind?, html, w?, h?, x?, y?, start?}]} seeds an empty design once; without it one blank web artboard)." +
+	" kind web 1440x900, mobile 390x844, slide 1920x1080 (decks: presented in order), doc 1200 wide, other." +
+	" Each artboard is one complete HTML document, inline CSS and scripts, plain text in text elements;" +
+	" prototype links <a href=\"#artboard:Name\"> or data-goto=\"Name\"; start:1 marks the prototype start." +
+	" Read open comments with design_read, apply them, then reply and resolve with design_write."
 
 // Clients that never send DELETE would otherwise leak sessions.
 const sessionIdleTimeout = 30 * time.Minute
@@ -230,6 +238,8 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 	mcp.AddTool(srv, &mcp.Tool{Name: "sheet_write", Description: "Change a sheet page's live cells with A1-addressed ops (edit access needed); people watching see it at once under your name." +
 		" Ops: {set:\"B2\", input, fmt?}, {set:\"A1:C2\", inputs:[[…]]}, {clear:range}, {format:range, fmt}, {insert_rows|delete_rows|insert_cols|delete_cols:{at, count}}," +
 		" {add_tab:name}, {rename_tab:[old, new]}, {delete_tab:name}, each with an optional tab. Read first and write only what changes; at most 2,000 record changes per call."}, h.sheetWrite)
+	mcp.AddTool(srv, &mcp.Tool{Name: "design_read", Description: designReadDesc}, h.designRead)
+	mcp.AddTool(srv, &mcp.Tool{Name: "design_write", Description: designWriteDesc}, h.designWrite)
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
 		&mcp.StreamableHTTPOptions{
 			MaxRequestBodyBytes: maxBodyBytes(svc.Limits()),
@@ -437,8 +447,9 @@ func isText(f pages.File) bool {
 
 // liveTools names each live kind and its tools, for errors that point Claude at the right ones.
 var liveTools = map[string]struct{ noun, read, write, marker string }{
-	live.Board.Name: {"whiteboard", "board_read", "board_write", live.Board.Marker},
-	sheet.Kind.Name: {"sheet", "sheet_read", "sheet_write", sheet.Kind.Marker},
+	live.Board.Name:  {"whiteboard", "board_read", "board_write", live.Board.Marker},
+	sheet.Kind.Name:  {"sheet", "sheet_read", "sheet_write", sheet.Kind.Marker},
+	design.Kind.Name: {"design", "design_read", "design_write", design.Kind.Marker},
 }
 
 // liveErr names the refused ids so Claude can fix just those ops; want is the kind the tool works on.

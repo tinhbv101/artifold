@@ -171,6 +171,20 @@ test('Outbox coalesces queued patches to one id and folds them into a queued set
   assert.deepEqual(plain(ob.take()), [patch('a', { x: 4 }), set('n', { x: 2 }), del('b'), patch('b', { x: 9 })]);
 });
 
+test('Outbox never folds a guarded op (if_seq) nor folds a later op into one', () => {
+  const ob = Live.Outbox({ html: { a: { html: '' } } });
+  const guarded = (fields, at) => ({ ...patch('a', fields, 'html'), if_seq: at });
+  ob.push([patch('a', { html: 'x' }, 'html')]);
+  ob.push([guarded({ html: 'y' }, 0)]);
+  ob.push([patch('a', { html: 'z' }, 'html')]);
+  ob.push([{ ...set('a', { html: 's' }, 'html'), if_seq: 4 }]);
+  ob.push([patch('a', { html: 'w' }, 'html')]);
+  assert.deepEqual(plain(ob.take()), [
+    patch('a', { html: 'x' }, 'html'), guarded({ html: 'y' }, 0), patch('a', { html: 'z' }, 'html'),
+    { ...set('a', { html: 's' }, 'html'), if_seq: 4 }, patch('a', { html: 'w' }, 'html'),
+  ]);
+});
+
 test('Outbox caps a batch at 100 ops', () => {
   const ob = Live.Outbox({});
   ob.push(Array.from({ length: 150 }, (_, i) => set('e' + i, { x: i })));
@@ -605,4 +619,18 @@ test('sheet + live: a confirmation that reveals another editor\'s newer value up
   assert.equal((await p).ok, true);
   assert.equal(c.state.rows.r1.c1.in, 7);
   assert.equal(rc.values.get('t1 r1 c2').v, 14);
+});
+
+test('connect: a send with a guarded op (if_seq) resolves with the seq of the batch that applied it; plain sends do not', async () => {
+  const { c, net, tick, stream } = connected();
+  stream().emit('hello', HELLO);
+  net.replies.push({ status: 200, body: { seq: 41 } });
+  const p = c.send([{ ...patch('r1', { a: 1 }, 'rows'), if_seq: 3 }]);
+  await tick(0);
+  assert.deepEqual(plain(await p), { ok: true, refused: [], skipped: [], seq: 41 });
+  await tick(200);
+  net.replies.push({ status: 200, body: { seq: 42 } });
+  const q = c.send([patch('r1', { b: 1 }, 'rows')]);
+  await tick(200);
+  assert.deepEqual(plain(await q), { ok: true, refused: [], skipped: [] });
 });

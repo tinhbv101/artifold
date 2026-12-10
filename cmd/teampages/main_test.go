@@ -24,6 +24,7 @@ import (
 	"teampages/internal/content"
 	"teampages/internal/db"
 	"teampages/internal/live"
+	"teampages/internal/live/design"
 	"teampages/internal/live/sheet"
 	"teampages/internal/pages"
 )
@@ -247,6 +248,42 @@ func TestMaintainCompactsSheets(t *testing.T) {
 	maintain(ctx, a, time.Now().Add(31*24*time.Hour), cfg.TrashRetention)
 	if got := count(); got != 77 {
 		t.Fatalf("records after maintain = %d, want the gone row dropped", got)
+	}
+}
+
+func TestMaintainCompactsDesigns(t *testing.T) {
+	a, cfg := newTestApp(t)
+	ctx := context.Background()
+	u, err := a.store.UpsertUser(ctx, "owner@example.com", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := a.pages.Create(ctx, u, "D", []pages.File{{Path: "index.html", Data: []byte(`<script src="_rt/design@1.js"></script>`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.liveSrv.SeedIfEmpty(ctx, design.Kind, p.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.liveSrv.EditAsSystem(ctx, p.ID, "design", 1, func(int64, []live.Record) ([]live.Op, error) {
+		return []live.Op{{Op: "patch", Coll: "artboards", ID: "a1", Fields: map[string]json.RawMessage{"gone": json.RawMessage("1")}}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		_, recs, err := a.live.Snapshot(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(recs)
+	}
+	maintain(ctx, a, time.Now().Add(29*24*time.Hour), cfg.TrashRetention)
+	if got := count(); got != 3 {
+		t.Fatalf("records after early maintain = %d", got)
+	}
+	maintain(ctx, a, time.Now().Add(31*24*time.Hour), cfg.TrashRetention)
+	if got := count(); got != 1 {
+		t.Fatalf("records after maintain = %d, want the gone artboard and its html dropped", got)
 	}
 }
 

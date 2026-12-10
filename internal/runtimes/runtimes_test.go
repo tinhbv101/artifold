@@ -52,3 +52,11 @@ func TestSheetRuntimeNames(t *testing.T) {
 		}
 	}
 }
+
+func TestDesignRuntimeNames(t *testing.T) {
+	for _, n := range []string{"live@1.js", "design-edit@1.js", "design-comments@1.js", "design-text@1.js", "design@1.js", "design@1.css"} {
+		if _, ok := byName[n]; !ok {
+			t.Errorf("%s not served", n)
+		}
+	}
+}

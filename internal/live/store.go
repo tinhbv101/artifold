@@ -3,10 +3,12 @@ package live
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"time"
 )
 
@@ -33,7 +35,7 @@ type row struct {
 
 // Apply validates and applies ops atomically as one batch with one new page seq.
 func (s *Store) Apply(ctx context.Context, pageID string, by Author, ops []Op, v Validator, lim Limits) (Result, error) {
-	return s.apply(ctx, pageID, by, ops, v, MaxOps, lim, nil)
+	return s.apply(ctx, pageID, by, ops, Kind{Validate: v, Limits: lim}, MaxOps)
 }
 
 // Seq returns the page seq; 0 means nothing was ever written.
@@ -46,8 +48,8 @@ func (s *Store) Seq(ctx context.Context, pageID string) (int64, error) {
 	return seq, err
 }
 
-// apply is Apply with a caller-chosen op cap, so a seed can land as one batch.
-func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, v Validator, maxOps int, lim Limits, check Checker) (Result, error) {
+// apply is Apply under all of k's rules with a caller-chosen op cap, so a seed can land as one batch.
+func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, k Kind, maxOps int) (Result, error) {
 	if len(ops) == 0 {
 		return Result{}, &RefusedError{Reason: "không có thao tác"}
 	}
@@ -67,6 +69,7 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, v
 		return Result{}, err
 	}
 
+	now := s.now()
 	res := Result{Applied: []Record{}, Skipped: []string{}}
 	rows := map[key]*row{}
 	var order []key
@@ -74,13 +77,13 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, v
 		if err := checkOpShape(o); err != nil {
 			return Result{}, err
 		}
-		k := key{o.Coll, o.ID}
-		r, ok := rows[k]
+		rk := key{o.Coll, o.ID}
+		r, ok := rows[rk]
 		if !ok {
-			if r, err = loadRow(ctx, tx, pageID, k); err != nil {
+			if r, err = loadRow(ctx, tx, pageID, rk); err != nil {
 				return Result{}, err
 			}
-			rows[k] = r
+			rows[rk] = r
 		}
 		if o.IfSeq != nil && r.dbSeq > *o.IfSeq {
 			return Result{}, &ConflictError{ID: o.ID}
@@ -89,12 +92,12 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, v
 			res.Skipped = append(res.Skipped, o.ID)
 			continue
 		}
-		if err := applyOp(r, o, v); err != nil {
+		if err := applyOp(r, o, k, by, now); err != nil {
 			return Result{}, err
 		}
 		if !r.changed {
 			r.changed = true
-			order = append(order, k)
+			order = append(order, rk)
 		}
 	}
 	if len(order) == 0 {
@@ -103,8 +106,8 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, v
 	}
 
 	// Check page limits before any INSERT, so an oversized batch costs no writes.
-	for _, k := range order {
-		r := rows[k]
+	for _, rk := range order {
+		r := rows[rk]
 		if r.origLive {
 			records--
 			size -= int64(r.origLen)
@@ -114,17 +117,16 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, v
 			size += int64(len(r.data))
 		}
 	}
-	if records > int64(lim.MaxRecords) {
-		return Result{}, recordCapError{limitErr("tối đa %d phần tử mỗi trang", lim.MaxRecords)}
+	if records > int64(k.MaxRecords) {
+		return Result{}, recordCapError{limitErr("tối đa %d phần tử mỗi trang", k.MaxRecords)}
 	}
-	if size > int64(lim.MaxBytes) {
-		return Result{}, limitErr("tối đa %d MB mỗi trang", lim.MaxBytes>>20)
+	if size > int64(k.MaxBytes) {
+		return Result{}, limitErr("tối đa %d MB mỗi trang", k.MaxBytes>>20)
 	}
 
 	seq++
-	now := s.now().Unix()
-	for _, k := range order {
-		r := rows[k]
+	for _, rk := range order {
+		r := rows[rk]
 		var data any // NULL for tombstones
 		if r.live {
 			data = string(r.data)
@@ -133,13 +135,13 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, v
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(page_id, coll, id) DO UPDATE SET data = excluded.data, seq = excluded.seq,
 				updated_by = excluded.updated_by, updated_at = excluded.updated_at, deleted = excluded.deleted`,
-			pageID, k.coll, k.id, data, seq, by.ID, now, !r.live); err != nil {
+			pageID, rk.coll, rk.id, data, seq, by.ID, now.Unix(), !r.live); err != nil {
 			return Result{}, err
 		}
-		res.Applied = append(res.Applied, Record{Coll: k.coll, ID: k.id, Data: r.data, Seq: seq, Deleted: !r.live})
+		res.Applied = append(res.Applied, Record{Coll: rk.coll, ID: rk.id, Data: r.data, Seq: seq, Deleted: !r.live})
 	}
-	if check != nil {
-		if err := runCheck(ctx, tx, pageID, ops, check); err != nil {
+	if k.Check != nil {
+		if err := runCheck(ctx, tx, pageID, ops, k.Check); err != nil {
 			return Result{}, err
 		}
 	}
@@ -213,10 +215,25 @@ func loadRow(ctx context.Context, tx *sql.Tx, pageID string, k key) (*row, error
 	return r, nil
 }
 
-func applyOp(r *row, o Op, v Validator) error {
+func applyOp(r *row, o Op, k Kind, by Author, now time.Time) error {
 	if o.Op == "delete" {
+		if k.Stamp != nil {
+			// A corrupt record reads as nil so the system can still remove it.
+			old, _ := parseObject(r.data)
+			if _, err := k.Stamp(by, o, old, nil, now); err != nil {
+				return refuse(o.ID, err.Error())
+			}
+		}
 		r.data, r.live = nil, false
 		return nil
+	}
+	var old map[string]json.RawMessage
+	if (r.live && k.Stamp != nil) || o.Op == "patch" {
+		m, ok := parseObject(r.data)
+		if !ok {
+			return refuse(o.ID, "dữ liệu hiện tại bị hỏng")
+		}
+		old = m
 	}
 	var obj map[string]json.RawMessage
 	if o.Op == "set" {
@@ -226,21 +243,30 @@ func applyOp(r *row, o Op, v Validator) error {
 		}
 		obj = m
 	} else {
-		m, ok := parseObject(r.data)
-		if !ok {
-			return refuse(o.ID, "dữ liệu hiện tại bị hỏng")
+		obj = old
+		if k.Stamp != nil {
+			obj = maps.Clone(old) // Stamp compares against the unmerged record
 		}
 		for f, val := range o.Fields {
 			if isNull(val) {
-				delete(m, f)
+				delete(obj, f)
 			} else {
-				m[f] = val
+				obj[f] = val
 			}
+		}
+	}
+	if k.Stamp != nil {
+		m, err := k.Stamp(by, o, old, obj, now)
+		if err != nil {
+			return refuse(o.ID, err.Error())
+		}
+		if m == nil {
+			return refuse(o.ID, "dữ liệu không hợp lệ")
 		}
 		obj = m
 	}
-	if v != nil {
-		if err := v(o.Coll, o.ID, obj); err != nil {
+	if k.Validate != nil {
+		if err := k.Validate(o.Coll, o.ID, obj); err != nil {
 			return refuse(o.ID, err.Error())
 		}
 	}
@@ -248,8 +274,9 @@ func applyOp(r *row, o Op, v Validator) error {
 	if err != nil {
 		return refuse(o.ID, "dữ liệu không hợp lệ")
 	}
-	if len(b) > MaxRecordBytes {
-		return limitErr("phần tử %s vượt %d KB", o.ID, MaxRecordBytes>>10)
+	maxRec := cmp.Or(k.MaxRecordBytes, MaxRecordBytes)
+	if len(b) > maxRec {
+		return limitErr("phần tử %s vượt %d KB", o.ID, maxRec>>10)
 	}
 	r.data, r.live = b, true
 	return nil

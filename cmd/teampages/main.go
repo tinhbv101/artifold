@@ -18,6 +18,7 @@ import (
 	"teampages/internal/content"
 	"teampages/internal/db"
 	"teampages/internal/live"
+	"teampages/internal/live/design"
 	"teampages/internal/live/sheet"
 	"teampages/internal/livedata"
 	"teampages/internal/mcpserver"
@@ -67,7 +68,7 @@ func newApp(cfg config.Config, d *sql.DB) (app, error) {
 	if err != nil {
 		return app{}, err
 	}
-	kinds := []live.Kind{live.Board, sheet.Kind}
+	kinds := []live.Kind{live.Board, sheet.Kind, design.Kind}
 	ps := pages.NewService(d, store, cfg.DataDir,
 		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, live.Markers(kinds), time.Now)
 	keys := apikey.NewService(d, store, time.Now)
@@ -93,7 +94,7 @@ func newApp(cfg config.Config, d *sql.DB) (app, error) {
 	return app{handler, ps, store, liveStore, hub, liveSrv}, nil
 }
 
-// maintain purges trash older than retention and expired sessions, and compacts sheets; errors are only logged.
+// maintain purges trash older than retention and expired sessions, and compacts sheets and designs; errors are only logged.
 func maintain(ctx context.Context, a app, now time.Time, retention time.Duration) {
 	if n, err := a.pages.PurgeTrash(ctx, now.Add(-retention)); err != nil {
 		log.Printf("purge trash: %v", err)
@@ -106,13 +107,19 @@ func maintain(ctx context.Context, a app, now time.Time, retention time.Duration
 	if _, err := a.live.PurgeTombstones(ctx, now.Add(-tombstoneRetention)); err != nil {
 		log.Printf("purge tombstones: %v", err)
 	}
-	ids, err := a.pages.LivePageIDs(ctx, sheet.Kind.Name)
-	if err != nil {
-		log.Printf("list sheets: %v", err)
-	}
-	for _, id := range ids {
-		if _, err := sheet.Compact(ctx, a.liveSrv, id, now); err != nil {
-			log.Printf("compact sheet %s: %v", id, err)
+	compacts := []struct {
+		kind    string
+		compact func(context.Context, *live.Server, string, time.Time) (int64, error)
+	}{{sheet.Kind.Name, sheet.Compact}, {design.Kind.Name, design.Compact}}
+	for _, c := range compacts {
+		ids, err := a.pages.LivePageIDs(ctx, c.kind)
+		if err != nil {
+			log.Printf("list %s pages: %v", c.kind, err)
+		}
+		for _, id := range ids {
+			if _, err := c.compact(ctx, a.liveSrv, id, now); err != nil {
+				log.Printf("compact %s %s: %v", c.kind, id, err)
+			}
 		}
 	}
 }

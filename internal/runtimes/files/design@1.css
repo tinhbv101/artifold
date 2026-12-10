@@ -1,0 +1,151 @@
+/* Artifold Design runtime: canvas of artboards drawn by design@1.js. */
+:root{color-scheme:light dark;
+--dz-paper:#f1ede6;--dz-card:#fffdf9;--dz-ink:#2b2622;--dz-muted:#7a6f63;--dz-line:#e2d8c9;--dz-hl:#e6dccd;
+--dz-sel:#3a6ea5;--dz-clay:#b94e28;--dz-lost:#b3261e;--dz-dot:rgb(43 38 34/.12);
+--dz-sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;--dz-z:1}
+@media (prefers-color-scheme:dark){:root{
+--dz-paper:#1b1815;--dz-card:#24201c;--dz-ink:#ede6db;--dz-muted:#a3978a;--dz-line:#3a332c;--dz-hl:#3a332c;
+--dz-sel:#7aa7dc;--dz-clay:#e07a52;--dz-lost:#ff8a80;--dz-dot:rgb(237 230 219/.08)}}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--dz-paper)}
+
+#design.dz-on{position:fixed;inset:0;display:flex;flex-direction:column;font:13px/1.4 var(--dz-sans);color:var(--dz-ink);
+background:var(--dz-paper);-webkit-tap-highlight-color:transparent;
+padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#design [hidden]{display:none!important}
+
+/* Top bar: title, zoom, run, connection state and who is online */
+.dz-bar{flex:none;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 10px;border-bottom:1px solid var(--dz-line);
+background:var(--dz-card);overflow-x:auto;scrollbar-width:none}
+.dz-title{flex:1 1 auto;min-width:60px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dz-grp{flex:none;display:flex;align-items:center;gap:2px}
+.dz-btn,.dz-chip{flex:none;height:30px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--dz-ink);font:inherit;
+cursor:pointer;white-space:nowrap}
+.dz-btn:hover:not(:disabled),.dz-chip:hover{background:var(--dz-hl)}
+.dz-btn:disabled{opacity:.45;cursor:default}
+.dz-btn:focus-visible,.dz-chip:focus-visible,.dz-hbtn:focus-visible{outline:2px solid var(--dz-clay);outline-offset:-2px}
+.dz-side{flex:none;display:flex;align-items:center;gap:6px}
+.dz-status{padding:1px 9px;border:1px solid var(--dz-line);border-radius:999px;color:var(--dz-muted);font-size:12px;line-height:18px;white-space:nowrap}
+.dz-status.dz-lost{color:var(--dz-lost);border-color:currentColor}
+.dz-people{display:flex;flex-direction:row-reverse;padding-left:6px}
+.dz-avatar{display:grid;place-items:center;width:26px;height:26px;margin-left:-5px;border:2px solid var(--dz-card);border-radius:50%;
+color:#fff;font-size:11px;font-weight:650;box-sizing:border-box}
+.dz-avatar.dz-more{background:var(--dz-muted)}
+
+/* Canvas: one transformed world; artboards at their own size, frames scaled with it */
+.dz-canvas{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;
+background:var(--dz-paper) radial-gradient(var(--dz-dot) 1px,transparent 1px) 0 0/20px 20px}
+.dz-canvas.dz-panning{cursor:grabbing}
+.dz-world{position:absolute;left:0;top:0;transform-origin:0 0}
+.dz-board{position:absolute;box-sizing:border-box}
+.dz-body{position:absolute;inset:0;overflow:hidden;background:var(--dz-card);box-shadow:0 0 0 calc(1px / var(--dz-z)) var(--dz-line),
+0 calc(4px / var(--dz-z)) calc(18px / var(--dz-z)) rgb(0 0 0/.08)}
+.dz-ph{position:absolute;inset:0;display:grid;place-items:center;padding:8%;color:var(--dz-muted);text-align:center;
+font-size:calc(14px / var(--dz-z));overflow:hidden}
+.dz-frame{position:absolute;left:0;top:0;width:100%;height:100%;border:0;background:#fff;color-scheme:light}
+.dz-board .dz-frame{pointer-events:none}
+.dz-peer .dz-body{outline:calc(3px / var(--dz-z)) solid var(--dz-peer)}
+/* Title bar above the artboard, constant size on screen */
+.dz-head{position:absolute;left:0;bottom:100%;display:flex;align-items:center;gap:calc(4px / var(--dz-z));
+width:100%;height:calc(26px / var(--dz-z));font-size:calc(12px / var(--dz-z));color:var(--dz-muted);white-space:nowrap}
+.dz-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dz-start .dz-name::before{content:"▶ ";color:var(--dz-clay)}
+.dz-tag{flex:none;padding:0 calc(5px / var(--dz-z));border-radius:calc(4px / var(--dz-z));background:var(--dz-peer);color:#fff}
+.dz-tag:empty{display:none}
+.dz-hbtn{flex:none;height:calc(22px / var(--dz-z));padding:0 calc(6px / var(--dz-z));border:0;border-radius:calc(5px / var(--dz-z));
+background:none;color:inherit;font:inherit;cursor:pointer;opacity:0}
+.dz-board:hover .dz-hbtn,.dz-hbtn:focus-visible{opacity:1}
+.dz-hbtn:hover{background:var(--dz-hl);color:var(--dz-ink)}
+@media (hover:none){.dz-hbtn{opacity:1}}
+/* Editing (desktop editors): selection, title-bar move, rename, menu */
+.dz-mbtn{display:none}
+.dz-edit .dz-mbtn{display:block}
+/* Small boards keep a grab area; buttons past the board's width are clipped (⋯ comes first, so it stays) */
+.dz-edit .dz-head{cursor:move;overflow:hidden}
+.dz-edit .dz-name{min-width:calc(32px / var(--dz-z))}
+.dz-canvas.dz-grab,.dz-canvas.dz-grab .dz-head{cursor:grab}
+.dz-sel .dz-body{outline:calc(2px / var(--dz-z)) solid var(--dz-sel)}
+.dz-sel .dz-name{color:var(--dz-sel);font-weight:650}
+.dz-rename{min-width:0;flex:0 1 calc(240px / var(--dz-z));height:calc(20px / var(--dz-z));padding:0 calc(4px / var(--dz-z));
+border:calc(1px / var(--dz-z)) solid var(--dz-sel);border-radius:calc(4px / var(--dz-z));background:var(--dz-card);color:var(--dz-ink);
+font:inherit;user-select:text;-webkit-user-select:text}
+.dz-menu{position:absolute;z-index:15;display:flex;flex-direction:column;min-width:200px;padding:4px;border:1px solid var(--dz-line);
+border-radius:10px;background:var(--dz-card);box-shadow:0 8px 24px rgb(0 0 0/.18)}
+.dz-mi{text-align:left}
+.dz-mi.dz-danger{color:var(--dz-lost)}
+.dz-empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--dz-muted);pointer-events:none}
+
+/* Focus, prototype and present overlay */
+.dz-over{position:absolute;inset:0;z-index:10;display:flex;flex-direction:column;background:var(--dz-paper);outline:none}
+.dz-over[data-mode=present],.dz-over[data-mode=proto]{background:#111;color:#eee}
+.dz-obar{flex:none;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 10px;border-bottom:1px solid var(--dz-line);
+background:var(--dz-card);overflow-x:auto;scrollbar-width:none}
+.dz-over[data-mode=present] .dz-obar,.dz-over[data-mode=proto] .dz-obar{background:#1c1c1c;border-color:#333}
+.dz-over[data-mode=present] .dz-btn,.dz-over[data-mode=proto] .dz-btn{color:#eee}
+.dz-over[data-mode=present] .dz-btn:hover:not(:disabled),.dz-over[data-mode=proto] .dz-btn:hover:not(:disabled){background:#333}
+.dz-oname{flex:1;min-width:40px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dz-count{flex:none;font-variant-numeric:tabular-nums}
+.dz-stage{flex:1;min-height:0;display:flex;overflow:auto;overscroll-behavior:contain}
+.dz-fit{flex:none;position:relative;margin:auto;overflow:hidden;background:#fff;box-shadow:0 4px 24px rgb(0 0 0/.18)}
+.dz-fit .dz-frame{transform-origin:0 0}
+.dz-over[data-mode=present] .dz-stage{overflow:hidden;cursor:pointer}
+.dz-over[data-mode=present] .dz-frame{pointer-events:none}
+.dz-strip{flex:none;display:flex;gap:4px;padding:6px 10px;border-top:1px solid var(--dz-line);background:var(--dz-card);overflow-x:auto}
+.dz-chip{border:1px solid var(--dz-line)}
+.dz-chip[aria-current=true]{border-color:var(--dz-sel);color:var(--dz-sel)}
+.dz-over:fullscreen{background:#111}
+
+/* Comments: pins over artboards (canvas and focus view) and the thread panel */
+.dz-pins{position:absolute;inset:0;z-index:1;pointer-events:none}
+.dz-cmode .dz-pins{pointer-events:auto;cursor:crosshair}
+.dz-pin{position:absolute;display:grid;place-items:center;box-sizing:border-box;width:26px;height:26px;padding:0;border:2px solid #fff;
+border-radius:50% 50% 50% 0;transform:translateY(-100%);background:var(--dz-clay);color:#fff;font:650 12px/1 var(--dz-sans);
+cursor:pointer;pointer-events:auto;box-shadow:0 2px 6px rgb(0 0 0/.3)}
+.dz-board .dz-pin{width:calc(26px / var(--dz-z));height:calc(26px / var(--dz-z));border-width:calc(2px / var(--dz-z));font-size:calc(12px / var(--dz-z))}
+.dz-pin.dz-cur{background:var(--dz-sel);z-index:1}
+/* Flipped near the focus view's top or right edge: the pin hangs inward from its tip */
+.dz-pin.dz-fy{transform:none;border-radius:0 50% 50% 50%}
+.dz-pin.dz-fx{transform:translate(-100%,-100%);border-radius:50% 50% 0 50%}
+.dz-pin.dz-fx.dz-fy{transform:translateX(-100%);border-radius:50% 0 50% 50%}
+.dz-pin:focus-visible{outline:2px solid var(--dz-sel);outline-offset:2px}
+.dz-cpanel{position:absolute;z-index:12;top:calc(45px + env(safe-area-inset-top));right:0;bottom:0;display:flex;flex-direction:column;
+width:min(360px,100%);border-left:1px solid var(--dz-line);background:var(--dz-card);box-shadow:-6px 0 20px rgb(0 0 0/.08)}
+.dz-over:not([hidden])[data-mode=present]~.dz-cpanel,.dz-over:not([hidden])[data-mode=proto]~.dz-cpanel{display:none}
+.dz-chead{flex:none;display:flex;align-items:center;gap:4px;padding:6px 8px;border-bottom:1px solid var(--dz-line)}
+.dz-ctitle{flex:none;font-weight:650;padding:0 4px}
+.dz-cfilter{flex:1;min-width:0;height:30px;border:1px solid var(--dz-line);border-radius:8px;background:var(--dz-card);color:var(--dz-ink);font:inherit}
+.dz-btn[aria-pressed=true]{background:var(--dz-hl);color:var(--dz-sel)}
+.dz-cnote{padding:8px 12px;color:var(--dz-muted)}
+.dz-compose{flex:none;padding:8px 12px;border-bottom:1px solid var(--dz-line)}
+.dz-clist{flex:1;min-height:0;overflow:auto;padding:4px 0}
+.dz-card{display:flex;flex-direction:column;gap:4px;padding:8px 12px;border-bottom:1px solid var(--dz-line)}
+.dz-card.dz-cur{background:var(--dz-hl)}
+.dz-card.dz-done .dz-ctext{color:var(--dz-muted)}
+.dz-ctop{display:flex;gap:8px;align-items:flex-start}
+.dz-cbody{flex:1;min-width:0}
+.dz-cnum{flex:none;width:24px;height:24px;padding:0;border:0;border-radius:50% 50% 50% 0;background:var(--dz-clay);color:#fff;font:650 11px/1 var(--dz-sans);cursor:pointer}
+.dz-done .dz-cnum{background:var(--dz-muted)}
+.dz-reply{margin-left:32px;padding-top:4px;border-top:1px dashed var(--dz-line)}
+.dz-cmeta{color:var(--dz-muted);font-size:12px;overflow-wrap:anywhere}
+.dz-cdone{margin-left:6px;padding:0 6px;border-radius:999px;background:var(--dz-hl);color:var(--dz-ink)}
+.dz-ctext{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.dz-crow{display:flex;justify-content:flex-end;gap:2px}
+.dz-card>.dz-crow{margin-left:32px;justify-content:flex-start}
+.dz-clink{height:26px;padding:0 8px;color:var(--dz-muted)}
+.dz-danger{color:var(--dz-lost)}
+.dz-cmain{background:var(--dz-sel);color:#fff}
+.dz-btn.dz-cmain:hover:not(:disabled){background:var(--dz-sel);filter:brightness(1.1)}
+.dz-cinput{display:block;box-sizing:border-box;width:100%;margin:4px 0;padding:6px 8px;border:1px solid var(--dz-line);border-radius:8px;
+background:var(--dz-paper);color:var(--dz-ink);font:inherit;resize:vertical}
+.dz-cinput:focus{outline:2px solid var(--dz-sel);outline-offset:-1px}
+
+/* Text editing: the box that keeps a refused edit's text, above the focus view */
+.dz-tbox{position:absolute;z-index:16;left:16px;bottom:calc(60px + env(safe-area-inset-bottom));width:min(420px,calc(100% - 32px));
+padding:10px 12px;border:1px solid var(--dz-lost);border-radius:10px;background:var(--dz-card);box-shadow:0 8px 24px rgb(0 0 0/.2)}
+.dz-ttitle{font-weight:650;color:var(--dz-lost)}
+.dz-tbox .dz-cinput{user-select:text;-webkit-user-select:text}
+
+.dz-toast{position:absolute;z-index:20;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:min(560px,90%);
+padding:8px 14px;border-radius:10px;background:var(--dz-ink);color:var(--dz-paper);box-shadow:0 6px 20px rgb(0 0 0/.2)}
+@media (max-width:640px){.dz-grp .dz-btn{padding:0 7px}.dz-title{min-width:40px}
+/* Phones comment too: keep the button on screen, before the scrolled part of the bar */
+.dz-bar>.dz-title{order:-2}.dz-cgrp{order:-1}}

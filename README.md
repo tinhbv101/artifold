@@ -203,6 +203,29 @@ file; nested files use `${base}/_rt/` (`base` as in Notion data).
     formats, column widths, bold/italic/colours, one worksheet per tab.
   - Limits: 10,000 records and 8 MB per sheet, 20 tabs, 200 columns per tab, 10,000 characters
     per cell, 2,000 record ops per `sheet_write`.
+- **Design**: `<link rel="stylesheet" href="_rt/design@1.css">`, `<div id="design"></div>`,
+  `<script src="_rt/live@1.js" defer></script>`, `<script src="_rt/design-edit@1.js" defer></script>`,
+  `<script src="_rt/design-comments@1.js" defer></script>`, `<script src="_rt/design-text@1.js" defer></script>` and
+  `<script src="_rt/design@1.js" defer></script>`, in that order. Without `design-edit@1.js` the canvas is view-only;
+  without `design-comments@1.js` it shows no comments; without `design-text@1.js` text cannot be edited in place.
+  A page whose root `index.html` loads `design@1.js` is a live design canvas (marked "Thiết kế"): artboards
+  (`web` 1440×900, `mobile` 390×844, `slide` 1920×1080, `doc` 1200 wide, `other`), each one complete HTML
+  document shown in a sandboxed frame, with comment threads pinned on them. See
+  [`docs/examples/runtime-design`](docs/examples/runtime-design).
+  - Like a board, the design lives in the database. Claude reads it with `design_read {id, artboard?}`
+    (artboards with an outline of headings, buttons and links, comment threads (open first, then resolved),
+    `seq`; with `artboard` also its full `html` and `html_seq`) and changes it with
+    `design_write {id, ops, if_seq?}` using ops such as `{add:{name, kind, html}}`,
+    `{update:{artboard, html, html_seq}}`, `{comment:{artboard, x, y, text}}`, `{reply:{thread, text}}`,
+    `{resolve:thread}` or `{order:[…]}`.
+  - Prototype links inside an artboard: `<a href="#artboard:Name">` or `data-goto="Name"`; `start:1` marks
+    where the prototype starts. `slide` artboards present in order as a deck.
+  - A root `design.json` (`{artboards:[{name, kind?, w?, h?, x?, y?, html, start?}]}`) seeds an empty design once.
+  - Editors on a desktop edit text in place: "Sửa chữ" (or T) in the focus view, then click a text element
+    (one holding only text and `<br>`). Enter saves, Shift+Enter adds a line break, Esc cancels. A write is
+    refused when the artboard changed since; the person's text is then shown to copy.
+  - Limits: 1,000 records and 8 MB per design, 700 KB of HTML per artboard, 4,000 characters per comment,
+    50 ops per `design_write`.
 
 A minimal deck:
 

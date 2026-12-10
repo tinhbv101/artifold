@@ -7,12 +7,13 @@ import (
 	"testing"
 
 	"teampages/internal/live"
+	"teampages/internal/live/design"
 	"teampages/internal/live/sheet"
 	"teampages/internal/pages"
 )
 
-// testKinds adds the sheet and a fake third live kind beside the board.
-var testKinds = []live.Kind{live.Board, sheet.Kind, {Name: "note", Marker: "_rt/note@1.js", Label: "Ghi chú"}}
+// testKinds adds the sheet, the design and a fake fourth live kind beside the board.
+var testKinds = []live.Kind{live.Board, sheet.Kind, design.Kind, {Name: "note", Marker: "_rt/note@1.js", Label: "Ghi chú"}}
 
 // liveAccess names users generically; the API tests never show names.
 type liveAccess struct{ *pages.Service }
@@ -27,6 +28,17 @@ func TestLiveKindHasNoThumb(t *testing.T) {
 		map[string]string{"index.html": `<script src="_rt/note@1.js"></script>`}), http.StatusCreated)
 	if p.ThumbURL != nil {
 		t.Fatalf("note thumb = %v", *p.ThumbURL)
+	}
+}
+
+// A design page is live: no thumbnail and no export_url.
+func TestDesignPageJSON(t *testing.T) {
+	e := newEnv(t)
+	alice := e.signIn("alice@example.com")
+	p := decode[pageBody](t, alice.upload("/api/v1/pages", map[string]string{"title": "Mẫu"}, "files",
+		map[string]string{"index.html": `<script src="_rt/design@1.js"></script>`}), http.StatusCreated)
+	if p.ThumbURL != nil || p.ExportURL != nil {
+		t.Fatalf("design thumb = %v, export = %v", p.ThumbURL, p.ExportURL)
 	}
 }
 
