@@ -180,7 +180,7 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 	v.RefreshMs = refreshMs(h.d.Cfg.ContentTokenTTL)
 	v.Thumbs = make(map[string]string, len(list))
 	for _, p := range list {
-		if p.DeletedAt == nil && p.LiveKind == "" && h.d.Thumbs != nil && h.d.Thumbs.Has(p.ID, p.CurrentVersion) {
+		if p.DeletedAt == nil && h.d.Thumbs != nil && h.d.Thumbs.Rev(p.ID, p.CurrentVersion, p.LiveKind != "") != 0 {
 			v.Thumbs[p.ID] = h.signURL(p.ID, p.CurrentVersion, v.User.ID, false, "_thumb.jpg")
 		}
 	}

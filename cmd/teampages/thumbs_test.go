@@ -3,13 +3,18 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
+	"io"
 	"log"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +23,8 @@ import (
 	"teampages/internal/auth"
 	"teampages/internal/config"
 	"teampages/internal/content"
+	"teampages/internal/live"
+	"teampages/internal/live/design"
 	"teampages/internal/pages"
 	"teampages/internal/thumbs"
 )
@@ -245,5 +252,278 @@ func TestNewRendererCheckSuccess(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(tmp, "keep")); err != nil {
 		t.Errorf("non-profile file removed: %v", err)
+	}
+}
+
+const boardHTML = `<script src="/_rt/whiteboard@1.js"></script>`
+
+// renderToken extracts and verifies the token of a frame URL.
+func renderToken(t *testing.T, cfg config.Config, url string) (string, content.Token) {
+	t.Helper()
+	tok, ok := strings.CutSuffix(strings.TrimPrefix(url, cfg.ContentOrigin+"/t/"), "/index.html")
+	if !strings.HasPrefix(url, cfg.ContentOrigin+"/t/") || !ok {
+		t.Fatalf("frame URL = %q", url)
+	}
+	got, err := content.Verify(cfg.SigningKey, tok, time.Now())
+	if err != nil {
+		t.Fatalf("token: %v", err)
+	}
+	return tok, got
+}
+
+func TestLiveThumbFrameURL(t *testing.T) {
+	a, cfg := newTestApp(t)
+	ctx := context.Background()
+	u := sessionUser(t, a, cfg)
+	frame := liveThumbFrameURL(cfg, a.pages)
+	plain, err := a.pages.Create(ctx, u, "p", plainFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := a.pages.Create(ctx, u, "B", []pages.File{{Path: "index.html", Data: []byte(boardHTML)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := frame(ctx, plain.ID); got != "" {
+		t.Errorf("plain page: %q", got)
+	}
+	if got := thumbFrameURL(cfg, a.pages)(ctx, b.ID, 1, u.ID); got != "" {
+		t.Errorf("versioned frame for live page: %q", got)
+	}
+	url := frame(ctx, b.ID)
+	tok, got := renderToken(t, cfg, url)
+	if !got.Render || got.RenderFor != u.ID || got.UserID != 0 || got.Public || got.PageID != b.ID || got.Version != 1 {
+		t.Fatalf("token = %+v", got)
+	}
+	if ttl := time.Until(got.Exp); ttl > renderTokenTTL || ttl < renderTokenTTL-time.Minute {
+		t.Errorf("token TTL = %v", ttl)
+	}
+
+	do := func(method, path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, strings.NewReader(`{"ops":[]}`))
+		req.Host = contentHost
+		a.handler.ServeHTTP(rec, req)
+		return rec
+	}
+	if c := do("GET", "/t/"+tok+"/index.html").Code; c != 200 {
+		t.Errorf("index.html = %d", c)
+	}
+	if c := do("GET", "/t/"+tok+"/_data/tasks").Code; c != 403 {
+		t.Errorf("_data = %d, want 403", c)
+	}
+	for _, route := range []string{"ops", "presence"} {
+		if c := do("POST", "/t/"+tok+"/_live/"+route).Code; c != 403 {
+			t.Errorf("%s = %d, want 403", route, c)
+		}
+	}
+	// The stream answers with one final hello and ends, so reading the body returns.
+	ts := httptest.NewServer(a.handler)
+	defer ts.Close()
+	req, _ := http.NewRequest("GET", ts.URL+"/t/"+tok+"/_live/stream?since=0", nil)
+	req.Host = contentHost
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil || resp.StatusCode != 200 || !strings.Contains(string(body), `"final":true`) || strings.Contains(string(body), "liveToken") {
+		t.Errorf("stream = %d %q %v", resp.StatusCode, body, err)
+	}
+
+	if err := a.store.RemoveAllowed(ctx, u.Email); err != nil {
+		t.Fatal(err)
+	}
+	if got := frame(ctx, b.ID); got != "" {
+		t.Errorf("owner without access: %q", got)
+	}
+	if c := do("GET", "/t/"+tok+"/_live/stream?since=0").Code; c != 403 {
+		t.Errorf("stream after access lost = %d", c)
+	}
+	if err := a.store.AddAllowed(ctx, u.Email); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.pages.Delete(ctx, u, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := frame(ctx, b.ID); got != "" {
+		t.Errorf("trashed page: %q", got)
+	}
+	if got := frame(ctx, "missing"); got != "" {
+		t.Errorf("missing page: %q", got)
+	}
+}
+
+func TestLiveEditsRenderThumbAndReindex(t *testing.T) {
+	r := &fakeRenderer{}
+	a, cfg := newTestAppWith(t, r)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	u := sessionUser(t, a, cfg)
+	a.thumbs.SetLive(liveThumbFrameURL(cfg, a.pages), 50*time.Millisecond)
+	b, err := a.pages.Create(ctx, u, "B", []pages.File{{Path: "index.html", Data: []byte(boardHTML)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	startThumbs(ctx, a)
+	wait := startSearch(ctx, a)
+	defer func() { cancel(); wait() }()
+	// Backfill renders the live page that has no thumbnail yet.
+	waitFor(t, "backfill live thumb", func() bool { return a.thumbs.HasLive(b.ID) })
+	if err := os.Remove(thumbs.LivePath(cfg.DataDir, b.ID)); err != nil {
+		t.Fatal(err)
+	}
+
+	el := live.Op{Op: "set", Coll: "elements", ID: "e1", Data: json.RawMessage(`{"type":"text","x":0,"y":0,"text":"quokka"}`)}
+	if _, err := a.liveSrv.Write(ctx, u.ID, b.ID, []live.Op{el}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "live thumb after edit", func() bool { return a.thumbs.HasLive(b.ID) })
+	r.mu.Lock()
+	last := r.urls[len(r.urls)-1]
+	r.mu.Unlock()
+	if _, got := renderToken(t, cfg, last); !got.Render || got.RenderFor != u.ID || got.UserID != 0 {
+		t.Errorf("render token = %+v", got)
+	}
+	// Search still hears live commits through the same hook.
+	hit := func() bool {
+		ps, err := a.pages.List(ctx, u, pages.ListFilter{Tab: pages.TabMine, Query: "quokka"})
+		return err == nil && len(ps) == 1
+	}
+	for deadline := time.Now().Add(15 * time.Second); !hit(); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("live edit never reindexed")
+		}
+	}
+
+	// The content route serves live.jpg for the live page.
+	tok := content.Sign(cfg.SigningKey, content.Token{PageID: b.ID, Version: 1, Exp: time.Now().Add(time.Minute), UserID: u.ID})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/t/"+tok+"/_thumb.jpg", nil)
+	req.Host = contentHost
+	a.handler.ServeHTTP(rec, req)
+	if rec.Code != 200 || rec.Body.String() != "jpeg" || rec.Header().Get("Cache-Control") != "private, no-cache" {
+		t.Errorf("_thumb.jpg = %d %q %q", rec.Code, rec.Body.String(), rec.Header().Get("Cache-Control"))
+	}
+}
+
+// A live page published while the server runs renders at once, without waiting for the edit throttle.
+func TestNewLivePageRendersWithoutEdits(t *testing.T) {
+	a, cfg := newTestAppWith(t, &fakeRenderer{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	u := sessionUser(t, a, cfg)
+	a.thumbs.SetLive(liveThumbFrameURL(cfg, a.pages), time.Hour)
+	startThumbs(ctx, a)
+	b, err := a.pages.Create(ctx, u, "B", []pages.File{{Path: "index.html", Data: []byte(boardHTML)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "live thumb for new page", func() bool { return a.thumbs.HasLive(b.ID) })
+}
+
+// The render stream withholds design comments because the design kind marks them private.
+func TestDesignCommentsArePrivate(t *testing.T) {
+	a, _ := newTestApp(t)
+	k, ok := a.liveSrv.Kind(design.Kind.Name)
+	if !ok || !slices.Contains(k.Private, "comments") {
+		t.Fatalf("design kind private = %v", k.Private)
+	}
+}
+
+// A page that turns plain drops its live thumbnail, so no plain version serves it.
+func TestPlainVersionDropsLiveThumb(t *testing.T) {
+	a, cfg := newTestApp(t)
+	ctx := context.Background()
+	u := sessionUser(t, a, cfg)
+	b, err := a.pages.Create(ctx, u, "B", []pages.File{{Path: "index.html", Data: []byte(boardHTML)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lp := thumbs.LivePath(cfg.DataDir, b.ID)
+	if err := os.MkdirAll(filepath.Dir(lp), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lp, []byte("live"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.pages.NewVersion(ctx, u, b.ID, 1, plainFiles, nil); err != nil {
+		t.Fatal(err)
+	}
+	tok := content.Sign(cfg.SigningKey, content.Token{PageID: b.ID, Version: 2, Exp: time.Now().Add(time.Minute), UserID: u.ID})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/t/"+tok+"/_thumb.jpg", nil)
+	req.Host = contentHost
+	a.handler.ServeHTTP(rec, req)
+	if rec.Code != 404 || a.thumbs.HasLive(b.ID) {
+		t.Fatalf("plain version thumb = %d %q, live kept = %v", rec.Code, rec.Body.String(), a.thumbs.HasLive(b.ID))
+	}
+}
+
+// hookRenderer runs during each render, standing in for a change while Chrome loads the page.
+type hookRenderer struct {
+	fakeRenderer
+	during func()
+}
+
+func (h *hookRenderer) Render(ctx context.Context, url string) ([]byte, error) {
+	h.during()
+	return h.fakeRenderer.Render(ctx, url)
+}
+
+// When the render stream would be refused (trash, lost access, no longer live), no live.jpg is stored.
+func TestRefusedLiveRenderStoresNothing(t *testing.T) {
+	for name, change := range map[string]func(a app, u auth.User, id string) error{
+		"trashed": func(a app, u auth.User, id string) error { return a.pages.Delete(context.Background(), u, id) },
+		"owner lost access": func(a app, u auth.User, _ string) error {
+			return a.store.RemoveAllowed(context.Background(), u.Email)
+		},
+		"turned plain": func(a app, u auth.User, id string) error {
+			_, err := a.pages.NewVersion(context.Background(), u, id, 1, plainFiles, nil)
+			return err
+		},
+	} {
+		for _, before := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s before=%v", name, before), func(t *testing.T) {
+				r := &hookRenderer{}
+				a, cfg := newTestAppWith(t, r)
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				u := sessionUser(t, a, cfg)
+				b, err := a.pages.Create(ctx, u, "B", []pages.File{{Path: "index.html", Data: []byte(boardHTML)}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var once sync.Once
+				apply := func() {
+					once.Do(func() {
+						if err := change(a, u, b.ID); err != nil {
+							t.Error(err)
+						}
+					})
+				}
+				r.during = apply
+				if before {
+					apply()
+				}
+				a.thumbs.SetLive(liveThumbFrameURL(cfg, a.pages), time.Hour)
+				go a.thumbs.Run(ctx)
+				a.thumbs.EnqueueLiveNow(b.ID)
+				time.Sleep(200 * time.Millisecond)
+				// Count live renders only; turning plain also queues a versioned render.
+				r.mu.Lock()
+				calls := 0
+				for _, u := range r.urls {
+					if _, tok := renderToken(t, cfg, u); tok.Render {
+						calls++
+					}
+				}
+				r.mu.Unlock()
+				if a.thumbs.HasLive(b.ID) || (before && calls != 0) || (!before && calls != 1) {
+					t.Fatalf("live.jpg stored = %v, renders = %d", a.thumbs.HasLive(b.ID), calls)
+				}
+			})
+		}
 	}
 }

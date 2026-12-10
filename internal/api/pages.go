@@ -28,6 +28,7 @@ type pageJSON struct {
 	DeletedAt  *string    `json:"deleted_at"`
 	UpdatedAt  string     `json:"updated_at"`
 	ThumbURL   *string    `json:"thumb_url"`
+	ThumbRev   *int64     `json:"thumb_rev"` // file mtime in Unix seconds, for client cache keys
 	ExportURL  *string    `json:"export_url"`
 	// Live kind ("board", "sheet", "design"); omitted for a plain page.
 	Kind string `json:"kind,omitempty"`
@@ -73,9 +74,11 @@ func (a api) pageJSON(p pages.Page, uid int64) pageJSON {
 		Role: wireRoles[p.MyRole], Visibility: visibility(p), Pinned: p.Pinned, DeletedAt: optTS(p.DeletedAt), UpdatedAt: ts(p.UpdatedAt), Kind: p.LiveKind,
 		Snippet: p.Snippet, SnippetMatch: p.SnippetMatch}
 	// Null until the JPEG exists so clients never cache an error response as the thumbnail.
-	if p.DeletedAt == nil && p.LiveKind == "" && a.d.Thumbs != nil && a.d.Thumbs.Has(p.ID, p.CurrentVersion) {
-		thumb := a.contentURL(p.ID, p.CurrentVersion, uid, "_thumb.jpg")
-		out.ThumbURL = &thumb
+	if p.DeletedAt == nil && a.d.Thumbs != nil {
+		if rev := a.d.Thumbs.Rev(p.ID, p.CurrentVersion, p.LiveKind != ""); rev != 0 {
+			thumb := a.contentURL(p.ID, p.CurrentVersion, uid, "_thumb.jpg")
+			out.ThumbURL, out.ThumbRev = &thumb, &rev
+		}
 	}
 	if p.LiveKind == sheet.Kind.Name && p.DeletedAt == nil {
 		export := a.d.Cfg.AppOrigin + "/api/v1/pages/" + p.ID + "/export.xlsx"

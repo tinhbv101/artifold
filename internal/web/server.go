@@ -29,9 +29,9 @@ type Deps struct {
 	Live    *live.Server // sheet export
 	// LiveLabels maps a live kind to its badge text.
 	LiveLabels map[string]string
-	// Thumbs says whether a page version's thumbnail JPEG exists; nil means none do.
+	// Thumbs gives a thumbnail's revision (file mtime), 0 when it does not exist; nil means none do.
 	Thumbs interface {
-		Has(pageID string, version int) bool
+		Rev(pageID string, version int, live bool) int64
 	}
 }
 

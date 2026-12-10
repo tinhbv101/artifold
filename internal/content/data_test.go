@@ -102,3 +102,12 @@ func TestDataRoute(t *testing.T) {
 		t.Errorf("nil data server: status %d body %q", rec.Code, rec.Body)
 	}
 }
+
+func TestDataRouteRefusesRenderToken(t *testing.T) {
+	f := &fakeData{}
+	h, _ := dataEnv(t, f)
+	tok := Sign([]byte("k"), Token{PageID: testPageID, Version: 1, Exp: time.Unix(1_800_000_060, 0), Render: true, RenderFor: 1})
+	if rec := serve(h, "GET", "/t/"+tok+"/_data/tasks"); rec.Code != 403 || len(f.calls) != 0 {
+		t.Fatalf("status %d, calls %v", rec.Code, f.calls)
+	}
+}

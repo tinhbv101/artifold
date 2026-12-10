@@ -196,6 +196,7 @@ type hello struct {
 	LiveToken string    `json:"liveToken,omitempty"`
 	Snapshot  *[]Record `json:"snapshot,omitempty"`
 	Changes   *[]Record `json:"changes,omitempty"`
+	Final     bool      `json:"final,omitempty"` // no events follow; the client must not reconnect
 }
 
 type by struct {
@@ -255,7 +256,10 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 	public := false
 	if lt, err := content.VerifyLive(s.key, rawTok, now); err == nil {
 		pageID, uid = lt.PageID, lt.UserID
-	} else if ct, err := content.Verify(s.key, rawTok, now); err == nil && (ct.Public || ct.UserID > 0) {
+	} else if ct, err := content.Verify(s.key, rawTok, now); err == nil && ct.Render {
+		s.renderStream(w, r, ct.PageID, ct.RenderFor)
+		return
+	} else if err == nil && (ct.Public || ct.UserID > 0) {
 		pageID, uid, public, exp = ct.PageID, ct.UserID, ct.Public, ct.Exp
 	} else {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": statusText[http.StatusForbidden]})
@@ -313,16 +317,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 		return
 	}
 
-	hd := w.Header()
-	hd.Set("Content-Type", "text/event-stream")
-	hd.Set("Cache-Control", "no-store")
-	hd.Set("X-Accel-Buffering", "no")
-	rc := http.NewResponseController(w)
-	// The server's read timeout would cut a long-lived stream; each write sets its own deadline in send.
-	if err := rc.SetReadDeadline(time.Time{}); err != nil {
-		log.Printf("live stream deadline: %v", err)
-	}
-	w.WriteHeader(http.StatusOK)
+	rc := startSSE(w)
 	if s.sendEvent(w, rc, "hello", data) != nil {
 		return
 	}
@@ -355,6 +350,47 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 			}
 		}
 	}
+}
+
+// renderStream authorizes as the owner, sends a public viewer's final hello and ends; no hub subscription, so no presence.
+func (s *Server) renderStream(w http.ResponseWriter, r *http.Request, pageID string, owner int64) {
+	ctx := r.Context()
+	kind, _, status := s.authorize(ctx, pageID, owner, false)
+	if status != 0 {
+		writeJSON(w, status, map[string]string{"error": statusText[status]})
+		return
+	}
+	// No stream slot: it closes after hello, and a 429 would be captured as the thumbnail.
+	if err := s.seedCurrent(ctx, s.kinds[kind], pageID); err != nil {
+		log.Printf("live seed %s: %v", pageID, err)
+	}
+	c := NewClient(Author{Name: publicName}, false, true)
+	h := hello{Final: true, Me: self{Name: publicName, Color: colorForClient(c.ID), Client: c.ID}}
+	if err := s.fillHello(ctx, pageID, r.URL.Query().Get("since"), s.kinds[kind], true, &h); err != nil {
+		log.Printf("live hello %s: %v", pageID, err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
+		return
+	}
+	data, err := json.Marshal(h)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
+		return
+	}
+	s.sendEvent(w, startSSE(w), "hello", data)
+}
+
+func startSSE(w http.ResponseWriter) *http.ResponseController {
+	hd := w.Header()
+	hd.Set("Content-Type", "text/event-stream")
+	hd.Set("Cache-Control", "no-store")
+	hd.Set("X-Accel-Buffering", "no")
+	rc := http.NewResponseController(w)
+	// The server's read timeout would cut a long-lived stream; each write sets its own deadline in send.
+	if err := rc.SetReadDeadline(time.Time{}); err != nil {
+		log.Printf("live stream deadline: %v", err)
+	}
+	w.WriteHeader(http.StatusOK)
+	return rc
 }
 
 // fillHello sends the changes after since when they can be replayed, else a full snapshot;

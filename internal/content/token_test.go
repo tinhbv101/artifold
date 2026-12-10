@@ -186,3 +186,23 @@ func TestLiveTokenExpires(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderTokenRoundTrip(t *testing.T) {
+	key := []byte("k")
+	now := time.Unix(1_800_000_000, 0)
+	s := Sign(key, Token{PageID: "p", Version: 2, Exp: now.Add(time.Minute), Render: true, RenderFor: 7, UserID: 9})
+	got, err := Verify(key, s, now)
+	if err != nil || !got.Render || got.RenderFor != 7 || got.UserID != 0 || got.Public || got.PageID != "p" || got.Version != 2 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	for name, raw := range map[string]string{
+		"no owner":  "p|2|1800000060|r|0",
+		"4-part":    "p|2|1800000060|r",
+		"bad owner": "p|2|1800000060|r|x",
+		"neg owner": "p|2|1800000060|r|-3",
+	} {
+		if _, err := Verify(key, signPayload(key, raw), now); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

@@ -14,12 +14,15 @@ import (
 
 // Token grants read access to one page version until Exp. Public marks tokens issued through a public link.
 // UserID is the member viewer, 0 for public tokens and for old 4-part payloads.
+// Render tokens let the thumbnail renderer read a live page as RenderFor while carrying no user.
 type Token struct {
-	PageID  string
-	Version int
-	Exp     time.Time
-	Public  bool
-	UserID  int64
+	PageID    string
+	Version   int
+	Exp       time.Time
+	Public    bool
+	UserID    int64
+	Render    bool
+	RenderFor int64
 }
 
 // LiveToken lets one user write to a page's live data until Exp, outliving the content token.
@@ -35,17 +38,19 @@ var b64 = base64.RawURLEncoding
 
 // Sign returns "<payload>.<mac>", both base64url so the token is one path segment.
 func Sign(key []byte, t Token) string {
-	kind := "m"
-	if t.Public {
+	kind, uid := "m", t.UserID
+	if t.Render {
+		kind, uid = "r", t.RenderFor
+	} else if t.Public {
 		kind = "p"
 	}
-	return signPayload(key, fmt.Sprintf("%s|%d|%d|%s|%d", t.PageID, t.Version, t.Exp.Unix(), kind, t.UserID))
+	return signPayload(key, fmt.Sprintf("%s|%d|%d|%s|%d", t.PageID, t.Version, t.Exp.Unix(), kind, uid))
 }
 
 func Verify(key []byte, s string, now time.Time) (Token, error) {
 	parts, ok := verifyParts(key, s)
 	// 4 parts: payloads signed before tokens carried the user; they expire within the content TTL.
-	if !ok || (len(parts) != 4 && len(parts) != 5) || (parts[3] != "m" && parts[3] != "p") {
+	if !ok || (len(parts) != 4 && len(parts) != 5) || (parts[3] != "m" && parts[3] != "p" && parts[3] != "r") {
 		return Token{}, ErrBadToken
 	}
 	v, err1 := strconv.Atoi(parts[1])
@@ -53,13 +58,20 @@ func Verify(key []byte, s string, now time.Time) (Token, error) {
 	if err1 != nil || err2 != nil {
 		return Token{}, ErrBadToken
 	}
-	t := Token{PageID: parts[0], Version: v, Exp: time.Unix(exp, 0), Public: parts[3] == "p"}
+	t := Token{PageID: parts[0], Version: v, Exp: time.Unix(exp, 0), Public: parts[3] == "p", Render: parts[3] == "r"}
 	if len(parts) == 5 {
 		uid, err := strconv.ParseInt(parts[4], 10, 64)
-		if err != nil || uid < 0 || (t.Public && uid != 0) {
+		if err != nil || uid < 0 || (t.Public && uid != 0) || (t.Render && uid == 0) {
 			return Token{}, ErrBadToken
 		}
-		t.UserID = uid
+		// The owner goes in RenderFor, never UserID, so no user check ever accepts a render token.
+		if t.Render {
+			t.RenderFor = uid
+		} else {
+			t.UserID = uid
+		}
+	} else if t.Render {
+		return Token{}, ErrBadToken
 	}
 	if !now.Before(t.Exp) {
 		return Token{}, ErrBadToken

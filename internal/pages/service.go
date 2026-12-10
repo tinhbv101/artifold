@@ -79,10 +79,11 @@ type Service struct {
 	markers map[string]string // live kind name -> runtime marker
 	now     func() time.Time
 	// onAccess is set once at startup, before serving.
-	onAccess  func(pageID string)
-	onVersion func(pageID string, version int, ownerID int64)
-	onIndex   func(pageID string)
-	index     *search.Index
+	onAccess      func(pageID string)
+	onVersion     func(pageID string, version int, ownerID int64)
+	onLiveVersion func(pageID string)
+	onIndex       func(pageID string)
+	index         *search.Index
 }
 
 func NewService(db *sql.DB, users *auth.Store, dataDir string, lim Limits, markers map[string]string, now func() time.Time) *Service {
@@ -97,9 +98,15 @@ func (s *Service) OnAccessChange(fn func(pageID string)) { s.onAccess = fn }
 // OnNewVersion registers fn to run after a committed new version of a plain (non-live) page.
 func (s *Service) OnNewVersion(fn func(pageID string, version int, ownerID int64)) { s.onVersion = fn }
 
+// OnNewLiveVersion registers fn to run after a committed new version of a live page.
+func (s *Service) OnNewLiveVersion(fn func(pageID string)) { s.onLiveVersion = fn }
+
 func (s *Service) versionAdded(id string, version int, ownerID int64, liveKind string) {
 	if s.onVersion != nil && liveKind == "" {
 		s.onVersion(id, version, ownerID)
+	}
+	if s.onLiveVersion != nil && liveKind != "" {
+		s.onLiveVersion(id)
 	}
 }
 
@@ -213,17 +220,18 @@ func (s *Service) LivePageIDs(ctx context.Context, kind string) ([]string, error
 	return ids, rows.Err()
 }
 
-// ThumbTarget is a page version that should have a thumbnail.
+// ThumbTarget is a page version that should have a thumbnail; live pages have one of their current state.
 type ThumbTarget struct {
-	ID      string
-	Version int
-	OwnerID int64
+	ID       string
+	Version  int
+	OwnerID  int64
+	LiveKind string
 }
 
-// ThumbTargets lists untrashed plain pages at their current version, for the thumbnail backfill.
+// ThumbTargets lists untrashed pages at their current version, for the thumbnail backfill.
 func (s *Service) ThumbTargets(ctx context.Context) ([]ThumbTarget, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, current_version, owner_id FROM pages
-		WHERE live_kind = '' AND deleted_at IS NULL ORDER BY id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, current_version, owner_id, live_kind FROM pages
+		WHERE deleted_at IS NULL ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -231,7 +239,7 @@ func (s *Service) ThumbTargets(ctx context.Context) ([]ThumbTarget, error) {
 	var out []ThumbTarget
 	for rows.Next() {
 		var t ThumbTarget
-		if err := rows.Scan(&t.ID, &t.Version, &t.OwnerID); err != nil {
+		if err := rows.Scan(&t.ID, &t.Version, &t.OwnerID, &t.LiveKind); err != nil {
 			return nil, err
 		}
 		out = append(out, t)

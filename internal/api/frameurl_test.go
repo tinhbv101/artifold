@@ -45,8 +45,8 @@ func TestFrameURLCarriesUser(t *testing.T) {
 	}
 }
 
-// A board thumbnail would open a live stream per board and mark the user online.
-func TestBoardHasNoThumb(t *testing.T) {
+// A board has no thumbnail until its live render exists.
+func TestBoardHasNoThumbBeforeLiveRender(t *testing.T) {
 	e := newEnv(t)
 	alice := e.signIn("alice@x.com")
 	board := decode[pageBody](t, alice.upload("/api/v1/pages", map[string]string{"title": "Sơ đồ"}, "files",
@@ -84,5 +84,26 @@ func TestThumbURLOnlyWhenRendered(t *testing.T) {
 	}
 	if got := get(board.ID).ThumbURL; got != nil {
 		t.Errorf("live page thumb = %v", *got)
+	}
+	if rev := get(p.ID).ThumbRev; rev == nil || *rev != 1_800_000_041 {
+		t.Errorf("plain thumb_rev = %v", rev)
+	}
+
+	// Once live.jpg exists the live page gets a caller-bound URL and the file's revision.
+	e.thumb.live = true
+	b := get(board.ID)
+	if b.ThumbURL == nil || !strings.HasSuffix(*b.ThumbURL, "/_thumb.jpg") || tokenUser(t, *b.ThumbURL) != alice.id {
+		t.Fatalf("live thumb = %v", b.ThumbURL)
+	}
+	if b.ThumbRev == nil || *b.ThumbRev != 1_800_000_042 {
+		t.Errorf("live thumb_rev = %v", b.ThumbRev)
+	}
+	e.thumb.has = false
+	if pb := get(p.ID); pb.ThumbURL != nil || pb.ThumbRev != nil {
+		t.Errorf("unrendered plain page = %v %v", pb.ThumbURL, pb.ThumbRev)
+	}
+	decode[pageBody](t, alice.do(http.MethodDelete, "/api/v1/pages/"+board.ID, nil), http.StatusNoContent)
+	if b := get(board.ID); b.ThumbURL != nil || b.ThumbRev != nil {
+		t.Errorf("trashed live page = %v %v", b.ThumbURL, b.ThumbRev)
 	}
 }

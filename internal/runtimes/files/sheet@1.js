@@ -232,7 +232,7 @@
     menuEl.setAttribute('role', 'menu');
     selEl.hidden = moreBtn.hidden = emptyEl.hidden = toastEl.hidden = guide.hidden = menuEl.hidden = true;
 
-    let state = {}, grid = E.loadGrid({}), recalc = null, me = null, tab = null, sel = null, frame = 0, idN = 0, ready = false;
+    let state = {}, grid = E.loadGrid({}), recalc = null, me = null, tab = null, sel = null, frame = 0, idN = 0, ready = false, thumb = false;
     let rowIds = [], colIds = [], rowOff = offsets([], null, ROW_H), colOff = offsets([], null, COL_W), frozenH = 0;
     let edit = null, clip = null, drag = null;
     // touchUI: the last pointer was touch or pen (handles, long-press menu, keyboard only on tap-to-edit).
@@ -491,7 +491,7 @@
       const keepC = new Set(), keepF = new Set(), keepR = new Set(), keepH = new Set();
       const getC = getter(cellNodes, cells), getF = getter(frozenNodes, colHead);
       const getR = getter(rowNodes, rowHead), getH = getter(colNodes, colHead);
-      const b = sel ? curBox() : { t: -1, b: -1, l: -1, r: -1 };
+      const b = sel && !thumb ? curBox() : { t: -1, b: -1, l: -1, r: -1 };
       for (let c = cs[0]; c <= cs[1]; c++) {
         const id = colIds[c], n = getH(id, 'sh-ch');
         keepH.add(id);
@@ -549,8 +549,8 @@
           }
         }
       }
-      selEl.hidden = !sel;
-      if (sel) boxStyle(selEl, b.t, b.b, b.l, b.r);
+      selEl.hidden = !sel || thumb;
+      if (!selEl.hidden) boxStyle(selEl, b.t, b.b, b.l, b.r);
       root.classList.toggle('sh-touch', touchUI);
       const showHd = touchUI && Boolean(sel) && canEdit() && !edit;
       handles.forEach((n, i) => {
@@ -660,6 +660,7 @@
     }
 
     function onHello(h0, st) {
+      thumb = Boolean(h0.final);
       me = h0.me;
       state = st;
       recalc = new E.Recalc(state);
@@ -670,6 +671,8 @@
       paintPeople();
       sendPresence();
       if (!canEdit()) lostRights();
+      // Thumbnail render: the grid only, no selection; the bar holds status, badge and people.
+      if (thumb) tools.hidden = bar.hidden = true;
     }
 
     // Read-only from now on; text being typed stays on screen (selectable) but is never sent.

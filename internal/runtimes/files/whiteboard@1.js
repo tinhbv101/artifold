@@ -1780,6 +1780,11 @@
     }
 
     function onHello(h0) {
+      if (h0.final) {
+        // Thumbnail render: the server ends the stream after this snapshot; close first so nothing below can leave a reconnect.
+        es?.close();
+        es = null;
+      }
       me = h0.me;
       live = true;
       if (h0.liveToken) liveTok = h0.liveToken;
@@ -1801,13 +1806,19 @@
       paintTool();
       updatePalette();
       metaMissing = !isObj(state.meta?.board);
-      // Back online: send pending edits now, not after the last failure's backoff.
-      clearTimeout(flushTimer);
-      flushTimer = 0;
-      failures = 0;
-      scheduleFlush(0);
-      // Announce at once so others list this editor before the first heartbeat.
-      queuePresence(lastCursor);
+      if (h0.final) {
+        live = false;
+        // A screenshot shows the board only, not viewer chrome.
+        roEl.hidden = people.hidden = zoomBar.hidden = true;
+      } else {
+        // Back online: send pending edits now, not after the last failure's backoff.
+        clearTimeout(flushTimer);
+        flushTimer = 0;
+        failures = 0;
+        scheduleFlush(0);
+        // Announce at once so others list this editor before the first heartbeat.
+        queuePresence(lastCursor);
+      }
       setStatus('');
       renderPeople();
       renderSelections();

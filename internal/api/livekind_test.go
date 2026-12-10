@@ -20,7 +20,7 @@ type liveAccess struct{ *pages.Service }
 
 func (liveAccess) UserName(context.Context, int64) (string, error) { return "user", nil }
 
-// Any live kind, not just boards, gets no thumbnail.
+// Any live kind, not just boards, gets no thumbnail before its live render.
 func TestLiveKindHasNoThumb(t *testing.T) {
 	e := newEnv(t)
 	alice := e.signIn("alice@example.com")
@@ -31,7 +31,7 @@ func TestLiveKindHasNoThumb(t *testing.T) {
 	}
 }
 
-// A design page is live: no thumbnail and no export_url.
+// A design page is live: no thumbnail before its live render, and no export_url.
 func TestDesignPageJSON(t *testing.T) {
 	e := newEnv(t)
 	alice := e.signIn("alice@example.com")

@@ -1020,6 +1020,8 @@
         autoFit();
         paintPeople();
         sendPresence();
+        // Thumbnail render: keep the title, hide controls, status, badge and people.
+        if (h0.final) for (const n of bar.children) n.hidden = n !== titleEl;
       },
       onBatch: (ops, st) => {
         TX?.batch(ops, live.seq);

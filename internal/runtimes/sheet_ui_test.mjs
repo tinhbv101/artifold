@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { boot } from './testdata/fakedom.mjs';
 
 const read = (f) => readFileSync(new URL('./files/' + f, import.meta.url), 'utf8');
 
@@ -203,4 +204,33 @@ test('vvBox: the sheet fits the visual viewport only when the keyboard shrinks i
   assert.deepEqual(plain(U.vvBox({ scale: 1, offsetTop: 30, height: 480 }, 844)), { top: 30, height: 480 });
   // Pinch zoom is not a keyboard.
   assert.equal(U.vvBox({ scale: 2, offsetTop: 100, height: 422 }, 844), null);
+});
+
+test('sheet: a final hello hides toolbar, formula bar, status, badge and people; a normal read-only hello keeps the badge', () => {
+  const files = ['live@1.js', 'sheet-engine@1.js', 'sheet-edit@1.js', 'sheet@1.js'].map(read);
+  const me = { id: 0, name: '', canEdit: false, client: 'r1' };
+  const fin = boot(files, 'sheet');
+  fin.streams[0].emit('hello', { seq: 1, final: true, me, snapshot: [] });
+  assert.equal(fin.streams[0].closed, true);
+  // Status, badge and people live inside sh-bar.
+  for (const cls of ['sh-tools', 'sh-bar']) assert.equal(fin.find(cls).hidden, true, cls);
+  assert.equal(fin.find('sh-bar').children.includes(fin.find('sh-side')), true);
+  const ro = boot(files, 'sheet');
+  ro.streams[0].emit('hello', { seq: 1, me, snapshot: [] });
+  assert.equal(ro.find('sh-ro').hidden, false);
+  assert.equal(ro.find('sh-bar').hidden, false);
+});
+
+test('sheet: a final hello paints no selection box; a normal read-only hello does', async () => {
+  const files = ['live@1.js', 'sheet-engine@1.js', 'sheet-edit@1.js', 'sheet@1.js'].map(read);
+  const me = { id: 0, name: '', canEdit: false, client: 'r1' };
+  const snapshot = [{ coll: 'tabs', id: 't', data: { name: 'A' } }, { coll: 'rows', id: 'r', data: { tab: 't', at: 'a0' } }, { coll: 'cols', id: 'c', data: { tab: 't', at: 'a0' } }];
+  const fin = boot(files, 'sheet');
+  fin.streams[0].emit('hello', { seq: 1, final: true, me, snapshot });
+  await fin.tick(100);
+  assert.equal(fin.find('sh-sel').hidden, true);
+  const ro = boot(files, 'sheet');
+  ro.streams[0].emit('hello', { seq: 1, me, snapshot });
+  await ro.tick(100);
+  assert.equal(ro.find('sh-sel').hidden, false);
 });

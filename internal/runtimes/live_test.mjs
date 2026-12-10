@@ -634,3 +634,39 @@ test('connect: a send with a guarded op (if_seq) resolves with the seq of the ba
   await tick(200);
   assert.deepEqual(plain(await q), { ok: true, refused: [], skipped: [] });
 });
+
+test('connect: a final hello renders the snapshot, closes the stream and never reconnects or posts', async () => {
+  const { c, ev, net, tick, stream } = connected();
+  // Editor rights and a live token, so presence or a flush would post if the hello did not stop.
+  const FINAL = { ...HELLO, final: true };
+  stream().emit('hello', FINAL);
+  assert.equal(ev.hello, 1);
+  assert.deepEqual(plain(c.state.rows), { r1: { tab: 't', at: 'a0' } });
+  assert.equal(stream().closed, true, 'stream closed');
+  c.presence({ selection: ['r1'] });
+  // The server closes the stream after the hello: no lost-connection status, no retry.
+  stream().onerror();
+  await tick(120000);
+  assert.equal(net.streams.length, 1);
+  assert.equal(net.posts.length + net.gets.length, 0);
+  assert.equal(ev.status.some((s) => /Mất/.test(s)), false);
+  assert.equal(ev.status.at(-1), '');
+});
+
+test('connect: a normal hello keeps the stream open and reconnects after an error', async () => {
+  const { net, tick, stream } = connected();
+  stream().emit('hello', HELLO);
+  assert.equal(stream().closed, false);
+  stream().onerror();
+  await tick(40000);
+  assert.equal(net.streams.length, 2);
+});
+
+test('connect: a final hello closes the stream even when the UI hello throws', async () => {
+  const { net, tick, stream } = connected({ onHello: () => { throw new Error('ui'); } });
+  assert.throws(() => stream().emit('hello', { ...HELLO, final: true }), /ui/);
+  assert.equal(stream().closed, true);
+  stream().onerror();
+  await tick(120000);
+  assert.equal(net.streams.length, 1);
+});

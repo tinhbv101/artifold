@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { boot } from './testdata/fakedom.mjs';
 
 const read = (f) => readFileSync(new URL('./files/' + f, import.meta.url), 'utf8');
 
@@ -847,4 +848,18 @@ test('writer: clearing an element’s text and undoing it restores the text (rea
   assert.equal(w.undo(), true);
   assert.deepEqual(sent[1], [{ op: 'patch', coll: 'html', id: 'a', fields: { html: '<h1>Cũ</h1>' }, if_seq: 4 }]);
   assert.deepEqual(refused, []);
+});
+
+test('design: a final hello hides the bar controls, status, badge and people but keeps the title; a normal read-only hello keeps the badge', () => {
+  const files = ['live@1.js', 'design-edit@1.js', 'design-comments@1.js', 'design-text@1.js', 'design@1.js'].map(read);
+  const me = { id: 0, name: '', canEdit: false, client: 'r1' };
+  const fin = boot(files, 'design');
+  fin.streams[0].emit('hello', { seq: 1, final: true, me, snapshot: [] });
+  assert.equal(fin.streams[0].closed, true);
+  const bar = fin.find('dz-bar');
+  for (const n of bar.children) assert.equal(n.hidden, !n.classList.contains('dz-title'), n.className);
+  const ro = boot(files, 'design');
+  ro.streams[0].emit('hello', { seq: 1, me, snapshot: [] });
+  assert.equal(ro.find('dz-ro').hidden, false);
+  assert.equal(ro.find('dz-side').hidden, false);
 });

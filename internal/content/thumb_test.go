@@ -20,16 +20,21 @@ func TestThumbRoute(t *testing.T) {
 		}
 	}
 	const otherID = "8f0c3c1e-2b1a-4d5e-9f00-112233445566"
+	const liveID = "9f0c3c1e-2b1a-4d5e-9f00-112233445566"
 	write("files/"+testPageID+"/2/_thumb.jpg", "page file")
 	write("thumbs/"+testPageID+"/2.jpg", "thumb p2")
 	fileOnDisk := func(id string, v int, p string) string {
 		return filepath.Join(dir, "files", id, strconv.Itoa(v), filepath.FromSlash(p))
 	}
-	thumbPath := func(id string, v int) string {
-		if id == "bad" {
-			return ""
+	write("thumbs/"+liveID+"/live.jpg", "live thumb")
+	thumbPath := func(id string, v int) (string, bool) {
+		switch id {
+		case "bad":
+			return "", false
+		case liveID:
+			return filepath.Join(dir, "thumbs", id, "live.jpg"), true
 		}
-		return filepath.Join(dir, "thumbs", id, strconv.Itoa(v)+".jpg")
+		return filepath.Join(dir, "thumbs", id, strconv.Itoa(v)+".jpg"), false
 	}
 	key := []byte("k")
 	now := time.Unix(1_800_000_000, 0)
@@ -53,6 +58,11 @@ func TestThumbRoute(t *testing.T) {
 		if hd.Get("Content-Security-Policy") != wantCSP || hd.Get("X-Content-Type-Options") != "nosniff" {
 			t.Errorf("security headers missing: %v", hd)
 		}
+	}
+	// A live thumbnail is replaced in place, so clients must revalidate it.
+	rec := serve(h, "GET", "/t/"+tok(liveID, 3, false)+"/_thumb.jpg")
+	if rec.Code != 200 || rec.Body.String() != "live thumb" || rec.Header().Get("Cache-Control") != "private, no-cache" {
+		t.Fatalf("live: %d %q %q", rec.Code, rec.Body.String(), rec.Header().Get("Cache-Control"))
 	}
 	for name, target := range map[string]string{
 		"no thumbnail for version": "/t/" + tok(testPageID, 1, false) + "/_thumb.jpg",

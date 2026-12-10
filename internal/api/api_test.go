@@ -39,10 +39,18 @@ type env struct {
 	ps    *pages.Service
 }
 
-// fakeThumbs reports every thumbnail as rendered unless has is false.
-type fakeThumbs struct{ has bool }
+// fakeThumbs reports every version thumbnail as rendered unless has is false, and live ones only when live is true.
+type fakeThumbs struct{ has, live bool }
 
-func (f *fakeThumbs) Has(string, int) bool { return f.has }
+func (f *fakeThumbs) Rev(_ string, _ int, live bool) int64 {
+	switch {
+	case live && f.live:
+		return 1_800_000_042
+	case !live && f.has:
+		return 1_800_000_041
+	}
+	return 0
+}
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
@@ -154,6 +162,7 @@ type pageBody struct {
 	DeletedAt  *string `json:"deleted_at"`
 	UpdatedAt  string  `json:"updated_at"`
 	ThumbURL   *string `json:"thumb_url"`
+	ThumbRev   *int64  `json:"thumb_rev"`
 	ExportURL  *string `json:"export_url"`
 	Kind       string  `json:"kind"`
 	FrameURL   string  `json:"frame_url"`

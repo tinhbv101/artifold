@@ -5,7 +5,9 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	"teampages/internal/content"
 	"teampages/internal/live"
 	"teampages/internal/pages"
 )
@@ -31,9 +33,27 @@ func TestListMarksBoards(t *testing.T) {
 		if n := strings.Count(body, "Bảng trắng"); n != 1 {
 			t.Errorf("hx=%v: badge count = %d, want 1", hdr != nil, n)
 		}
-		// A board thumbnail would open a live stream and list the browsing user as online.
+		// No live render yet: the board shows the blank placeholder.
 		if strings.Count(body, "peek-blank") != 1 {
 			t.Errorf("hx=%v: board thumbnail not blank", hdr != nil)
+		}
+	}
+}
+
+func TestListShowsLiveThumb(t *testing.T) {
+	e := newTestEnv(t)
+	owner := e.login(t, "owner@example.com")
+	b := owner.createBoard("Sơ đồ")
+	e.thumb.has, e.thumb.live = false, true
+	for _, hdr := range [][]string{nil, {"HX-Request", "true"}} {
+		body := owner.get("/", hdr...).Body.String()
+		m := thumbSrc.FindStringSubmatch(body)
+		if m == nil || strings.Contains(body, "peek-blank") || strings.Count(body, "Bảng trắng") != 1 {
+			t.Fatalf("hx=%v: want live <img> and the kind badge:\n%s", hdr != nil, body)
+		}
+		tok, err := content.Verify(testCfg.SigningKey, m[1], time.Now())
+		if err != nil || tok.PageID != b.ID || tok.UserID != owner.user.ID {
+			t.Errorf("hx=%v: token = %+v, %v", hdr != nil, tok, err)
 		}
 	}
 }

@@ -28,8 +28,8 @@ type LiveServer interface {
 
 // NewHandler serves GET /t/{token}/{path...} from the version directory the token names.
 // Routing is done by hand rather than ServeMux so traversal paths are never cleaned into a redirect.
-// thumbPath locates the stored thumbnail for /t/{token}/_thumb.jpg; nil or "" means none.
-func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, thumbPath func(pageID string, version int) string, data DataServer, live LiveServer, now func() time.Time) http.Handler {
+// thumbPath locates the stored thumbnail for /t/{token}/_thumb.jpg, and whether it is replaced in place; nil or "" means none.
+func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, thumbPath func(pageID string, version int) (string, bool), data DataServer, live LiveServer, now func() time.Time) http.Handler {
 	// No frame-ancestors: sandboxed pages have opaque origins, which no source matches, so it would block nested iframes.
 	// Clickjacking gains nothing here: the content host has no cookies and every URL carries a short-lived token.
 	csp := "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads"
@@ -112,10 +112,11 @@ func serveFile(w http.ResponseWriter, r *http.Request, fileOnDisk func(string, i
 	http.ServeContent(w, r, "", fi.ModTime(), f)
 }
 
-func serveThumb(w http.ResponseWriter, r *http.Request, thumbPath func(string, int) string, tok Token) {
+func serveThumb(w http.ResponseWriter, r *http.Request, thumbPath func(string, int) (string, bool), tok Token) {
 	var fp string
+	var mutable bool
 	if thumbPath != nil {
-		fp = thumbPath(tok.PageID, tok.Version)
+		fp, mutable = thumbPath(tok.PageID, tok.Version)
 	}
 	if fp == "" {
 		http.NotFound(w, r)
@@ -133,8 +134,12 @@ func serveThumb(w http.ResponseWriter, r *http.Request, thumbPath func(string, i
 		return
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
-	// A version's thumbnail never changes, so it may outlive the token that fetched it.
-	w.Header().Set("Cache-Control", "private, max-age=86400")
+	// A version's thumbnail never changes, so it may outlive the token; a live one is rewritten in place.
+	if mutable {
+		w.Header().Set("Cache-Control", "private, no-cache")
+	} else {
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+	}
 	http.ServeContent(w, r, "", fi.ModTime(), f)
 }
 
@@ -146,6 +151,8 @@ func serveData(w http.ResponseWriter, r *http.Request, data DataServer, tok Toke
 		writeJSONError(w, http.StatusNotFound, "not found")
 	case tok.Public:
 		writeJSONError(w, http.StatusForbidden, "data is not available through a public link")
+	case tok.Render:
+		writeJSONError(w, http.StatusForbidden, "forbidden")
 	default:
 		data.ServeData(w, r, tok.PageID, name)
 	}

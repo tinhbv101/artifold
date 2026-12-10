@@ -90,13 +90,27 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	liveStore, hub := live.NewStore(d, time.Now), live.NewHub()
 	ps.OnAccessChange(hub.CloseAll)
 	th := thumbs.NewService(cfg.DataDir, r, thumbFrameURL(cfg, ps))
-	ps.OnNewVersion(th.Enqueue)
+	th.SetLive(liveThumbFrameURL(cfg, ps), thumbs.LiveEvery)
+	ps.OnNewVersion(func(id string, v int, owner int64) {
+		// A page that turned plain must not keep serving its old live image.
+		if err := th.DropLive(id); err != nil {
+			log.Printf("thumbs: %s: %v", id, err)
+		}
+		th.Enqueue(id, v, owner)
+	})
+	ps.OnNewLiveVersion(th.EnqueueLiveNow)
 	liveSrv := live.NewServer(liveStore, hub, liveAccess{ps, store}, cfg.SigningKey,
 		kinds, time.Now)
 	idx := search.NewIndexer(ps.SearchIndex(), searchRender(ps, liveStore, liveSrv.Kind), time.Now)
 	ps.OnIndex(idx.Enqueue)
-	liveSrv.OnCommit(idx.EnqueueLive)
-	thumbPath := func(id string, v int) string { return thumbs.Path(cfg.DataDir, id, v) }
+	liveSrv.OnCommit(func(id string) { idx.EnqueueLive(id); th.EnqueueLive(id) })
+	// A live version never has a versioned thumbnail, so falling back to live.jpg cannot shadow one.
+	thumbPath := func(id string, v int) (string, bool) {
+		if th.Has(id, v) {
+			return thumbs.Path(cfg.DataDir, id, v), false
+		}
+		return thumbs.LivePath(cfg.DataDir, id), true
+	}
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Keys: keys, Pages: ps,
 		Content:    content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, time.Now),
@@ -201,6 +215,29 @@ func thumbFrameURL(cfg config.Config, ps *pages.Service) func(ctx context.Contex
 	}
 }
 
+// liveThumbFrameURL signs a render token for a live page's current version; "" unless the page is live and its owner can still open it.
+func liveThumbFrameURL(cfg config.Config, ps *pages.Service) func(ctx context.Context, pageID string) string {
+	return func(ctx context.Context, id string) string {
+		owner, _, err := ps.OwnerVersion(ctx, id)
+		var p pages.Page
+		if err == nil {
+			p, err = ps.Access(ctx, owner, id)
+		}
+		if err != nil {
+			if !errors.Is(err, pages.ErrNotFound) && ctx.Err() == nil {
+				log.Printf("thumbs: live access %s: %v", id, err)
+			}
+			return ""
+		}
+		if p.LiveKind == "" {
+			return ""
+		}
+		tok := content.Sign(cfg.SigningKey, content.Token{PageID: id, Version: p.CurrentVersion, Exp: time.Now().Add(renderTokenTTL),
+			Render: true, RenderFor: owner})
+		return content.URL(cfg.ContentOrigin, tok, "index.html")
+	}
+}
+
 // newRenderer starts the guard proxy and checks Chrome with profiles under tmpDir; it returns nil when thumbnails are off or Chrome cannot run.
 func newRenderer(ctx context.Context, bin, tmpDir string) (thumbs.Renderer, func()) {
 	if bin == "" {
@@ -250,6 +287,7 @@ func removeStaleProfiles(tmpDir string) {
 
 // startThumbs runs the render worker and queues missing thumbnails, both until ctx ends.
 func startThumbs(ctx context.Context, a app) {
+	a.thumbs.RemoveStaleTemp()
 	go a.thumbs.Run(ctx)
 	go backfill(ctx, a.pages, a.thumbs)
 }
@@ -261,7 +299,12 @@ func backfill(ctx context.Context, ps *pages.Service, th *thumbs.Service) {
 		return
 	}
 	for _, t := range targets {
-		th.Enqueue(t.ID, t.Version, t.OwnerID) // no-op when the file already exists
+		// Both are no-ops when the file already exists.
+		if t.LiveKind != "" {
+			th.BackfillLive(t.ID)
+		} else {
+			th.Enqueue(t.ID, t.Version, t.OwnerID)
+		}
 	}
 }
 

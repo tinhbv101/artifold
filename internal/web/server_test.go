@@ -46,10 +46,15 @@ type testEnv struct {
 	thumb   *fakeThumbs
 }
 
-// fakeThumbs reports every thumbnail as rendered unless has is false.
-type fakeThumbs struct{ has bool }
+// fakeThumbs reports every version thumbnail as rendered unless has is false, and live ones only when live is true.
+type fakeThumbs struct{ has, live bool }
 
-func (f *fakeThumbs) Has(string, int) bool { return f.has }
+func (f *fakeThumbs) Rev(_ string, _ int, live bool) int64 {
+	if (live && f.live) || (!live && f.has) {
+		return 1
+	}
+	return 0
+}
 
 func newTestEnv(t *testing.T) testEnv {
 	t.Helper()

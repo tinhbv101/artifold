@@ -414,6 +414,11 @@
       seq = num(h0.seq, 0);
       if (!me?.canEdit) lostRights(wasEditor);
       onStatus('');
+      // Thumbnail render: the server ends the stream after this snapshot, so stop for good (no reconnect, no traffic).
+      if (h0.final) {
+        try { onHello(h0, state()); } finally { close(); }
+        return;
+      }
       onHello(h0, state());
       wake();
       // Back online: send pending edits now, not after the last failure's backoff.

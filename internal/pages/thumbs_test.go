@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"reflect"
+	"sort"
 	"testing"
 )
 
@@ -49,6 +50,25 @@ func TestOnNewVersionFiresForPlainPagesOnly(t *testing.T) {
 	}
 }
 
+func TestOnNewLiveVersionFiresForLivePagesOnly(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner := e.user(t, "owner@example.test")
+	var got []string
+	e.svc.OnNewLiveVersion(func(id string) { got = append(got, id) })
+	e.create(t, owner, "plain")
+	b, err := e.svc.Create(ctx, owner, "board", []File{{Path: "index.html", Data: []byte(boardShell)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.NewVersion(ctx, owner, b.ID, 1, []File{{Path: "index.html", Data: []byte(boardShell + "v2")}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{b.ID, b.ID}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("calls = %v, want %v", got, want)
+	}
+}
+
 func TestThumbTargets(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -57,7 +77,8 @@ func TestThumbTargets(t *testing.T) {
 	if _, err := e.svc.NewVersion(ctx, owner, plain.ID, 1, site("v2"), nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.Create(ctx, owner, "board", []File{{Path: "index.html", Data: []byte(boardShell)}}); err != nil {
+	board, err := e.svc.Create(ctx, owner, "board", []File{{Path: "index.html", Data: []byte(boardShell)}})
+	if err != nil {
 		t.Fatal(err)
 	}
 	trashed := e.create(t, owner, "trashed")
@@ -68,8 +89,9 @@ func TestThumbTargets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []ThumbTarget{{ID: plain.ID, Version: 2, OwnerID: owner.ID}}
-	if !reflect.DeepEqual(got, want) {
+	want := []ThumbTarget{{ID: plain.ID, Version: 2, OwnerID: owner.ID}, {ID: board.ID, Version: 1, OwnerID: owner.ID, LiveKind: board.LiveKind}}
+	sort.Slice(want, func(i, j int) bool { return want[i].ID < want[j].ID })
+	if board.LiveKind == "" || !reflect.DeepEqual(got, want) {
 		t.Errorf("ThumbTargets = %+v, want %+v", got, want)
 	}
 }

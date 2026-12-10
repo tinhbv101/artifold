@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { boot } from './testdata/fakedom.mjs';
 
 const SRC = readFileSync(new URL('./files/whiteboard@1.js', import.meta.url), 'utf8');
 
@@ -414,4 +415,55 @@ test('viewportContent adds viewport-fit and maximum-scale once, without a stray 
   assert.equal(wb.viewportContent('width=device-width, initial-scale=1'), 'width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1');
   assert.equal(wb.viewportContent(''), 'viewport-fit=cover, maximum-scale=1');
   assert.equal(wb.viewportContent('width=device-width, viewport-fit=auto, maximum-scale=2'), 'width=device-width, viewport-fit=auto, maximum-scale=2');
+});
+
+const SNAP = [{ coll: 'elements', id: 'a', data: { type: 'shape', x: 1, y: 2 } }];
+const VIEWER = { id: 0, name: '', canEdit: false, client: 'r1' };
+const wbBoot = () => {
+  const env = boot([SRC], 'board');
+  return { ...env, wb: env.window.__wb, statusEl: () => [...env.find('wb-head').children].find((c) => c.cls.has('wb-status') && !c.cls.has('wb-ro')) };
+};
+
+test('board: a final hello renders the snapshot, closes the stream, never reconnects nor shows lost', async () => {
+  const { wb: b, streams, posts, tick, statusEl } = wbBoot();
+  // Editor rights and a live token, so presence would post if the hello did not stop.
+  streams[0].emit('hello', { seq: 4, final: true, me: { ...VIEWER, id: 1, canEdit: true }, liveToken: 'tok', snapshot: SNAP });
+  assert.deepEqual(plain(b.board.state.elements), { a: { type: 'shape', x: 1, y: 2 } });
+  assert.equal(streams[0].closed, true, 'stream closed');
+  streams[0].onerror();
+  await tick(120000);
+  assert.equal(streams.length, 1, 'no reconnect');
+  assert.equal(posts.length, 0, 'no network');
+  assert.equal(statusEl().hidden, true);
+  assert.equal(statusEl().classList.contains('wb-lost'), false);
+});
+
+test('board: a final hello hides viewer chrome; a normal read-only hello still shows the badge', () => {
+  const fin = wbBoot();
+  fin.streams[0].emit('hello', { seq: 4, final: true, me: VIEWER, snapshot: SNAP });
+  for (const cls of ['wb-ro', 'wb-people', 'wb-zoom', 'wb-tools', 'wb-colors', 'wb-actions']) assert.equal(fin.find(cls).hidden, true, cls);
+  const ro = wbBoot();
+  ro.streams[0].emit('hello', { seq: 4, me: VIEWER, snapshot: SNAP });
+  assert.equal(ro.find('wb-ro').hidden, false);
+  assert.equal(ro.find('wb-people').hidden, false);
+});
+
+test('board: a normal hello keeps the stream and reconnects after an error', async () => {
+  const { streams, tick, statusEl } = wbBoot();
+  streams[0].emit('hello', { seq: 4, me: VIEWER, snapshot: SNAP });
+  assert.equal(streams[0].closed, false);
+  streams[0].onerror();
+  assert.equal(statusEl().classList.contains('wb-lost'), true);
+  await tick(40000);
+  assert.equal(streams.length, 2);
+});
+
+test('board: a final hello closes the stream even when rendering it throws', async () => {
+  const { streams, tick } = wbBoot();
+  // A non-array snapshot makes the hello throw.
+  assert.throws(() => streams[0].emit('hello', { seq: 4, final: true, me: VIEWER, snapshot: {} }));
+  assert.equal(streams[0].closed, true);
+  streams[0].onerror();
+  await tick(120000);
+  assert.equal(streams.length, 1);
 });
