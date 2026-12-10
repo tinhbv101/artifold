@@ -10,6 +10,7 @@ import (
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
 	"teampages/internal/config"
+	"teampages/internal/export"
 	"teampages/internal/live"
 	"teampages/internal/livedata"
 	"teampages/internal/pages"
@@ -27,6 +28,7 @@ type Deps struct {
 	Data    *livedata.Service
 	Hub     *live.Hub    // who is online on a live page
 	Live    *live.Server // sheet export
+	Export  *export.Service
 	// LiveLabels maps a live kind to its badge text.
 	LiveLabels map[string]string
 	// Thumbs gives a thumbnail's revision (file mtime), 0 when it does not exist; nil means none do.
@@ -115,6 +117,8 @@ func appMux(deps Deps) http.Handler {
 	mux.Handle("GET /a/{id}", read(ph.view))
 	mux.Handle("GET /a/{id}/frame-url", read(ph.frameURLJSON))
 	mux.Handle("GET /a/{id}/export.xlsx", read(ph.export))
+	mux.Handle("GET /a/{id}/export.pdf", read(ph.exportFile("pdf")))
+	mux.Handle("GET /a/{id}/export.png", read(ph.exportFile("png")))
 	mux.Handle("POST /a/{id}/versions", upload(ph.newVersion))
 	mux.Handle("GET /a/{id}/versions", read(ph.versionsDialog))
 	mux.Handle("POST /a/{id}/versions/{v}/restore", write(ph.action(ph.restoreVersion)))

@@ -19,6 +19,7 @@ import (
 	"teampages/internal/config"
 	"teampages/internal/content"
 	"teampages/internal/db"
+	"teampages/internal/export"
 	"teampages/internal/live"
 	"teampages/internal/live/design"
 	"teampages/internal/live/sheet"
@@ -55,6 +56,7 @@ type app struct {
 	liveSrv *live.Server
 	thumbs  *thumbs.Service
 	search  *search.Indexer
+	export  *export.Service
 }
 
 // liveAccess gives the live routes page access and display names.
@@ -111,18 +113,20 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		}
 		return thumbs.LivePath(cfg.DataDir, id), true
 	}
+	exp := newExport(cfg, ps, liveSrv, r)
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Keys: keys, Pages: ps,
 		Content:    content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, time.Now),
-		MCP:        mcpserver.New(keys, ps, data, liveSrv, store.UserByID, cfg.AppOrigin),
-		API:        api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th}),
+		MCP:        mcpserver.New(keys, ps, data, liveSrv, exp, store.UserByID, cfg.AppOrigin),
+		API:        api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp}),
 		Data:       data,
 		Hub:        hub,
 		Live:       liveSrv,
 		LiveLabels: live.Labels(kinds),
 		Thumbs:     th,
+		Export:     exp,
 	})
-	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx}, nil
+	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp}, nil
 }
 
 // searchRender gives the indexer a page's title and text: files for plain pages, records for live ones.
@@ -196,11 +200,23 @@ func startSearch(ctx context.Context, a app) (wait func()) {
 	return func() { <-done }
 }
 
-// thumbFrameURL signs a short-lived member URL with no user, so page JS that leaks it cannot act as the owner on live routes.
-// It returns "" unless the owner can still open the page and version is current, so no error page is captured.
+// signFrame signs the current version for Chrome if owner can open it; plain gets a no-user token so leaked page JS cannot act as the owner.
+func signFrame(ctx context.Context, cfg config.Config, ps *pages.Service, id string, owner int64) (pages.Page, string, error) {
+	p, err := ps.Access(ctx, owner, id)
+	if err != nil {
+		return pages.Page{}, "", err
+	}
+	t := content.Token{PageID: id, Version: p.CurrentVersion, Exp: time.Now().Add(renderTokenTTL)}
+	if p.LiveKind != "" {
+		t.Render, t.RenderFor = true, owner
+	}
+	return p, content.URL(cfg.ContentOrigin, content.Sign(cfg.SigningKey, t), "index.html"), nil
+}
+
+// thumbFrameURL signs a plain page's frame URL; "" unless the owner can still open the page and version is current, so no error page is captured.
 func thumbFrameURL(cfg config.Config, ps *pages.Service) func(ctx context.Context, pageID string, version int, ownerID int64) string {
 	return func(ctx context.Context, id string, version int, ownerID int64) string {
-		p, err := ps.Access(ctx, ownerID, id)
+		p, u, err := signFrame(ctx, cfg, ps, id, ownerID)
 		if err != nil {
 			if !errors.Is(err, pages.ErrNotFound) && ctx.Err() == nil {
 				log.Printf("thumbs: access %s: %v", id, err)
@@ -210,8 +226,7 @@ func thumbFrameURL(cfg config.Config, ps *pages.Service) func(ctx context.Contex
 		if p.CurrentVersion != version || p.LiveKind != "" {
 			return ""
 		}
-		tok := content.Sign(cfg.SigningKey, content.Token{PageID: id, Version: version, Exp: time.Now().Add(renderTokenTTL)})
-		return content.URL(cfg.ContentOrigin, tok, "index.html")
+		return u
 	}
 }
 
@@ -220,8 +235,9 @@ func liveThumbFrameURL(cfg config.Config, ps *pages.Service) func(ctx context.Co
 	return func(ctx context.Context, id string) string {
 		owner, _, err := ps.OwnerVersion(ctx, id)
 		var p pages.Page
+		var u string
 		if err == nil {
-			p, err = ps.Access(ctx, owner, id)
+			p, u, err = signFrame(ctx, cfg, ps, id, owner)
 		}
 		if err != nil {
 			if !errors.Is(err, pages.ErrNotFound) && ctx.Err() == nil {
@@ -232,10 +248,24 @@ func liveThumbFrameURL(cfg config.Config, ps *pages.Service) func(ctx context.Co
 		if p.LiveKind == "" {
 			return ""
 		}
-		tok := content.Sign(cfg.SigningKey, content.Token{PageID: id, Version: p.CurrentVersion, Exp: time.Now().Add(renderTokenTTL),
-			Render: true, RenderFor: owner})
-		return content.URL(cfg.ContentOrigin, tok, "index.html")
+		return u
 	}
+}
+
+// newExport builds the export service; r without Capture (nil when Chrome is off) turns export off.
+func newExport(cfg config.Config, ps *pages.Service, ls *live.Server, r thumbs.Renderer) *export.Service {
+	c, _ := r.(thumbs.Capturer)
+	return export.New(c, export.Deps{
+		Access: ps.Access,
+		Design: func(ctx context.Context, uid int64, id string) ([]live.Record, error) {
+			v, err := ls.View(ctx, uid, id, design.Kind.Name)
+			return v.Records, err
+		},
+		Sign: func(ctx context.Context, p pages.Page) (string, error) {
+			_, u, err := signFrame(ctx, cfg, ps, p.ID, p.OwnerID)
+			return u, err
+		},
+	})
 }
 
 // newRenderer starts the guard proxy and checks Chrome with profiles under tmpDir; it returns nil when thumbnails are off or Chrome cannot run.

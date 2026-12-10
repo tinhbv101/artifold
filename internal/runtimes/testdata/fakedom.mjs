@@ -1,8 +1,8 @@
 import vm from 'node:vm';
 
 // Boots runtime sources on a minimal fake DOM with manual timers and a fake EventSource.
-export function boot(srcs, rootId) {
-  const timers = [], streams = [], posts = [];
+export function boot(srcs, rootId, opts = {}) {
+  const timers = [], streams = [], posts = [], winOn = {};
   let now = 1000, tid = 0;
   class El {
     constructor(tag) {
@@ -33,8 +33,10 @@ export function boot(srcs, rootId) {
     getAttribute(k) { return this.attrs[k] ?? null; }
     removeAttribute(k) { delete this.attrs[k]; }
     toggleAttribute() {}
-    addEventListener() {}
+    addEventListener(type, fn) { (this._on ??= {})[type] = fn; }
     removeEventListener() {}
+    // Calls the last listener added for type.
+    fire(type, e = {}) { this._on?.[type]?.(e); }
     getBoundingClientRect() { return { left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, x: 0, y: 0 }; }
     get clientWidth() { return 800; }
     get clientHeight() { return 600; }
@@ -66,7 +68,8 @@ export function boot(srcs, rootId) {
       querySelector: () => null, querySelectorAll: () => [], createElement: (t) => new El(t), createElementNS: (_, t) => new El(t),
       body: new El('body'), head: new El('head'), title: '', baseURI: 'http://localhost/p/abc/x',
     },
-    location: { pathname: '/p/abc/x', href: 'http://localhost/p/abc/x', hash: '', search: '' },
+    location: { pathname: '/p/abc/x', href: 'http://localhost/p/abc/x', hash: opts.hash ?? '', search: '' },
+    URL: { createObjectURL: () => 'blob:' + ++tid, revokeObjectURL() {} }, Blob, crypto: globalThis.crypto,
     innerWidth: 1280, innerHeight: 960, devicePixelRatio: 1,
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
@@ -76,7 +79,7 @@ export function boot(srcs, rootId) {
     clearTimeout: (id) => { const i = timers.findIndex((t) => t.id === id); if (i >= 0) timers.splice(i, 1); },
     setInterval: (fn, ms) => { const t = { id: ++tid, at: now + ms, fn: () => { t.at = now + ms; timers.push(t); fn(); } }; timers.push(t); return t.id; },
     clearInterval: (id) => ctx.clearTimeout(id),
-    addEventListener() {}, removeEventListener() {},
+    addEventListener: (type, fn) => { (winOn[type] ??= []).push(fn); }, removeEventListener() {},
     fetch: async (url, init) => { posts.push({ url, init }); return { ok: true, status: 200, json: async () => ({}) }; },
   };
   ctx.window = Object.assign(window, { visualViewport: null });
@@ -105,5 +108,7 @@ export function boot(srcs, rootId) {
     };
     return walk(root);
   }
-  return { window, root, streams, posts, tick, find };
+  // Calls every window listener for type, as a dispatched event would.
+  const emit = (type, e) => (winOn[type] || []).forEach((fn) => fn(e));
+  return { window, root, streams, posts, tick, find, emit };
 }

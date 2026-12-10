@@ -20,8 +20,11 @@ import (
 	"teampages/internal/auth"
 	"teampages/internal/config"
 	"teampages/internal/db"
+	"teampages/internal/export"
 	"teampages/internal/live"
+	"teampages/internal/live/design"
 	"teampages/internal/pages"
+	"teampages/internal/thumbs"
 )
 
 var testCfg = config.Config{
@@ -54,6 +57,12 @@ func (f *fakeThumbs) Rev(_ string, _ int, live bool) int64 {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	return newEnvWith(t, &fakeCapture{})
+}
+
+// newEnvWith exports through fc; nil turns export off.
+func newEnvWith(t *testing.T, fc *fakeCapture) *env {
+	t.Helper()
 	d, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +74,21 @@ func newEnv(t *testing.T) *env {
 	keys := apikey.NewService(d, store, time.Now)
 	liveSrv := live.NewServer(live.NewStore(d, time.Now), live.NewHub(), liveAccess{ps}, testCfg.SigningKey, testKinds, time.Now)
 	th := &fakeThumbs{has: true}
-	return &env{t, New(Deps{Cfg: testCfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th}), store, keys, th, ps}
+	var c thumbs.Capturer
+	if fc != nil {
+		c = fc
+	}
+	exp := export.New(c, export.Deps{
+		Access: ps.Access,
+		Design: func(ctx context.Context, uid int64, id string) ([]live.Record, error) {
+			v, err := liveSrv.View(ctx, uid, id, design.Kind.Name)
+			return v.Records, err
+		},
+		Sign: func(context.Context, pages.Page) (string, error) {
+			return "http://content.example.test/t/x/index.html", nil
+		},
+	})
+	return &env{t, New(Deps{Cfg: testCfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp}), store, keys, th, ps}
 }
 
 type client struct {

@@ -12,6 +12,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--dz-paper)}
 background:var(--dz-paper);-webkit-tap-highlight-color:transparent;
 padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 #design [hidden]{display:none!important}
+/* Server export (final hello with #only / #print): the frames alone at 1:1 from 0,0 on white */
+html:has(.dz-export),body:has(.dz-export){height:auto;overflow:visible;background:#fff}
+#design.dz-export{position:static;display:block;padding:0;background:#fff}
+.dz-xbox{position:relative;overflow:hidden}
 
 /* Top bar: title, zoom, run, connection state and who is online */
 .dz-bar{flex:none;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 10px;border-bottom:1px solid var(--dz-line);

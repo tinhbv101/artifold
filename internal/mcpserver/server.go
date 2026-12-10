@@ -25,6 +25,7 @@ import (
 
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
+	"teampages/internal/export"
 	"teampages/internal/live"
 	"teampages/internal/live/design"
 	"teampages/internal/live/sheet"
@@ -219,13 +220,14 @@ type handler struct {
 	svc       *pages.Service
 	data      *livedata.Service
 	boards    *live.Server
+	exp       *export.Service
 	users     func(ctx context.Context, id int64) (auth.User, error)
 	appOrigin string
 }
 
 // New returns the /mcp handler; every request must carry a valid API key.
-func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, boards *live.Server, users func(ctx context.Context, id int64) (auth.User, error), appOrigin string) http.Handler {
-	h := &handler{svc: svc, data: data, boards: boards, users: users, appOrigin: appOrigin}
+func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, boards *live.Server, exp *export.Service, users func(ctx context.Context, id int64) (auth.User, error), appOrigin string) http.Handler {
+	h := &handler{svc: svc, data: data, boards: boards, exp: exp, users: users, appOrigin: appOrigin}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "artifold", Version: "1"}, nil)
 	mcp.AddTool(srv, &mcp.Tool{Name: "publish", Description: "Publish a new HTML page from a set of files." + pageNotes}, h.publish)
 	mcp.AddTool(srv, &mcp.Tool{Name: "update", Description: "Publish a new version of a page you can edit. Send the complete file set; files left out are dropped. On a conflict, call read and retry." + pageNotes}, h.update)
@@ -240,6 +242,7 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 		" {add_tab:name}, {rename_tab:[old, new]}, {delete_tab:name}, each with an optional tab. Read first and write only what changes; at most 2,000 record changes per call."}, h.sheetWrite)
 	mcp.AddTool(srv, &mcp.Tool{Name: "design_read", Description: designReadDesc}, h.designRead)
 	mcp.AddTool(srv, &mcp.Tool{Name: "design_write", Description: designWriteDesc}, h.designWrite)
+	mcp.AddTool(srv, &mcp.Tool{Name: "export", Description: exportDesc}, h.export)
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
 		&mcp.StreamableHTTPOptions{
 			MaxRequestBodyBytes: maxBodyBytes(svc.Limits()),

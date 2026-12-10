@@ -12,12 +12,15 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
 	"teampages/internal/content"
+	"teampages/internal/export"
 	"teampages/internal/live"
+	"teampages/internal/live/design"
 	"teampages/internal/live/sheet"
 	"teampages/internal/livedata"
 	"teampages/internal/pages"
@@ -113,10 +116,14 @@ type viewData struct {
 	Online                        []live.Author
 	Live                          bool   // full-screen live frame on phones
 	ExportURL                     string // .xlsx download for sheet pages
+	Exports                       []exportLink
+	ExportPNG                     string // design artboard PNG base URL, set only when the frame may request it
 	LiveLabels                    map[string]string
 }
 
 type pageHandlers struct{ d Deps }
+
+type exportLink struct{ Label, URL string }
 
 func (h pageHandlers) data(r *http.Request, title string) viewData {
 	u, _ := auth.UserFrom(r.Context())
@@ -245,7 +252,62 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	if p.LiveKind == sheet.Kind.Name && p.DeletedAt == nil {
 		v.ExportURL = "/a/" + p.ID + "/export.xlsx"
 	}
+	// Exports render the current version, so an old version or a trashed page offers none.
+	if h.d.Export.Enabled() && p.DeletedAt == nil && v.Version == 0 {
+		v.Exports, v.ExportPNG = exportLinks(p)
+	}
 	render(w, "view", "layout", http.StatusOK, v)
+}
+
+// exportLinks lists the menu items for p; a design's PNG needs an artboard, so it comes from the frame's focus view instead.
+func exportLinks(p pages.Page) (links []exportLink, designPNG string) {
+	base := "/a/" + p.ID + "/export."
+	for _, f := range export.Formats(p.LiveKind) {
+		switch {
+		case p.LiveKind == design.Kind.Name && f == "png":
+			designPNG = base + f
+		case p.LiveKind == design.Kind.Name:
+			links = append(links, exportLink{"PDF các slide", base + f})
+		default:
+			links = append(links, exportLink{strings.ToUpper(f), base + f})
+		}
+	}
+	return links, designPNG
+}
+
+// exportFile downloads the current version rendered by Chrome as format.
+func (h pageHandlers) exportFile(format string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		// GET routes also match HEAD (link previews), which must not spend a render.
+		if r.Method == http.MethodHead {
+			w.Header().Set("Allow", http.MethodGet)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		// The Lax session cookie rides along on cross-site navigations, which could burn the export slots.
+		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			http.Error(w, "Không xuất được từ trang khác", http.StatusForbidden)
+			return
+		}
+		u, _ := auth.UserFrom(r.Context())
+		res, err := h.d.Export.Export(r.Context(), u.ID, r.PathValue("id"), format, r.URL.Query().Get("artboard"))
+		if err != nil {
+			status, msg := export.Message(err)
+			switch status {
+			case http.StatusInternalServerError:
+				log.Printf("export %s %s: %v", r.PathValue("id"), format, err)
+			case http.StatusTooManyRequests, http.StatusServiceUnavailable:
+				w.Header().Set("Retry-After", "10")
+			}
+			http.Error(w, msg, status)
+			return
+		}
+		w.Header().Set("Content-Type", res.MIME)
+		w.Header().Set("Content-Disposition", sheet.ContentDisposition(res.Filename, format))
+		w.Header().Set("Content-Length", strconv.Itoa(len(res.Data)))
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(res.Data) // the client went away; nothing to report
+	}
 }
 
 // export downloads a sheet page as .xlsx; a page that is not a sheet is not found.

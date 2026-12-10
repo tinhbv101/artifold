@@ -20,10 +20,13 @@ import (
 	"teampages/internal/config"
 	"teampages/internal/content"
 	"teampages/internal/db"
+	"teampages/internal/export"
 	"teampages/internal/live"
+	"teampages/internal/live/design"
 	"teampages/internal/livedata"
 	"teampages/internal/notion"
 	"teampages/internal/pages"
+	"teampages/internal/thumbs"
 )
 
 const appCSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com http://127.0.0.1:8081; frame-src http://127.0.0.1:8081; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"
@@ -58,6 +61,12 @@ func (f *fakeThumbs) Rev(_ string, _ int, live bool) int64 {
 
 func newTestEnv(t *testing.T) testEnv {
 	t.Helper()
+	return newTestEnvWith(t, &fakeCapture{})
+}
+
+// newTestEnvWith exports through fc; nil turns export off.
+func newTestEnvWith(t *testing.T, fc *fakeCapture) testEnv {
+	t.Helper()
 	dir := t.TempDir()
 	d, err := db.Open(filepath.Join(dir, "t.db"))
 	if err != nil {
@@ -83,8 +92,22 @@ func newTestEnv(t *testing.T) testEnv {
 	hub := live.NewHub()
 	liveSrv := live.NewServer(live.NewStore(d, time.Now), hub, liveAccess{ps, store}, cfg.SigningKey, testKinds, time.Now)
 	th := &fakeThumbs{has: true}
-	apiH := api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th})
-	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data, Hub: hub, Live: liveSrv, LiveLabels: live.Labels(testKinds), Thumbs: th}), store, ps, keys, dataDir, d, hub, th}
+	var c thumbs.Capturer
+	if fc != nil {
+		c = fc
+	}
+	exp := export.New(c, export.Deps{
+		Access: ps.Access,
+		Design: func(ctx context.Context, uid int64, id string) ([]live.Record, error) {
+			v, err := liveSrv.View(ctx, uid, id, design.Kind.Name)
+			return v.Records, err
+		},
+		Sign: func(context.Context, pages.Page) (string, error) {
+			return "http://content.example.test/t/x/index.html", nil
+		},
+	})
+	apiH := api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp})
+	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data, Hub: hub, Live: liveSrv, LiveLabels: live.Labels(testKinds), Thumbs: th, Export: exp}), store, ps, keys, dataDir, d, hub, th}
 }
 
 // liveAccess names users by email, as the app does for users without a name.

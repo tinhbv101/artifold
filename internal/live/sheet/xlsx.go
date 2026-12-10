@@ -89,30 +89,30 @@ func ServeExport(w http.ResponseWriter, r *http.Request, srv *live.Server, userI
 	}
 	h := w.Header()
 	h.Set("Content-Type", xlsxType)
-	h.Set("Content-Disposition", ContentDisposition(v.Page.Title))
+	h.Set("Content-Disposition", ContentDisposition(v.Page.Title, "xlsx"))
 	h.Set("Content-Length", strconv.Itoa(buf.Len()))
 	h.Set("Cache-Control", "no-store")
 	_, _ = w.Write(buf.Bytes()) // the client went away; nothing to report
 	return nil
 }
 
-// ContentDisposition names the download after the title, with an ASCII fallback and RFC 5987 filename*.
-func ContentDisposition(title string) string {
+// ContentDisposition names a download title.ext (ext without the dot), with an ASCII fallback and RFC 5987 filename*.
+func ContentDisposition(title, ext string) string {
 	name := title
 	if strings.TrimSpace(name) == "" {
-		name = "sheet"
+		name = "export"
 	}
 	ascii := strings.Map(func(r rune) rune {
-		if r < 0x20 || r > 0x7e || r == '"' || r == '\\' {
+		if r < 0x20 || r > 0x7e || r == '"' || r == '\\' || r == '/' || r == ';' || r == ',' {
 			return -1
 		}
 		return r
 	}, name)
 	if strings.TrimSpace(ascii) == "" {
-		ascii = "sheet"
+		ascii = "export"
 	}
-	enc := strings.ReplaceAll(url.QueryEscape(name+".xlsx"), "+", "%20")
-	return fmt.Sprintf(`attachment; filename="%s.xlsx"; filename*=UTF-8''%s`, ascii, enc)
+	enc := strings.ReplaceAll(url.QueryEscape(name+"."+ext), "+", "%20")
+	return fmt.Sprintf(`attachment; filename="%s.%s"; filename*=UTF-8''%s`, ascii, ext, enc)
 }
 
 // WriteXLSX writes g as a workbook: one worksheet per tab, formulas with the Go engine's cached values.

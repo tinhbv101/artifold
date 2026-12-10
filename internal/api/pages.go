@@ -3,11 +3,15 @@ package api
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"teampages/internal/auth"
+	"teampages/internal/export"
 	"teampages/internal/live"
+	"teampages/internal/live/design"
 	"teampages/internal/live/sheet"
 	"teampages/internal/pages"
 )
@@ -30,6 +34,7 @@ type pageJSON struct {
 	ThumbURL   *string    `json:"thumb_url"`
 	ThumbRev   *int64     `json:"thumb_rev"` // file mtime in Unix seconds, for client cache keys
 	ExportURL  *string    `json:"export_url"`
+	Exports    []string   `json:"exports"` // formats of /export.{pdf|png}; never null
 	// Live kind ("board", "sheet", "design"); omitted for a plain page.
 	Kind string `json:"kind,omitempty"`
 	// Search results only: plain snippet text and the first match's [start, end) byte offsets in it.
@@ -72,7 +77,7 @@ func visibility(p pages.Page) string {
 func (a api) pageJSON(p pages.Page, uid int64) pageJSON {
 	out := pageJSON{ID: p.ID, Title: p.Title, Version: p.CurrentVersion, Owner: personJSON{p.OwnerEmail, p.OwnerName},
 		Role: wireRoles[p.MyRole], Visibility: visibility(p), Pinned: p.Pinned, DeletedAt: optTS(p.DeletedAt), UpdatedAt: ts(p.UpdatedAt), Kind: p.LiveKind,
-		Snippet: p.Snippet, SnippetMatch: p.SnippetMatch}
+		Snippet: p.Snippet, SnippetMatch: p.SnippetMatch, Exports: []string{}}
 	// Null until the JPEG exists so clients never cache an error response as the thumbnail.
 	if p.DeletedAt == nil && a.d.Thumbs != nil {
 		if rev := a.d.Thumbs.Rev(p.ID, p.CurrentVersion, p.LiveKind != ""); rev != 0 {
@@ -84,7 +89,40 @@ func (a api) pageJSON(p pages.Page, uid int64) pageJSON {
 		export := a.d.Cfg.AppOrigin + "/api/v1/pages/" + p.ID + "/export.xlsx"
 		out.ExportURL = &export
 	}
+	if p.DeletedAt == nil && a.d.Export.Enabled() {
+		// Apps have no artboard picker, and a design PNG needs one.
+		out.Exports = slices.DeleteFunc(append([]string{}, export.Formats(p.LiveKind)...), func(f string) bool { return p.LiveKind == design.Kind.Name && f == "png" })
+	}
 	return out
+}
+
+// exportFile streams the current version rendered by Chrome as format.
+func (a api) exportFile(format string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// GET routes also match HEAD, which must not spend a render.
+		if r.Method == http.MethodHead {
+			w.Header().Set("Allow", http.MethodGet)
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		u, _ := auth.UserFrom(r.Context())
+		res, err := a.d.Export.Export(r.Context(), u.ID, r.PathValue("id"), format, r.URL.Query().Get("artboard"))
+		if err != nil {
+			status, msg := export.Message(err)
+			switch status {
+			case http.StatusInternalServerError:
+				log.Printf("api export %s %s: %v", r.PathValue("id"), format, err)
+			case http.StatusTooManyRequests, http.StatusServiceUnavailable:
+				w.Header().Set("Retry-After", "10")
+			}
+			writeError(w, status, msg)
+			return
+		}
+		w.Header().Set("Content-Type", res.MIME)
+		w.Header().Set("Content-Disposition", sheet.ContentDisposition(res.Filename, format))
+		w.Header().Set("Content-Length", strconv.Itoa(len(res.Data)))
+		_, _ = w.Write(res.Data) // the client went away; nothing to report
+	})
 }
 
 // export streams a sheet page as .xlsx; a page that is not a sheet is not found.

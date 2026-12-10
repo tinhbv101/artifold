@@ -407,12 +407,28 @@ func TestExportUnreadableFormula(t *testing.T) {
 
 func TestContentDisposition(t *testing.T) {
 	for title, want := range map[string]string{
-		"Chi phí Q4":     `attachment; filename="Chi ph Q4.xlsx"; filename*=UTF-8''Chi%20ph%C3%AD%20Q4.xlsx`,
-		`a"b\c` + "\r\n": `attachment; filename="abc.xlsx"; filename*=UTF-8''a%22b%5Cc%0D%0A.xlsx`,
-		"":               `attachment; filename="sheet.xlsx"; filename*=UTF-8''sheet.xlsx`,
-		"(x);'y'":        `attachment; filename="(x);'y'.xlsx"; filename*=UTF-8''%28x%29%3B%27y%27.xlsx`,
+		"Chi phí Q4":                     `attachment; filename="Chi ph Q4.xlsx"; filename*=UTF-8''Chi%20ph%C3%AD%20Q4.xlsx`,
+		`a"b\c` + "\r\n":                 `attachment; filename="abc.xlsx"; filename*=UTF-8''a%22b%5Cc%0D%0A.xlsx`,
+		"":                               `attachment; filename="export.xlsx"; filename*=UTF-8''export.xlsx`,
+		"(x);'y'":                        `attachment; filename="(x)'y'.xlsx"; filename*=UTF-8''%28x%29%3B%27y%27.xlsx`,
+		"a; filename*=UTF-8''evil.exe,b": `attachment; filename="a filename*=UTF-8''evil.exeb.xlsx"; filename*=UTF-8''a%3B%20filename%2A%3DUTF-8%27%27evil.exe%2Cb.xlsx`,
 	} {
-		if got := ContentDisposition(title); got != want {
+		if got := ContentDisposition(title, "xlsx"); got != want {
+			t.Errorf("%q: got %s\nwant %s", title, got, want)
+		}
+	}
+	for title, want := range map[string]string{
+		"":            `attachment; filename="export.pdf"; filename*=UTF-8''export.pdf`,
+		"Ảnh":         `attachment; filename="nh.png"; filename*=UTF-8''%E1%BA%A2nh.png`,
+		"ẢỂ":          `attachment; filename="export.pdf"; filename*=UTF-8''%E1%BA%A2%E1%BB%82.pdf`,
+		"a\"b/c\n":    `attachment; filename="abc.pdf"; filename*=UTF-8''a%22b%2Fc%0A.pdf`,
+		"Báo cáo quý": `attachment; filename="Bo co qu.pdf"; filename*=UTF-8''B%C3%A1o%20c%C3%A1o%20qu%C3%BD.pdf`,
+	} {
+		ext := "pdf"
+		if title == "Ảnh" {
+			ext = "png"
+		}
+		if got := ContentDisposition(title, ext); got != want {
 			t.Errorf("%q: got %s\nwant %s", title, got, want)
 		}
 	}

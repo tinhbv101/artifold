@@ -95,6 +95,51 @@
     return (await res.json()).url;
   }
 
+  function dispositionName(cd) {
+    var m = /filename\*=UTF-8''([^;]+)/i.exec(cd || "");
+    if (m) {
+      try {
+        return decodeURIComponent(m[1]);
+      } catch (err) {} // malformed escape: use the ASCII fallback
+    }
+    m = /filename="([^"]*)"/i.exec(cd || "");
+    return m ? m[1] : "export.png";
+  }
+
+  // Fetches an export and saves it under the server's filename; errors become a toast so the page stays.
+  async function downloadExport(url) {
+    try {
+      var res = await fetch(url, { credentials: "same-origin", headers: { "X-Requested-With": "fetch" } });
+      checkSession(res);
+      if (!res.ok) throw new Error(await res.text());
+      var href = URL.createObjectURL(await res.blob());
+      var a = document.createElement("a");
+      a.href = href;
+      a.download = dispositionName(res.headers.get("Content-Disposition"));
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(href); }, 1000);
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  // Menu exports go through fetch so errors show as a toast and the item shows progress while Chrome renders.
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("a[data-export]");
+    if (!a) return;
+    e.preventDefault();
+    if (a.getAttribute("aria-disabled") === "true") return;
+    var label = a.textContent;
+    a.setAttribute("aria-disabled", "true");
+    a.textContent = "Đang xuất…";
+    downloadExport(a.href).finally(function () {
+      a.removeAttribute("aria-disabled");
+      a.textContent = label;
+    });
+  });
+
   document.addEventListener("alpine:init", function () {
     Alpine.data("theme", function () {
       return {
@@ -228,6 +273,21 @@
             vv.addEventListener("resize", fit);
             vv.addEventListener("scroll", fit);
             fit();
+          }
+          // Design focus view asks for an artboard PNG; trust only our own frame and the live store's id rule.
+          var png = this.$root.dataset.exportPng;
+          if (png) {
+            var frame = this.$refs.frame;
+            window.addEventListener("message", function (e) {
+              var d = e.data;
+              if (e.source !== frame.contentWindow || !d || d.k !== "export-png") return;
+              if (typeof d.artboard !== "string" || !/^[A-Za-z0-9_.~:@+-]{1,40}$/.test(d.artboard)) return;
+              downloadExport(png + "?artboard=" + encodeURIComponent(d.artboard));
+            });
+            // The runtime shows its "Tải PNG" button only after this; the frame may have loaded before Alpine started.
+            var ready = function () { frame.contentWindow.postMessage({ k: "export-ready" }, "*"); };
+            frame.addEventListener("load", ready);
+            ready();
           }
         },
         toggleBoard: function (e) {

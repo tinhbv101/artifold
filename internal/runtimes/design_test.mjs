@@ -863,3 +863,125 @@ test('design: a final hello hides the bar controls, status, badge and people but
   assert.equal(ro.find('dz-ro').hidden, false);
   assert.equal(ro.find('dz-side').hidden, false);
 });
+
+test('exportMode: only on a final hello; #only=<id> and #print=slides; bad ids and other hashes give null', () => {
+  assert.equal(D.exportMode('#only=a', false), null);
+  assert.equal(D.exportMode('#print=slides', undefined), null);
+  assert.deepEqual(plain(D.exportMode('#only=c1:3', true)), { k: 'only', id: 'c1:3' });
+  assert.deepEqual(plain(D.exportMode('#only=c1%3A3', true)), { k: 'only', id: 'c1:3' });
+  assert.deepEqual(plain(D.exportMode('#print=slides', true)), { k: 'slides' });
+  for (const h of ['#only=', '#only=a b', '#only=<x>', '#only=%E0%A4%A', '#only=' + 'x'.repeat(41), '#print=all', '', '#x']) assert.equal(D.exportMode(h, true), null, h);
+});
+
+test('printCSS: one named @page per size, each block on its page with a forced break, colours kept', () => {
+  const css = D.printCSS([{ w: 1920, h: 1080 }, { w: 1080, h: 1920 }, { w: 1920, h: 1080 }]);
+  assert.equal(css.match(/@page /g).length, 2);
+  assert.match(css, /@page dz-p1920x1080\{size:1920px 1080px;margin:0\}/);
+  assert.match(css, /@page dz-p1080x1920\{size:1080px 1920px;margin:0\}/);
+  assert.match(css, /\.dz-p1080x1920\{page:dz-p1080x1920;width:1080px;height:1920px\}/);
+  assert.match(css, /\.dz-xbox\{[^}]*break-after:page/);
+  assert.match(css, /-webkit-print-color-adjust:exact;print-color-adjust:exact/);
+});
+
+const exportSnap = [
+  { coll: 'meta', id: 'design', data: { v: 1, order: ['s2', 'w', 's1'] } },
+  { coll: 'artboards', id: 's1', data: { name: 'Một', kind: 'slide', x: 0, y: 0, w: 1920, h: 1080 } },
+  { coll: 'artboards', id: 'w', data: { name: 'Web', kind: 'web', x: 0, y: 2000, w: 1440, h: 900 } },
+  { coll: 'artboards', id: 's2', data: { name: 'Hai', kind: 'slide', x: 3000, y: 0, w: 1080, h: 1920 } },
+  { coll: 'html', id: 's1', data: { html: '<h1>1</h1>' } },
+];
+const designFiles = () => ['live@1.js', 'design-edit@1.js', 'design-comments@1.js', 'design-text@1.js', 'design@1.js'].map(read);
+const meR = { id: 0, name: '', canEdit: false, client: 'r1' };
+// The export layout: the visible root children and the frame titles of its blocks.
+function exported(t) {
+  const shown = t.root.children.filter((n) => !n.hidden);
+  const blocks = shown.length === 1 ? shown[0].children.filter((n) => n.cls.has('dz-xbox')) : [];
+  return { shown: shown.map((n) => n.className), titles: blocks.map((b) => b.children.map((f) => f.tagName + ':' + f.title).join()), blocks };
+}
+
+test('design: a final hello with #print=slides shows only the slide frames, in canvas order, with the print CSS', () => {
+  const t = boot(designFiles(), 'design', { hash: '#print=slides' });
+  t.streams[0].emit('hello', { seq: 1, final: true, me: meR, snapshot: exportSnap });
+  const x = exported(t);
+  assert.deepEqual(x.shown, ['dz-xport']);
+  assert.deepEqual(x.titles, ['IFRAME:Hai', 'IFRAME:Một']);
+  assert.ok(x.blocks[0].cls.has('dz-p1080x1920'));
+  assert.equal(x.blocks[0].children[0].attrs.sandbox, 'allow-scripts allow-forms allow-modals');
+  assert.match(t.root.children.at(-1).children.find((n) => n.tagName === 'STYLE').textContent, /@page dz-p1920x1080/);
+  assert.equal(t.window.__design.frames.size, 0, 'no canvas frames');
+  assert.ok(t.root.cls.has('dz-export'));
+});
+
+test('design: a final hello with #only=<id> shows that frame alone at its size', () => {
+  const t = boot(designFiles(), 'design', { hash: '#only=w' });
+  t.streams[0].emit('hello', { seq: 1, final: true, me: meR, snapshot: exportSnap });
+  const x = exported(t);
+  assert.deepEqual(x.shown, ['dz-xport']);
+  assert.deepEqual(x.titles, ['IFRAME:Web']);
+  assert.equal(x.blocks[0].style.width, '1440px');
+  assert.equal(x.blocks[0].style.height, '900px');
+  assert.equal(t.window.__design.frames.size, 0);
+});
+
+test('design: the export hash is ignored on a normal hello and a final hello without it stays a thumbnail', () => {
+  for (const [hash, final] of [['#print=slides', false], ['#only=w', false], ['', true]]) {
+    const t = boot(designFiles(), 'design', { hash });
+    t.streams[0].emit('hello', { seq: 1, final, me: meR, snapshot: exportSnap });
+    assert.equal(t.root.cls.has('dz-export'), false, hash);
+    assert.equal(t.find('dz-xport'), null, hash);
+    assert.equal(t.find('dz-canvas').hidden, false, hash);
+  }
+});
+
+test('design: the focus view "Tải PNG" posts export-png with the artboard id to the view page', () => {
+  const t = boot(designFiles(), 'design');
+  const got = [];
+  t.window.parent = { postMessage: (m, o) => got.push([plain(m), o]) };
+  t.streams[0].emit('hello', { seq: 1, me: meR, snapshot: exportSnap });
+  t.emit('message', { source: t.window.parent, data: { k: 'export-ready' } });
+  t.window.__design.openMode('focus', 's1');
+  const png = t.find('dz-obar').children.find((n) => n.textContent === 'Tải PNG');
+  assert.ok(png, 'button present');
+  assert.equal(png.hidden, false);
+  png.fire('click');
+  assert.deepEqual(got, [[{ k: 'export-png', artboard: 's1' }, '*']]);
+});
+
+test('design: "Tải PNG" is hidden when the page is not inside a view page', () => {
+  const t = boot(designFiles(), 'design');
+  t.window.parent = t.window;
+  t.streams[0].emit('hello', { seq: 1, me: meR, snapshot: exportSnap });
+  t.window.__design.openMode('focus', 's1');
+  assert.equal(t.find('dz-obar').children.find((n) => n.textContent === 'Tải PNG').hidden, true);
+});
+
+test('design: "Tải PNG" is hidden on a final hello even when embedded', () => {
+  const t = boot(designFiles(), 'design');
+  t.window.parent = { postMessage() {} };
+  t.streams[0].emit('hello', { seq: 1, final: true, me: meR, snapshot: exportSnap });
+  t.window.__design.openMode('focus', 's1');
+  assert.equal(t.find('dz-obar').children.find((n) => n.textContent === 'Tải PNG').hidden, true);
+});
+
+test('design: "Tải PNG" stays hidden until the view page itself says export is ready', () => {
+  const t = boot(designFiles(), 'design');
+  t.window.parent = { postMessage() {} };
+  t.streams[0].emit('hello', { seq: 1, me: meR, snapshot: exportSnap });
+  t.window.__design.openMode('focus', 's1');
+  const png = () => t.find('dz-obar').children.find((n) => n.textContent === 'Tải PNG');
+  assert.equal(png().hidden, true, 'no ready message (public view, old version, export off)');
+  t.emit('message', { source: {}, data: { k: 'export-ready' } });
+  assert.equal(png().hidden, true, 'ready from another window');
+  t.emit('message', { source: t.window.parent, data: { k: 'export-ready' } });
+  assert.equal(png().hidden, false, 'shown once the parent is ready');
+  t.window.__design.openMode('present', 's1');
+  assert.equal(png().hidden, true, 'focus view only');
+});
+
+test('design: a toast never shows over an export layout', () => {
+  const t = boot(designFiles(), 'design', { hash: '#print=slides' });
+  t.streams[0].emit('hello', { seq: 1, final: true, me: meR, snapshot: exportSnap });
+  t.window.__design.goto('nope');
+  assert.equal(t.find('dz-toast').hidden, true);
+  assert.deepEqual(exported(t).shown, ['dz-xport']);
+});

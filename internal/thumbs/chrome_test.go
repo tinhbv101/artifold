@@ -33,7 +33,7 @@ func writeScript(t *testing.T, body string) string {
 
 func TestChromeArgs(t *testing.T) {
 	url := "https://pages.example.test/a"
-	args := chromeArgs("127.0.0.1:4567", "/p/prof", "/p/out.png", url)
+	args := chromeArgs("127.0.0.1:4567", "/p/prof", "/p/out.png", url, thumbShot)
 	for _, want := range []string{
 		"--headless",
 		"--screenshot=/p/out.png",
@@ -398,5 +398,116 @@ func TestChromePreflight(t *testing.T) {
 	err := NewChrome("", t.TempDir(), "127.0.0.1:1").Preflight(context.Background(), base+"ok/"+secret+"/index.html")
 	if !errors.Is(err, errUnavailable) || strings.Contains(err.Error(), secret) {
 		t.Errorf("unreachable proxy: err = %v", err)
+	}
+}
+
+// captureScript records its args and copies fixture to the --screenshot= or --print-to-pdf= path.
+func captureScript(t *testing.T, fixture string) (bin, argsFile string) {
+	t.Helper()
+	argsFile = filepath.Join(t.TempDir(), "args")
+	bin = writeScript(t, `printf '%s\n' "$@" > '`+argsFile+`'
+for a in "$@"; do case "$a" in --screenshot=*) cp '`+fixture+`' "${a#--screenshot=}";; --print-to-pdf=*) cp '`+fixture+`' "${a#--print-to-pdf=}";; esac; done`)
+	return bin, argsFile
+}
+
+func readArgs(t *testing.T, argsFile string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(string(raw)), "\n")
+}
+
+func hasPrefix(args []string, prefix string) bool {
+	return slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, prefix) })
+}
+
+func TestCapturePDFArgs(t *testing.T) {
+	fixture := filepath.Join(t.TempDir(), "in.pdf")
+	want := []byte("%PDF-1.4 fake")
+	if err := os.WriteFile(fixture, want, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin, argsFile := captureScript(t, fixture)
+	tmp := t.TempDir()
+	out, err := NewChrome(bin, tmp, "127.0.0.1:1").Capture(context.Background(), "https://pages.example.test/", Shot{PDF: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(out, want) {
+		t.Errorf("out = %q, want %q", out, want)
+	}
+	args := readArgs(t, argsFile)
+	if !hasPrefix(args, "--print-to-pdf=") || !slices.Contains(args, "--no-pdf-header-footer") {
+		t.Errorf("args = %q, want PDF flags", args)
+	}
+	if hasPrefix(args, "--screenshot") || hasPrefix(args, "--window-size") || hasPrefix(args, "--force-device-scale-factor") {
+		t.Errorf("args = %q, want no screenshot/size flags", args)
+	}
+	if !slices.Contains(args, "--proxy-server=http://127.0.0.1:1") {
+		t.Errorf("args = %q, want proxy", args)
+	}
+	assertEmptyDir(t, tmp)
+}
+
+func TestCapturePNGArgs(t *testing.T) {
+	fixture := writePNG(t)
+	want, err := os.ReadFile(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, argsFile := captureScript(t, fixture)
+	tmp := t.TempDir()
+	out, err := NewChrome(bin, tmp, "127.0.0.1:1").Capture(context.Background(), "https://pages.example.test/", Shot{W: 1600, H: 1000, Scale: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(out, want) {
+		t.Error("PNG bytes changed")
+	}
+	args := readArgs(t, argsFile)
+	for _, a := range []string{"--window-size=1600,1000", "--force-device-scale-factor=2"} {
+		if !slices.Contains(args, a) {
+			t.Errorf("missing %q in %q", a, args)
+		}
+	}
+	if !hasPrefix(args, "--screenshot=") || hasPrefix(args, "--print-to-pdf") {
+		t.Errorf("args = %q, want screenshot only", args)
+	}
+	assertEmptyDir(t, tmp)
+}
+
+func TestCaptureTooLarge(t *testing.T) {
+	fixture := filepath.Join(t.TempDir(), "big")
+	if err := os.WriteFile(fixture, bytes.Repeat([]byte("x"), 101), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin, _ := captureScript(t, fixture)
+	tmp := t.TempDir()
+	out, err := NewChrome(bin, tmp, "127.0.0.1:1").Capture(context.Background(), "https://pages.example.test/", Shot{PDF: true, MaxBytes: 100})
+	if err == nil || out != nil {
+		t.Errorf("out = %d bytes, err = %v; want error and no bytes", len(out), err)
+	}
+	assertEmptyDir(t, tmp)
+}
+
+func TestCaptureTimeout(t *testing.T) {
+	tmp := t.TempDir()
+	c := NewChrome(writeScript(t, "sleep 60 & wait"), tmp, "127.0.0.1:1")
+	start := time.Now()
+	if _, err := c.Capture(context.Background(), "https://pages.example.test/", Shot{PDF: true, Timeout: time.Second}); err == nil {
+		t.Fatal("want error")
+	}
+	if d := time.Since(start); d > time.Second+waitDelay {
+		t.Errorf("Capture took %v", d)
+	}
+	assertEmptyDir(t, tmp)
+}
+
+func TestCaptureRejectsNonHTTPURL(t *testing.T) {
+	c := NewChrome(writeScript(t, "exit 0"), t.TempDir(), "127.0.0.1:1")
+	if _, err := c.Capture(context.Background(), "file:///etc/passwd", Shot{PDF: true}); err == nil {
+		t.Error("want error")
 	}
 }

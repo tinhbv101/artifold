@@ -2,6 +2,7 @@ package thumbs
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,6 +28,8 @@ const (
 	waitDelay   = 2 * time.Second
 	stderrLimit = 4 << 10
 	jpegQuality = 80
+	// Fallback cap when a Shot sets none; above the largest export cap (PDF 50 MB).
+	defaultMaxBytes = 64 << 20
 	// A plain desktop Chrome UA: CDNs challenge "HeadlessChrome", and the challenge page would be stored as the thumbnail.
 	userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
@@ -35,6 +38,23 @@ const (
 type Renderer interface {
 	Render(ctx context.Context, url string) ([]byte, error)
 }
+
+// Shot describes one capture: a PDF print or a PNG screenshot; zero fields fall back to Chrome's or the Chrome struct's defaults.
+type Shot struct {
+	PDF      bool
+	W, H     int
+	Scale    float64
+	Timeout  time.Duration
+	MaxBytes int64
+}
+
+// Capturer turns a page URL into raw PNG or PDF bytes.
+type Capturer interface {
+	Capture(ctx context.Context, url string, s Shot) ([]byte, error)
+}
+
+// chrome-headless-shell clamps the scale to 0.5, so 1280x960 CSS px gives a 640x480 image.
+var thumbShot = Shot{W: 1280, H: 960, Scale: 0.375, Timeout: renderTimeout, MaxBytes: 16 << 20}
 
 // Chrome renders thumbnails with a headless Chrome binary whose traffic goes through the guard proxy.
 type Chrome struct {
@@ -49,7 +69,18 @@ func NewChrome(bin, tmpDir, proxyAddr string) *Chrome {
 	return &Chrome{bin: bin, tmpDir: tmpDir, proxyAddr: proxyAddr, timeout: renderTimeout}
 }
 
-func (c *Chrome) Render(ctx context.Context, pageURL string) (jpg []byte, err error) {
+func (c *Chrome) Render(ctx context.Context, pageURL string) ([]byte, error) {
+	s := thumbShot
+	s.Timeout = c.timeout
+	shot, err := c.Capture(ctx, pageURL, s)
+	if err != nil {
+		return nil, err
+	}
+	return toJPEG(shot)
+}
+
+// Capture runs Chrome once and returns the PNG screenshot or PDF print unchanged.
+func (c *Chrome) Capture(ctx context.Context, pageURL string, s Shot) (out []byte, err error) {
 	// Non-http URLs could load local files or parse as flags; the URL is not echoed since it carries a token.
 	// Exact about:blank is allowed for Check, which must work without network.
 	u, perr := url.Parse(pageURL)
@@ -62,7 +93,7 @@ func (c *Chrome) Render(ctx context.Context, pageURL string) (jpg []byte, err er
 	}
 	defer func() {
 		if rmErr := os.RemoveAll(profile); rmErr != nil {
-			jpg, err = nil, errors.Join(err, fmt.Errorf("chrome: remove profile: %w", rmErr))
+			out, err = nil, errors.Join(err, fmt.Errorf("chrome: remove profile: %w", rmErr))
 		}
 	}()
 	tmp := filepath.Join(profile, "tmp")
@@ -70,10 +101,15 @@ func (c *Chrome) Render(ctx context.Context, pageURL string) (jpg []byte, err er
 		return nil, fmt.Errorf("chrome: tmp dir: %w", err)
 	}
 	outFile := filepath.Join(profile, "shot.png")
+	if s.PDF {
+		outFile = filepath.Join(profile, "shot.pdf")
+	}
+	timeout := cmp.Or(s.Timeout, c.timeout)
+	maxBytes := cmp.Or(s.MaxBytes, defaultMaxBytes)
 
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, c.bin, chromeArgs(c.proxyAddr, filepath.Join(profile, "data"), outFile, pageURL)...)
+	cmd := exec.CommandContext(ctx, c.bin, chromeArgs(c.proxyAddr, filepath.Join(profile, "data"), outFile, pageURL, s)...)
 	// Never inherit the server env: it holds signing keys and other secrets.
 	cmd.Env = []string{"HOME=" + profile, "TMPDIR=" + tmp, "PATH=/usr/bin:/bin"}
 	cmd.Dir = profile
@@ -88,14 +124,22 @@ func (c *Chrome) Render(ctx context.Context, pageURL string) (jpg []byte, err er
 		// The screenshot is already complete; a leftover helper is an ops problem, not a failed render.
 		log.Printf("thumbs: %v", killErr)
 	}
-	shot, err := os.ReadFile(outFile)
+	f, err := os.Open(outFile)
 	if err != nil {
 		return nil, fmt.Errorf("chrome: no screenshot: %w: %s", err, stderr.redacted(pageURL, u))
 	}
-	if len(shot) == 0 {
+	defer f.Close()
+	shot, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("chrome: read output: %w", err)
+	case len(shot) == 0:
 		return nil, errors.New("chrome: empty screenshot")
+	case int64(len(shot)) > maxBytes:
+		// A truncated PNG or PDF would be a corrupt file, so refuse instead.
+		return nil, fmt.Errorf("chrome: output over %d bytes", maxBytes)
 	}
-	return toJPEG(shot)
+	return shot, nil
 }
 
 // Check renders about:blank once so a Chrome that cannot start (e.g. no sandbox) is caught at startup.
@@ -143,21 +187,28 @@ func runGroup(cmd *exec.Cmd) (stderr *tailBuffer, runErr, killErr error) {
 	return stderr, runErr, killErr
 }
 
-func chromeArgs(proxyAddr, profileDir, outFile, pageURL string) []string {
-	return []string{
-		"--headless",
-		"--screenshot=" + outFile,
-		"--window-size=1280,960",
-		// chrome-headless-shell clamps the scale to 0.5, so 1280x960 CSS px gives a 640x480 image.
-		"--force-device-scale-factor=0.375",
+func chromeArgs(proxyAddr, profileDir, outFile, pageURL string, s Shot) []string {
+	args := []string{"--headless"}
+	if s.PDF {
+		args = append(args, "--print-to-pdf="+outFile, "--no-pdf-header-footer")
+	} else {
+		args = append(args, "--screenshot="+outFile)
+	}
+	if s.W > 0 && s.H > 0 {
+		args = append(args, fmt.Sprintf("--window-size=%d,%d", s.W, s.H))
+	}
+	if s.Scale > 0 {
+		args = append(args, "--force-device-scale-factor="+strconv.FormatFloat(s.Scale, 'f', -1, 64))
+	}
+	return append(args,
 		"--virtual-time-budget=5000",
 		"--hide-scrollbars",
-		"--user-data-dir=" + profileDir,
+		"--user-data-dir="+profileDir,
 		// Keeps site storage (IndexedDB, OPFS, cache) in memory rather than in the profile on disk.
 		"--incognito",
-		"--user-agent=" + userAgent,
+		"--user-agent="+userAgent,
 		// All page traffic, loopback included, must go through the guard proxy.
-		"--proxy-server=http://" + proxyAddr,
+		"--proxy-server=http://"+proxyAddr,
 		"--proxy-bypass-list=<-loopback>",
 		// QUIC and non-proxied WebRTC UDP would bypass an HTTP proxy.
 		"--disable-quic",
@@ -182,7 +233,7 @@ func chromeArgs(proxyAddr, profileDir, outFile, pageURL string) []string {
 		"--no-default-browser-check",
 		"--mute-audio",
 		pageURL,
-	}
+	)
 }
 
 func toJPEG(pngData []byte) ([]byte, error) {

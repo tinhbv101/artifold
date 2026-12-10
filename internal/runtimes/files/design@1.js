@@ -247,6 +247,28 @@
     }
   }
 
+  // Same as the live store's record id check (internal/live/ops.go).
+  const ID = /^[A-Za-z0-9_.~:@+-]{1,40}$/;
+  // Server export layout from the URL fragment; only a final (render-token) hello may switch it on.
+  function exportMode(hash, final) {
+    if (final !== true) return null;
+    if (hash === '#print=slides') return { k: 'slides' };
+    if (!hash.startsWith('#only=')) return null;
+    let id;
+    try { id = decodeURIComponent(hash.slice(6)); } catch (_) { return null; }
+    return ID.test(id) ? { k: 'only', id } : null;
+  }
+  const pageName = (b) => ('dz-p' + b.w + 'x' + b.h).replace(/\./g, '_');
+  // One named @page per slide size, so each PDF page takes its slide's own size.
+  function printCSS(list) {
+    let css = 'html,body{-webkit-print-color-adjust:exact;print-color-adjust:exact}\n';
+    for (const b of new Map(list.map((b) => [pageName(b), b])).values()) {
+      const n = pageName(b);
+      css += `@page ${n}{size:${b.w}px ${b.h}px;margin:0}\n.${n}{page:${n};width:${b.w}px;height:${b.h}px}\n`;
+    }
+    return css + '.dz-xbox{break-after:page}\n.dz-xbox:last-child{break-after:auto}\n';
+  }
+
   const fileName = (name) => (name.trim() || 'artboard').replace(/[/\\:*?"<>|\u0000-\u001f]/g, '-') + '.html';
 
   // ---- UI ----
@@ -300,14 +322,16 @@
     const prevBtn = button(obar, '‹', 'Trang trước'), counter = h('div', 'dz-count', obar), nextBtn = button(obar, '›', 'Trang sau');
     counter.setAttribute('aria-live', 'polite');
     over.tabIndex = -1;
-    const dlBtn = button(obar, 'Tải .html', 'Tải artboard dạng .html'), exitBtn = button(obar, 'Thoát', 'Thoát (Esc)');
+    const dlBtn = button(obar, 'Tải .html', 'Tải artboard dạng .html'), pngBtn = button(obar, 'Tải PNG', 'Tải artboard dạng PNG'), exitBtn = button(obar, 'Thoát', 'Thoát (Esc)');
     const stage = h('div', 'dz-stage', over), fitBox = h('div', 'dz-fit', stage), strip = h('div', 'dz-strip', over);
     const toastEl = h('div', 'dz-toast', root);
     toastEl.setAttribute('role', 'status');
     roEl.hidden = statusEl.hidden = emptyEl.hidden = over.hidden = toastEl.hidden = editG.hidden = true;
 
     let state = {}, d = load({}), me = null, frame = 0, settleTimer = 0, toastTimer = 0, rooms = new Map(), fitZ = MINZ;
-    let mode = null, overFrame = null, moved = false, lastEdit = null;
+    let mode = null, overFrame = null, moved = false, lastEdit = null, final = false, exp = null, exportReady = false;
+    const pngOn = () => exportReady && mode?.k === 'focus' && !final;
+    const xframes = new Map();
     const view = { x: 0, y: 0, z: 1 };
     const nodes = new Map(), frames = new Map(), docH = new Map(), peers = new Map();
     // Editing (desktop editors with design-edit@1.js loaded): selection, title-bar drag, rename, menu, undo.
@@ -315,6 +339,8 @@
     let idN = 0, drag = null, renaming = null, menu = null, space = false;
 
     function toast(msg, ms = 4000) {
+      // It would print over the first exported board.
+      if (exp) return;
       toastEl.textContent = msg;
       toastEl.hidden = false;
       clearTimeout(toastTimer);
@@ -357,7 +383,7 @@
       clearTimeout(settleTimer);
       const r = canvas.getBoundingClientRect(), z = view.z;
       const vp = { x: -view.x / z, y: -view.y / z, w: r.width / z, h: r.height / z };
-      const want = new Set(mode ? [] : visibleFrames(d.order().map((b) => ({ ...b, h: heightOf(b) })), vp, z));
+      const want = new Set(mode || exp ? [] : visibleFrames(d.order().map((b) => ({ ...b, h: heightOf(b) })), vp, z));
       for (const [id, f] of frames) if (!want.has(id) || f.html !== d.html(id)) dropCanvasFrame(id);
       for (const id of want) {
         if (frames.has(id)) continue;
@@ -376,6 +402,29 @@
       if (n) n.el.style.height = px(heightOf(b));
       measure();
       if (mode?.id === id) layoutOver();
+      sizeExport();
+    }
+
+    // ---- server export (final hello only) ----
+    // The boards alone, each in its own isolated frame at 1:1 from 0,0; nothing else of the canvas is shown.
+    function showExport() {
+      const list = exp.k === 'only' ? [d.byId(exp.id)].filter(Boolean) : slides();
+      for (const n of root.children) n.hidden = true;
+      root.classList.add('dz-export');
+      const box = h('div', 'dz-xport', root);
+      if (exp.k === 'slides') h('style', '', box).textContent = printCSS(list);
+      for (const b of list) {
+        const blk = h('div', 'dz-xbox' + (exp.k === 'slides' ? ' ' + pageName(b) : ''), box), f = makeFrame(b, false);
+        blk.append(f.el);
+        xframes.set(b.id, { f, blk });
+      }
+      sizeExport();
+    }
+    function sizeExport() {
+      for (const [id, x] of xframes) {
+        const b = d.byId(id);
+        if (b) Object.assign(x.blk.style, { width: px(b.w), height: px(heightOf(b)) });
+      }
     }
 
     // ---- canvas ----
@@ -623,6 +672,7 @@
       backBtn.disabled = !mode.path.length;
       prevBtn.hidden = nextBtn.hidden = counter.hidden = mode.k !== 'present';
       strip.hidden = mode.k !== 'focus';
+      pngBtn.hidden = !pngOn();
       const ed = Boolean(TX?.on) && mode.k === 'focus';
       const stale = overFrame && overFrame.html !== d.html(b.id) && !TX?.hold(overFrame.el);
       if (!overFrame || overFrame.id !== b.id || stale || overFrame.edit !== ed || overFrame.force) {
@@ -684,6 +734,7 @@
     prevBtn.addEventListener('click', () => go(slideAt() - 1));
     nextBtn.addEventListener('click', () => go(slideAt() + 1));
     dlBtn.addEventListener('click', () => download(mode.id));
+    pngBtn.addEventListener('click', () => window.parent.postMessage({ k: 'export-png', artboard: mode.id }, '*'));
     // Present: a tap or click on the left or right half, or a sideways swipe, changes slide (the frame takes no pointer events).
     let down = null;
     stage.addEventListener('pointerdown', (e) => { down = mode?.k === 'present' ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null; });
@@ -714,9 +765,15 @@
       else if (mode.k === 'proto' && (e.key === 'Backspace' || (e.altKey && e.key === 'ArrowLeft'))) e.preventDefault(), back();
     });
 
+    // Web only: the view page says export-ready when it can turn export-png into a download (not public, old versions or export off).
+    addEventListener('message', (e) => {
+      if (e.source !== window.parent || window.parent === window || e.data?.k !== 'export-ready') return;
+      exportReady = true;
+      pngBtn.hidden = !pngOn();
+    });
     // Only the frame's own window with its token is heard; artboard code can at most ask to go to another artboard.
     addEventListener('message', (e) => {
-      const r = hear(e, overFrame, frames.values(), mode?.k === 'present', Boolean(TX?.on) && mode?.k === 'focus', lastEdit);
+      const r = hear(e, overFrame, [...frames.values(), ...[...xframes.values()].map((x) => x.f)], mode?.k === 'present', Boolean(TX?.on) && mode?.k === 'focus', lastEdit);
       if (!r) return;
       const { f, m } = r;
       if (m.k === 'height') grow(f.id, m.px);
@@ -1012,6 +1069,8 @@
     const live = window.Live.connect({
       onHello(h0, st) {
         me = h0.me;
+        final = h0.final === true;
+        exp = exportMode(location.hash, final);
         TX?.hello(h0);
         peers.clear();
         roEl.hidden = Boolean(me?.canEdit);
@@ -1022,6 +1081,7 @@
         sendPresence();
         // Thumbnail render: keep the title, hide controls, status, badge and people.
         if (h0.final) for (const n of bar.children) n.hidden = n !== titleEl;
+        if (exp) showExport();
       },
       onBatch: (ops, st) => {
         TX?.batch(ops, live.seq);
@@ -1047,7 +1107,7 @@
     };
   }
 
-  window.DesignCore = { load, visibleFrames, fitView, headRoom, gesture, zoomTo, growDoc, route, withBridge, token, readMessage, editPath, nodeAt, isEditable, textOf, setText, applyTextEdit, hear, fitScale, presentKey, fileName };
+  window.DesignCore = { load, visibleFrames, fitView, headRoom, gesture, zoomTo, growDoc, route, withBridge, token, readMessage, editPath, nodeAt, isEditable, textOf, setText, applyTextEdit, hear, fitScale, presentKey, fileName, exportMode, printCSS };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();

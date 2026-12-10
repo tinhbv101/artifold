@@ -1,5 +1,5 @@
 {{define "content"}}
-<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{if .Live}} data-board data-live{{end}} class="space-y-5{{if .Live}} board-full{{end}}">
+<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live{{end}} class="space-y-5{{if .Live}} board-full{{end}}">
   {{if .Page.DeletedAt}}
   <div class="flex items-center justify-between gap-4 rounded-2xl border border-line bg-clay-soft px-5 py-3 text-sm text-clay-ink">
     <span>This page is in the trash.</span>
@@ -51,6 +51,14 @@
       {{end}}
       <button type="button" class="btn btn-ghost btn-sm" x-on:click="openFull">{{template "icon-external"}} Open in new tab</button>
       {{with .ExportURL}}<a href="{{.}}" class="btn btn-ghost btn-sm" download>Tải .xlsx</a>{{end}}
+      {{with .Exports}}
+      <details class="relative">
+        <summary class="btn btn-ghost btn-sm">Tải về</summary>
+        <div class="menu">
+          {{range .}}<a href="{{.URL}}" class="menu-item" data-export download>{{.Label}}</a>{{end}}
+        </div>
+      </details>
+      {{end}}
       {{if .CanEdit}}
       <div x-data="modal">
         <button type="button" class="btn btn-ghost btn-sm" x-on:click="open">Upload new version</button>

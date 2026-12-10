@@ -17,6 +17,7 @@ import (
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
 	"teampages/internal/db"
+	"teampages/internal/export"
 	"teampages/internal/live"
 	"teampages/internal/live/design"
 	"teampages/internal/live/sheet"
@@ -38,6 +39,7 @@ type env struct {
 	data  *livedata.Service
 	hub   *live.Hub
 	live  *live.Store
+	cap   *fakeCapture
 }
 
 // liveAccess names users by email, like the app does for users without a name.
@@ -71,9 +73,20 @@ func newEnv(t *testing.T) *env {
 	ls := live.NewStore(d, time.Now)
 	boards := live.NewServer(ls, hub, liveAccess{ps, store}, []byte("test signing key"),
 		[]live.Kind{live.Board, sheet.Kind, design.Kind}, time.Now)
-	srv := httptest.NewServer(New(keys, ps, data, boards, store.UserByID, appOrigin))
+	fc := &fakeCapture{}
+	exp := export.New(fc, export.Deps{
+		Access: ps.Access,
+		Design: func(ctx context.Context, uid int64, id string) ([]live.Record, error) {
+			v, err := boards.View(ctx, uid, id, design.Kind.Name)
+			return v.Records, err
+		},
+		Sign: func(context.Context, pages.Page) (string, error) {
+			return "http://content.example.test/t/x/index.html", nil
+		},
+	})
+	srv := httptest.NewServer(New(keys, ps, data, boards, exp, store.UserByID, appOrigin))
 	t.Cleanup(srv.Close)
-	return &env{srv: srv, store: store, keys: keys, pages: ps, data: data, hub: hub, live: ls}
+	return &env{srv: srv, store: store, keys: keys, pages: ps, data: data, hub: hub, live: ls, cap: fc}
 }
 
 // user whitelists a user and returns it with a fresh API key.

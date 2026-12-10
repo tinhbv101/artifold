@@ -14,16 +14,18 @@ import (
 	"teampages/internal/auth"
 	"teampages/internal/config"
 	"teampages/internal/content"
+	"teampages/internal/export"
 	"teampages/internal/live"
 	"teampages/internal/pages"
 )
 
 type Deps struct {
-	Cfg   config.Config
-	Auth  *auth.Store
-	Keys  *apikey.Service
-	Pages *pages.Service
-	Live  *live.Server // sheet export
+	Cfg    config.Config
+	Auth   *auth.Store
+	Keys   *apikey.Service
+	Pages  *pages.Service
+	Live   *live.Server // sheet export
+	Export *export.Service
 	// Thumbs gives a thumbnail's revision (file mtime), 0 when it does not exist; nil means none do.
 	Thumbs interface {
 		Rev(pageID string, version int, live bool) int64
@@ -59,6 +61,8 @@ func New(d Deps) http.Handler {
 	mux.Handle("POST /api/v1/pages/{id}/restore", j(a.restorePage))
 	mux.Handle("GET /api/v1/pages/{id}/frame-url", j(a.frameURLHandler))
 	mux.Handle("GET /api/v1/pages/{id}/export.xlsx", a.bearer(http.HandlerFunc(a.export)))
+	mux.Handle("GET /api/v1/pages/{id}/export.pdf", a.bearer(a.exportFile("pdf")))
+	mux.Handle("GET /api/v1/pages/{id}/export.png", a.bearer(a.exportFile("png")))
 	mux.Handle("POST /api/v1/pages/{id}/versions", upload(a.newVersion))
 	mux.Handle("GET /api/v1/pages/{id}/versions", j(a.listVersions))
 	mux.Handle("POST /api/v1/pages/{id}/versions/{v}/restore", j(a.restoreVersion))
