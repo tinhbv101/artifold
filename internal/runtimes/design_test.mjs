@@ -894,9 +894,9 @@ const designFiles = () => ['live@1.js', 'design-edit@1.js', 'design-comments@1.j
 const meR = { id: 0, name: '', canEdit: false, client: 'r1' };
 // The export layout: the visible root children and the frame titles of its blocks.
 function exported(t) {
-  const shown = t.root.children.filter((n) => !n.hidden);
-  const blocks = shown.length === 1 ? shown[0].children.filter((n) => n.cls.has('dz-xbox')) : [];
-  return { shown: shown.map((n) => n.className), titles: blocks.map((b) => b.children.map((f) => f.tagName + ':' + f.title).join()), blocks };
+  const shown = t.root.kids.filter((n) => !n.hidden);
+  const blocks = shown.length === 1 ? shown[0].kids.filter((n) => n.cls.has('dz-xbox')) : [];
+  return { shown: shown.map((n) => n.className), titles: blocks.map((b) => b.kids.map((f) => f.tagName + ':' + f.title).join()), blocks };
 }
 
 test('design: a final hello with #print=slides shows only the slide frames, in canvas order, with the print CSS', () => {
@@ -907,7 +907,7 @@ test('design: a final hello with #print=slides shows only the slide frames, in c
   assert.deepEqual(x.titles, ['IFRAME:Hai', 'IFRAME:Một']);
   assert.ok(x.blocks[0].cls.has('dz-p1080x1920'));
   assert.equal(x.blocks[0].children[0].attrs.sandbox, 'allow-scripts allow-forms allow-modals');
-  assert.match(t.root.children.at(-1).children.find((n) => n.tagName === 'STYLE').textContent, /@page dz-p1920x1080/);
+  assert.match(t.root.kids.at(-1).kids.find((n) => n.tagName === 'STYLE').textContent, /@page dz-p1920x1080/);
   assert.equal(t.window.__design.frames.size, 0, 'no canvas frames');
   assert.ok(t.root.cls.has('dz-export'));
 });
@@ -940,7 +940,7 @@ test('design: the focus view "Tải PNG" posts export-png with the artboard id t
   t.streams[0].emit('hello', { seq: 1, me: meR, snapshot: exportSnap });
   t.emit('message', { source: t.window.parent, data: { k: 'export-ready' } });
   t.window.__design.openMode('focus', 's1');
-  const png = t.find('dz-obar').children.find((n) => n.textContent === 'Tải PNG');
+  const png = t.find('dz-obar').kids.find((n) => n.textContent === 'Tải PNG');
   assert.ok(png, 'button present');
   assert.equal(png.hidden, false);
   png.fire('click');
@@ -952,7 +952,7 @@ test('design: "Tải PNG" is hidden when the page is not inside a view page', ()
   t.window.parent = t.window;
   t.streams[0].emit('hello', { seq: 1, me: meR, snapshot: exportSnap });
   t.window.__design.openMode('focus', 's1');
-  assert.equal(t.find('dz-obar').children.find((n) => n.textContent === 'Tải PNG').hidden, true);
+  assert.equal(t.find('dz-obar').kids.find((n) => n.textContent === 'Tải PNG').hidden, true);
 });
 
 test('design: "Tải PNG" is hidden on a final hello even when embedded', () => {
@@ -960,7 +960,7 @@ test('design: "Tải PNG" is hidden on a final hello even when embedded', () => 
   t.window.parent = { postMessage() {} };
   t.streams[0].emit('hello', { seq: 1, final: true, me: meR, snapshot: exportSnap });
   t.window.__design.openMode('focus', 's1');
-  assert.equal(t.find('dz-obar').children.find((n) => n.textContent === 'Tải PNG').hidden, true);
+  assert.equal(t.find('dz-obar').kids.find((n) => n.textContent === 'Tải PNG').hidden, true);
 });
 
 test('design: "Tải PNG" stays hidden until the view page itself says export is ready', () => {
@@ -968,7 +968,7 @@ test('design: "Tải PNG" stays hidden until the view page itself says export is
   t.window.parent = { postMessage() {} };
   t.streams[0].emit('hello', { seq: 1, me: meR, snapshot: exportSnap });
   t.window.__design.openMode('focus', 's1');
-  const png = () => t.find('dz-obar').children.find((n) => n.textContent === 'Tải PNG');
+  const png = () => t.find('dz-obar').kids.find((n) => n.textContent === 'Tải PNG');
   assert.equal(png().hidden, true, 'no ready message (public view, old version, export off)');
   t.emit('message', { source: {}, data: { k: 'export-ready' } });
   assert.equal(png().hidden, true, 'ready from another window');
@@ -1049,7 +1049,7 @@ test('mention picker: "ti" lists Tính; Enter inserts the token and a space; Esc
   ta.fire('input');
   assert.equal(pk.hidden, false);
   assert.equal(pk.attrs.role, 'listbox');
-  assert.deepEqual(pk.children.map((o) => [o.attrs.role, o.textContent]), [['option', 'Bùi Tính · @tinh']]);
+  assert.deepEqual(pk.kids.map((o) => [o.attrs.role, o.textContent]), [['option', 'Bùi Tính · @tinh']]);
   assert.equal(ta.attrs['aria-activedescendant'], pk.children[0].id);
   let stopped = 0;
   ta.fire('keydown', { key: 'Enter', preventDefault() {}, stopPropagation() { stopped++; } });
@@ -1074,7 +1074,7 @@ test('mention picker: an ambiguous local part inserts the full-email token; arro
   ta.value = '@an';
   ta.selectionStart = ta.selectionEnd = 3;
   ta.fire('input');
-  assert.deepEqual(pk.children.map((o) => o.textContent), ['Lê Văn An · @an@a.example.com', 'Trần An · @an@b.example.com', 'Chủ Trang · @owner'], 'word starts first');
+  assert.deepEqual(pk.kids.map((o) => o.textContent), ['Lê Văn An · @an@a.example.com', 'Trần An · @an@b.example.com', 'Chủ Trang · @owner'], 'word starts first');
   const key = (k) => ta.fire('keydown', { key: k, preventDefault() {}, stopPropagation() {} });
   key('ArrowDown');
   assert.equal(ta.attrs['aria-activedescendant'], pk.children[1].id);
@@ -1123,7 +1123,7 @@ test('mentions: a rendered comment wraps listed tokens in span.mention and keeps
   t.streams[0].emit('hello', { seq: 1, me: meE, snapshot: talkSnap });
   say(t, { k: 'people', list: folk });
   const txt = t.find('dz-ctext');
-  assert.deepEqual(txt.children.map((n) => [n.tagName, n.className, n.textContent]), [
+  assert.deepEqual(txt.kids.map((n) => [n.tagName, n.className, n.textContent]), [
     ['#TEXT', '', 'Xem '], ['SPAN', 'mention', '@tinh'], ['#TEXT', '', ' và @<b>'],
   ]);
 });
@@ -1153,5 +1153,5 @@ test('mention picker: people entries without a name or token are dropped; email 
   ta.value = '@';
   ta.selectionStart = ta.selectionEnd = 1;
   ta.fire('input');
-  assert.deepEqual(t.find('dz-mpick').children.map((o) => o.textContent), ['Bùi Tính · @tinh']);
+  assert.deepEqual(t.find('dz-mpick').kids.map((o) => o.textContent), ['Bùi Tính · @tinh']);
 });

@@ -214,7 +214,7 @@ test('sheet: a final hello hides toolbar, formula bar, status, badge and people;
   assert.equal(fin.streams[0].closed, true);
   // Status, badge and people live inside sh-bar.
   for (const cls of ['sh-tools', 'sh-bar']) assert.equal(fin.find(cls).hidden, true, cls);
-  assert.equal(fin.find('sh-bar').children.includes(fin.find('sh-side')), true);
+  assert.equal(fin.find('sh-bar').kids.includes(fin.find('sh-side')), true);
   const ro = boot(files, 'sheet');
   ro.streams[0].emit('hello', { seq: 1, me, snapshot: [] });
   assert.equal(ro.find('sh-ro').hidden, false);

@@ -2,12 +2,19 @@ import vm from 'node:vm';
 
 // Boots runtime sources on a minimal fake DOM with manual timers and a fake EventSource.
 export function boot(srcs, rootId, opts = {}) {
-  const timers = [], streams = [], posts = [], winOn = {};
+  const timers = [], streams = [], posts = [], winOn = {}, docOn = {};
   let now = 1000, tid = 0;
+  const collection = (arr) => new Proxy(arr, {
+    get(t, k) {
+      if (k === 'length' || k === Symbol.iterator) return Reflect.get(t, k);
+      if (k === 'item') return (i) => t[i] ?? null;
+      return typeof k === 'string' && /^\d+$/.test(k) ? t[k] : undefined;
+    },
+  });
   class El {
     constructor(tag) {
       this.tagName = String(tag).toUpperCase();
-      this.children = [];
+      this.kids = [];
       this.style = { setProperty() {}, removeProperty() {} };
       this.dataset = {};
       this.attrs = {};
@@ -20,15 +27,20 @@ export function boot(srcs, rootId, opts = {}) {
     }
     get className() { return [...this.cls].join(' '); }
     set className(v) { this.cls.clear(); String(v).split(/\s+/).filter(Boolean).forEach((c) => this.cls.add(c)); }
-    get firstChild() { return this.children[0] || null; }
-    get lastChild() { return this.children.at(-1) || null; }
+    get children() { return collection(this.kids); }
+    get firstChild() { return this.kids[0] || null; }
+    get lastChild() { return this.kids.at(-1) || null; }
     get childNodes() { return this.children; }
-    appendChild(c) { this.children.push(c); c.parentNode = this; return c; }
+    appendChild(c) { this.kids.push(c); c.parentNode = this; return c; }
     append(...c) { c.forEach((x) => typeof x === 'object' && this.appendChild(x)); }
-    prepend(c) { this.children.unshift(c); c.parentNode = this; }
+    prepend(c) { this.kids.unshift(c); c.parentNode = this; }
     insertBefore(c) { return this.appendChild(c); }
-    replaceChildren(...c) { this.children = []; this.append(...c); }
+    replaceChildren(...c) { this.kids = []; this.append(...c); }
     remove() {}
+    replaceWith(n) {
+      const kids = this.parentNode?.kids, i = kids ? kids.indexOf(this) : -1;
+      if (i >= 0) { kids[i] = n; n.parentNode = this.parentNode; }
+    }
     setAttribute(k, v) { this.attrs[k] = v; }
     getAttribute(k) { return this.attrs[k] ?? null; }
     removeAttribute(k) { delete this.attrs[k]; }
@@ -62,13 +74,14 @@ export function boot(srcs, rootId, opts = {}) {
   const root = new El('div');
   const window = {};
   const ctx = {
-    window, EventSource, AbortController, Math, JSON, TextEncoder, performance: { now: () => now },
+    window, EventSource, AbortController, AbortSignal, Element: El, Math, JSON, TextEncoder, performance: { now: () => now },
     Date: Object.assign(function (...a) { return new globalThis.Date(...(a.length ? a : [now])); }, { now: () => now }),
     document: {
-      readyState: 'complete', addEventListener() {}, getElementById: (id) => (id === rootId ? root : null),
+      readyState: 'complete', addEventListener: (type, fn) => { (docOn[type] ??= []).push(fn); }, getElementById: (id) => (id === rootId ? root : null),
       querySelector: () => null, querySelectorAll: () => [], createElement: (t) => new El(t), createElementNS: (_, t) => new El(t),
       createTextNode: (t) => ({ tagName: '#TEXT', className: '', textContent: String(t), children: [] }),
       body: new El('body'), head: new El('head'), title: '', baseURI: 'http://localhost/p/abc/x',
+      currentScript: opts.currentScript ? { src: opts.currentScript } : null,
     },
     location: { pathname: '/p/abc/x', href: 'http://localhost/p/abc/x', hash: opts.hash ?? '', search: '' },
     CSS: { escape: (s) => String(s) },
@@ -113,5 +126,6 @@ export function boot(srcs, rootId, opts = {}) {
   }
   // Calls every window listener for type, as a dispatched event would.
   const emit = (type, e) => (winOn[type] || []).forEach((fn) => fn(e));
-  return { window, root, streams, posts, tick, find, emit };
+  const emitDoc = (type, e) => (docOn[type] || []).forEach((fn) => fn(e));
+  return { window, root, streams, posts, tick, find, emit, emitDoc, head: ctx.document.head };
 }

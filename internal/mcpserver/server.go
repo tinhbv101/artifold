@@ -44,11 +44,13 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" Dashboards: _rt/d3@7.js (optional), _rt/dash@1.css, then set window.DASH_SOURCES = {name: {rows:[...]} | {csv:\"f.csv\"} | {notion:true} (key = the attached source name, set_data_sources) | {empty:true}}" +
 	" before _rt/dash@1.js, which provides the claude.ai dashboard API `dash` (dash.data, dash.loader, dash.calc, dash.draw, dash.params)." +
 	" Wrap content in <div id=\"dash-root\">; dash.draw(\"name\", fn) renders into each <div data-draw=\"name\">; dash.data(id) returns {status, data, columns, message}." +
-	" Whiteboard: _rt/whiteboard@1.css + <div id=\"board\"></div> + <script src=\"_rt/whiteboard@1.js\" defer>; the board is live and shared, so its content goes through board_read/board_write, not files" +
+	" Whiteboard: _rt/whiteboard@1.css + <div id=\"board\"></div> + <script src=\"_rt/whiteboard@1.js\" defer>; the board is live and shared, so its content goes through board_read/board_write, not files;" +
+	" it loads its own modules (whiteboard-shapes@1.js, whiteboard-lines@1.js, whiteboard-images@1.js, whiteboard-props@1.js, whiteboard-layout@1.js, whiteboard-nav@1.js" +
+	" and whiteboard-shapes@1.css, whiteboard-lines@1.css, whiteboard-images@1.css, whiteboard-props@1.css, whiteboard-layout@1.css, whiteboard-nav@1.css), so pages never include them" +
 	" (a root board.json {meta, elements:{id:{...}}} seeds an empty board once). meta id board = {v:1, title, order:[ids back to front]};" +
-	" elements (x,y = top-left px): shape {kind rect|rounded|ellipse|diamond|pill, x, y, w, h, color yellow|peach|pink|green|blue|purple|white, text}," +
-	" container {x, y, w, h, text}, text {x, y, text, size small|body|large|title|huge}, arrow {from, to: id or [x,y], label}," +
-	" stroke {x, y, points}, table {x, y, cols, rows}, image {x, y, w, h, src: data:image/...}; new ids e1, e2, ...." +
+	" elements (x,y = top-left px): shape {kind rect|rounded|ellipse|diamond|pill|triangle|hexagon|star|parallelogram|cylinder|cloud|callout, x, y, w, h, color yellow|peach|pink|green|blue|purple|white or #rrggbb, stroke (outline colour), text}," +
+	" container {x, y, w, h, text}, text {x, y, text, size small|body|large|title|huge}, arrow {from, to: id or [x,y], label, headStart/headEnd none|arrow|dot}," +
+	" stroke {x, y, points: [dx, dy, ...] relative to x,y, width, color, highlight}, line {x, y, points: [0, 0, dx, dy], color, strokeWidth, lineStyle solid|dashed|dotted, headStart/headEnd none|arrow|dot} (free line or arrow not tied to elements), table {x, y, cols, rows}, image {x, y, w, h, src: data:image/...}; optional on any element: rotation (degrees; shape, text, image), opacity 0.1-1, strokeWidth 0.5-32, lineStyle solid|dashed|dotted, bold, textAlign left|center|right, locked, groups [group ids]; new ids e1, e2, ...." +
 	" Lead with a title and short summary, one block per thing people move, at most 4 colours each meaning one thing, about 1500x750 with 24 px gaps (64 where arrows run)." +
 	" Tables for point-by-point comparison, time left to right, align centres of what an arrow joins; add new ids to meta.order." +
 	" Read before changing a board others edit and write only what changes; never rebuild it." +

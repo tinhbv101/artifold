@@ -158,6 +158,7 @@ type presenceMsg struct {
 	}
 	Cursor    *cursor
 	Selection []string
+	Laser     []cursor
 }
 
 // openStream returns the status and, on 200, a live event reader.
@@ -545,7 +546,7 @@ func TestPresenceFanOutNotStored(t *testing.T) {
 	if status, _ := e.post(t, vh.LiveToken, "presence", `{"client":"`+vh.Me.Client+`","cursor":{"x":9,"y":9}}`); status != 204 {
 		t.Errorf("viewer presence = %d", status)
 	}
-	body := `{"client":"` + ah.Me.Client + `","cursor":{"x":1.5,"y":2},"selection":["a","b"],"extra":"<script>"}`
+	body := `{"client":"` + ah.Me.Client + `","cursor":{"x":1.5,"y":2},"selection":["a","b"],"laser":[{"x":3,"y":4,"c":"<script>"}],"extra":"<script>"}`
 	for i := range presencePerSecond {
 		if status, _ := e.post(t, ah.LiveToken, "presence", body); status != 204 {
 			t.Fatalf("presence %d = %d", i, status)
@@ -561,7 +562,7 @@ func TestPresenceFanOutNotStored(t *testing.T) {
 	raw := b.next(t, "presence")
 	var p presenceMsg
 	must(t, json.Unmarshal(raw, &p))
-	if p.Client != ah.Me.Client || p.By.Name != "editor" || p.Cursor == nil || p.Cursor.X != 1.5 || len(p.Selection) != 2 || strings.Contains(string(raw), "script") {
+	if p.Client != ah.Me.Client || p.By.Name != "editor" || p.Cursor == nil || p.Cursor.X != 1.5 || len(p.Selection) != 2 || len(p.Laser) != 1 || p.Laser[0].Y != 4 || strings.Contains(string(raw), "script") {
 		t.Errorf("presence = %s", raw)
 	}
 	// Someone else's client id, or an unknown one, is refused.
@@ -570,6 +571,10 @@ func TestPresenceFanOutNotStored(t *testing.T) {
 	}
 	if status, _ := e.post(t, bh.LiveToken, "presence", `{"client":"`+bh.Me.Client+`","selection":["x y"]}`); status != 400 {
 		t.Errorf("bad selection = %d", status)
+	}
+	laser := `{"client":"` + bh.Me.Client + `","laser":[` + strings.TrimSuffix(strings.Repeat(`{"x":1,"y":1},`, 65), ",") + `]}`
+	if status, _ := e.post(t, bh.LiveToken, "presence", laser); status != 400 {
+		t.Errorf("long laser = %d", status)
 	}
 	var n int
 	must(t, e.srv.store.db.QueryRow(`SELECT COUNT(*) FROM live_records`).Scan(&n))

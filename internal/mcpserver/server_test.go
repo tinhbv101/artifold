@@ -550,7 +550,8 @@ func TestPublishDescriptionMentionsWhiteboard(t *testing.T) {
 			continue
 		}
 		seen++
-		for _, want := range []string{"board_write", "whiteboard@1.js", "whiteboard@1.css", `<div id="board"></div>`} {
+		for _, want := range []string{"board_write", "whiteboard@1.js", "whiteboard@1.css", `<div id="board"></div>`,
+			"triangle|hexagon|star|parallelogram|cylinder|cloud|callout", "rotation", "opacity", "strokeWidth", "lineStyle", "bold", "headStart", "locked", "groups"} {
 			if !strings.Contains(tl.Description, want) {
 				t.Errorf("%s description lacks %q", tl.Name, want)
 			}

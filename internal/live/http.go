@@ -21,6 +21,7 @@ const (
 	pingEvery         = 25 * time.Second
 	maxBody           = 1 << 20
 	maxPresenceBody   = 64 << 10
+	maxLaserPoints    = 64
 	batchesPerSecond  = 20
 	presencePerSecond = 10
 	writeWait         = 10 * time.Second
@@ -301,7 +302,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 	// Every exit, including a failed access re-check, tells the others this cursor is gone.
 	defer func() {
 		unsubscribe()
-		if c.CanEdit {
+		if !public {
 			gone, _ := json.Marshal(map[string]any{"client": c.ID, "gone": true})
 			s.hub.Publish(pageID, Event{Name: "presence", Data: gone})
 		}
@@ -648,6 +649,7 @@ func (s *Server) presence(w http.ResponseWriter, r *http.Request, rawTok string)
 		Client    string   `json:"client"`
 		Cursor    *cursor  `json:"cursor"`
 		Selection []string `json:"selection"`
+		Laser     []cursor `json:"laser"`
 	}
 	if !decodeBody(w, r, maxPresenceBody, &body) {
 		return
@@ -657,18 +659,24 @@ func (s *Server) presence(w http.ResponseWriter, r *http.Request, rawTok string)
 	case c == nil || c.Author.ID != lt.UserID:
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "kết nối đã đóng"})
 		return
-	case !canEdit:
-		w.WriteHeader(http.StatusNoContent) // viewers' presence is ignored
-		return
 	case !s.allow(rateKey{lt.UserID, lt.PageID, true}, presencePerSecond):
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "thao tác quá nhanh, hãy thử lại"})
 		return
+	case !canEdit && len(body.Laser) == 0:
+		w.WriteHeader(http.StatusNoContent)
+		return
+	case !canEdit:
+		body.Cursor, body.Selection = nil, nil
 	}
 	for _, id := range body.Selection {
 		if !idRe.MatchString(id) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "mã phần tử không hợp lệ"})
 			return
 		}
+	}
+	if len(body.Laser) > maxLaserPoints {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("laser tối đa %d điểm", maxLaserPoints)})
+		return
 	}
 	if body.Selection == nil {
 		body.Selection = []string{}
@@ -678,9 +686,10 @@ func (s *Server) presence(w http.ResponseWriter, r *http.Request, rawTok string)
 		By        by       `json:"by"`
 		Cursor    *cursor  `json:"cursor"`
 		Selection []string `json:"selection"`
+		Laser     []cursor `json:"laser,omitempty"`
 	}
-	// Re-encoded from typed fields so only a cursor and ids ever reach other viewers.
-	p := presence{c.ID, by{c.Author.ID, c.Author.Name, colorFor(c.Author.ID)}, body.Cursor, body.Selection}
+	// Re-encoded from typed fields so only cursor points and ids ever reach other viewers.
+	p := presence{c.ID, by{c.Author.ID, c.Author.Name, colorFor(c.Author.ID)}, body.Cursor, body.Selection, body.Laser}
 	data, err1 := json.Marshal(p)
 	p.By = by{Name: publicName, Color: colorForClient(c.ID)}
 	pub, err2 := json.Marshal(p)

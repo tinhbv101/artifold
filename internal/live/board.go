@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"math"
 	"os"
 	"regexp"
 	"slices"
@@ -31,7 +32,7 @@ var ErrRate = errors.New("thao tác quá nhanh, hãy thử lại")
 var imageSrcRe = regexp.MustCompile(`^data:image/(svg\+xml|png|jpeg|webp)[;,]`)
 
 // placed types are drawn at x,y; arrows hang off other elements instead.
-var placed = map[string]bool{"shape": true, "container": true, "text": true, "stroke": true, "table": true, "image": true}
+var placed = map[string]bool{"shape": true, "container": true, "text": true, "stroke": true, "line": true, "table": true, "image": true}
 
 // BoardValidator checks the board fields the runtime relies on; unknown types and fields pass.
 func BoardValidator(coll, id string, d map[string]json.RawMessage) error {
@@ -70,6 +71,9 @@ func validElement(d map[string]json.RawMessage) error {
 	if json.Unmarshal(d["type"], &typ) != nil || typ == "" {
 		return errors.New("phần tử thiếu type")
 	}
+	if err := validStyle(d); err != nil {
+		return err
+	}
 	if !placed[typ] {
 		return nil
 	}
@@ -77,7 +81,7 @@ func validElement(d map[string]json.RawMessage) error {
 		return errors.New("phần tử thiếu toạ độ x, y")
 	}
 	switch typ {
-	case "stroke":
+	case "stroke", "line":
 		var pts []any
 		if json.Unmarshal(d["points"], &pts) != nil || pts == nil || len(pts)%2 != 0 || len(pts) > maxStrokeNumbers {
 			return fmt.Errorf("points phải là số chẵn phần tử, tối đa %d số", maxStrokeNumbers)
@@ -91,6 +95,40 @@ func validElement(d map[string]json.RawMessage) error {
 		var src string
 		if json.Unmarshal(d["src"], &src) != nil || len(src) > maxImageSrc || !imageSrcRe.MatchString(src) {
 			return errors.New("ảnh chỉ nhận data:image/svg+xml, png, jpeg hoặc webp, tối đa 200 KB")
+		}
+	}
+	return nil
+}
+
+var (
+	styleNumbers = []string{"rotation", "opacity", "strokeWidth"}
+	styleWords   = []string{"lineStyle", "headStart", "headEnd"}
+)
+
+const (
+	maxStyleNumber = 1e6
+	maxStyleWord   = 16
+)
+
+func validStyle(d map[string]json.RawMessage) error {
+	for _, f := range styleNumbers {
+		raw, ok := d[f]
+		if !ok {
+			continue
+		}
+		var v float64
+		if !isNumber(raw) || json.Unmarshal(raw, &v) != nil || math.Abs(v) > maxStyleNumber {
+			return fmt.Errorf("%s phải là số", f)
+		}
+	}
+	for _, f := range styleWords {
+		raw, ok := d[f]
+		if !ok {
+			continue
+		}
+		var s string
+		if json.Unmarshal(raw, &s) != nil || len(s) > maxStyleWord {
+			return fmt.Errorf("%s phải là chữ ngắn", f)
 		}
 	}
 	return nil

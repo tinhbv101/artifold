@@ -11,6 +11,10 @@
   const NORMAL = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] };
   const INLINE = /\*\*\*([^*\n]+)\*\*\*|\*\*([^*\n]+)\*\*|\*([^*\s][^*\n]*)\*|`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g;
   const FLUSH_MS = 100, MAX_PEN = 8000, PRESENCE_MS = 125, HEARTBEAT_MS = 10000, PEER_TTL = 30000, PUBLIC_TTL = 14 * 60000, MAX_RETRY = 5;
+  const MODULES = ['shapes', 'lines', 'images', 'props', 'layout', 'nav'], MODULE_WAIT_MS = 2000;
+  const SELF = document.currentScript?.src || document.querySelector?.('script[src*="whiteboard@1.js"]')?.src || '';
+  const TYPES = Object.create(null), SHAPES = Object.create(null), DECOR = [], HIT_FRAMES = [], plugins = [];
+  let pluginApi = null;
 
   const num = (v, d) => (Number.isFinite(v) ? v : d);
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -241,6 +245,7 @@
   function boxOf(el, id, measure) {
     if (!isObj(el) || el.type === 'arrow') return null;
     const x = num(el.x, 0), y = num(el.y, 0);
+    if (TYPES[el.type]?.box) return TYPES[el.type].box(el, id, measure);
     if (el.type === 'text' || el.type === 'table') {
       const m = measure?.(id, el) || (el.type === 'text' ? layoutText(el.text, el.size, el.wrap) : tableSize(el));
       return { x, y, w: m.w, h: m.h };
@@ -325,6 +330,8 @@
 
   function hits(state, id, el, x, y, measure) {
     if (!isObj(el)) return false;
+    for (const f of HIT_FRAMES) [x, y] = f(el, id, x, y, measure) || [x, y];
+    if (TYPES[el.type]?.hit) return Boolean(TYPES[el.type].hit(el, x, y, id, measure));
     if (el.type === 'arrow') {
       const pts = arrowPoints(state, el, measure);
       return Boolean(pts) && nearLine(pts, x, y, NEAR);
@@ -332,6 +339,8 @@
     if (el.type === 'stroke') return nearLine(strokePoints(el), x, y, Math.max(NEAR, num(el.width, 3) / 2 + 2));
     const b = boxOf(el, id, measure);
     const inside = x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+    const kind = el.type === 'shape' && !KINDS.has(el.kind) ? SHAPES[el.kind] : null;
+    if (inside && kind?.hit) return Boolean(kind.hit(x - b.x, y - b.y, b.w, b.h));
     if (el.type !== 'container') return inside;
     // Sections are grabbed by their title or edge, so their empty inside still pans.
     const outer = x >= b.x - EDGE && x <= b.x + b.w + EDGE && y >= b.y - TITLE && y <= b.y + b.h + EDGE;
@@ -484,11 +493,12 @@
 
   function drawShape(n, el) {
     const [w, hh] = sized(n, el);
-    const kind = KINDS.has(el.kind) ? el.kind : 'rounded';
+    const kind = KINDS.has(el.kind) || Object.hasOwn(SHAPES, el.kind) ? el.kind : 'rounded';
     const fill = el.hollow ? 'none' : colorOf(el.color, 'fill') || FILLS.green;
     const sv = s('svg', { width: w, height: hh }, n);
     let shp;
-    if (kind === 'ellipse') shp = s('ellipse', { cx: w / 2, cy: hh / 2, rx: Math.max(w / 2 - 1, 0), ry: Math.max(hh / 2 - 1, 0) }, sv);
+    if (SHAPES[kind]) shp = SHAPES[kind].draw(sv, w, hh, el);
+    else if (kind === 'ellipse') shp = s('ellipse', { cx: w / 2, cy: hh / 2, rx: Math.max(w / 2 - 1, 0), ry: Math.max(hh / 2 - 1, 0) }, sv);
     else if (kind === 'diamond') shp = s('polygon', { points: `${w / 2},1 ${w - 1},${hh / 2} ${w / 2},${hh - 1} 1,${hh / 2}` }, sv);
     else {
       const rx = kind === 'rect' ? 2 : kind === 'pill' ? hh / 2 : Math.min(12, hh / 4);
@@ -499,7 +509,7 @@
     shp.setAttribute('stroke-width', el.stroke ? 2 : 1.5);
     if (!str(el.text)) return;
     const label = h('div', 'wb-label', n);
-    if (kind === 'diamond' || kind === 'ellipse') label.classList.add('wb-inset');
+    if (kind === 'diamond' || kind === 'ellipse' || SHAPES[kind]?.inset) label.classList.add('wb-inset');
     label.style.fontSize = fontPx(el.size, 15) + 'px';
     label.style.textAlign = align(el.textAlign, 'center');
     label.style.color = el.hollow ? 'var(--wb-ink)' : inkOn(fill);
@@ -582,12 +592,13 @@
     path.style.stroke = colorOf(el.color, 'stroke') || STROKES.ink;
   }
 
-  function drawHead(g, tip, from, kind) {
+  function drawHead(g, tip, from, kind, w = 2) {
     const len = Math.hypot(tip[0] - from[0], tip[1] - from[1]) || 1, ux = (tip[0] - from[0]) / len, uy = (tip[1] - from[1]) / len;
-    if (kind === 'circle') return s('circle', { cx: tip[0] - ux * 4, cy: tip[1] - uy * 4, r: 4, class: 'wb-head-fill' }, g);
+    const r = Math.max(4, w * 1.5), l = Math.max(11, w * 4), half = l / 2;
+    if (kind === 'circle') return s('circle', { cx: tip[0] - ux * r, cy: tip[1] - uy * r, r, class: 'wb-head-fill' }, g);
     if (kind !== 'arrow') return;
-    const bx = tip[0] - ux * 11, by = tip[1] - uy * 11;
-    s('polygon', { points: `${tip[0]},${tip[1]} ${bx - uy * 5.5},${by + ux * 5.5} ${bx + uy * 5.5},${by - ux * 5.5}`, class: 'wb-head-fill' }, g);
+    const bx = tip[0] - ux * l, by = tip[1] - uy * l;
+    s('polygon', { points: `${tip[0]},${tip[1]} ${bx - uy * half},${by + ux * half} ${bx + uy * half},${by - ux * half}`, class: 'wb-head-fill' }, g);
   }
 
   function drawArrow(n, el, pts) {
@@ -598,10 +609,12 @@
     const line = s('polyline', { points: pts.map((q) => q.join(',')).join(' '), fill: 'none', 'stroke-width': 2, 'stroke-linejoin': 'round' }, g);
     line.style.stroke = 'currentColor';
     if (el.dash) line.setAttribute('stroke-dasharray', '7 6');
-    const heads = Array.isArray(el.heads) ? el.heads
+    const legacy = Array.isArray(el.heads) ? el.heads
       : el.head === 'both' ? ['arrow', 'arrow'] : el.head === 'none' ? ['none', 'none'] : ['none', 'arrow'];
-    drawHead(g, pts[0], pts[1], heads[0]);
-    drawHead(g, pts.at(-1), pts.at(-2), heads[1]);
+    const heads = [el.headStart, el.headEnd].map((v, i) => (v === 'dot' ? 'circle' : v === 'arrow' || v === 'none' ? v : legacy[i]));
+    const w = clamp(num(el.strokeWidth, 2), 0.5, 32);
+    drawHead(g, pts[0], pts[1], heads[0], w);
+    drawHead(g, pts.at(-1), pts.at(-2), heads[1], w);
     if (!str(el.label)) return;
     const [lx, ly] = pathMid(pts), lab = h('div', 'wb-arrow-label', n);
     lab.style.left = lx + 'px';
@@ -632,6 +645,24 @@
     const at = el.type === 'arrow' || el.type === 'stroke';
     n.style.left = (at ? 0 : num(el.x, 0)) + 'px';
     n.style.top = (at ? 0 : num(el.y, 0)) + 'px';
+    try {
+      drawBody(n, el, id, pts);
+    } catch (err) {
+      report(err);
+      n.replaceChildren();
+      drawUnknown(n, el);
+    }
+    for (const d of DECOR) {
+      try {
+        d(n, el, id);
+      } catch (err) {
+        report(err);
+      }
+    }
+    return n;
+  }
+
+  function drawBody(n, el, id, pts) {
     switch (el.type) {
       case 'shape': drawShape(n, el); break;
       case 'text': drawText(n, el); break;
@@ -640,9 +671,14 @@
       case 'image': drawImage(n, el); break;
       case 'stroke': drawStroke(n, el); break;
       case 'arrow': drawArrow(n, el, pts); break;
-      default: drawUnknown(n, el);
+      default:
+        if (TYPES[el.type]) TYPES[el.type].draw(n, el, id);
+        else drawUnknown(n, el);
     }
-    return n;
+  }
+
+  function report(err) {
+    if (typeof reportError === 'function') reportError(err);
   }
 
   function init() {
@@ -683,6 +719,19 @@
     const nodes = new Map(), sizes = new Map(), peers = new Map(), selected = new Set(), undoStack = [], redoStack = [];
     const base = location.pathname.split('/').slice(0, 3).join('/'), loadedAt = Date.now();
     const measure = (id) => sizes.get(id) || null;
+    const listeners = Object.create(null), pluginTools = new Map(), knobGestures = new WeakMap();
+    const keyHooks = [], moveHooks = [], handleHooks = [], panels = [], pointHooks = [];
+    let lastHello = null;
+    function emit(name, arg) {
+      if (name === 'hello') lastHello = arg;
+      for (const f of listeners[name] || []) {
+        try {
+          f(arg);
+        } catch (err) {
+          report(err);
+        }
+      }
+    }
 
     // ---- rendering ----
     function reorder() {
@@ -732,6 +781,8 @@
       reorder();
       if (selDirty) selChanged();
       else renderSelections();
+      if ([...changed].some((id) => selected.has(id))) refreshPanels();
+      emit('render', [...changed]);
     }
 
     function renderAll() {
@@ -776,6 +827,7 @@
       root.style.setProperty('--wb-z', view.z);
       renderCursors();
       placeActions();
+      emit('view', { ...view });
     }
     function schedule() {
       frame ||= requestAnimationFrame(paint);
@@ -790,6 +842,12 @@
       view.y = cy - view.top - p.y * z;
       view.z = z;
       schedule();
+    }
+    function fitOnce() {
+      const r = root.getBoundingClientRect();
+      if (fitted || !me || r.width < 160 || r.height < 160) return;
+      fitted = true;
+      fit();
     }
     function fit() {
       const r = root.getBoundingClientRect(), els = state.elements || {};
@@ -816,8 +874,9 @@
 
     // ---- local edits: apply at once, queue for the server, undo own ops ----
     const RESIZABLE = new Set(['shape', 'container', 'image', 'table']);
+    const resizable = (el) => RESIZABLE.has(el?.type) || Boolean(TYPES[el?.type]?.resizable);
     const EDITABLE = { shape: 'text', text: 'text', container: 'text', arrow: 'label' };
-    const boxed = (el) => isObj(el) && el.type !== 'arrow' && el.type !== 'stroke';
+    const boxed = (el) => isObj(el) && el.type !== 'arrow' && el.type !== 'stroke' && !TYPES[el.type]?.line;
     const elsNow = () => state.elements || {};
     const pOp = (id, fields) => ({ op: 'patch', coll: 'elements', id, fields });
 
@@ -979,6 +1038,8 @@
       renderSelections();
       updatePalette();
       queuePresence(lastCursor);
+      refreshPanels();
+      emit('select', [...selected]);
     }
     function select(ids, add) {
       if (!add) selected.clear();
@@ -1017,7 +1078,7 @@
     };
     for (const [t, label, glyph] of [['select', 'Chọn', '↖'], ['block', 'Khối', '▭'], ['sticky', 'Ghi chú', '▤'], ['text', 'Chữ', 'T'],
       ['section', 'Khung', '⬚'], ['arrow', 'Mũi tên', '↗'], ['pen', 'Bút', '✎']]) toolBtns.set(t, tbtn(label, glyph, () => setTool(t)));
-    h('span', 'wb-sep', tools);
+    const toolSep = h('span', 'wb-sep', tools);
     tbtn('Hoàn tác', '↶', () => undo(false));
     tbtn('Làm lại', '↷', () => undo(true));
     function setTool(t) {
@@ -1031,6 +1092,8 @@
       for (const [k, b] of toolBtns) b.setAttribute('aria-pressed', String(k === tool));
       root.classList.toggle('wb-draw', tool !== 'select');
       renderSelections();
+      refreshPanels();
+      emit('tool', tool);
     }
     // Access gone without a view-only hello (403 on POST, or the stream refused): same as one.
     function revoke() {
@@ -1064,8 +1127,8 @@
     const colors = h('div', 'wb-ui wb-colors', root);
     colors.hidden = true;
     let colorMode = '', colorsOpen = false;
-    const colorable = (el, mode) => isObj(el) && !el.locked &&
-      (mode === 'fill' ? el.type === 'shape' || el.type === 'container' : el.type === 'text' || el.type === 'arrow' || el.type === 'stroke');
+    const colorable = (el, mode) => isObj(el) && !el.locked && (TYPES[el.type]?.color === mode ||
+      (mode === 'fill' ? el.type === 'shape' || el.type === 'container' : el.type === 'text' || el.type === 'arrow' || el.type === 'stroke'));
     // Fill swatches when blocks or sections are selected, else line colours for text, arrows and pen.
     function updatePalette() {
       const sel = [...selected].map((id) => elsNow()[id]);
@@ -1088,6 +1151,13 @@
           commit(before, ops);
         });
       }
+    }
+
+    const panelsEl = h('div', 'wb-ui wb-panels', root);
+    function refreshPanels() {
+      const ids = [...selected];
+      for (const p of panels) p.node.hidden = !me?.canEdit || !p.update(ids, tool);
+      panelsEl.hidden = !panels.some((p) => !p.node.hidden);
     }
 
     // ---- floating action bar (touch): no keyboard needed for delete, colour, duplicate, bring to front ----
@@ -1137,7 +1207,7 @@
       actKey = key;
       actions.hidden = false;
       let top = vv.offsetTop + 8, bottom = vv.offsetTop + vv.height - 8;
-      for (const n of [head, people, zoomBar, tools, colors]) {
+      for (const n of [head, people, zoomBar, tools, colors, panelsEl]) {
         const r = n.getBoundingClientRect();
         if (!r.height) continue;
         if (r.top + r.height / 2 < vv.offsetTop + vv.height / 2) top = Math.max(top, r.bottom + 8);
@@ -1208,7 +1278,7 @@
         st.paddingTop = '8px';
         st.paddingTop = Math.max(8, (b.h - (ta.scrollHeight - 16)) / 2) + 'px';
         st.height = b.h + 'px';
-        return;
+        return emit('editor', { id: ed.id, ta, el });
       }
       const wrap = t === 'text' && num(el.wrap, 0) > 0;
       ta.wrap = t === 'text' && !wrap ? 'off' : 'soft';
@@ -1217,6 +1287,7 @@
       st.height = 'auto';
       st.height = ta.scrollHeight + 'px';
       if (t === 'text' && !wrap) st.width = Math.max(40, ta.scrollWidth + 2) + 'px';
+      emit('editor', { id: ed.id, ta, el });
     }
 
     // The on-screen keyboard shrinks the visual viewport; pan so the editor stays above it.
@@ -1296,10 +1367,12 @@
       }
       if (!wasSel) select(ids, shift);
       const els = elsNow(), before = state, start = moveSet(els, selected, measure);
+      const boxes = new Map([...start.keys()].map((eid) => [eid, elBox(eid)]));
       let last = [];
       return {
-        move(p) {
-          const dx = Math.round(p.x - p0.x), dy = Math.round(p.y - p0.y);
+        move(p, e) {
+          let dx = Math.round(p.x - p0.x), dy = Math.round(p.y - p0.y);
+          for (const f of moveHooks) ({ dx, dy } = f({ dx, dy, ids: [...start.keys()], boxes, p, e }) || { dx, dy });
           last = [];
           for (const [eid, ends] of start) {
             const f = shifted(els[eid], dx, dy, ends);
@@ -1309,6 +1382,7 @@
         },
         end(moved, p, e) {
           flushDrag();
+          emit('moveend', { moved });
           if (moved) commit(before, last);
           else if (!shift && selected.size > ids.length) select(ids);
           // A tap on what was already selected edits its text (touch has no double-click).
@@ -1316,6 +1390,7 @@
         },
         cancel() {
           dropDrag();
+          emit('moveend', { moved: false });
           if (last.length) edit(invert(last, before));
         },
       };
@@ -1454,11 +1529,18 @@
       };
     }
 
+    function gesturePt(e) {
+      let p = toBoard(view, e.clientX, e.clientY);
+      if (tool !== 'select') for (const f of pointHooks) p = f(p, tool, e) || p;
+      return p;
+    }
     function startGesture(e, p) {
       if (!me?.canEdit || spaceDown || e.button === 1) return panG();
+      if (pluginTools.has(tool)) return pluginTools.get(tool).gesture(p, e) || {};
       if (tool === 'pen') return penG(p);
       if (tool !== 'select' && tool !== 'arrow') return createG(tool, p);
       const k = e.target.closest('.wb-handle, .wb-dot');
+      if (knobGestures.has(k)) return knobGestures.get(k)(p, e) || {};
       if (k?.dataset.handle) return resizeG(k.dataset.id, k.dataset.handle, p);
       if (k) return arrowG(k.dataset.id, k.dataset.side, p);
       const id = hitTest(state, p.x, p.y, measure);
@@ -1515,7 +1597,7 @@
         stopGesture();
         pinch = mid();
       } else {
-        gesture = Object.assign(startGesture(e, toBoard(view, e.clientX, e.clientY)), { sx: e.clientX, sy: e.clientY, moved: false });
+        gesture = Object.assign(startGesture(e, gesturePt(e)), { sx: e.clientX, sy: e.clientY, moved: false });
       }
       if (pinch || gesture?.pan) root.classList.add('wb-panning');
       placeActions();
@@ -1531,7 +1613,7 @@
         // Fingers wobble: a bigger slop keeps taps as taps.
         if (!g?.move || (!g.moved && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < (e.pointerType === 'mouse' ? 3 : 8))) return;
         g.moved = true;
-        return g.move(toBoard(view, e.clientX, e.clientY), e, g);
+        return g.move(gesturePt(e), e, g);
       }
       const m = mid();
       view.x += m.x - pinch.x;
@@ -1547,7 +1629,7 @@
         const [rest] = pointers.values();
         if (rest) gesture = Object.assign(panG(), { sx: rest.x, sy: rest.y, moved: true });
       } else if (gesture) {
-        const g = gesture, p = toBoard(view, e.clientX, e.clientY);
+        const g = gesture, p = gesturePt(e);
         gesture = null;
         if (e.type === 'pointercancel' && g.cancel) g.cancel();
         else {
@@ -1600,8 +1682,11 @@
         root.classList.add('wb-space');
         return;
       }
+      if (keyHooks.some((f) => f(e))) return e.preventDefault();
       if (!me?.canEdit) return;
       const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+      const keyed = !mod && !e.altKey && [...pluginTools.values()].find((t) => t.key === k);
+      if (keyed) return setTool(keyed.id);
       if (mod && (k === 'z' || k === 'y')) {
         e.preventDefault();
         undo(k === 'y' || e.shiftKey);
@@ -1632,28 +1717,34 @@
       const r = root.getBoundingClientRect();
       view.left = r.left;
       view.top = r.top;
+      fitOnce();
       schedule();
     });
 
     // ---- presence ----
-    let lastCursor = null, lastSent = 0, presTimer = 0;
+    let lastCursor = null, lastSent = 0, presTimer = 0, presExtra = null;
     // Only after this stream's hello, so the server knows me.client.
     const canSend = () => Boolean(me?.canEdit && liveTok && live);
+    const lasering = () => Boolean(me && !me.canEdit && liveTok && live && Array.isArray(presExtra?.laser));
     function post(path, body, signal) {
       // A string body goes as text/plain, so the opaque-origin fetch needs no CORS preflight.
       return fetch(`/t/${liveTok}/_live/${path}`, { method: 'POST', body: JSON.stringify(body), signal });
     }
     function flushPresence() {
       presTimer = 0;
+      if (lasering()) {
+        lastSent = Date.now();
+        return post('presence', { client: me.client, laser: presExtra.laser }).catch(() => {});
+      }
       if (!canSend()) return;
       lastSent = Date.now();
       // Presence is best-effort; a lost update is replaced by the next one or the heartbeat.
       // Bounded so a huge selection stays under the server's 64 KB presence body cap.
-      post('presence', { client: me.client, cursor: lastCursor, selection: [...selected].slice(0, 500) }).catch(() => {});
+      post('presence', { ...presExtra, client: me.client, cursor: lastCursor, selection: [...selected].slice(0, 500) }).catch(() => {});
     }
     function queuePresence(cursor) {
       lastCursor = cursor;
-      if (!canSend() || presTimer) return;
+      if (!(canSend() || lasering()) || presTimer) return;
       presTimer = setTimeout(flushPresence, Math.max(0, PRESENCE_MS - (Date.now() - lastSent)));
     }
     function sendCursor(e) {
@@ -1695,6 +1786,11 @@
       Object.assign(n.dataset, data);
       return n;
     }
+    function addKnob(x, y, gesture, cls) {
+      const n = knob('wb-handle' + (cls ? ' ' + cls : ''), x, y, {});
+      knobGestures.set(n, gesture);
+      return n;
+    }
 
     // Peer outlines, own outlines, then resize handles and connector dots.
     function renderSelections() {
@@ -1713,7 +1809,8 @@
       placeActions();
       if (!me?.canEdit || tool !== 'select' || editing) return;
       const one = selected.size === 1 ? [...selected][0] : null;
-      if (one && RESIZABLE.has(els[one]?.type) && !els[one].locked) {
+      for (const f of handleHooks) f([...selected], addKnob);
+      if (one && resizable(els[one]) && !els[one].locked) {
         const b = elBox(one);
         for (const hd of ['nw', 'ne', 'sw', 'se']) knob('wb-handle wb-' + hd, b.x + (hd[1] === 'e' ? b.w : 0), b.y + (hd[0] === 's' ? b.h : 0), { handle: hd, id: one });
       }
@@ -1760,6 +1857,7 @@
       renderCursors();
       renderSelections();
       renderPeople();
+      emit('presence', p);
     }
 
     // A presence may arrive after its client's gone, so silent peers expire.
@@ -1806,10 +1904,11 @@
       paintTool();
       updatePalette();
       metaMissing = !isObj(state.meta?.board);
+      refreshPanels();
       if (h0.final) {
         live = false;
         // A screenshot shows the board only, not viewer chrome.
-        roEl.hidden = people.hidden = zoomBar.hidden = true;
+        roEl.hidden = people.hidden = zoomBar.hidden = panelsEl.hidden = true;
       } else {
         // Back online: send pending edits now, not after the last failure's backoff.
         clearTimeout(flushTimer);
@@ -1822,18 +1921,47 @@
       setStatus('');
       renderPeople();
       renderSelections();
-      if (!fitted) {
-        fitted = true;
-        fit();
-      }
+      fitOnce();
+      emit('hello', { final: Boolean(h0.final), me });
     }
 
+    let held = null;
     const listen = (src, name, fn) => src.addEventListener(name, (e) => {
       let d;
       // The server only sends JSON; a garbled event is dropped and the next reconnect resyncs.
       try { d = JSON.parse(e.data); } catch (_) { return; }
-      fn(d);
+      if (!held) return fn(d);
+      if (name === 'hello' && d.final && es === src) {
+        src.close();
+        es = null;
+      }
+      held.push(() => fn(d));
     });
+    function loadModules() {
+      const dir = /^(.*\/)whiteboard@1\.js(?:[?#].*)?$/.exec(SELF)?.[1];
+      if (!dir) return;
+      held = [];
+      const tags = MODULES.flatMap((m) => {
+        const js = h('script'), css = h('link');
+        js.async = false;
+        js.src = dir + `whiteboard-${m}@1.js`;
+        css.rel = 'stylesheet';
+        css.href = dir + `whiteboard-${m}@1.css`;
+        return [css, js];
+      });
+      let left = tags.length;
+      const timer = setTimeout(release, MODULE_WAIT_MS);
+      for (const n of tags) {
+        n.onload = n.onerror = () => { if (--left === 0) release(); };
+        document.head.append(n);
+      }
+      function release() {
+        clearTimeout(timer);
+        const q = held;
+        held = null;
+        q?.forEach((f) => f());
+      }
+    }
 
     // EventSource hides the HTTP status; after repeated failures one fetch tells a refusal from a network outage.
     async function refused(url) {
@@ -1875,8 +2003,98 @@
       };
     }
 
+    pluginApi = makeApi();
+    for (const fn of plugins.splice(0)) runPlugin(fn);
     paint();
+    loadModules();
     connect();
+
+    function makeApi() {
+      const on = (name, fn) => {
+        (listeners[name] ||= []).push(fn);
+        if (name === 'hello' && lastHello) fn(lastHello);
+        return () => listeners[name].splice(listeners[name].indexOf(fn) >>> 0, 1);
+      };
+      const rerender = () => { if (Object.keys(elsNow()).length) renderAll(); };
+      return {
+        get state() { return state; },
+        get elements() { return elsNow(); },
+        get selection() { return [...selected]; },
+        get view() { return { ...view }; },
+        get me() { return me; },
+        get tool() { return tool; },
+        get editing() { return editing ? editing.id : null; },
+        canEdit: () => Boolean(me?.canEdit),
+        root, world, tmpLayer,
+        toBoard: (clientX, clientY) => toBoard(view, clientX, clientY),
+        box: elBox,
+        hitTest: (x, y, inner) => hitTest(state, x, y, measure, inner),
+        drawEl: (el, id = '') => drawEl(id, el, el?.type === 'arrow' ? arrowPoints(state, el, measure) : undefined),
+        tmp: (...ns) => tmpLayer.replaceChildren(...ns),
+        marquee: showMarq,
+        setView(v) {
+          Object.assign(view, { x: num(v.x, view.x), y: num(v.y, view.y), z: clamp(num(v.z, view.z), MINZ, MAXZ) });
+          schedule();
+        },
+        zoomAt, fit,
+        edit, commit, create, newId, orderOp,
+        patchOp: pOp,
+        drag: dragEdit, flushDrag, dropDrag,
+        select, setTool, toast, startEdit, finishEdit, removeSelected, duplicate,
+        undo: () => undo(false), redo: () => undo(true),
+        addTool(t) {
+          const label = str(t.label), glyph = str(t.glyph);
+          let b = toolBtns.get(t.id);
+          if (b) Object.assign(b, { title: label, textContent: glyph }).setAttribute('aria-label', label);
+          else {
+            b = tbtn(label, glyph, () => setTool(t.id));
+            tools.insertBefore(b, toolSep);
+            toolBtns.set(t.id, b);
+          }
+          pluginTools.set(t.id, { id: t.id, gesture: t.gesture, key: t.key ? String(t.key).toLowerCase() : '' });
+          paintTool();
+          return b;
+        },
+        addRenderer(type, r) {
+          TYPES[type] = r;
+          rerender();
+        },
+        addShape(kind, k) {
+          SHAPES[kind] = k;
+          rerender();
+        },
+        addDecorator(fn) {
+          DECOR.push(fn);
+          rerender();
+        },
+        addHitFrame(fn) { HIT_FRAMES.push(fn); },
+        addPanel(node, update) {
+          node.hidden = true;
+          panelsEl.append(node);
+          panels.push({ node, update });
+          refreshPanels();
+        },
+        addHandles(fn) { handleHooks.push(fn); },
+        addKey(fn) { keyHooks.push(fn); },
+        onMove(fn) { moveHooks.push(fn); },
+        onPoint(fn) { pointHooks.push(fn); },
+        moveOps(ids, dx, dy) {
+          const els = elsNow(), out = [];
+          for (const [id, ends] of moveSet(els, ids, measure)) {
+            const f = shifted(els[id], dx, dy, ends);
+            if (f) out.push(pOp(id, f));
+          }
+          return out;
+        },
+        on,
+        setPresence(extra) {
+          presExtra = isObj(extra) ? extra : null;
+          queuePresence(lastCursor);
+        },
+        get peers() { return peers; },
+        colorOf, fontPx, strokePoints, nearLine, dims, isObj, num, str, clamp, h, s, FILLS, STROKES,
+      };
+    }
 
     window.__wb.undoStack = undoStack;
     window.__wb.board = {
@@ -1892,6 +2110,16 @@
       undo: () => undo(false), redo: () => undo(true),
     };
   }
+
+  function runPlugin(fn) {
+    try {
+      fn(pluginApi);
+    } catch (err) {
+      if (typeof reportError !== 'function') throw err;
+      reportError(err);
+    }
+  }
+  window.Whiteboard = { register: (fn) => (pluginApi ? runPlugin(fn) : plugins.push(fn)) };
 
   window.__wb = { applyOps, invert, Outbox, netSkipped, viewportContent, moveSet, shifted, dupEls, orderWith, placeBar, layoutText, routeArrow, hitTest, toBoard, parseInline, colorOf, zOrder, boxOf, arrowPoints, recordsToOps };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
