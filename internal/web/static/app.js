@@ -64,6 +64,142 @@
     if (e.detail.successful && el.matches("form[data-reset]")) el.reset();
   });
 
+  // A frame load is ours only right after the view page set its src (the first one comes from the template);
+  // any other load is the frame navigating itself, and it gets no data until the page sets src again.
+  // app.js runs in <head> before the iframe exists, so this capture listener sees every load.
+  var frameLoads = new WeakMap();
+  function frameState(f) {
+    var st = frameLoads.get(f);
+    if (!st) frameLoads.set(f, (st = { expect: true, trusted: false }));
+    return st;
+  }
+  document.addEventListener("load", function (e) {
+    if (e.target.tagName !== "IFRAME" || !e.target.hasAttribute("x-ref")) return;
+    var st = frameState(e.target);
+    st.trusted = st.expect;
+    st.expect = false;
+  }, true);
+
+  // ---- @mentions: the picker and highlights for page comments (design comments have their own in the runtime) ----
+  var people = {};
+  // One fetch per page; a failure leaves the picker closed and is retried on the next use.
+  function loadPeople(url) {
+    if (!people[url]) {
+      people[url] = fetch(url, { headers: { "X-Requested-With": "fetch" } })
+        .then(function (res) {
+          if (!res.ok) throw new Error(res.status);
+          return res.json();
+        })
+        .then(function (d) { return d.people || []; })
+        .catch(function () {
+          delete people[url];
+          return [];
+        });
+    }
+    return people[url];
+  }
+  function fold(s) {
+    return String(s).normalize("NFD").replace(/\p{M}/gu, "").replace(/[đĐ]/g, "d").toLowerCase();
+  }
+  // Same rules as design-comments@1.js and the server's mentionRE.
+  function mentionAt(text, caret) {
+    var m = /(?:^|[^\p{L}\p{N}_])@(\S{0,64})$/u.exec(text.slice(0, caret));
+    return m ? { start: caret - m[1].length - 1, q: m[1] } : null;
+  }
+  // Word starts (name words, token, email) rank before mid-word matches, then the cap of 6.
+  function rankPeople(list, f) {
+    function rank(p) {
+      var name = fold(p.name), tok = p.token.slice(1).toLowerCase(), email = p.email.toLowerCase();
+      if (!f || name.split(/\s+/).some(function (w) { return w.startsWith(f); }) || tok.startsWith(f) || email.startsWith(f)) return 0;
+      return name.includes(f) || tok.includes(f) || email.includes(f) ? 1 : 2;
+    }
+    return list.map(function (p) { return [rank(p), p]; })
+      .filter(function (x) { return x[0] < 2; })
+      .sort(function (a, b) { return a[0] - b[0]; })
+      .map(function (x) { return x[1]; })
+      .slice(0, 6);
+  }
+  function mentionParts(text, list) {
+    var known = new Set(list.map(function (p) { return p.token.toLowerCase(); }));
+    var re = /(^|[^\p{L}\p{N}_])@([A-Za-z0-9._-]+(?:@[A-Za-z0-9.-]+\.[A-Za-z]{2,})?)/gu, out = [], at = 0, m;
+    while ((m = re.exec(text))) {
+      var tok = "@" + m[2].replace(/\.+$/, ""), i = m.index + m[1].length;
+      if (!known.has(tok.toLowerCase())) continue;
+      if (i > at) out.push(document.createTextNode(text.slice(at, i)));
+      var span = document.createElement("span");
+      span.className = "mention";
+      span.textContent = tok;
+      out.push(span);
+      at = i + tok.length;
+    }
+    if (at < text.length) out.push(document.createTextNode(text.slice(at)));
+    return out;
+  }
+  function highlight(root) {
+    var ps = root.querySelectorAll("[data-mentions]");
+    if (!ps.length) return;
+    loadPeople(ps[0].dataset.mentions).then(function (list) {
+      if (!list.length) return;
+      ps.forEach(function (p) { p.replaceChildren.apply(p, mentionParts(p.textContent, list)); });
+    });
+  }
+  document.addEventListener("DOMContentLoaded", function () { highlight(document); });
+  document.addEventListener("htmx:afterSwap", function (e) { highlight(e.detail.target); });
+
+  var mp = null; // open picker: textarea, listbox, start of the @word, matches, active index
+  function mClose() {
+    if (!mp) return;
+    mp.ta.removeAttribute("aria-activedescendant");
+    mp.ta.setAttribute("aria-expanded", "false");
+    mp.ul.hidden = true;
+    mp = null;
+  }
+  function mPaint() {
+    mp.ul.replaceChildren();
+    mp.items.forEach(function (p, k) {
+      var li = document.createElement("li");
+      li.id = "mention-opt-" + k;
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected", String(k === mp.i));
+      li.textContent = p.name + " · " + p.email;
+      // pointerdown + preventDefault: the textarea keeps focus and its caret.
+      li.addEventListener("pointerdown", function (e) { e.preventDefault(); mp.i = k; mPut(); });
+      mp.ul.appendChild(li);
+    });
+    mp.ta.setAttribute("aria-activedescendant", "mention-opt-" + mp.i);
+    mp.ta.setAttribute("aria-expanded", "true");
+    mp.ul.hidden = false;
+  }
+  function mPut() {
+    var ta = mp.ta, tok = mp.items[mp.i].token + " ", c = mp.start + tok.length;
+    ta.value = ta.value.slice(0, mp.start) + tok + ta.value.slice(ta.selectionStart);
+    ta.setSelectionRange(c, c);
+    mClose();
+  }
+  document.addEventListener("input", function (e) {
+    var ta = e.target;
+    if (!ta.matches || !ta.matches("textarea[data-mention]")) return;
+    loadPeople(ta.dataset.mention).then(function (list) {
+      var at = ta.selectionStart === ta.selectionEnd ? mentionAt(ta.value, ta.selectionStart) : null;
+      var items = at ? rankPeople(list, fold(at.q)) : [];
+      var ul = document.getElementById(ta.getAttribute("aria-controls"));
+      if (!items.length || !ul || document.activeElement !== ta) return mClose();
+      mp = { ta: ta, ul: ul, start: at.start, items: items, i: 0 };
+      mPaint();
+    });
+  });
+  document.addEventListener("keydown", function (e) {
+    if (!mp || e.target !== mp.ta) return;
+    var n = mp.items.length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { mp.i = (mp.i + (e.key === "ArrowDown" ? 1 : n - 1)) % n; mPaint(); }
+    else if ((e.key === "Enter" || e.key === "Tab") && !e.isComposing && e.keyCode !== 229) mPut();
+    else if (e.key === "Escape") mClose();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+  document.addEventListener("focusout", function (e) { if (mp && e.target === mp.ta) mClose(); });
+
   function mb(bytes) {
     return Math.round(bytes / 1048576) + " MB";
   }
@@ -289,6 +425,38 @@
             frame.addEventListener("load", ready);
             ready();
           }
+          // Design only: the runtime has no session, so it gets the mention list and the #thread= link from here.
+          var peopleURL = this.$root.dataset.people;
+          if (peopleURL) {
+            var dframe = this.$refs.frame, st = frameState(dframe);
+            var post = function (m) { if (st.trusted) dframe.contentWindow.postMessage(m, "*"); };
+            var thread = function () {
+              if (!location.hash.startsWith("#thread=")) return;
+              try { post({ k: "open-thread", id: decodeURIComponent(location.hash.slice(8)) }); } catch (err) {} // malformed link: ignore
+            };
+            var greet = function () {
+              if (!st.trusted) return;
+              // Names and tokens only: emails never enter the frame.
+              loadPeople(peopleURL).then(function (list) {
+                post({ k: "people", list: list.map(function (p) { return { name: p.name, token: p.token }; }) });
+              });
+              thread();
+            };
+            dframe.addEventListener("load", greet);
+            greet();
+            window.addEventListener("hashchange", thread);
+          }
+          // #comments (activity links) must reach the comment list even when the board fills a phone screen.
+          var root = this.$root;
+          var toComments = function () {
+            if (location.hash !== "#comments") return;
+            root.classList.remove("board-full");
+            var t = root.querySelector('[x-on\\:click="toggleBoard"]');
+            if (t) t.setAttribute("aria-pressed", "true");
+            document.getElementById("comments")?.scrollIntoView(); // the public page has no comment list
+          };
+          window.addEventListener("hashchange", toComments);
+          toComments();
         },
         toggleBoard: function (e) {
           var full = this.$root.classList.toggle("board-full");
@@ -298,7 +466,9 @@
         reload: async function () {
           this.loadedAt = Date.now();
           try {
-            this.$refs.frame.src = await freshURL(this.$root.dataset.endpoint);
+            var url = await freshURL(this.$root.dataset.endpoint);
+            frameState(this.$refs.frame).expect = true;
+            this.$refs.frame.src = url;
           } catch (err) {
             toast(err.message);
           }

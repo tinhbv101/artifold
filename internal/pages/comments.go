@@ -66,6 +66,9 @@ func (s *Service) AddComment(ctx context.Context, u auth.User, id, body string) 
 	if err != nil {
 		return Comment{}, err
 	}
+	if s.onComment != nil {
+		s.onComment(id, u, c)
+	}
 	return c, nil
 }
 

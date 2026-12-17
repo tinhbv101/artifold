@@ -1,0 +1,91 @@
+package api
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"strconv"
+
+	"teampages/internal/auth"
+	"teampages/internal/notify"
+)
+
+type noteJSON struct {
+	ID        int64  `json:"id"`
+	Kind      string `json:"kind"`
+	PageID    string `json:"page_id"`
+	PageTitle string `json:"page_title"`
+	ActorName string `json:"actor_name"`
+	Ref       string `json:"ref"`
+	CreatedAt string `json:"created_at"`
+	Read      bool   `json:"read"`
+}
+
+// unread counts the user's unread notes on pages they can still view.
+func (a api) unread(ctx context.Context, uid int64) (int, error) {
+	_, n, err := a.d.Notify.Feed(ctx, a.d.Pages, a.d.Auth, uid, 0, 0)
+	return n, err
+}
+
+// badge is unread for core endpoints: a notifications failure is logged and shows as 0.
+func (a api) badge(ctx context.Context, uid int64) int {
+	n, err := a.unread(ctx, uid)
+	if err != nil {
+		log.Printf("unread count: %v", err)
+		return 0
+	}
+	return n
+}
+
+func (a api) listNotifications(r *http.Request, u auth.User) (int, any, error) {
+	q := r.URL.Query()
+	limit, err := strconv.Atoi(q.Get("limit"))
+	if err != nil {
+		limit = 50
+	}
+	limit = min(max(limit, 1), 100)
+	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
+	items, unread, err := a.d.Notify.Feed(r.Context(), a.d.Pages, a.d.Auth, u.ID, before, limit)
+	if err != nil {
+		return 0, nil, err
+	}
+	out := make([]noteJSON, 0, len(items))
+	for _, n := range items {
+		out = append(out, noteJSON{n.ID, n.Kind, n.PageID, n.PageTitle, n.ActorName, n.Ref, ts(n.CreatedAt), n.Read})
+	}
+	return http.StatusOK, map[string]any{"items": out, "unread": unread}, nil
+}
+
+func (a api) readNotifications(r *http.Request, u auth.User) (int, any, error) {
+	var in struct {
+		IDs []int64 `json:"ids"`
+		All bool    `json:"all"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return 0, nil, err
+	}
+	// The store reads nil ids as "all", so only an explicit all may pass nil.
+	ids := in.IDs
+	if in.All {
+		ids = nil
+	} else if ids == nil {
+		ids = []int64{}
+	}
+	if err := a.d.Notify.MarkRead(r.Context(), u.ID, ids); err != nil {
+		return 0, nil, err
+	}
+	n, err := a.unread(r.Context(), u.ID)
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, map[string]int{"unread": n}, nil
+}
+
+// people lists who can view the page, with the token that mentions each one.
+func (a api) people(r *http.Request, u auth.User) (int, any, error) {
+	list, err := notify.People(r.Context(), a.d.Pages, u.ID, r.PathValue("id"))
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, map[string]any{"people": list}, nil
+}

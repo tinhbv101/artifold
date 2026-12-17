@@ -425,3 +425,35 @@ func TestSinceStaleAfterPurge(t *testing.T) {
 		t.Fatalf("unknown page Since = %v %v", recs, err)
 	}
 }
+
+func TestResultCreatedOnlyNewRecords(t *testing.T) {
+	e := newEnv(t)
+	apply := func(ops ...Op) []string {
+		t.Helper()
+		res, err := e.s.Apply(ctx, "p1", me, ops, nil, Board.Limits)
+		if err != nil {
+			t.Fatalf("Apply: %v", err)
+		}
+		var ids []string
+		for _, r := range res.Created {
+			ids = append(ids, r.Coll+"/"+r.ID)
+		}
+		return ids
+	}
+	c1 := set("comments", "c1", `{"text":"hi"}`)
+	if got := apply(c1, set("elements", "e1", `{}`)); fmt.Sprint(got) != "[comments/c1 elements/e1]" {
+		t.Fatalf("new records Created = %v", got)
+	}
+	resolve := Op{Op: "patch", Coll: "comments", ID: "c1", Fields: map[string]json.RawMessage{"resolved": json.RawMessage(`true`)}}
+	gone := Op{Op: "patch", Coll: "comments", ID: "c1", Fields: map[string]json.RawMessage{"gone": json.RawMessage(`true`)}}
+	if got := apply(resolve, set("elements", "e1", `{"x":1}`)); len(got) != 0 {
+		t.Errorf("patch/overwrite Created = %v", got)
+	}
+	if got := apply(gone, set("comments", "c2", `{"text":"new"}`)); fmt.Sprint(got) != "[comments/c2]" {
+		t.Errorf("soft delete + new Created = %v", got)
+	}
+	apply(del("e1"))
+	if got := apply(set("elements", "e1", `{}`)); fmt.Sprint(got) != "[elements/e1]" {
+		t.Errorf("recreated after delete Created = %v", got)
+	}
+}

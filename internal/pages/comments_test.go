@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"teampages/internal/auth"
 )
 
 func TestComments(t *testing.T) {
@@ -66,5 +68,29 @@ func TestComments(t *testing.T) {
 	}
 	if left, _ := e.svc.ListComments(ctx, owner, p.ID); len(left) != 0 {
 		t.Errorf("left = %+v", left)
+	}
+}
+
+func TestOnCommentFiresAfterInsert(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner := e.user(t, "owner@example.com")
+	p := e.create(t, owner, "t")
+	var got []Comment
+	e.svc.OnComment(func(id string, actor auth.User, c Comment) {
+		if id != p.ID || actor.ID != owner.ID {
+			t.Errorf("OnComment(%s, %+v)", id, actor)
+		}
+		got = append(got, c)
+	})
+	c, err := e.svc.AddComment(ctx, owner, p.ID, " hi @b ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.AddComment(ctx, owner, p.ID, " "); err == nil {
+		t.Fatal("blank comment accepted")
+	}
+	if len(got) != 1 || got[0].ID != c.ID || got[0].Body != "hi @b" {
+		t.Errorf("OnComment calls = %+v", got)
 	}
 }

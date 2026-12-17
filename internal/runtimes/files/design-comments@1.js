@@ -64,12 +64,57 @@
     }
   }
 
+  // ---- mentions (node-tested) ----
+  const fold = (s) => String(s).normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLowerCase();
+  // Same boundary as the server's parser, so "mail@x" never opens the picker.
+  function mentionAt(text, caret) {
+    const m = /(?:^|[^\p{L}\p{N}_])@(\S{0,64})$/u.exec(String(text).slice(0, caret));
+    return m ? { start: caret - m[1].length - 1, q: m[1] } : null;
+  }
+  // Word starts (name words, token local part) rank before mid-word matches, so the cap never hides a better one.
+  function matchPeople(list, q) {
+    const f = fold(q), rank = (p) => {
+      const name = fold(p.name), tok = p.token.slice(1).toLowerCase();
+      if (f === '' || name.split(/\s+/).some((w) => w.startsWith(f)) || tok.startsWith(f)) return 0;
+      return name.includes(f) || tok.includes(f) ? 1 : 2;
+    };
+    return list.map((p) => [rank(p), p]).filter(([r]) => r < 2).sort((a, b) => a[0] - b[0]).map(([, p]) => p).slice(0, 6);
+  }
+  // Mirrors mentionRE in internal/notify/mentions.go; ambiguous people carry full-email tokens, so a bare local part stays plain.
+  const MENTION = /(^|[^\p{L}\p{N}_])@([A-Za-z0-9._-]+(?:@[A-Za-z0-9.-]+\.[A-Za-z]{2,})?)/gu;
+  function mentionParts(text, people) {
+    const s = String(text), known = new Set(people.map((p) => p.token.toLowerCase())), out = [];
+    let at = 0;
+    for (const m of s.matchAll(MENTION)) {
+      const tok = '@' + m[2].replace(/\.+$/, ''), i = m.index + m[1].length;
+      if (!known.has(tok.toLowerCase())) continue;
+      if (i > at) out.push({ t: s.slice(at, i) });
+      out.push({ t: tok, m: true });
+      at = i + tok.length;
+    }
+    if (at < s.length || !out.length) out.push({ t: s.slice(at) });
+    return out;
+  }
+  const ID = /^[A-Za-z0-9_.~:@+-]{1,40}$/;
+  function hashThread(hash) {
+    if (!String(hash).startsWith('#thread=')) return null;
+    try { return decodeURIComponent(hash.slice(8)); } catch (_) { return null; }
+  }
+
   // ---- UI ----
   // api: root, bar, side, obar, oBefore, fitBox, nodes, h, button, me(), state(), d(), mode(), busy(), send(ops), open(id), toast(msg).
   function mount(api) {
     const { h, button, root } = api;
     let open = false, cmode = false, draft = null, pick = null, filter = '', key = '', ed = null, armed = null, idN = 0, last = [];
+    let people = [], mp = null, want = hashThread(location.hash);
     const me = () => api.me(), member = () => me()?.id > 0, can = () => Boolean(member() && me().canEdit);
+
+    // One picker for every comment box; under root so a panel repaint cannot drop it.
+    const mlist = h('ul', 'dz-mpick', root);
+    mlist.id = 'dz-mpick';
+    mlist.setAttribute('role', 'listbox');
+    mlist.setAttribute('aria-label', 'Nhắc đến');
+    mlist.hidden = true;
 
     const grp = h('div', 'dz-grp dz-cgrp');
     api.bar.insertBefore(grp, api.side);
@@ -94,12 +139,85 @@
     const list = h('div', 'dz-clist', panel), overLayer = layer(h('div', 'dz-pins'));
     panel.hidden = grp.hidden = oBtn.hidden = true;
 
+    function mClose() {
+      if (!mp) return;
+      mp.ta.removeAttribute('aria-activedescendant');
+      mp.ta.setAttribute('aria-expanded', 'false');
+      mp = null;
+      mlist.hidden = true;
+    }
+    function mFind(ta) {
+      const at = people.length && ta.selectionStart === ta.selectionEnd ? mentionAt(ta.value, ta.selectionStart) : null;
+      const items = at ? matchPeople(people, at.q) : [];
+      if (!items.length) return mClose();
+      mp = { ta, start: at.start, items, i: 0 };
+      mPaint();
+    }
+    function mPaint() {
+      const { ta, items, i } = mp, r = ta.getBoundingClientRect();
+      mlist.replaceChildren();
+      items.forEach((p, k) => {
+        const o = h('li', 'dz-mopt', mlist);
+        o.id = 'dz-mopt-' + k;
+        o.setAttribute('role', 'option');
+        o.setAttribute('aria-selected', String(k === i));
+        o.textContent = p.name + ' · ' + p.token;
+        // pointerdown + preventDefault: the textarea keeps focus and its caret.
+        o.addEventListener('pointerdown', (e) => { e.preventDefault(); mp.i = k; mPut(); });
+      });
+      ta.setAttribute('aria-activedescendant', 'dz-mopt-' + i);
+      ta.setAttribute('aria-expanded', 'true');
+      Object.assign(mlist.style, { left: r.left + 'px', top: r.bottom + 4 + 'px', width: Math.max(r.width, 200) + 'px' });
+      mlist.hidden = false;
+    }
+    function mPut() {
+      const { ta, start, items, i } = mp, tok = items[i].token + ' ', c = start + tok.length;
+      ta.value = ta.value.slice(0, start) + tok + ta.value.slice(ta.selectionStart);
+      ta.setSelectionRange(c, c);
+      mClose();
+    }
+    // True when the open picker took the key.
+    function mKey(e, ta) {
+      if (mp?.ta !== ta) return false;
+      const n = mp.items.length;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') mp.i = (mp.i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n, mPaint();
+      else if ((e.key === 'Enter' || e.key === 'Tab') && !e.isComposing && e.keyCode !== 229) mPut();
+      else if (e.key === 'Escape') mClose();
+      else return false;
+      e.preventDefault();
+      return true;
+    }
+    function goThread(id) {
+      if (typeof id !== 'string' || !ID.test(id)) return;
+      want = id;
+      if (member()) paint(true);
+    }
+    // The runtime has no session: the view page sends who can be mentioned and the #thread= it was opened with.
+    addEventListener('message', (e) => {
+      if (e.source !== window.parent || window.parent === window || !isObj(e.data)) return;
+      const m = e.data;
+      if (m.k === 'people' && Array.isArray(m.list)) {
+        people = m.list.filter((p) => isObj(p) && typeof p.name === 'string' && typeof p.token === 'string' && p.token.startsWith('@'));
+        if (member()) paint(true);
+      } else if (m.k === 'open-thread') goThread(m.id);
+    });
+    addEventListener('hashchange', () => goThread(hashThread(location.hash)));
+    // The list sits at a fixed spot under its box: any other scroll or a resize would leave it behind.
+    addEventListener('scroll', (e) => { if (mp && e.target !== mlist && e.target !== mp.ta) mClose(); }, true);
+    addEventListener('resize', () => mClose());
+
     function textBox(parent, ok, cancel) {
       const ta = h('textarea', 'dz-cinput', parent);
       ta.rows = 3;
       ta.setAttribute('aria-label', 'Nội dung bình luận');
+      ta.setAttribute('aria-autocomplete', 'list');
+      ta.setAttribute('aria-controls', mlist.id);
+      ta.setAttribute('aria-expanded', 'false');
+      ta.addEventListener('input', () => mFind(ta));
+      ta.addEventListener('blur', () => { if (mp?.ta === ta) mClose(); });
       ta.addEventListener('keydown', (e) => {
         e.stopPropagation();
+        if (mKey(e, ta)) return;
         if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) e.preventDefault(), ok();
         else if (e.key === 'Escape') e.preventDefault(), cancel();
       });
@@ -173,6 +291,13 @@
       // On a phone the panel would cover the artboards to pin on.
       if (cmode) open = innerWidth >= NARROW;
       paint(true);
+    }
+    // Deep link: the thread's artboard full-size, the thread selected and its pin in view.
+    function jump(t) {
+      pick = t.id;
+      api.open(t.board);
+      choose(t.id);
+      overLayer.querySelector(`[data-id="${CSS.escape(t.id)}"]`)?.scrollIntoView({ block: 'center' });
     }
     function choose(id) {
       if (!id) return;
@@ -266,7 +391,7 @@
       meta.textContent = (root ? boardName(c.board) + ' · ' : '') + author(c) + ' · ' + when(c);
       if (root && c.resolved) h('span', 'dz-cdone', meta).textContent = 'Đã xong';
       if (ed?.kind === 'edit' && ed.id === c.id) return editor(el);
-      h('div', 'dz-ctext', el).textContent = c.text;
+      h('div', 'dz-ctext', el).append(...mentionParts(c.text, people).map((p) => (p.m ? Object.assign(h('span', 'mention'), { textContent: p.t }) : document.createTextNode(p.t))));
       if (!can() || !isOwn(c, me())) return;
       const row = h('div', 'dz-crow', el);
       button(row, 'Sửa', '', 'dz-btn dz-clink').addEventListener('click', () => startEd('edit', c.id, root ? c.id : null, c.text));
@@ -324,6 +449,12 @@
       last = member() ? threads(api.state(), (id) => Boolean(d.byId(id))) : [];
       if (draft && !d.byId(draft.board)) draft = null;
       if (filter && !d.byId(filter)) filter = '';
+      if (mp && mp.ta.isConnected === false) mClose();
+      if (want && member()) {
+        const t = last.find((x) => x.id === want);
+        want = null;
+        if (t) return jump(t);
+      }
       let fresh = false;
       for (const [id, n] of api.nodes) {
         if (!n.pins) n.pins = layer(h('div', 'dz-pins', n.el)), fresh = true;
@@ -356,5 +487,5 @@
     };
   }
 
-  window.DesignComments = { toFrac, toPx, threads, forBoard, isOwn, cleanText, newOps, replyOps, resolveOps, editOps, removeOps, freshId, mount };
+  window.DesignComments = { toFrac, toPx, threads, forBoard, isOwn, cleanText, newOps, replyOps, resolveOps, editOps, removeOps, freshId, mentionAt, matchPeople, mentionParts, mount };
 })();

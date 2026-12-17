@@ -1,0 +1,98 @@
+package web
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"strings"
+
+	"teampages/internal/auth"
+	"teampages/internal/notify"
+)
+
+// activityLimit is how many items /activity shows and marks read.
+const activityLimit = 50
+
+type activityItem struct {
+	notify.Item
+	Href string
+}
+
+// activityHref deep-links to the design thread, the comment panel or the page.
+func activityHref(n notify.Item) string {
+	href := "/a/" + n.PageID
+	switch {
+	case strings.HasPrefix(n.Ref, "t"):
+		return href + "#thread=" + n.Ref[1:]
+	case strings.HasPrefix(n.Ref, "c"):
+		return href + "#comments"
+	}
+	return href
+}
+
+// unreadFunc counts lazily so fragments and JSON responses that never render the header skip the scan.
+func (h pageHandlers) unreadFunc(r *http.Request, uid int64) func() int {
+	return func() int {
+		if uid == 0 {
+			return 0
+		}
+		_, n, err := h.d.Notify.Feed(r.Context(), h.d.Pages, h.d.Auth, uid, 0, 0)
+		if err != nil {
+			log.Printf("unread count: %v", err)
+		}
+		return n
+	}
+}
+
+// activity lists the newest notes and marks them read unless cross-site; items keep their old read state for this render.
+func (h pageHandlers) activity(w http.ResponseWriter, r *http.Request) {
+	u, _ := auth.UserFrom(r.Context())
+	items, _, err := h.d.Notify.Feed(r.Context(), h.d.Pages, h.d.Auth, u.ID, 0, activityLimit)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	ids := []int64{}
+	list := make([]activityItem, 0, len(items))
+	for _, n := range items {
+		if !n.Read {
+			ids = append(ids, n.ID)
+		}
+		list = append(list, activityItem{n, activityHref(n)})
+	}
+	// A GET from another site must not change state.
+	if site := r.Header.Get("Sec-Fetch-Site"); site == "" || site == "same-origin" || site == "none" {
+		if err := h.d.Notify.MarkRead(r.Context(), u.ID, ids); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+	}
+	v := h.data(r, "Hoạt động")
+	v.Activity = list
+	w.Header().Set("Cache-Control", "no-store")
+	render(w, "activity", "layout", http.StatusOK, v)
+}
+
+func (h pageHandlers) readAll(w http.ResponseWriter, r *http.Request) {
+	u, _ := auth.UserFrom(r.Context())
+	if err := h.d.Notify.MarkRead(r.Context(), u.ID, nil); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/activity", http.StatusSeeOther)
+}
+
+// people feeds the @mention picker.
+func (h pageHandlers) people(w http.ResponseWriter, r *http.Request) {
+	u, _ := auth.UserFrom(r.Context())
+	list, err := notify.People(r.Context(), h.d.Pages, u.ID, r.PathValue("id"))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if err := json.NewEncoder(w).Encode(map[string]any{"people": list}); err != nil {
+		log.Printf("people: %v", err)
+	}
+}

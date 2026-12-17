@@ -290,3 +290,18 @@ func TestRemoveAllowedDeletesNotionConnection(t *testing.T) {
 		t.Errorf("notion connections left: %d %v", n, err)
 	}
 }
+
+func TestUserByEmail(t *testing.T) {
+	s, _, _ := newTestStore(t)
+	ctx := context.Background()
+	u, err := s.UpsertUser(ctx, "u@example.com", "U", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.UserByEmail(ctx, " U@Example.com"); err != nil || got.ID != u.ID || got.Name != "U" {
+		t.Errorf("UserByEmail = %+v, %v", got, err)
+	}
+	if _, err := s.UserByEmail(ctx, "nobody@example.com"); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("unknown email: err = %v, want sql.ErrNoRows", err)
+	}
+}

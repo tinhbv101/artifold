@@ -383,3 +383,23 @@ func TestLiveStreamThroughApp(t *testing.T) {
 		t.Fatal("stream not closed after unshare")
 	}
 }
+
+func TestMaintainPurgesStaleDevices(t *testing.T) {
+	a, cfg := newTestApp(t)
+	ctx := context.Background()
+	u, err := a.store.UpsertUser(ctx, "owner@example.com", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.devices.Register(ctx, u.ID, "fcm", "tok"); err != nil {
+		t.Fatal(err)
+	}
+	maintain(ctx, a, time.Now().Add(cfg.SessionTTL-time.Hour), cfg.TrashRetention)
+	if got, _ := a.devices.ForUser(ctx, u.ID); len(got) != 1 {
+		t.Fatalf("device purged before the session TTL: %+v", got)
+	}
+	maintain(ctx, a, time.Now().Add(cfg.SessionTTL+time.Hour), cfg.TrashRetention)
+	if got, _ := a.devices.ForUser(ctx, u.ID); len(got) != 0 {
+		t.Fatalf("stale device kept: %+v", got)
+	}
+}

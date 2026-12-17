@@ -83,6 +83,8 @@ type Service struct {
 	onVersion     func(pageID string, version int, ownerID int64)
 	onLiveVersion func(pageID string)
 	onIndex       func(pageID string)
+	onComment     func(pageID string, actor auth.User, c Comment)
+	onShare       func(pageID string, actor auth.User, email string)
 	index         *search.Index
 }
 
@@ -100,6 +102,12 @@ func (s *Service) OnNewVersion(fn func(pageID string, version int, ownerID int64
 
 // OnNewLiveVersion registers fn to run after a committed new version of a live page.
 func (s *Service) OnNewLiveVersion(fn func(pageID string)) { s.onLiveVersion = fn }
+
+// OnComment registers fn to run after a page comment is stored.
+func (s *Service) OnComment(fn func(pageID string, actor auth.User, c Comment)) { s.onComment = fn }
+
+// OnShare registers fn to run after an email newly gets access; role changes do not fire it.
+func (s *Service) OnShare(fn func(pageID string, actor auth.User, email string)) { s.onShare = fn }
 
 func (s *Service) versionAdded(id string, version int, ownerID int64, liveKind string) {
 	if s.onVersion != nil && liveKind == "" {
@@ -200,6 +208,45 @@ func (s *Service) Access(ctx context.Context, userID int64, pageID string) (Page
 		return Page{}, ErrNotFound
 	}
 	return p, nil
+}
+
+// Viewers lists whitelisted users who can view an untrashed page: owner, shares, and everyone with team access.
+func (s *Service) Viewers(ctx context.Context, pageID string) ([]auth.User, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT u.id FROM pages p JOIN users u ON u.id = p.owner_id OR p.team_access IS NOT NULL
+		OR u.email IN (SELECT email FROM page_shares WHERE page_id = p.id)
+		WHERE p.id = ? AND p.deleted_at IS NULL ORDER BY u.id`, pageID)
+	if err != nil {
+		return nil, err
+	}
+	// Collect ids first: the single pooled connection is busy while rows are open.
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []auth.User
+	for _, id := range ids {
+		u, err := s.users.UserByID(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		ok, err := s.users.IsAllowed(ctx, u.Email)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out = append(out, u)
+		}
+	}
+	return out, nil
 }
 
 // LivePageIDs lists untrashed pages whose current version is of the given live kind, for maintenance.

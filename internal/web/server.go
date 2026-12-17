@@ -13,6 +13,7 @@ import (
 	"teampages/internal/export"
 	"teampages/internal/live"
 	"teampages/internal/livedata"
+	"teampages/internal/notify"
 	"teampages/internal/pages"
 )
 
@@ -29,6 +30,7 @@ type Deps struct {
 	Hub     *live.Hub    // who is online on a live page
 	Live    *live.Server // sheet export
 	Export  *export.Service
+	Notify  *notify.Store
 	// LiveLabels maps a live kind to its badge text.
 	LiveLabels map[string]string
 	// Thumbs gives a thumbnail's revision (file mtime), 0 when it does not exist; nil means none do.
@@ -138,6 +140,9 @@ func appMux(deps Deps) http.Handler {
 	mux.Handle("POST /a/{id}/data-sources/delete", write(ph.dataSourceAction(ph.removeDataSource)))
 	mux.HandleFunc("GET /p/{token}", ph.publicView)
 	mux.HandleFunc("GET /p/{token}/frame-url", ph.publicFrameURLJSON)
+	mux.Handle("GET /a/{id}/people", read(ph.people))
+	mux.Handle("GET /activity", read(ph.activity))
+	mux.Handle("POST /activity/read", write(ph.readAll))
 	mux.Handle("GET /emails", read(ph.emails))
 	mux.Handle("GET /keys", read(ph.keys))
 	mux.Handle("POST /keys", write(ph.createKey))

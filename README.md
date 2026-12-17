@@ -29,7 +29,7 @@ prototypes, one-off tools. One Go binary, one SQLite file.
   **public link** that anyone can open without signing in.
 - **Version history**: every upload is a version you can view or restore.
 - **Comments** and **pins** on each page.
-- **Claude Code over MCP**: `publish`, `update`, `list`, `read`, `set_data_sources`, `board_read` and `board_write` tools with per-user API keys.
+- **Claude Code over MCP**: page, sharing, comment, version and notification tools with per-user API keys (see [Publish from Claude Code (MCP)](#publish-from-claude-code-mcp)).
 - **Live Notion data**: attach a Notion database to a page and read it from page code.
 - **Google sign-in** with an email whitelist managed by the admin.
 - **Native apps** for [iOS](https://github.com/tinhbv101/artifold-ios) and
@@ -114,7 +114,14 @@ upgrades) follow **[docs/deploy.md](docs/deploy.md)**.
 
 3. Ask Claude to "publish this as a page". New pages are private until you share them.
 
-The server offers `publish`, `update`, `list`, `read`, `set_data_sources`, `board_read` and `board_write`. Notes for page authors:
+The server offers:
+
+- Pages: `publish`, `update`, `read`, `list` (`trash: true` for your trash), `rename`, `delete` (to the trash), `restore`, `versions`, `restore_version`, `pin`, `export`.
+- Sharing (owner only): `sharing`, `share`, `team_access`, `public_link`.
+- Comments and notifications: `comments`, `comment`, `delete_comment`, `notifications`, `mark_read`.
+- Live pages: `board_read`/`board_write`, `sheet_read`/`sheet_write`, `design_read`/`design_write`; Notion data: `set_data_sources`.
+
+Notes for page authors:
 
 - Pages run in a sandboxed iframe on another origin: **no `localStorage`, `sessionStorage` or
   cookies**. Scripts, forms, popups, modals and downloads work. Keep state in memory or in the URL.

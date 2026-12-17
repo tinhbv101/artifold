@@ -1,0 +1,198 @@
+// Package push delivers notifications to phones through FCM and APNs.
+package push
+
+import (
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"errors"
+	"log"
+	"net/url"
+	"sync"
+	"time"
+
+	"teampages/internal/notify"
+	"teampages/internal/pages"
+)
+
+// ErrInvalidToken means the provider will never deliver to this device again.
+var ErrInvalidToken = errors.New("invalid device token")
+
+// errConfig means the server's provider config is wrong (APNs topic, Firebase project); the device is fine.
+var errConfig = errors.New("push config error")
+
+// errTemporary marks a failure worth one retry (5xx).
+var errTemporary = errors.New("temporary push failure")
+
+// Message carries only actor, action and page title text; never comment content.
+type Message struct {
+	Title, Body, PageID, Ref, Collapse string
+	// Badge is the app icon count; APNs only.
+	Badge int
+}
+
+type Sender interface {
+	Send(ctx context.Context, d Device, m Message) error
+}
+
+const (
+	queueSize = 256
+	workers   = 2
+)
+
+// Worker pushes new notes to the recipient's devices off the request path.
+type Worker struct {
+	devices *Store
+	senders map[string]Sender // by device platform
+	notes   *notify.Store
+	pages   notify.Viewer
+	users   notify.Namer
+	queue   chan notify.Note
+
+	timeout, retryDelay time.Duration
+}
+
+func NewWorker(devices *Store, senders map[string]Sender, notes *notify.Store, pages notify.Viewer, users notify.Namer) *Worker {
+	return &Worker{devices: devices, senders: senders, notes: notes, pages: pages, users: users,
+		queue: make(chan notify.Note, queueSize), timeout: 10 * time.Second, retryDelay: 2 * time.Second}
+}
+
+// Enqueue never blocks: notes that do not fit are dropped (in-app notifications still have them).
+func (w *Worker) Enqueue(notes []notify.Note) {
+	for _, n := range notes {
+		select {
+		case w.queue <- n:
+		default:
+			log.Printf("push: queue full, dropped note %d", n.ID)
+		}
+	}
+}
+
+// Run delivers queued notes until ctx ends.
+func (w *Worker) Run(ctx context.Context) {
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case n := <-w.queue:
+					if ctx.Err() != nil {
+						return
+					}
+					w.deliver(ctx, n)
+				}
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func (w *Worker) deliver(ctx context.Context, n notify.Note) {
+	if ctx.Err() != nil {
+		return
+	}
+	devs, err := w.devices.ForUser(ctx, n.UserID)
+	if err != nil || len(devs) == 0 {
+		if err != nil && ctx.Err() == nil {
+			log.Printf("push: devices of user %d: %v", n.UserID, err)
+		}
+		return
+	}
+	m, ok, err := w.message(ctx, n)
+	if err != nil && ctx.Err() == nil {
+		log.Printf("push: note %d: %v", n.ID, err)
+	}
+	if !ok {
+		return
+	}
+	for _, d := range devs {
+		s := w.senders[d.Platform]
+		if s == nil {
+			continue
+		}
+		err := w.send(ctx, s, d, m)
+		switch {
+		case errors.Is(err, ErrInvalidToken):
+			rerr := w.devices.remove(ctx, d)
+			switch {
+			case rerr == nil:
+				log.Printf("push: removed %s device %d: %v", d.Platform, d.ID, err)
+			case ctx.Err() == nil:
+				log.Printf("push: remove device %d: %v", d.ID, rerr)
+			}
+		case errors.Is(err, errConfig):
+			log.Printf("push: config error: %s: %v", d.Platform, err)
+		case err != nil && ctx.Err() == nil:
+			log.Printf("push: %s device %d: %v", d.Platform, d.ID, err)
+		}
+	}
+}
+
+// message builds the push for n; ok is false when the recipient can no longer view the page.
+func (w *Worker) message(ctx context.Context, n notify.Note) (Message, bool, error) {
+	p, err := w.pages.Access(ctx, n.UserID, n.PageID)
+	if errors.Is(err, pages.ErrNotFound) {
+		return Message{}, false, nil
+	}
+	if err != nil {
+		return Message{}, false, err
+	}
+	actor, err := w.users.UserByID(ctx, n.ActorID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return Message{}, false, err
+	}
+	name := actor.Name
+	if name == "" {
+		name = actor.Email
+	}
+	// Same viewable count as the in-app badge, so the icon matches the bell.
+	_, unread, err := w.notes.Feed(ctx, w.pages, w.users, n.UserID, 0, 0)
+	if err != nil {
+		return Message{}, false, err
+	}
+	return Message{Title: p.Title, Body: actionLine(n.Kind, name), PageID: n.PageID, Ref: n.Ref, Collapse: n.PageID, Badge: unread}, true, nil
+}
+
+func actionLine(kind, name string) string {
+	switch kind {
+	case "mention":
+		return name + " nhắc bạn"
+	case "reply":
+		return name + " trả lời bình luận của bạn"
+	case "share":
+		return name + " chia sẻ trang với bạn"
+	}
+	return name + " bình luận"
+}
+
+// send tries once more after retryDelay when the first attempt hit a 5xx or timed out.
+func (w *Worker) send(ctx context.Context, s Sender, d Device, m Message) error {
+	err := w.attempt(ctx, s, d, m)
+	if !errors.Is(err, errTemporary) && !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return err
+	case <-time.After(w.retryDelay):
+	}
+	return w.attempt(ctx, s, d, m)
+}
+
+func (w *Worker) attempt(ctx context.Context, s Sender, d Device, m Message) error {
+	ctx, cancel := context.WithTimeout(ctx, w.timeout)
+	defer cancel()
+	return s.Send(ctx, d, m)
+}
+
+// transportErr drops the request URL, which holds the APNs device token.
+func transportErr(err error) error {
+	if ue, ok := errors.AsType[*url.Error](err); ok {
+		return ue.Err
+	}
+	return err
+}
+
+func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }

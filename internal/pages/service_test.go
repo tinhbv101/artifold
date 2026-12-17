@@ -461,3 +461,46 @@ func TestPurgedMidFlight(t *testing.T) {
 		})
 	}
 }
+
+func TestViewers(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner, shared, gone, other := e.user(t, "owner@example.com"), e.user(t, "shared@example.com"),
+		e.user(t, "gone@example.com"), e.user(t, "other@example.com")
+	p := e.create(t, owner, "p")
+	for _, u := range []auth.User{shared, gone} {
+		if err := e.svc.SetShare(ctx, owner, p.ID, u.Email, RoleView); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.users.RemoveAllowed(ctx, gone.Email); err != nil {
+		t.Fatal(err)
+	}
+	ids := func() []int64 {
+		t.Helper()
+		vs, err := e.svc.Viewers(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []int64
+		for _, v := range vs {
+			out = append(out, v.ID)
+		}
+		return out
+	}
+	if got, want := ids(), []int64{owner.ID, shared.ID}; !reflect.DeepEqual(got, want) {
+		t.Errorf("shares: got %v, want %v", got, want)
+	}
+	if err := e.svc.SetTeamAccess(ctx, owner, p.ID, RoleView); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ids(), []int64{owner.ID, shared.ID, other.ID}; !reflect.DeepEqual(got, want) {
+		t.Errorf("team: got %v, want %v", got, want)
+	}
+	if err := e.svc.Delete(ctx, owner, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(); len(got) != 0 {
+		t.Errorf("trashed: got %v", got)
+	}
+}

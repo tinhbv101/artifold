@@ -16,16 +16,22 @@ import (
 	"teampages/internal/content"
 	"teampages/internal/export"
 	"teampages/internal/live"
+	"teampages/internal/notify"
 	"teampages/internal/pages"
+	"teampages/internal/push"
 )
 
 type Deps struct {
-	Cfg    config.Config
-	Auth   *auth.Store
-	Keys   *apikey.Service
-	Pages  *pages.Service
-	Live   *live.Server // sheet export
-	Export *export.Service
+	Cfg     config.Config
+	Auth    *auth.Store
+	Keys    *apikey.Service
+	Pages   *pages.Service
+	Live    *live.Server // sheet export
+	Export  *export.Service
+	Notify  *notify.Store
+	Devices *push.Store
+	// Push lists the configured push providers ("fcm", "apns").
+	Push []string
 	// Thumbs gives a thumbnail's revision (file mtime), 0 when it does not exist; nil means none do.
 	Thumbs interface {
 		Rev(pageID string, version int, live bool) int64
@@ -77,6 +83,11 @@ func New(d Deps) http.Handler {
 	mux.Handle("PUT /api/v1/pages/{id}/team-access", j(a.teamAccess))
 	mux.Handle("PUT /api/v1/pages/{id}/public-link", j(a.enablePublicLink))
 	mux.Handle("DELETE /api/v1/pages/{id}/public-link", j(a.disablePublicLink))
+	mux.Handle("GET /api/v1/pages/{id}/people", j(a.people))
+	mux.Handle("GET /api/v1/notifications", j(a.listNotifications))
+	mux.Handle("POST /api/v1/notifications/read", j(a.readNotifications))
+	mux.Handle("POST /api/v1/push/devices", j(a.registerDevice))
+	mux.Handle("DELETE /api/v1/push/devices", j(a.unregisterDevice))
 	mux.Handle("GET /api/v1/emails", j(a.emails))
 	mux.Handle("GET /api/v1/keys", j(a.listKeys))
 	mux.Handle("POST /api/v1/keys", j(a.createKey))

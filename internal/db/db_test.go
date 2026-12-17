@@ -13,7 +13,7 @@ func TestOpen_CreatesSchema(t *testing.T) {
 		t.Fatalf("Open: %v", err)
 	}
 	for _, table := range []string{"allowed_emails", "users", "sessions", "api_keys", "pages", "page_shares", "page_versions",
-		"page_links", "page_pins", "page_comments", "mobile_codes"} {
+		"page_links", "page_pins", "page_comments", "mobile_codes", "notifications", "push_devices"} {
 		var n int
 		if err := d.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&n); err != nil || n != 1 {
 			t.Errorf("table %s: n=%d err=%v", table, n, err)
@@ -267,7 +267,7 @@ func TestMigrate6(t *testing.T) {
 		}
 		defer d2.Close()
 		var ver int
-		if err := d2.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != 6 {
+		if err := d2.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != schemaVersion {
 			t.Errorf("user_version = %d, err = %v", ver, err)
 		}
 		check(t, d2)

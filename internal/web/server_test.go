@@ -24,6 +24,7 @@ import (
 	"teampages/internal/live"
 	"teampages/internal/live/design"
 	"teampages/internal/livedata"
+	"teampages/internal/notify"
 	"teampages/internal/notion"
 	"teampages/internal/pages"
 	"teampages/internal/thumbs"
@@ -47,6 +48,7 @@ type testEnv struct {
 	db      *sql.DB
 	hub     *live.Hub
 	thumb   *fakeThumbs
+	notes   *notify.Store
 }
 
 // fakeThumbs reports every version thumbnail as rendered unless has is false, and live ones only when live is true.
@@ -106,8 +108,9 @@ func newTestEnvWith(t *testing.T, fc *fakeCapture) testEnv {
 			return "http://content.example.test/t/x/index.html", nil
 		},
 	})
-	apiH := api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp})
-	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data, Hub: hub, Live: liveSrv, LiveLabels: live.Labels(testKinds), Thumbs: th, Export: exp}), store, ps, keys, dataDir, d, hub, th}
+	notes := notify.NewStore(d, time.Now)
+	apiH := api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes})
+	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data, Hub: hub, Live: liveSrv, LiveLabels: live.Labels(testKinds), Thumbs: th, Export: exp, Notify: notes}), store, ps, keys, dataDir, d, hub, th, notes}
 }
 
 // liveAccess names users by email, as the app does for users without a name.

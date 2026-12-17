@@ -201,6 +201,56 @@ Stable `chrome-headless-shell` again, replace `/opt/chrome-headless-shell-linux6
 same path so the AppArmor profile still matches), then `sudo systemctl restart teampages` and check
 the log as in step 4.
 
+## Push notifications
+
+Phones get a push for each new notification (mention, reply, comment, share). Push is optional:
+a provider with any of its variables missing is off, and in-app notifications work either way.
+Push only reaches app builds signed with the same Firebase project and Apple team as these keys.
+
+The key files are secrets. Keep them outside any repo, owned by the service user, mode 0600. Copy
+them to the VPS through a private staging folder (never `/tmp`, which other users can list):
+
+```sh
+umask 077
+mkdir -m 0700 ~/push-keys                     # scp the two files into it
+sudo install -d -o root -g teampages -m 0750 /etc/teampages
+sudo install -m 0600 -o teampages -g teampages ~/push-keys/fcm-service-account.json /etc/teampages/fcm.json
+sudo install -m 0600 -o teampages -g teampages ~/push-keys/AuthKey_KEYID.p8 /etc/teampages/apns.p8
+rm -r ~/push-keys
+```
+
+**Android (FCM).** In the Firebase console open the project → Project settings → Service accounts →
+Generate new private key. That downloads the service-account JSON.
+
+**iOS (APNs).** In the Apple Developer account open Certificates, Identifiers & Profiles → Keys → +,
+tick Apple Push Notifications service (APNs), continue and download the `.p8`. Apple lets you
+download it only once. The Key ID is shown on the key's page, the Team ID under Membership, and
+`TP_APNS_TOPIC` must be exactly the iOS app's bundle id (`PRODUCT_BUNDLE_IDENTIFIER` in the iOS
+repo's `project.yml`, `app.artifold`). One key serves both production and sandbox; each device tells the
+server which one it uses.
+
+In `/etc/teampages.env` set:
+
+```sh
+TP_FCM_CREDENTIALS=/etc/teampages/fcm.json
+TP_APNS_KEY=/etc/teampages/apns.p8
+TP_APNS_KEY_ID=ABC123DEFG
+TP_APNS_TEAM_ID=TEAM123456
+TP_APNS_TOPIC=app.artifold
+```
+
+Restart and check the log:
+
+```sh
+sudo systemctl restart teampages
+sudo journalctl -u teampages -b | grep -E 'push (fcm|apns) (enabled|disabled:)'
+```
+
+`push fcm disabled: <reason>` names what failed (missing file, permissions, not a valid key). The
+server never logs key contents or device tokens. A wrong topic or Firebase project shows up as
+`push: config error: <platform>: ...` (`DeviceTokenNotForTopic`, `SENDER_ID_MISMATCH`); devices are
+kept, so fix the config and restart.
+
 ## Backup
 
 All state lives in `TP_DATA_DIR` (`/var/lib/teampages`): `app.db` (SQLite) and `pages/` (files).

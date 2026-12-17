@@ -50,6 +50,7 @@ export function boot(srcs, rootId, opts = {}) {
     blur() {}
     select() {}
     scrollTo() {}
+    setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; }
     setPointerCapture() {}
   }
   class EventSource {
@@ -66,9 +67,11 @@ export function boot(srcs, rootId, opts = {}) {
     document: {
       readyState: 'complete', addEventListener() {}, getElementById: (id) => (id === rootId ? root : null),
       querySelector: () => null, querySelectorAll: () => [], createElement: (t) => new El(t), createElementNS: (_, t) => new El(t),
+      createTextNode: (t) => ({ tagName: '#TEXT', className: '', textContent: String(t), children: [] }),
       body: new El('body'), head: new El('head'), title: '', baseURI: 'http://localhost/p/abc/x',
     },
     location: { pathname: '/p/abc/x', href: 'http://localhost/p/abc/x', hash: opts.hash ?? '', search: '' },
+    CSS: { escape: (s) => String(s) },
     URL: { createObjectURL: () => 'blob:' + ++tid, revokeObjectURL() {} }, Blob, crypto: globalThis.crypto,
     innerWidth: 1280, innerHeight: 960, devicePixelRatio: 1,
     matchMedia: () => ({ matches: false, addEventListener() {} }),

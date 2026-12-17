@@ -144,6 +144,16 @@ func (s *Store) UserByID(ctx context.Context, id int64) (User, error) {
 	return u, nil
 }
 
+func (s *Store) UserByEmail(ctx context.Context, email string) (User, error) {
+	u := User{Email: NormalizeEmail(email)}
+	err := s.db.QueryRowContext(ctx, `SELECT id, name, avatar_url FROM users WHERE email = ?`, u.Email).Scan(&u.ID, &u.Name, &u.AvatarURL)
+	if err != nil {
+		return User{}, fmt.Errorf("user %s: %w", u.Email, err)
+	}
+	u.IsAdmin = u.Email == s.adminEmail
+	return u, nil
+}
+
 func hashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])

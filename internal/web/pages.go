@@ -67,7 +67,7 @@ var tmpl = func() map[string]*template.Template {
 		"login": {"login.html"}, "list": {"list.html"}, "view": {"view.html"}, "new": {"new.html"},
 		"error": {"error.html"}, "admin": {"admin.html"}, "keys": {"keys.html", "_key_created.html"},
 		"share": {"_share_dialog.html"}, "versions": {"_versions_dialog.html"},
-		"public": {"public.html"}, "data-sources": {"_data_sources_dialog.html"},
+		"public": {"public.html"}, "data-sources": {"_data_sources_dialog.html"}, "activity": {"activity.html"},
 	}
 	for name, files := range sets {
 		set := template.Must(base.Clone())
@@ -119,6 +119,8 @@ type viewData struct {
 	Exports                       []exportLink
 	ExportPNG                     string // design artboard PNG base URL, set only when the frame may request it
 	LiveLabels                    map[string]string
+	Unread                        func() int // header badge; call only when rendering the header
+	Activity                      []activityItem
 }
 
 type pageHandlers struct{ d Deps }
@@ -130,7 +132,8 @@ func (h pageHandlers) data(r *http.Request, title string) viewData {
 	tok, _ := auth.SessionTokenFrom(r.Context())
 	c := h.d.Cfg
 	return viewData{User: u, CSRF: auth.CSRFToken(c.SigningKey, tok), Title: title, AppOrigin: c.AppOrigin,
-		MaxFiles: c.MaxVersionFiles, MaxFileBytes: c.MaxFileBytes, MaxVersionBytes: c.MaxVersionBytes, LiveLabels: h.d.LiveLabels}
+		MaxFiles: c.MaxVersionFiles, MaxFileBytes: c.MaxFileBytes, MaxVersionBytes: c.MaxVersionBytes, LiveLabels: h.d.LiveLabels,
+		Unread: h.unreadFunc(r, u.ID)}
 }
 
 func render(w http.ResponseWriter, name, block string, status int, v viewData) {

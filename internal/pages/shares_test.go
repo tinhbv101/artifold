@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"teampages/internal/auth"
 )
 
 func TestShares(t *testing.T) {
@@ -65,5 +67,32 @@ func TestShares(t *testing.T) {
 	}
 	if err := e.svc.SetTeamAccess(ctx, owner, p.ID, RoleOwner); !errors.Is(err, ErrInvalid) {
 		t.Errorf("team owner err = %v", err)
+	}
+}
+
+func TestOnShareFiresForNewAccessOnly(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner, b := e.user(t, "owner@example.com"), e.user(t, "b@example.com")
+	p := e.create(t, owner, "t")
+	var got []string
+	e.svc.OnShare(func(id string, actor auth.User, email string) { got = append(got, id+" "+actor.Email+" "+email) })
+	for _, r := range []Role{RoleView, RoleEdit, RoleView} {
+		if err := e.svc.SetShare(ctx, owner, p.ID, " B@example.com", r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.svc.RemoveShare(ctx, owner, p.ID, b.Email); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.SetShare(ctx, owner, p.ID, b.Email, RoleEdit); err != nil {
+		t.Fatal(err)
+	}
+	if shares, _ := e.svc.ListShares(ctx, owner, p.ID); len(shares) != 1 || shares[0].Role != RoleEdit {
+		t.Errorf("shares = %+v", shares)
+	}
+	want := p.ID + " owner@example.com b@example.com"
+	if len(got) != 2 || got[0] != want || got[1] != want {
+		t.Errorf("OnShare calls = %q, want two of %q", got, want)
 	}
 }

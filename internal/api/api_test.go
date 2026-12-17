@@ -23,7 +23,9 @@ import (
 	"teampages/internal/export"
 	"teampages/internal/live"
 	"teampages/internal/live/design"
+	"teampages/internal/notify"
 	"teampages/internal/pages"
+	"teampages/internal/push"
 	"teampages/internal/thumbs"
 )
 
@@ -34,12 +36,14 @@ var testCfg = config.Config{
 }
 
 type env struct {
-	t     *testing.T
-	h     http.Handler
-	store *auth.Store
-	keys  *apikey.Service
-	thumb *fakeThumbs
-	ps    *pages.Service
+	t       *testing.T
+	h       http.Handler
+	store   *auth.Store
+	keys    *apikey.Service
+	thumb   *fakeThumbs
+	ps      *pages.Service
+	notes   *notify.Store
+	devices *push.Store
 }
 
 // fakeThumbs reports every version thumbnail as rendered unless has is false, and live ones only when live is true.
@@ -61,7 +65,7 @@ func newEnv(t *testing.T) *env {
 }
 
 // newEnvWith exports through fc; nil turns export off.
-func newEnvWith(t *testing.T, fc *fakeCapture) *env {
+func newEnvWith(t *testing.T, fc *fakeCapture, opts ...func(*Deps)) *env {
 	t.Helper()
 	d, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
 	if err != nil {
@@ -88,7 +92,13 @@ func newEnvWith(t *testing.T, fc *fakeCapture) *env {
 			return "http://content.example.test/t/x/index.html", nil
 		},
 	})
-	return &env{t, New(Deps{Cfg: testCfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp}), store, keys, th, ps}
+	notes := notify.NewStore(d, time.Now)
+	devices := push.NewStore(d, time.Now)
+	deps := Deps{Cfg: testCfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes, Devices: devices}
+	for _, o := range opts {
+		o(&deps)
+	}
+	return &env{t, New(deps), store, keys, th, ps, notes, devices}
 }
 
 type client struct {

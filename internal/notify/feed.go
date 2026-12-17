@@ -1,0 +1,124 @@
+package notify
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+
+	"teampages/internal/auth"
+	"teampages/internal/pages"
+)
+
+// Item is a note whose page the user can still view, with what a list shows.
+type Item struct {
+	Note
+	PageTitle, ActorName string
+}
+
+// Viewer is satisfied by *pages.Service.
+type Viewer interface {
+	Access(ctx context.Context, userID int64, pageID string) (pages.Page, error)
+}
+
+// Namer is satisfied by *auth.Store.
+type Namer interface {
+	UserByID(ctx context.Context, id int64) (auth.User, error)
+}
+
+// Feed returns up to limit viewable notes older than beforeID (0 = newest) and the unread count of all viewable ones.
+func (s *Store) Feed(ctx context.Context, pv Viewer, users Namer, userID, beforeID int64, limit int) ([]Item, int, error) {
+	// Retention keeps at most maxPerUser rows, so one scan sees them all.
+	all, err := s.List(ctx, userID, 0, maxPerUser)
+	if err != nil {
+		return nil, 0, err
+	}
+	titles := map[string]*string{} // nil = no longer viewable
+	names := map[int64]string{}
+	var items []Item
+	unread := 0
+	for _, n := range all {
+		want := len(items) < limit && (beforeID == 0 || n.ID < beforeID)
+		if n.Read && !want {
+			continue
+		}
+		title, seen := titles[n.PageID]
+		if !seen {
+			p, err := pv.Access(ctx, userID, n.PageID)
+			switch {
+			case errors.Is(err, pages.ErrNotFound):
+			case err != nil:
+				return nil, 0, err
+			default:
+				title = &p.Title
+			}
+			titles[n.PageID] = title
+		}
+		if title == nil {
+			continue
+		}
+		if !n.Read {
+			unread++
+		}
+		if !want {
+			continue
+		}
+		name, ok := names[n.ActorID]
+		if !ok {
+			u, err := users.UserByID(ctx, n.ActorID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, 0, err
+			}
+			name = u.Name
+			if name == "" {
+				name = u.Email
+			}
+			names[n.ActorID] = name
+		}
+		items = append(items, Item{n, *title, name})
+	}
+	return items, unread, nil
+}
+
+// Person is someone who can view a page and the token that mentions them.
+type Person struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+	Token string `json:"token"`
+}
+
+// PageViewers is satisfied by *pages.Service.
+type PageViewers interface {
+	Viewer
+	Viewers(ctx context.Context, pageID string) ([]auth.User, error)
+}
+
+// People lists who can view pageID and can be mentioned; userID must be one of them.
+func People(ctx context.Context, ps PageViewers, userID int64, pageID string) ([]Person, error) {
+	if _, err := ps.Access(ctx, userID, pageID); err != nil {
+		return nil, err
+	}
+	viewers, err := ps.Viewers(ctx, pageID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Person, 0, len(viewers))
+	for _, v := range viewers {
+		if tok := mentionToken(v, viewers); tok != "" {
+			out = append(out, Person{v.Name, v.Email, tok})
+		}
+	}
+	return out, nil
+}
+
+// mentionToken is the first of @localpart, @full@email that Mentions resolves back to u alone, else "".
+func mentionToken(u auth.User, viewers []auth.User) string {
+	email := auth.NormalizeEmail(u.Email)
+	local, _, _ := strings.Cut(email, "@")
+	for _, tok := range []string{"@" + local, "@" + email} {
+		if ids := Mentions(tok, viewers); len(ids) == 1 && ids[0] == u.ID {
+			return tok
+		}
+	}
+	return ""
+}

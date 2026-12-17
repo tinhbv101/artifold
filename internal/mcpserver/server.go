@@ -30,6 +30,7 @@ import (
 	"teampages/internal/live/design"
 	"teampages/internal/live/sheet"
 	"teampages/internal/livedata"
+	"teampages/internal/notify"
 	"teampages/internal/pages"
 )
 
@@ -103,8 +104,18 @@ type UpdateIn struct {
 	Title       *string  `json:"title,omitempty" jsonschema:"new title; omit to keep the current one"`
 }
 
+type DeleteIn struct {
+	ID string `json:"id" jsonschema:"page id"`
+}
+
+type DeleteOut struct {
+	ID      string `json:"id"`
+	Trashed bool   `json:"trashed"`
+}
+
 type ListIn struct {
 	Query string `json:"query,omitempty" jsonschema:"case-insensitive title filter"`
+	Trash bool   `json:"trash,omitempty" jsonschema:"list your trashed pages instead"`
 }
 
 type PageOut struct {
@@ -221,17 +232,20 @@ type handler struct {
 	data      *livedata.Service
 	boards    *live.Server
 	exp       *export.Service
-	users     func(ctx context.Context, id int64) (auth.User, error)
+	notes     *notify.Store
+	users     notify.Namer
 	appOrigin string
 }
 
 // New returns the /mcp handler; every request must carry a valid API key.
-func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, boards *live.Server, exp *export.Service, users func(ctx context.Context, id int64) (auth.User, error), appOrigin string) http.Handler {
-	h := &handler{svc: svc, data: data, boards: boards, exp: exp, users: users, appOrigin: appOrigin}
+func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, boards *live.Server, exp *export.Service, notes *notify.Store, users notify.Namer, appOrigin string) http.Handler {
+	h := &handler{svc: svc, data: data, boards: boards, exp: exp, notes: notes, users: users, appOrigin: appOrigin}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "artifold", Version: "1"}, nil)
 	mcp.AddTool(srv, &mcp.Tool{Name: "publish", Description: "Publish a new HTML page from a set of files." + pageNotes}, h.publish)
 	mcp.AddTool(srv, &mcp.Tool{Name: "update", Description: "Publish a new version of a page you can edit. Send the complete file set; files left out are dropped. On a conflict, call read and retry." + pageNotes}, h.update)
-	mcp.AddTool(srv, &mcp.Tool{Name: "list", Description: "List the pages you can view (owned, shared with you, or open to the team), newest first."}, h.list)
+	mcp.AddTool(srv, &mcp.Tool{Name: "delete", Description: "Move a page you own to the trash. It disappears from every list and its public link stops working; the owner can bring it back with restore (or the Trash tab on the web) until it is purged."}, h.delete)
+	mcp.AddTool(srv, &mcp.Tool{Name: "list", Description: "List the pages you can view (owned, shared with you, or open to the team), newest first. trash:true lists your trashed pages instead."}, h.list)
+	h.addManageTools(srv)
 	mcp.AddTool(srv, &mcp.Tool{Name: "read", Description: "Read the files of a page version. Text files include their content; binary files only their size. data_sources lists the attached Notion sources."}, h.read)
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_data_sources", Description: "Attach Notion databases to a page you own, replacing its whole list. Connect Notion in Settings first and share each database with the integration. Page code reads each source at <base>/_data/<name>."}, h.setDataSources)
 	mcp.AddTool(srv, &mcp.Tool{Name: "board_read", Description: "Read a whiteboard page's live board: meta, elements and who is editing now. Any member who can view the page may read."}, h.boardRead)
@@ -282,7 +296,7 @@ func (h *handler) user(ctx context.Context, req *mcp.CallToolRequest) (auth.User
 	if err != nil {
 		return auth.User{}, err
 	}
-	return h.users(ctx, id)
+	return h.users.UserByID(ctx, id)
 }
 
 // toolErr turns a service error into a short tool error; internal details are only logged.
@@ -362,8 +376,12 @@ func (h *handler) list(ctx context.Context, req *mcp.CallToolRequest, in ListIn)
 	if err != nil {
 		return nil, ListOut{}, toolErr("list", err)
 	}
+	tabs := []pages.Tab{pages.TabMine, pages.TabShared, pages.TabTeam}
+	if in.Trash {
+		tabs = []pages.Tab{pages.TabTrash}
+	}
 	byID := map[string]pages.Page{}
-	for _, tab := range []pages.Tab{pages.TabMine, pages.TabShared, pages.TabTeam} {
+	for _, tab := range tabs {
 		ps, err := h.svc.List(ctx, u, pages.ListFilter{Tab: tab, Query: in.Query})
 		if err != nil {
 			return nil, ListOut{}, toolErr("list", err)
@@ -441,6 +459,21 @@ func (h *handler) setDataSources(ctx context.Context, req *mcp.CallToolRequest, 
 		out.Sources = append(out.Sources, SourceOut{Name: s.Name, Title: s.Title, DataSourceID: s.DataSourceID, Properties: s.Properties})
 	}
 	return nil, out, nil
+}
+
+func (h *handler) delete(ctx context.Context, req *mcp.CallToolRequest, in DeleteIn) (*mcp.CallToolResult, DeleteOut, error) {
+	u, err := h.user(ctx, req)
+	if err != nil {
+		return nil, DeleteOut{}, toolErr("delete", err)
+	}
+	err = h.svc.Delete(ctx, u, in.ID)
+	if errors.Is(err, pages.ErrForbidden) {
+		return nil, DeleteOut{}, errors.New("forbidden: only the page owner can delete it")
+	}
+	if err != nil {
+		return nil, DeleteOut{}, toolErr("delete", err)
+	}
+	return nil, DeleteOut{ID: in.ID, Trashed: true}, nil
 }
 
 func isText(f pages.File) bool {

@@ -985,3 +985,173 @@ test('design: a toast never shows over an export layout', () => {
   assert.equal(t.find('dz-toast').hidden, true);
   assert.deepEqual(exported(t).shown, ['dz-xport']);
 });
+
+// ---- mentions and deep links ----
+// The view page sends name and token only, never emails.
+const folk = [
+  { name: 'Lê Văn An', token: '@an@a.example.com' },
+  { name: 'Trần An', token: '@an@b.example.com' },
+  { name: 'Bùi Tính', token: '@tinh' },
+  { name: 'Đỗ Hà', token: '@ha' },
+  { name: 'Chủ Trang', token: '@owner' },
+];
+
+test('mentions: the query is the @word before the caret, after a non-word character or the start', () => {
+  assert.deepEqual(plain(C.mentionAt('Chào @ti', 8)), { start: 5, q: 'ti' });
+  assert.deepEqual(plain(C.mentionAt('@', 1)), { start: 0, q: '' });
+  assert.deepEqual(plain(C.mentionAt('(@an@b.ex', 9)), { start: 1, q: 'an@b.ex' });
+  assert.equal(C.mentionAt('mail@ti', 7), null, 'part of an email');
+  assert.equal(C.mentionAt('@ti xong', 8), null, 'a space ends it');
+});
+
+test('mentions: filter by name (accents and đ folded) or token, at most 6', () => {
+  assert.deepEqual(C.matchPeople(folk, 'ti').map((p) => p.name), ['Bùi Tính']);
+  assert.deepEqual(C.matchPeople(folk, 'do').map((p) => p.name), ['Đỗ Hà']);
+  assert.deepEqual(C.matchPeople(folk, 'B.EX').map((p) => p.name), ['Trần An']);
+  assert.deepEqual(C.matchPeople(folk, 'own').map((p) => p.name), ['Chủ Trang'], 'token local part');
+  assert.equal(C.matchPeople(folk, '').length, 5);
+  assert.equal(C.matchPeople(Array.from({ length: 9 }, (_, i) => ({ name: 'N' + i, token: '@n' + i })), 'n').length, 6);
+});
+
+test('mentions: word-start matches rank before mid-word ones, then the cap applies', () => {
+  assert.deepEqual(C.matchPeople(folk, 'an').map((p) => p.name), ['Lê Văn An', 'Trần An', 'Chủ Trang']);
+  const many = [...Array.from({ length: 6 }, (_, i) => ({ name: 'Xan ' + i, token: '@x' + i })), { name: 'An Cuối', token: '@cuoi' }];
+  assert.equal(C.matchPeople(many, 'an')[0].name, 'An Cuối', 'a word-start match is never cut by mid-word ones');
+});
+
+test('mentions: only tokens of listed people are marked; the rest stays plain text', () => {
+  assert.deepEqual(plain(C.mentionParts('Hi @Tinh. và @<b>x</b> @an mail@tinh @an@b.example.com', folk)), [
+    { t: 'Hi ' }, { t: '@Tinh', m: true }, { t: '. và @<b>x</b> @an mail@tinh ' }, { t: '@an@b.example.com', m: true },
+  ]);
+  assert.deepEqual(plain(C.mentionParts('@<b>', folk)), [{ t: '@<b>' }]);
+  assert.deepEqual(plain(C.mentionParts('không có', [])), [{ t: 'không có' }]);
+});
+
+const meE = { id: 5, name: 'Tôi', canEdit: true, client: 'k5' };
+const talkSnap = [
+  ...exportSnap,
+  { coll: 'comments', id: 'c1', data: { board: 's2', x: 0.5, y: 0.5, text: 'Xem @tinh và @<b>', by: 'An', uid: 1, at: 100 } },
+];
+function designAt(hash) {
+  const t = boot(designFiles(), 'design', { hash });
+  t.window.parent = { postMessage() {} };
+  return t;
+}
+const say = (t, data) => t.emit('message', { source: t.window.parent, data });
+
+test('mention picker: "ti" lists Tính; Enter inserts the token and a space; Escape closes only the picker', () => {
+  const t = designAt('');
+  t.streams[0].emit('hello', { seq: 1, me: meE, snapshot: talkSnap });
+  say(t, { k: 'people', list: folk });
+  const ta = t.find('dz-cinput'), pk = t.find('dz-mpick');
+  ta.value = 'Chào @ti';
+  ta.selectionStart = ta.selectionEnd = 8;
+  ta.fire('input');
+  assert.equal(pk.hidden, false);
+  assert.equal(pk.attrs.role, 'listbox');
+  assert.deepEqual(pk.children.map((o) => [o.attrs.role, o.textContent]), [['option', 'Bùi Tính · @tinh']]);
+  assert.equal(ta.attrs['aria-activedescendant'], pk.children[0].id);
+  let stopped = 0;
+  ta.fire('keydown', { key: 'Enter', preventDefault() {}, stopPropagation() { stopped++; } });
+  assert.equal(ta.value, 'Chào @tinh ');
+  assert.equal(ta.selectionStart, 11);
+  assert.equal(pk.hidden, true);
+  assert.equal(ta.attrs['aria-activedescendant'], undefined);
+  ta.value = '@';
+  ta.selectionStart = ta.selectionEnd = 1;
+  ta.fire('input');
+  assert.equal(pk.children.length, 5);
+  ta.fire('keydown', { key: 'Escape', preventDefault() {}, stopPropagation() {} });
+  assert.equal(pk.hidden, true);
+  assert.equal(ta.value, '@', 'Escape kept the text');
+});
+
+test('mention picker: an ambiguous local part inserts the full-email token; arrows move the active option', () => {
+  const t = designAt('');
+  t.streams[0].emit('hello', { seq: 1, me: meE, snapshot: talkSnap });
+  say(t, { k: 'people', list: folk });
+  const ta = t.find('dz-cinput'), pk = t.find('dz-mpick');
+  ta.value = '@an';
+  ta.selectionStart = ta.selectionEnd = 3;
+  ta.fire('input');
+  assert.deepEqual(pk.children.map((o) => o.textContent), ['Lê Văn An · @an@a.example.com', 'Trần An · @an@b.example.com', 'Chủ Trang · @owner'], 'word starts first');
+  const key = (k) => ta.fire('keydown', { key: k, preventDefault() {}, stopPropagation() {} });
+  key('ArrowDown');
+  assert.equal(ta.attrs['aria-activedescendant'], pk.children[1].id);
+  assert.equal(pk.children[1].attrs['aria-selected'], 'true');
+  key('Enter');
+  assert.equal(ta.value, '@an@b.example.com ');
+});
+
+test('mention picker: people from another window are ignored', () => {
+  const t = designAt('');
+  t.streams[0].emit('hello', { seq: 1, me: meE, snapshot: talkSnap });
+  t.emit('message', { source: {}, data: { k: 'people', list: folk } });
+  const ta = t.find('dz-cinput');
+  ta.value = '@ti';
+  ta.selectionStart = ta.selectionEnd = 3;
+  ta.fire('input');
+  assert.equal(t.find('dz-mpick').hidden, true);
+});
+
+test('deep link: #thread=c1 opens c1’s artboard in the focus view and selects the thread', () => {
+  const t = designAt('#thread=c1');
+  t.streams[0].emit('hello', { seq: 1, me: meE, snapshot: talkSnap });
+  const g = t.window.__design;
+  assert.deepEqual([g.mode?.k, g.mode?.id], ['focus', 's2']);
+  assert.equal(g.comments.pick, 'c1');
+  assert.equal(g.comments.open, true);
+});
+
+test('deep link: open-thread from the view page, before or after hello; unknown ids change nothing', () => {
+  const t = designAt('');
+  say(t, { k: 'open-thread', id: 'c1' });
+  t.streams[0].emit('hello', { seq: 1, me: meE, snapshot: talkSnap });
+  assert.equal(t.window.__design.mode?.id, 's2', 'held until the state arrives');
+  const u = designAt('#thread=zz');
+  u.streams[0].emit('hello', { seq: 1, me: meE, snapshot: talkSnap });
+  say(u, { k: 'open-thread', id: 'zz' });
+  assert.equal(u.window.__design.mode, null);
+  assert.equal(u.window.__design.comments.pick, null);
+  assert.equal(u.window.__design.comments.open, false);
+  say(u, { k: 'open-thread', id: 'c1' });
+  assert.equal(u.window.__design.mode?.id, 's2');
+});
+
+test('mentions: a rendered comment wraps listed tokens in span.mention and keeps the rest as text', () => {
+  const t = designAt('#thread=c1');
+  t.streams[0].emit('hello', { seq: 1, me: meE, snapshot: talkSnap });
+  say(t, { k: 'people', list: folk });
+  const txt = t.find('dz-ctext');
+  assert.deepEqual(txt.children.map((n) => [n.tagName, n.className, n.textContent]), [
+    ['#TEXT', '', 'Xem '], ['SPAN', 'mention', '@tinh'], ['#TEXT', '', ' và @<b>'],
+  ]);
+});
+
+test('mention picker: a scroll elsewhere or a resize closes it; scrolling the list or the box does not', () => {
+  const t = designAt('');
+  t.streams[0].emit('hello', { seq: 1, me: meE, snapshot: talkSnap });
+  say(t, { k: 'people', list: folk });
+  const ta = t.find('dz-cinput'), pk = t.find('dz-mpick');
+  const open = () => { ta.value = '@'; ta.selectionStart = ta.selectionEnd = 1; ta.fire('input'); assert.equal(pk.hidden, false); };
+  open();
+  t.emit('scroll', { target: pk });
+  t.emit('scroll', { target: ta });
+  assert.equal(pk.hidden, false);
+  t.emit('scroll', { target: {} });
+  assert.equal(pk.hidden, true);
+  open();
+  t.emit('resize', {});
+  assert.equal(pk.hidden, true);
+});
+
+test('mention picker: people entries without a name or token are dropped; email is never needed', () => {
+  const t = designAt('');
+  t.streams[0].emit('hello', { seq: 1, me: meE, snapshot: talkSnap });
+  say(t, { k: 'people', list: [{ name: 'Bùi Tính', token: '@tinh' }, { name: 'X' }, null, { token: '@y' }] });
+  const ta = t.find('dz-cinput');
+  ta.value = '@';
+  ta.selectionStart = ta.selectionEnd = 1;
+  ta.fire('input');
+  assert.deepEqual(t.find('dz-mpick').children.map((o) => o.textContent), ['Bùi Tính · @tinh']);
+});

@@ -72,4 +72,4 @@ func JoinText(parts []string) string {
 }
 
 // OnCommit registers fn to run after every committed batch that changed records; it runs under the write lock, so fn must not block.
-func (s *Server) OnCommit(fn func(pageID string)) { s.onCommit = fn }
+func (s *Server) OnCommit(fn func(pageID, kind string, a Author, res Result)) { s.onCommit = fn }

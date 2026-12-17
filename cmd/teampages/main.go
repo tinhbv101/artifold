@@ -25,8 +25,10 @@ import (
 	"teampages/internal/live/sheet"
 	"teampages/internal/livedata"
 	"teampages/internal/mcpserver"
+	"teampages/internal/notify"
 	"teampages/internal/notion"
 	"teampages/internal/pages"
+	"teampages/internal/push"
 	"teampages/internal/search"
 	"teampages/internal/thumbs"
 	"teampages/internal/web"
@@ -57,6 +59,11 @@ type app struct {
 	thumbs  *thumbs.Service
 	search  *search.Indexer
 	export  *export.Service
+	notify  *notify.Store
+	// push is nil when no provider is configured.
+	push       *push.Worker
+	devices    *push.Store
+	sessionTTL time.Duration
 }
 
 // liveAccess gives the live routes page access and display names.
@@ -105,7 +112,28 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		kinds, time.Now)
 	idx := search.NewIndexer(ps.SearchIndex(), searchRender(ps, liveStore, liveSrv.Kind), time.Now)
 	ps.OnIndex(idx.Enqueue)
-	liveSrv.OnCommit(func(id string) { idx.EnqueueLive(id); th.EnqueueLive(id) })
+	notes := notify.NewStore(d, time.Now)
+	nt := notify.New(notes, ps, store)
+	nt.ReadLive(liveStore.Snapshot)
+	ps.OnComment(func(id string, u auth.User, c pages.Comment) {
+		nt.PageComment(context.Background(), id, u, c.ID, c.Body)
+	})
+	ps.OnShare(func(id string, u auth.User, email string) { nt.Share(context.Background(), id, u, email) })
+	devices := push.NewStore(d, time.Now)
+	senders, providers := newPush(cfg)
+	var pw *push.Worker
+	if len(senders) > 0 {
+		pw = push.NewWorker(devices, senders, notes, ps, store)
+		nt.OnNew(pw.Enqueue)
+	}
+	liveSrv.OnCommit(func(id, kind string, a live.Author, res live.Result) {
+		idx.EnqueueLive(id)
+		th.EnqueueLive(id)
+		// Off the write lock: reading viewers and the thread must not stall every live writer.
+		if kind == design.Kind.Name && len(res.Created) > 0 {
+			go nt.DesignComments(context.Background(), id, a, res.Created)
+		}
+	})
 	// A live version never has a versioned thumbnail, so falling back to live.jpg cannot shadow one.
 	thumbPath := func(id string, v int) (string, bool) {
 		if th.Has(id, v) {
@@ -116,17 +144,54 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	exp := newExport(cfg, ps, liveSrv, r)
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Keys: keys, Pages: ps,
-		Content:    content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, time.Now),
-		MCP:        mcpserver.New(keys, ps, data, liveSrv, exp, store.UserByID, cfg.AppOrigin),
-		API:        api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp}),
+		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, time.Now),
+		MCP:     mcpserver.New(keys, ps, data, liveSrv, exp, notes, store, cfg.AppOrigin),
+		API: api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes,
+			Devices: devices, Push: providers}),
 		Data:       data,
 		Hub:        hub,
 		Live:       liveSrv,
 		LiveLabels: live.Labels(kinds),
 		Thumbs:     th,
 		Export:     exp,
+		Notify:     notes,
 	})
-	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp}, nil
+	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL}, nil
+}
+
+// newPush builds a sender per device platform from the configured key files; a provider that fails to load is logged and left off.
+func newPush(cfg config.Config) (map[string]push.Sender, []string) {
+	senders := map[string]push.Sender{}
+	var on []string
+	for _, p := range cfg.PushProviders() {
+		s, err := loadSender(cfg, p)
+		if err != nil {
+			log.Printf("push %s disabled: %v", p, err)
+			continue
+		}
+		log.Printf("push %s enabled", p)
+		on = append(on, p)
+		senders[p] = s
+		if p == "apns" {
+			senders["apns_sandbox"] = s
+		}
+	}
+	return senders, on
+}
+
+func loadSender(cfg config.Config, provider string) (push.Sender, error) {
+	if provider == "fcm" {
+		b, err := os.ReadFile(cfg.FCMCredentials)
+		if err != nil {
+			return nil, err
+		}
+		return push.NewFCM(b)
+	}
+	b, err := os.ReadFile(cfg.APNSKey)
+	if err != nil {
+		return nil, err
+	}
+	return push.NewAPNs(b, cfg.APNSKeyID, cfg.APNSTeamID, cfg.APNSTopic)
 }
 
 // searchRender gives the indexer a page's title and text: files for plain pages, records for live ones.
@@ -338,7 +403,7 @@ func backfill(ctx context.Context, ps *pages.Service, th *thumbs.Service) {
 	}
 }
 
-// maintain purges trash older than retention and expired sessions, and compacts sheets and designs; errors are only logged.
+// maintain purges old trash, sessions, notifications and push devices, and compacts sheets and designs; errors are only logged.
 func maintain(ctx context.Context, a app, now time.Time, retention time.Duration) {
 	if n, err := a.pages.PurgeTrash(ctx, now.Add(-retention)); err != nil {
 		log.Printf("purge trash: %v", err)
@@ -350,6 +415,12 @@ func maintain(ctx context.Context, a app, now time.Time, retention time.Duration
 	}
 	if _, err := a.live.PurgeTombstones(ctx, now.Add(-tombstoneRetention)); err != nil {
 		log.Printf("purge tombstones: %v", err)
+	}
+	if err := a.notify.Purge(ctx); err != nil {
+		log.Printf("purge notifications: %v", err)
+	}
+	if _, err := a.devices.PurgeStale(ctx, now.Add(-a.sessionTTL)); err != nil {
+		log.Printf("purge push devices: %v", err)
 	}
 	compacts := []struct {
 		kind    string
@@ -422,8 +493,15 @@ func run() error {
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	waitSearch := startSearch(ctx, a)
-	// The worker writes to the DB, so it must stop before the deferred d.Close; stop also covers a Serve error.
-	defer func() { stop(); waitSearch() }()
+	pushDone := make(chan struct{})
+	go func() {
+		if a.push != nil {
+			a.push.Run(ctx)
+		}
+		close(pushDone)
+	}()
+	// The workers write to the DB, so they must stop before the deferred d.Close; stop also covers a Serve error.
+	defer func() { stop(); waitSearch(); <-pushDone }()
 	// Renders load pages through this server, so they start only once it accepts connections.
 	if renderer != nil {
 		startThumbs(ctx, a)

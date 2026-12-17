@@ -113,6 +113,9 @@
   .avatar {
     @apply grid size-8 shrink-0 place-items-center rounded-full bg-clay-soft text-[13px] font-semibold text-clay-ink uppercase;
   }
+  .bell-badge {
+    @apply absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-clay px-1 text-[10px] leading-none font-semibold text-white;
+  }
   .avatar-muted {
     @apply bg-sunk text-muted;
   }
@@ -247,6 +250,15 @@
   }
   .menu-item {
     @apply flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-sunk;
+  }
+  .mention-list {
+    @apply absolute inset-x-0 z-20 max-h-60 overflow-auto rounded-xl border border-line bg-card p-1 shadow-lg shadow-black/5;
+  }
+  .mention-list [role="option"] {
+    @apply cursor-pointer truncate rounded-lg px-3 py-2 text-sm text-ink hover:bg-sunk aria-selected:bg-sunk;
+  }
+  .mention {
+    @apply rounded bg-clay-soft px-0.5 font-medium text-clay-ink;
   }
   .dropzone {
     @apply flex cursor-pointer flex-col items-center gap-1 rounded-xl border border-dashed border-line-strong bg-paper px-4 py-7 text-center text-sm transition-colors hover:border-clay hover:bg-clay-soft/40;

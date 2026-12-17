@@ -47,8 +47,12 @@ func (a api) logout(r *http.Request, _ auth.User) (int, any, error) {
 	return http.StatusNoContent, nil, a.d.Auth.DeleteSession(r.Context(), tok)
 }
 
-func (a api) me(_ *http.Request, u auth.User) (int, any, error) {
-	return http.StatusOK, toUserJSON(u), nil
+func (a api) me(r *http.Request, u auth.User) (int, any, error) {
+	return http.StatusOK, struct {
+		userJSON
+		Unread int      `json:"unread"`
+		Push   []string `json:"push"`
+	}{toUserJSON(u), a.badge(r.Context(), u.ID), append([]string{}, a.d.Push...)}, nil
 }
 
 func (a api) sharing(r *http.Request, u auth.User) (int, any, error) {

@@ -51,12 +51,25 @@ func (s *Service) SetShare(ctx context.Context, u auth.User, id, email string, r
 	if !ok {
 		return fmt.Errorf("%w: %q is not on the whitelist", ErrInvalid, email)
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO page_shares(page_id, email, role) VALUES (?, ?, ?)
-		ON CONFLICT(page_id, email) DO UPDATE SET role = excluded.role`, id, email, r.String())
+	// Insert first so only a row that did not exist counts as new access.
+	res, err := s.db.ExecContext(ctx, `INSERT INTO page_shares(page_id, email, role) VALUES (?, ?, ?)
+		ON CONFLICT(page_id, email) DO NOTHING`, id, email, r.String())
 	if err != nil {
 		return err
 	}
+	added, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if added == 0 {
+		if _, err := s.db.ExecContext(ctx, `UPDATE page_shares SET role = ? WHERE page_id = ? AND email = ?`, r.String(), id, email); err != nil {
+			return err
+		}
+	}
 	s.accessChanged(id)
+	if added > 0 && s.onShare != nil {
+		s.onShare(id, u, email)
+	}
 	return nil
 }
 

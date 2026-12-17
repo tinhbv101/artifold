@@ -21,6 +21,8 @@ type Config struct {
 	Chrome string
 	// ChromeTmp holds Chrome's throwaway profiles; a size-capped tmpfs keeps them off the data disk.
 	ChromeTmp string
+	// Push key file paths and APNs ids; a provider missing any of its values is off.
+	FCMCredentials, APNSKey, APNSKeyID, APNSTeamID, APNSTopic string
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -56,6 +58,8 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	c.SigningKey = key
 
+	c.FCMCredentials, c.APNSKey = getenv("TP_FCM_CREDENTIALS"), getenv("TP_APNS_KEY")
+	c.APNSKeyID, c.APNSTeamID, c.APNSTopic = getenv("TP_APNS_KEY_ID"), getenv("TP_APNS_TEAM_ID"), getenv("TP_APNS_TOPIC")
 	c.Chrome = getenv("TP_CHROME")
 	if c.ChromeTmp = getenv("TP_CHROME_TMP"); c.ChromeTmp == "" {
 		c.ChromeTmp = filepath.Join(c.DataDir, "tmp")
@@ -86,6 +90,18 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 	return c, nil
+}
+
+// PushProviders lists the providers whose settings are all present.
+func (c Config) PushProviders() []string {
+	var p []string
+	if c.FCMCredentials != "" {
+		p = append(p, "fcm")
+	}
+	if c.APNSKey != "" && c.APNSKeyID != "" && c.APNSTeamID != "" && c.APNSTopic != "" {
+		p = append(p, "apns")
+	}
+	return p
 }
 
 // checkOrigin requires a bare scheme://host[:port] because callers append paths and put it in CSP.

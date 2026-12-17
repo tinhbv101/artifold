@@ -22,6 +22,7 @@ import (
 	"teampages/internal/live/design"
 	"teampages/internal/live/sheet"
 	"teampages/internal/livedata"
+	"teampages/internal/notify"
 	"teampages/internal/notion"
 	"teampages/internal/pages"
 	"teampages/internal/runtimes"
@@ -40,6 +41,7 @@ type env struct {
 	hub   *live.Hub
 	live  *live.Store
 	cap   *fakeCapture
+	notes *notify.Store
 }
 
 // liveAccess names users by email, like the app does for users without a name.
@@ -84,9 +86,17 @@ func newEnv(t *testing.T) *env {
 			return "http://content.example.test/t/x/index.html", nil
 		},
 	})
-	srv := httptest.NewServer(New(keys, ps, data, boards, exp, store.UserByID, appOrigin))
+	notes := notify.NewStore(d, time.Now)
+	srv := httptest.NewServer(New(keys, ps, data, boards, exp, notes, store, appOrigin))
 	t.Cleanup(srv.Close)
-	return &env{srv: srv, store: store, keys: keys, pages: ps, data: data, hub: hub, live: ls, cap: fc}
+	return &env{srv: srv, store: store, keys: keys, pages: ps, data: data, hub: hub, live: ls, cap: fc, notes: notes}
+}
+
+func (e *env) note(t *testing.T, userID int64, pageID string) {
+	t.Helper()
+	if _, err := e.notes.Insert(context.Background(), []notify.Note{{UserID: userID, ActorID: userID, Kind: "share", PageID: pageID}}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // user whitelists a user and returns it with a fresh API key.
@@ -622,5 +632,39 @@ func TestMCPBoardReadWrite(t *testing.T) {
 	mustCall(t, e.session(t, oKey), "publish", PublishIn{Title: "P", Files: site("x")}, &plain)
 	if msg := call(t, e.session(t, oKey), "board_read", BoardReadIn{ID: plain.ID}, nil); msg == "" {
 		t.Fatal("board_read on a plain page succeeded")
+	}
+}
+
+func TestMCP_DeleteMovesPageToTrash(t *testing.T) {
+	e := newEnv(t)
+	owner, oKey := e.user(t, "a@example.com")
+	_, edKey := e.user(t, "editor@example.com")
+	cs := e.session(t, oKey)
+	var pub PublishOut
+	mustCall(t, cs, "publish", PublishIn{Title: "T", Files: site("x")}, &pub)
+	if err := e.pages.SetShare(context.Background(), owner, pub.ID, "editor@example.com", pages.RoleEdit); err != nil {
+		t.Fatal(err)
+	}
+	if msg := call(t, e.session(t, edKey), "delete", DeleteIn{ID: pub.ID}, nil); !strings.Contains(msg, "only the page owner") {
+		t.Errorf("editor delete = %q, want owner-only refusal", msg)
+	}
+	var out DeleteOut
+	mustCall(t, cs, "delete", DeleteIn{ID: pub.ID}, &out)
+	if out.ID != pub.ID || !out.Trashed {
+		t.Errorf("delete = %+v", out)
+	}
+	var list ListOut
+	mustCall(t, cs, "list", ListIn{}, &list)
+	for _, p := range list.Pages {
+		if p.ID == pub.ID {
+			t.Error("trashed page still listed")
+		}
+	}
+	p, err := e.pages.Get(context.Background(), owner, pub.ID)
+	if err != nil || p.DeletedAt == nil {
+		t.Errorf("page not in trash: %+v, %v", p, err)
+	}
+	if msg := call(t, cs, "delete", DeleteIn{ID: "missing"}, nil); msg != "not found" {
+		t.Errorf("unknown id = %q", msg)
 	}
 }

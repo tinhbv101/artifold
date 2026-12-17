@@ -176,3 +176,10 @@ padding:8px 14px;border-radius:10px;background:var(--dz-ink);color:var(--dz-pape
 .dz-head{height:calc(44px / var(--dz-z));overflow:hidden}
 .dz-hbtn{height:100%;min-width:calc(44px / var(--dz-z))}
 .dz-over[data-mode=present] .dz-stage{touch-action:none}}
+.dz-ctext .mention{padding:0 2px;border-radius:4px;background:var(--dz-hl);font-weight:600}
+.dz-mpick{position:fixed;z-index:18;margin:0;padding:4px;max-height:240px;overflow:auto;list-style:none;background:var(--dz-card);
+border:1px solid var(--dz-line);border-radius:10px;box-shadow:0 8px 24px rgb(0 0 0/.14)}
+.dz-mpick[hidden]{display:none}
+.dz-mopt{padding:6px 8px;border-radius:6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dz-mopt:hover,.dz-mopt[aria-selected=true]{background:var(--dz-hl)}
+.dz-card.dz-cur .mention{background:var(--dz-card)}

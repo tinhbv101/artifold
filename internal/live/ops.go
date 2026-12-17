@@ -126,6 +126,7 @@ type Result struct {
 	Seq     int64    `json:"seq"`
 	Applied []Record `json:"applied"`
 	Skipped []string `json:"skipped"`
+	Created []Record `json:"-"` // records that were missing or deleted before this batch
 }
 
 type RefusedError struct {

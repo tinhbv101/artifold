@@ -1,5 +1,5 @@
 {{define "content"}}
-<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live{{end}} class="space-y-5{{if .Live}} board-full{{end}}">
+<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live{{end}}{{if and .Live (eq .Page.LiveKind "design")}} data-people="/a/{{.Page.ID}}/people"{{end}} class="space-y-5{{if .Live}} board-full{{end}}">
   {{if .Page.DeletedAt}}
   <div class="flex items-center justify-between gap-4 rounded-2xl border border-line bg-clay-soft px-5 py-3 text-sm text-clay-ink">
     <span>This page is in the trash.</span>
@@ -166,7 +166,7 @@
         </form>
         {{end}}
       </div>
-      <p class="mt-1 text-sm break-words whitespace-pre-wrap">{{.Body}}</p>
+      <p class="mt-1 text-sm break-words whitespace-pre-wrap" data-mentions="/a/{{$.Page.ID}}/people">{{.Body}}</p>
     </div>
   </li>
   {{end}}
@@ -175,9 +175,10 @@
 <p class="mt-2 text-sm text-muted">No comments yet.</p>
 {{end}}
 {{if not .Page.DeletedAt}}
-<form method="post" action="/a/{{.Page.ID}}/comments" hx-post="/a/{{.Page.ID}}/comments" hx-target="#comments" class="mt-5 space-y-2">
+<form method="post" action="/a/{{.Page.ID}}/comments" hx-post="/a/{{.Page.ID}}/comments" hx-target="#comments" class="relative mt-5 space-y-2">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <textarea name="body" required maxlength="2000" rows="3" placeholder="Add a comment" aria-label="Comment" class="input h-auto py-2.5"></textarea>
+  <textarea name="body" required maxlength="2000" rows="3" placeholder="Add a comment" aria-label="Comment" class="input h-auto py-2.5" data-mention="/a/{{.Page.ID}}/people" aria-autocomplete="list" aria-controls="mention-list" aria-expanded="false"></textarea>
+  <ul id="mention-list" role="listbox" aria-label="Nhắc đến" class="mention-list" hidden></ul>
   <div class="flex justify-end"><button class="btn btn-primary btn-sm">Comment</button></div>
 </form>
 {{end}}

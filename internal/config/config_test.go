@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -147,5 +148,42 @@ func TestLoad_ChromeTmp(t *testing.T) {
 	env["TP_CHROME_TMP"] = "/var/lib/teampages-chrome/profiles"
 	if c, err = Load(getenv(env)); err != nil || c.ChromeTmp != "/var/lib/teampages-chrome/profiles" {
 		t.Fatalf("set: ChromeTmp = %q, err = %v", c.ChromeTmp, err)
+	}
+}
+
+func TestLoad_PushProviders(t *testing.T) {
+	push := map[string]string{
+		"TP_FCM_CREDENTIALS": "/etc/teampages/push/fcm.json",
+		"TP_APNS_KEY":        "/etc/teampages/push/apns.p8",
+		"TP_APNS_KEY_ID":     "KEY123",
+		"TP_APNS_TEAM_ID":    "TEAM123",
+		"TP_APNS_TOPIC":      "com.example.app",
+	}
+	for _, tc := range []struct {
+		drop string
+		want string
+	}{
+		{"", "[fcm apns]"},
+		{"TP_APNS_TOPIC", "[fcm]"},
+		{"TP_APNS_KEY_ID", "[fcm]"},
+		{"TP_FCM_CREDENTIALS", "[apns]"},
+	} {
+		env := validEnv()
+		for k, v := range push {
+			if k != tc.drop {
+				env[k] = v
+			}
+		}
+		c, err := Load(getenv(env))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fmt.Sprint(c.PushProviders()); got != tc.want {
+			t.Errorf("without %s: PushProviders = %s, want %s", tc.drop, got, tc.want)
+		}
+	}
+	c, _ := Load(getenv(validEnv()))
+	if p := c.PushProviders(); len(p) != 0 {
+		t.Errorf("no push env: PushProviders = %v", p)
 	}
 }

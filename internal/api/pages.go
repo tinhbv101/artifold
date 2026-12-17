@@ -164,7 +164,7 @@ func (a api) listPages(r *http.Request, u auth.User) (int, any, error) {
 	for _, p := range list {
 		out = append(out, a.pageJSON(p, u.ID))
 	}
-	return http.StatusOK, map[string]any{"pages": out}, nil
+	return http.StatusOK, map[string]any{"pages": out, "unread": a.badge(r.Context(), u.ID)}, nil
 }
 
 func (a api) createPage(r *http.Request, u auth.User) (int, any, error) {

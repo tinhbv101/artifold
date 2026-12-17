@@ -34,7 +34,11 @@ func TestOnCommitFiresAfterAppliedWrites(t *testing.T) {
 	c := context.Background()
 	e := newHTTPEnv(t)
 	var got []string
-	e.srv.OnCommit(func(id string) { got = append(got, id) })
+	var created []Record
+	e.srv.OnCommit(func(id, kind string, a Author, res Result) {
+		got = append(got, id+"/"+kind+"/"+a.Name)
+		created = append(created, res.Created...)
+	})
 	a := Author{ID: e.owner.ID, Name: "o"}
 	el := set("elements", "e1", `{"type":"text","x":0,"y":0,"text":"hi"}`)
 	if _, err := e.srv.write(c, e.page.ID, "board", a, []Op{el}); err != nil {
@@ -48,8 +52,11 @@ func TestOnCommitFiresAfterAppliedWrites(t *testing.T) {
 	if _, err := e.srv.write(c, e.page.ID, "board", a, []Op{miss}); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0] != e.page.ID {
+	if len(got) != 1 || got[0] != e.page.ID+"/board/o" {
 		t.Fatalf("calls = %v, want one for the applied batch", got)
+	}
+	if len(created) != 1 || created[0].ID != "e1" {
+		t.Errorf("created = %+v", created)
 	}
 }
 
@@ -69,7 +76,7 @@ func TestCommitBurstDoesNotWaitOnIndexer(t *testing.T) {
 		return "t", "b", true, nil
 	}
 	idx := search.NewIndexer(e.ps.SearchIndex(), render, time.Now)
-	e.srv.OnCommit(idx.EnqueueLive)
+	e.srv.OnCommit(func(id, _ string, _ Author, _ Result) { idx.EnqueueLive(id) })
 	ctx, cancel := context.WithCancel(c)
 	done := make(chan struct{})
 	go func() { idx.Run(ctx); close(done) }()

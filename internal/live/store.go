@@ -138,7 +138,11 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, k
 			pageID, rk.coll, rk.id, data, seq, by.ID, now.Unix(), !r.live); err != nil {
 			return Result{}, err
 		}
-		res.Applied = append(res.Applied, Record{Coll: rk.coll, ID: rk.id, Data: r.data, Seq: seq, Deleted: !r.live})
+		rec := Record{Coll: rk.coll, ID: rk.id, Data: r.data, Seq: seq, Deleted: !r.live}
+		res.Applied = append(res.Applied, rec)
+		if r.live && !r.origLive {
+			res.Created = append(res.Created, rec)
+		}
 	}
 	if k.Check != nil {
 		if err := runCheck(ctx, tx, pageID, ops, k.Check); err != nil {
