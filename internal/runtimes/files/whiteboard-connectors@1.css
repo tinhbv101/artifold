@@ -1,0 +1,11 @@
+.wb-arrow-label{background:var(--wb-card)}
+.wb-ed-arrow{background:var(--wb-card)}
+.wb-handle.wb-cend{border-radius:50%;cursor:move}
+.wb-handle.wb-wp{border-radius:50%;background:var(--wb-sel);cursor:move}
+.wb-handle.wb-wpadd{width:calc(9px/var(--wb-z,1));height:calc(9px/var(--wb-z,1));border-radius:50%;opacity:.7;cursor:copy}
+.wb-handle.wb-clab{transform:translate(-50%,-50%) rotate(45deg);background:#f2c94c;cursor:grab}
+.wb-ctarget{position:absolute;box-sizing:border-box;outline:calc(2px/var(--wb-z,1)) dashed var(--wb-sel);outline-offset:calc(2px/var(--wb-z,1));pointer-events:none}
+.wb-cdot{position:absolute;width:calc(10px/var(--wb-z,1));height:calc(10px/var(--wb-z,1));transform:translate(-50%,-50%);border-radius:50%;background:var(--wb-sel);pointer-events:none}
+.wb-conn{display:flex;align-items:center;gap:2px;padding:3px 6px;border:1px solid var(--wb-line);border-radius:12px;background:var(--wb-card);box-shadow:0 2px 10px rgb(0 0 0/.08)}
+.wb-conn .wb-psel{margin-left:4px}
+@media (pointer:coarse){.wb-handle.wb-wpadd{width:calc(16px/var(--wb-z,1));height:calc(16px/var(--wb-z,1))}}

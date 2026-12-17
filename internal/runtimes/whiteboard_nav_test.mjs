@@ -261,6 +261,22 @@ test('nav: export bounds cover rotated elements', async () => {
   assert.equal(env.window.canvas.height, (100 + 48) * 2);
 });
 
+test('nav: export bounds include a shape kind label drawn outside its box', async () => {
+  const pre = "window.Whiteboard.register((api) => api.addShape('t.below', { draw: (svg) => api.s('rect', {}, svg), outer: (el, b) => ({ ...b, h: b.h + 30 }) }));";
+  const env = await exportBoard({ e: { type: 'shape', kind: 't.below', x: 0, y: 0, w: 100, h: 50, text: 'x' } }, { pre });
+  assert.equal(env.window.canvas.height, (80 + 48) * 2);
+  assert.equal(env.window.api.extent('e').h, 80);
+  assert.equal(env.window.api.box('e').h, 50);
+});
+
+test('nav: export bounds use a turned shape label extent as it is', async () => {
+  const pre = "window.Whiteboard.register((api) => api.addShape('t.below', { draw: (svg) => api.s('rect', {}, svg), outer: (el, b) => ({ ...b, h: b.h + 30 }) }));";
+  const env = await exportBoard({ e: { type: 'shape', kind: 't.below', x: 0, y: 0, w: 100, h: 50, text: 'x', rotation: 180 } }, { pre });
+  assert.deepEqual(JSON.parse(JSON.stringify(env.window.api.extent('e'))), { x: 0, y: -30, w: 100, h: 80 });
+  assert.equal(env.window.canvas.height, (80 + 48) * 2);
+  assert.match(svgOf(env), /translate\(24px,54px\)/);
+});
+
 test('nav: export inlines stylesheets the sandboxed page cannot read by fetching them', async () => {
   const pre = `
 document.styleSheets = [

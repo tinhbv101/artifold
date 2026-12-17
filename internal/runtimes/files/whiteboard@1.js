@@ -8,10 +8,13 @@
   // Same rule as the server validator; SVG goes in an <img> so its scripts never run.
   const IMG = /^data:image\/(svg\+xml|png|jpeg|webp)[;,]/;
   const KINDS = new Set(['rect', 'rounded', 'ellipse', 'diamond', 'pill']);
-  const NORMAL = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] };
+  const NORMAL = Object.assign(Object.create(null), { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] });
+  const ROUTES = new Set(['orthogonal', 'straight', 'curved']), CURVE_STEPS = 16, MAX_WAY = 50;
+  const HEAD_KINDS = new Set(['none', 'arrow', 'open', 'triangle', 'diamond', 'diamond-open', 'circle', 'circle-open', 'crow-many', 'crow-one', 'crow-zero-many', 'crow-one-many', 'crow-zero-one', 'bar']);
+  const MSG = Object.assign(Object.create(null), { sync: ['arrow', false], async: ['open', false], return: ['open', true], create: ['open', true] });
   const INLINE = /\*\*\*([^*\n]+)\*\*\*|\*\*([^*\n]+)\*\*|\*([^*\s][^*\n]*)\*|`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g;
   const FLUSH_MS = 100, MAX_PEN = 8000, PRESENCE_MS = 125, HEARTBEAT_MS = 10000, PEER_TTL = 30000, PUBLIC_TTL = 14 * 60000, MAX_RETRY = 5;
-  const MODULES = ['shapes', 'lines', 'images', 'props', 'layout', 'nav'], MODULE_WAIT_MS = 2000;
+  const MODULES = ['shapes', 'lines', 'images', 'props', 'layout', 'nav', 'library', 'stencils', 'connectors', 'records', 'sequence', 'diagram-parse', 'mermaid'], MODULE_WAIT_MS = 2000;
   const SELF = document.currentScript?.src || document.querySelector?.('script[src*="whiteboard@1.js"]')?.src || '';
   const TYPES = Object.create(null), SHAPES = Object.create(null), DECOR = [], HIT_FRAMES = [], plugins = [];
   let pluginApi = null;
@@ -241,6 +244,18 @@
     return [Math.max(num(el.w, dw), 0), Math.max(num(el.h, dh), 0)];
   }
 
+  function outerOf(el, b) {
+    const k = isObj(el) && el.type === 'shape' && !KINDS.has(el.kind) && Object.hasOwn(SHAPES, el.kind) ? SHAPES[el.kind] : null;
+    const o = (k?.outer && k.outer(el, b)) || b, deg = num(el?.rotation, 0);
+    if (o === b || !deg) return o;
+    const t = (deg * Math.PI) / 180, cx = b.x + b.w / 2, cy = b.y + b.h / 2, c = Math.cos(t), sn = Math.sin(t);
+    const pts = [[o.x, o.y], [o.x + o.w, o.y], [o.x, o.y + o.h], [o.x + o.w, o.y + o.h]]
+      .map(([x, y]) => [cx + (x - cx) * c - (y - cy) * sn, cy + (x - cx) * sn + (y - cy) * c]);
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), x = Math.min(...xs), y = Math.min(...ys);
+    const r = (v) => Math.round(v * 1e6) / 1e6;
+    return { x: r(x), y: r(y), w: r(Math.max(...xs) - x), h: r(Math.max(...ys) - y) };
+  }
+
   // Box of a placed element in board px; measure(id, el) may supply the DOM size of text and tables.
   function boxOf(el, id, measure) {
     if (!isObj(el) || el.type === 'arrow') return null;
@@ -278,12 +293,12 @@
   }
 
   // Right-angle route between two boxes; facing sides less than 44 px apart go straight.
-  function routeArrow(fb, tb, fs, ts) {
+  function routeArrow(fb, tb, fs, ts, fp, tp) {
     const dx = tb.x + tb.w / 2 - (fb.x + fb.w / 2), dy = tb.y + tb.h / 2 - (fb.y + fb.h / 2);
     const horiz = Math.abs(dx) >= Math.abs(dy);
     if (!NORMAL[fs]) fs = horiz ? (dx >= 0 ? 'right' : 'left') : (dy >= 0 ? 'bottom' : 'top');
     if (!NORMAL[ts]) ts = horiz ? (dx >= 0 ? 'left' : 'right') : (dy >= 0 ? 'top' : 'bottom');
-    const p = anchor(fb, fs), q = anchor(tb, ts), [nx, ny] = NORMAL[fs], [mx, my] = NORMAL[ts];
+    const p = fp || anchor(fb, fs), q = tp || anchor(tb, ts), [nx, ny] = NORMAL[fs], [mx, my] = NORMAL[ts];
     const fh = nx !== 0, th = mx !== 0;
     const a = [p[0] + nx * STUB, p[1] + ny * STUB], b = [q[0] + mx * STUB, q[1] + my * STUB];
     if (fh !== th) {
@@ -313,10 +328,104 @@
     return Object.hasOwn(els, end) ? boxOf(els[end], end, measure) : null;
   }
 
-  // Route of an arrow element, or null when an end is missing.
+  function rowBoxOf(state, id, row) {
+    const els = state.elements || {}, el = typeof id === 'string' && Object.hasOwn(els, id) ? els[id] : null;
+    const rows = Number.isInteger(row) && isObj(el) ? TYPES[el.type]?.rows?.(el, id) : null;
+    return Array.isArray(rows) && isObj(rows[row]) ? rows[row] : null;
+  }
+
   function arrowPoints(state, el, measure) {
-    const fb = endBox(state, el.from, measure), tb = endBox(state, el.to, measure);
-    return fb && tb ? routeArrow(fb, tb, el.fromSide, el.toSide) : null;
+    const fr = rowBoxOf(state, el.from, el.fromRow), tr = rowBoxOf(state, el.to, el.toRow);
+    const fb = fr ? { ...fr, row: true } : endBox(state, el.from, measure), tb = tr ? { ...tr, row: true } : endBox(state, el.to, measure);
+    return fb && tb ? routeConnector(fb, tb, el) : null;
+  }
+
+  const centre = (b) => [b.x + b.w / 2, b.y + b.h / 2];
+
+  function facing(from, to) {
+    const dx = to[0] - from[0], dy = to[1] - from[1];
+    return Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'right' : 'left') : (dy >= 0 ? 'bottom' : 'top');
+  }
+
+  function fracPoint(b, at) {
+    if (!Array.isArray(at) || !Number.isFinite(at[0]) || !Number.isFinite(at[1])) return null;
+    return [b.x + clamp(at[0], 0, 1) * b.w, b.y + clamp(at[1], 0, 1) * b.h];
+  }
+
+  function edgeOf(b, p) {
+    const d = { right: b.x + b.w - p[0], left: p[0] - b.x, bottom: b.y + b.h - p[1], top: p[1] - b.y };
+    const side = Object.keys(d).reduce((a, k) => (d[k] < d[a] ? k : a));
+    return d[side] <= 0.5 ? side : null;
+  }
+
+  function clipBox(b, to) {
+    const [cx, cy] = centre(b), dx = to[0] - cx, dy = to[1] - cy;
+    const s = Math.min(dx ? b.w / 2 / Math.abs(dx) : Infinity, dy ? b.h / 2 / Math.abs(dy) : Infinity, 1);
+    return [cx + dx * s, cy + dy * s];
+  }
+
+  function wayPoints(points) {
+    if (!Array.isArray(points)) return [];
+    return points.slice(0, MAX_WAY).filter((q) => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[1])).map((q) => [q[0], q[1]]);
+  }
+
+  function connEnd(b, at, side, toward, sided) {
+    const p = fracPoint(b, at);
+    let s = NORMAL[side] ? side : null;
+    if (!s && p) s = edgeOf(b, p) || facing(p, toward);
+    if (!s && b.row) s = toward[0] >= b.x + b.w / 2 ? 'right' : 'left';
+    if (!s && sided) s = facing(centre(b), toward);
+    return { p: p || (s ? anchor(b, s) : clipBox(b, toward)), s };
+  }
+
+  function elbows(ctrl, fs, ts) {
+    const out = [ctrl[0]];
+    let horiz = NORMAL[fs][0] !== 0;
+    for (let i = 1; i < ctrl.length; i++) {
+      const a = out.at(-1), c = ctrl[i];
+      if (a[0] !== c[0] && a[1] !== c[1]) {
+        const first = i === ctrl.length - 1 ? NORMAL[ts][0] === 0 : horiz;
+        out.push(first ? [c[0], a[1]] : [a[0], c[1]]);
+        horiz = first;
+      } else horiz = a[1] !== c[1];
+      out.push(c);
+    }
+    return out;
+  }
+
+  function curve(ctrl, fs, ts) {
+    const n = ctrl.length, tan = ctrl.map((c, i) => {
+      if (i > 0 && i < n - 1) return [(ctrl[i + 1][0] - ctrl[i - 1][0]) / 2, (ctrl[i + 1][1] - ctrl[i - 1][1]) / 2];
+      const o = ctrl[i ? i - 1 : 1], d = Math.hypot(o[0] - c[0], o[1] - c[1]), s = i ? ts : fs;
+      if (s) return i ? [-NORMAL[s][0] * d, -NORMAL[s][1] * d] : [NORMAL[s][0] * d, NORMAL[s][1] * d];
+      return i ? [c[0] - o[0], c[1] - o[1]] : [o[0] - c[0], o[1] - c[1]];
+    });
+    const out = [ctrl[0]];
+    for (let i = 0; i < n - 1; i++) {
+      const a = ctrl[i], d = ctrl[i + 1], b = [a[0] + tan[i][0] / 3, a[1] + tan[i][1] / 3], c = [d[0] - tan[i + 1][0] / 3, d[1] - tan[i + 1][1] / 3];
+      for (let k = 1; k <= CURVE_STEPS; k++) {
+        const t = k / CURVE_STEPS, u = 1 - t, w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+        out.push([0, 1].map((j) => w[0] * a[j] + w[1] * b[j] + w[2] * c[j] + w[3] * d[j]));
+      }
+    }
+    return out;
+  }
+
+  function routeConnector(fb, tb, el) {
+    const way = wayPoints(el.points), route = ROUTES.has(el.route) ? el.route : 'orthogonal';
+    const plain = route === 'orthogonal' && !way.length && !fracPoint(fb, el.fromAt) && !fracPoint(tb, el.toAt);
+    if (plain) return routeArrow(fb, tb, el.fromSide || rowSide(fb, tb), el.toSide || rowSide(tb, fb));
+    const sided = route !== 'straight';
+    const f = connEnd(fb, el.fromAt, el.fromSide, way[0] || centre(tb), sided);
+    const t = connEnd(tb, el.toAt, el.toSide, way.at(-1) || centre(fb), sided);
+    if (route === 'orthogonal' && !way.length) return routeArrow(fb, tb, f.s, t.s, f.p, t.p);
+    const ctrl = [f.p, ...way, t.p];
+    if (route === 'orthogonal') return elbows(ctrl, f.s, t.s);
+    return route === 'curved' ? curve(ctrl, f.s, t.s) : ctrl;
+  }
+
+  function rowSide(b, o) {
+    return b.row ? (o.x + o.w / 2 >= b.x + b.w / 2 ? 'right' : 'left') : undefined;
   }
 
   function nearLine(pts, x, y, tol) {
@@ -340,7 +449,7 @@
     const b = boxOf(el, id, measure);
     const inside = x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
     const kind = el.type === 'shape' && !KINDS.has(el.kind) ? SHAPES[el.kind] : null;
-    if (inside && kind?.hit) return Boolean(kind.hit(x - b.x, y - b.y, b.w, b.h));
+    if (inside && kind?.hit) return Boolean(kind.hit(x - b.x, y - b.y, b.w, b.h, el));
     if (el.type !== 'container') return inside;
     // Sections are grabbed by their title or edge, so their empty inside still pans.
     const outer = x >= b.x - EDGE && x <= b.x + b.w + EDGE && y >= b.y - TITLE && y <= b.y + b.h + EDGE;
@@ -365,7 +474,7 @@
     const out = new Map();
     for (const id of sel) if (isObj(els[id]) && !els[id].locked) out.set(id, null);
     for (const sid of [...out.keys()]) {
-      if (els[sid].type !== 'container') continue;
+      if (els[sid].type !== 'container' && !TYPES[els[sid].type]?.container) continue;
       const b = boxOf(els[sid], sid, measure);
       // A section carries what lies fully inside it, and arrow ends pinned to points inside it.
       for (const [cid, c] of Object.entries(els)) {
@@ -379,6 +488,10 @@
         if (cb && cb.x >= b.x && cb.y >= b.y && cb.x + cb.w <= b.x + b.w && cb.y + cb.h <= b.y + b.h) out.set(cid, null);
       }
     }
+    const whole = (e) => typeof e === 'string' && out.get(e) === null;
+    for (const [cid, c] of Object.entries(els)) {
+      if (c?.type === 'arrow' && !c.locked && Array.isArray(c.points) && !out.has(cid) && whole(c.from) && whole(c.to)) out.set(cid, null);
+    }
     return out;
   }
 
@@ -387,6 +500,7 @@
     if (el.type !== 'arrow') return { x: num(el.x, 0) + dx, y: num(el.y, 0) + dy };
     const f = {};
     for (const k of ends || ['from', 'to']) if (Array.isArray(el[k])) f[k] = [num(el[k][0], 0) + dx, num(el[k][1], 0) + dy];
+    if (!ends && Array.isArray(el.points)) f.points = wayPoints(el.points).map(([x, y]) => [x + dx, y + dy]);
     return Object.keys(f).length ? f : null;
   }
 
@@ -596,10 +710,55 @@
     const len = Math.hypot(tip[0] - from[0], tip[1] - from[1]) || 1, ux = (tip[0] - from[0]) / len, uy = (tip[1] - from[1]) / len;
     const r = Math.max(4, w * 1.5), l = Math.max(11, w * 4), half = l / 2;
     if (kind === 'circle') return s('circle', { cx: tip[0] - ux * r, cy: tip[1] - uy * r, r, class: 'wb-head-fill' }, g);
-    if (kind !== 'arrow') return;
-    const bx = tip[0] - ux * l, by = tip[1] - uy * l;
-    s('polygon', { points: `${tip[0]},${tip[1]} ${bx - uy * half},${by + ux * half} ${bx + uy * half},${by - ux * half}`, class: 'wb-head-fill' }, g);
+    if (kind === 'arrow') {
+      const bx = tip[0] - ux * l, by = tip[1] - uy * l;
+      return s('polygon', { points: `${tip[0]},${tip[1]} ${bx - uy * half},${by + ux * half} ${bx + uy * half},${by - ux * half}`, class: 'wb-head-fill' }, g);
+    }
+    const at = (d, o = 0) => [tip[0] - ux * d - uy * o, tip[1] - uy * d + ux * o];
+    const shape = (tag, list, look) => {
+      const n = s(tag, { points: list.map((q) => q.join(',')).join(' '), class: look === 'fill' ? 'wb-head-fill' : 'wb-head-line' + (look ? ' wb-head-hollow' : '') }, g);
+      if (look !== 'fill') headStroke(n, w, look);
+      return n;
+    };
+    const ring = (d) => headStroke(s('circle', { cx: at(d)[0], cy: at(d)[1], r, class: 'wb-head-line wb-head-hollow' }, g), w, true);
+    const bar = (d) => shape('polyline', [at(d, half), at(d, -half)]);
+    const crow = () => shape('polyline', [at(0, half), at(l), at(0, -half)]);
+    const dl = Math.max(16, w * 6), dh = dl / 3, diamond = [tip, at(dl / 2, dh), at(dl), at(dl / 2, -dh)];
+    switch (kind) {
+      case 'open': return shape('polyline', [at(l, half), tip, at(l, -half)]);
+      case 'triangle': return shape('polygon', [tip, at(l, half), at(l, -half)], true);
+      case 'diamond': return shape('polygon', diamond, 'fill');
+      case 'diamond-open': return shape('polygon', diamond, true);
+      case 'circle-open': return ring(r);
+      case 'bar': return bar(l * 0.6);
+      case 'crow-many': return crow();
+      case 'crow-one': return [bar(l * 0.45), bar(l * 0.85)];
+      case 'crow-one-many': return [crow(), bar(l + 4)];
+      case 'crow-zero-many': return [crow(), ring(l + r + 2)];
+      case 'crow-zero-one': return [bar(l * 0.45), ring(l + r + 2)];
+    }
   }
+
+  function headStroke(n, w, hollow) {
+    Object.entries({ fill: 'none', stroke: 'currentColor', 'stroke-width': w, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }).forEach(([k, v]) => n.setAttribute(k, v));
+    if (hollow) n.style.fill = 'var(--wb-paper)';
+    return n;
+  }
+
+  function headsOf(el) {
+    const legacy = Array.isArray(el.heads) ? el.heads
+      : el.head === 'both' ? ['arrow', 'arrow'] : el.head === 'none' ? ['none', 'none'] : ['none', 'arrow'];
+    const msg = MSG[el.msg];
+    return [el.headStart, el.headEnd].map((v, i) => (v === 'dot' ? 'circle' : HEAD_KINDS.has(v) ? v : msg ? (i ? msg[0] : 'none') : legacy[i]));
+  }
+
+  function nextPoint(pts, i, step) {
+    for (let j = i + step; j >= 0 && j < pts.length; j += step) if (pts[j][0] !== pts[i][0] || pts[j][1] !== pts[i][1]) return pts[j];
+    return pts[i + step] || pts[i];
+  }
+
+  const labelOf = (el) => str(el.label) || str(el.text);
+  const labelT = (el) => (Number.isFinite(el.labelAt) ? clamp(el.labelAt, 0, 1) : 0.5);
 
   function drawArrow(n, el, pts) {
     n.classList.add('wb-arrow');
@@ -608,27 +767,23 @@
     g.style.color = colorOf(el.color, 'stroke') || STROKES.ink;
     const line = s('polyline', { points: pts.map((q) => q.join(',')).join(' '), fill: 'none', 'stroke-width': 2, 'stroke-linejoin': 'round' }, g);
     line.style.stroke = 'currentColor';
-    if (el.dash) line.setAttribute('stroke-dasharray', '7 6');
-    const legacy = Array.isArray(el.heads) ? el.heads
-      : el.head === 'both' ? ['arrow', 'arrow'] : el.head === 'none' ? ['none', 'none'] : ['none', 'arrow'];
-    const heads = [el.headStart, el.headEnd].map((v, i) => (v === 'dot' ? 'circle' : v === 'arrow' || v === 'none' ? v : legacy[i]));
-    const w = clamp(num(el.strokeWidth, 2), 0.5, 32);
-    drawHead(g, pts[0], pts[1], heads[0], w);
-    drawHead(g, pts.at(-1), pts.at(-2), heads[1], w);
-    if (!str(el.label)) return;
-    const [lx, ly] = pathMid(pts), lab = h('div', 'wb-arrow-label', n);
+    if (el.dash || (MSG[el.msg]?.[1] && !el.lineStyle)) line.setAttribute('stroke-dasharray', '7 6');
+    const heads = headsOf(el), w = clamp(num(el.strokeWidth, 2), 0.5, 32);
+    drawHead(g, pts[0], nextPoint(pts, 0, 1), heads[0], w);
+    drawHead(g, pts.at(-1), nextPoint(pts, pts.length - 1, -1), heads[1], w);
+    if (!labelOf(el)) return;
+    const [lx, ly] = pathMid(pts, labelT(el)), lab = h('div', 'wb-arrow-label', n);
     lab.style.left = lx + 'px';
     lab.style.top = ly + 'px';
-    lab.textContent = str(el.label);
+    lab.textContent = labelOf(el);
   }
 
-  // Point at half the path length, where an arrow label sits.
-  function pathMid(pts) {
+  function pathMid(pts, t = 0.5) {
     const segs = pts.slice(1).map((q, i) => Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]));
-    let rest = segs.reduce((a, b) => a + b, 0) / 2, i = 0;
+    let rest = segs.reduce((a, b) => a + b, 0) * t, i = 0;
     while (i < segs.length - 1 && rest > segs[i]) rest -= segs[i++];
-    const t = segs[i] ? rest / segs[i] : 0;
-    return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t];
+    const f = segs[i] ? rest / segs[i] : 0;
+    return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f];
   }
 
   function drawUnknown(n, el, label) {
@@ -740,6 +895,15 @@
       for (const id of ids) elLayer.append(nodes.get(id));
     }
 
+    function safePoints(el) {
+      try {
+        return arrowPoints(state, el, measure);
+      } catch (err) {
+        report(err);
+        return null;
+      }
+    }
+
     function renderIds(ids) {
       const els = state.elements || {}, arrows = new Set();
       let selDirty = false;
@@ -772,7 +936,7 @@
         if (el?.type === 'arrow' && (changed.has(el.from) || changed.has(el.to))) arrows.add(id);
       }
       for (const id of arrows) {
-        const n = drawEl(id, els[id], arrowPoints(state, els[id], measure)), old = nodes.get(id);
+        const n = drawEl(id, els[id], safePoints(els[id])), old = nodes.get(id);
         if (old) old.replaceWith(n);
         else elLayer.append(n);
         nodes.set(id, n);
@@ -853,7 +1017,7 @@
       const r = root.getBoundingClientRect(), els = state.elements || {};
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const [id, el] of Object.entries(els)) {
-        const b = boxOf(el, id, measure);
+        const b = boxOf(el, id, measure) && outerOf(el, boxOf(el, id, measure));
         if (!b) continue;
         const top = el.type === 'container' ? b.y - TITLE : b.y;
         x0 = Math.min(x0, b.x); y0 = Math.min(y0, top); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
@@ -891,8 +1055,19 @@
       toastTimer = setTimeout(() => { toastEl.hidden = true; }, 4000);
     }
 
-    function edit(ops) {
-      if (!ops.length || !me?.canEdit) return;
+    function withValidSides(ops) {
+      const els = state.elements || {};
+      return ops.map((o) => {
+        const el = o.coll === 'elements' && o.op === 'patch' && isObj(o.fields) ? els[o.id] : null;
+        if (!isObj(el) || el.type !== 'arrow') return o;
+        const bad = ['fromSide', 'toSide'].filter((k) => Object.hasOwn(el, k) && !Object.hasOwn(o.fields, k) && !NORMAL[el[k]]);
+        return bad.length ? { ...o, fields: { ...o.fields, ...Object.fromEntries(bad.map((k) => [k, null])) } } : o;
+      });
+    }
+
+    function edit(input) {
+      if (!input.length || !me?.canEdit) return;
+      const ops = withValidSides(input);
       state = applyOps(state, ops).state;
       outbox.push(ops);
       renderIds(new Set(ops.filter((o) => o.coll === 'elements').map((o) => o.id)));
@@ -1052,6 +1227,11 @@
       if (!gs.size) return ids;
       return [...new Set(ids.concat(Object.keys(els).filter((id) => Array.isArray(els[id]?.groups) && els[id].groups.some((g) => gs.has(g)))))];
     }
+    function elExtent(id) {
+      const b = elBox(id);
+      return b && outerOf(elsNow()[id], b);
+    }
+
     function elBox(id) {
       const el = elsNow()[id];
       if (!isObj(el)) return null;
@@ -1224,10 +1404,11 @@
     // ---- text editing in place ----
     function startEdit(id, before = state, created = null) {
       finishEdit();
-      const el = elsNow()[id], field = EDITABLE[el?.type];
+      const el = elsNow()[id], field = EDITABLE[el?.type] || TYPES[el?.type]?.edit;
       if (!field || el.locked) return;
       const ta = h('textarea', 'wb-editor', world);
-      ta.value = str(el[field]);
+      const fromText = el.type === 'arrow' && !str(el.label) && Boolean(str(el.text));
+      ta.value = fromText ? str(el.text) : str(el[field]);
       ta.maxLength = 4000;
       ta.rows = 1;
       ta.setAttribute('aria-label', 'Sửa chữ');
@@ -1236,7 +1417,7 @@
       placeEditor();
       // Typing is sent live; the outbox merges keystrokes into one patch per flush.
       ta.addEventListener('input', () => {
-        edit([pOp(id, { [field]: ta.value })]);
+        edit([pOp(id, fromText ? { [field]: ta.value, text: null } : { [field]: ta.value })]);
         placeEditor();
         keepEditorVisible();
       });
@@ -1262,7 +1443,7 @@
       ta.className = 'wb-editor wb-ed-' + t;
       let b;
       if (t === 'arrow') {
-        const pts = arrowPoints(state, el, measure), [mx, my] = pts ? pathMid(pts) : [0, 0];
+        const pts = arrowPoints(state, el, measure), [mx, my] = pts ? pathMid(pts, labelT(el)) : [0, 0];
         b = { x: mx - 90, y: my - 12, w: 180, h: 0 };
       } else b = boxOf(el, ed.id, measure);
       Object.assign(st, {
@@ -1398,6 +1579,17 @@
 
     function resizeG(id, hd, p0) {
       const el = elsNow()[id], b = boxOf(el, id, measure), before = state, MIN = 20;
+      const keepPx = Boolean(TYPES[el?.type]?.keepAnchors), linked = Object.entries(elsNow()).filter(([, a]) => a?.type === 'arrow' && (a.from === id || a.to === id));
+      const scaled = (nb) => linked.map(([aid, a]) => {
+        const f = {}, loop = a.from === id && a.to === id && Array.isArray(a.points);
+        if (loop) f.points = wayPoints(a.points).map(([x, y]) => (keepPx ? [Math.round(x + nb.x + nb.w / 2 - b.x - b.w / 2), y]
+          : [Math.round(nb.x + ((x - b.x) * nb.w) / Math.max(b.w, 1)), Math.round(nb.y + ((y - b.y) * nb.h) / Math.max(b.h, 1))]));
+        for (const [end, at] of keepPx ? [['from', 'fromAt'], ['to', 'toAt']] : []) {
+          const v = a[at];
+          if (a[end] === id && Array.isArray(v) && Number.isFinite(v[1])) f[at] = [v[0], clamp(Math.round(((b.y + v[1] * b.h - nb.y) / Math.max(nb.h, 1)) * 1e4) / 1e4, 0, 1)];
+        }
+        return Object.keys(f).length ? pOp(aid, f) : null;
+      }).filter(Boolean);
       let last = [];
       return {
         move(p) {
@@ -1421,7 +1613,7 @@
             for (const [cid, c] of Object.entries(isObj(el.cols) ? el.cols : {})) cols[cid] = isObj(c) ? { ...c, w: Math.max(30, Math.round(num(c.w, 120) * k)) } : c;
             f = { x, y, cols };
           }
-          last = [pOp(id, f)];
+          last = [pOp(id, f), ...scaled({ x, y, w, h: hh })];
           dragEdit(last);
         },
         end(moved) {
@@ -1505,6 +1697,10 @@
       const id = hitTest(state, p.x, p.y, measure, true);
       return id && id !== from && boxed(elsNow()[id]) ? id : [Math.round(p.x), Math.round(p.y)];
     }
+    function targetAt(x, y, skip) {
+      const els = elsNow(), ids = zOrder(state).filter((id) => id !== skip && boxed(els[id]));
+      return ids.findLast((id) => hits(state, id, els[id], x, y, measure)) || ids.findLast((id) => inBox(boxOf(els[id], id, measure), x, y)) || null;
+    }
     function arrowG(fromId, side, p0) {
       const from = fromId || [Math.round(p0.x), Math.round(p0.y)];
       const make = (p) => {
@@ -1576,7 +1772,9 @@
       pointers.clear();
       root.classList.remove('wb-panning');
     }
+    let downKnob = null;
     root.addEventListener('pointerdown', (e) => {
+      downKnob = e.target.closest('.wb-handle');
       // A new primary pointer means earlier ones ended without an up event (ghosts).
       if (e.isPrimary && pointers.size) resetPointers();
       const t = e.pointerType !== 'mouse';
@@ -1668,7 +1866,7 @@
     }
 
     root.addEventListener('dblclick', (e) => {
-      if (!me?.canEdit || tool !== 'select' || editing || e.target.closest('.wb-ui, .wb-editor')) return;
+      if (!me?.canEdit || tool !== 'select' || editing || e.target.closest('.wb-ui, .wb-editor') || knobGestures.has(e.target.closest('.wb-handle')) || knobGestures.has(downKnob)) return;
       const p = toBoard(view, e.clientX, e.clientY), id = hitTest(state, p.x, p.y, measure, true);
       if (id) startEdit(id);
     });
@@ -1809,7 +2007,13 @@
       placeActions();
       if (!me?.canEdit || tool !== 'select' || editing) return;
       const one = selected.size === 1 ? [...selected][0] : null;
-      for (const f of handleHooks) f([...selected], addKnob);
+      for (const f of handleHooks) {
+        try {
+          f([...selected], addKnob);
+        } catch (err) {
+          report(err);
+        }
+      }
       if (one && resizable(els[one]) && !els[one].locked) {
         const b = elBox(one);
         for (const hd of ['nw', 'ne', 'sw', 'se']) knob('wb-handle wb-' + hd, b.x + (hd[1] === 'e' ? b.w : 0), b.y + (hd[0] === 's' ? b.h : 0), { handle: hd, id: one });
@@ -2028,7 +2232,16 @@
         root, world, tmpLayer,
         toBoard: (clientX, clientY) => toBoard(view, clientX, clientY),
         box: elBox,
+        extent: elExtent,
         hitTest: (x, y, inner) => hitTest(state, x, y, measure, inner),
+        targetAt,
+        arrowPoints: (el) => (isObj(el) && el.type === 'arrow' ? arrowPoints(state, el, measure) : null),
+        pathAt: pathMid,
+        rowBox: (id, row) => rowBoxOf(state, id, row),
+        rowAt(id, x, y) {
+          const el = elsNow()[id], rows = isObj(el) ? TYPES[el.type]?.rows?.(el, id) : null;
+          return Array.isArray(rows) ? rows.findIndex((b) => inBox(b, x, y)) : -1;
+        },
         drawEl: (el, id = '') => drawEl(id, el, el?.type === 'arrow' ? arrowPoints(state, el, measure) : undefined),
         tmp: (...ns) => tmpLayer.replaceChildren(...ns),
         marquee: showMarq,
@@ -2121,7 +2334,7 @@
   }
   window.Whiteboard = { register: (fn) => (pluginApi ? runPlugin(fn) : plugins.push(fn)) };
 
-  window.__wb = { applyOps, invert, Outbox, netSkipped, viewportContent, moveSet, shifted, dupEls, orderWith, placeBar, layoutText, routeArrow, hitTest, toBoard, parseInline, colorOf, zOrder, boxOf, arrowPoints, recordsToOps };
+  window.__wb = { applyOps, invert, Outbox, netSkipped, viewportContent, moveSet, shifted, dupEls, orderWith, placeBar, layoutText, routeArrow, hitTest, toBoard, parseInline, colorOf, zOrder, boxOf, arrowPoints, recordsToOps, routeConnector };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();

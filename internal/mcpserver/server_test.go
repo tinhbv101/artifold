@@ -562,6 +562,48 @@ func TestPublishDescriptionMentionsWhiteboard(t *testing.T) {
 	}
 }
 
+func TestBoardToolsDescribeDiagrams(t *testing.T) {
+	e := newEnv(t)
+	_, key := e.user(t, "a@example.com")
+	res, err := e.session(t, key).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"record", "stereotype", "sections", "pk|fk|pkfk", "lanes", "orientation", "lifeline", "activations", "frame", "dividers", "guards",
+		"route", "orthogonal|straight|curved", "points", "fromAt", "toAt", "fromRow", "toRow", "fromSide", "labelAt", "msg", "sync|async|return|create",
+		"open", "triangle", "diamond-open", "circle-open", "crow-many", "crow-one", "crow-zero-many", "crow-one-many", "crow-zero-one", "bar",
+		"flow.terminator", "flow.process", "flow.decision", "flow.data", "flow.document", "flow.multi-document", "flow.predefined", "flow.manual-input",
+		"flow.preparation", "flow.delay", "flow.connector", "flow.offpage", "flow.database", "flow.stored-data",
+		"bpmn.event-start", "bpmn.event-intermediate", "bpmn.event-end", "bpmn.task", "bpmn.subprocess", "bpmn.gateway-exclusive",
+		"bpmn.gateway-parallel", "bpmn.gateway-inclusive", "bpmn.data-object", "bpmn.data-store",
+		"uml.actor", "uml.usecase", "uml.component", "uml.package", "uml.note", "uml.interface", "uml.node",
+		"arch.server", "arch.database", "arch.queue", "arch.cache", "arch.loadbalancer", "arch.firewall", "arch.user", "arch.mobile",
+		"arch.browser", "arch.cloud", "arch.storage", "arch.api", "arch.container", "arch.function", "arch.monitor", "arch.internet",
+		"org.card", `Name\nRole`, "mind.topic-central", "mind.topic", "140x100", "80x90",
+	}
+	seen := 0
+	for _, tl := range res.Tools {
+		if tl.Name != "board_write" && tl.Name != "publish" {
+			continue
+		}
+		seen++
+		for _, w := range want {
+			if !strings.Contains(tl.Description, w) {
+				t.Errorf("%s description lacks %q", tl.Name, w)
+			}
+		}
+	}
+	for _, tl := range res.Tools {
+		if tl.Name == "board_read" && !strings.Contains(tl.Description, "board_write") {
+			t.Errorf("board_read description does not point at the element formats")
+		}
+	}
+	if seen != 2 {
+		t.Errorf("found %d of board_write/publish", seen)
+	}
+}
+
 func TestMCPBoardReadWrite(t *testing.T) {
 	e := newEnv(t)
 	owner, oKey := e.user(t, "a@example.com")

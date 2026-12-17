@@ -18,8 +18,8 @@ window.Whiteboard.register((api) => {
 ## Load order
 
 1. The page loads `whiteboard@1.js` (core). At parse time it records its own `<script src>` (`document.currentScript`, else the first `script[src*="whiteboard@1.js"]`).
-2. `init()` builds the DOM and `api`, runs any `register` calls already queued, then appends to `<head>`, for each area in `shapes, lines, images, props, layout, nav`: `<link rel=stylesheet href=".../whiteboard-<area>@1.css">` and `<script async=false src=".../whiteboard-<area>@1.js">`, from the same directory as the core. `async=false` means modules execute in that list order, so decorators run in that order.
-3. The stream connects at once, but every stream event (hello, batch, presence) is held until all 12 tags fire `load` or `error`, or 2 s pass (`MODULE_WAIT_MS`). Then held events replay in order. So the first snapshot, including the thumbnail's final snapshot, renders with every module's renderers and decorators in place. A final hello that arrives while held closes the stream immediately so the server's end of stream never triggers a reconnect.
+2. `init()` builds the DOM and `api`, runs any `register` calls already queued, then appends to `<head>`, for each area in `shapes, lines, images, props, layout, nav, library, stencils, connectors, records, sequence, diagram-parse, mermaid` (13 areas): `<link rel=stylesheet href=".../whiteboard-<area>@1.css">` and `<script async=false src=".../whiteboard-<area>@1.js">`, from the same directory as the core. `async=false` means modules execute in that list order, so decorators run in that order.
+3. The stream connects at once, but every stream event (hello, batch, presence) is held until all 26 tags (13 scripts, 13 stylesheets) fire `load` or `error`, or 2 s pass (`MODULE_WAIT_MS`). Then held events replay in order. So the first snapshot, including the thumbnail's final snapshot, renders with every module's renderers and decorators in place. A final hello that arrives while held closes the stream immediately so the server's end of stream never triggers a reconnect.
 4. A missing or failing module file only fires `error`; the board renders without it. A module that arrives after the 2 s cap still works: `addRenderer`, `addShape` and `addDecorator` re-render the whole board.
 5. Without a detectable core URL (the node tests) nothing is loaded and nothing is held.
 
@@ -40,6 +40,7 @@ Every area ships a `.js` and a `.css` file (an empty `.css` is fine; deleting on
 | `api.peers` | The live `Map(client -> {by, cursor, sel, t, node})` of other editors. Read only. |
 | `api.toBoard(clientX, clientY)` | Client px to board px `{x, y}`. |
 | `api.box(id)` | Board-px box `{x, y, w, h}` of any element (arrows: bounding box of the route), using measured text sizes; `null` if missing. |
+| `api.extent(id)` | `api.box(id)` grown by what the element draws outside it (a shape kind's `outer`, e.g. BPMN labels under the symbol). Fit, export and the minimap use it. |
 | `api.hitTest(x, y, inner)` | Topmost element id at board point, or `null`; `inner` also finds a section by its empty inside. |
 | `api.root`, `api.world`, `api.tmpLayer` | `#board`; the transformed board-px layer (append your own overlay layers here); the preview layer. |
 
@@ -95,6 +96,9 @@ api.addRenderer(type, { draw(n, el, id), box(el, id, measure), hit(el, x, y, id,
 - `box(el, id, measure)` (optional): board-px `{x, y, w, h}` used for selection outlines, marquee, fit, section moves and default hit testing. Default: `x, y, w, h` with 160x80 default size.
 - `hit(el, x, y, id, measure)` (optional): `true` when board point x,y grabs the element. Default: inside `box`. `api.nearLine(points, x, y, tol)` and `api.strokePoints(el)` help for polylines.
 - `line: true`: drawn like a stroke: no connector dots, never an arrow target.
+- `container: true`: moving the element carries what lies fully inside its box, like a section (selection drags, `api.moveOps`, align). Used by `frame` and `lanes`.
+- `edit: '<field>'`: double-click (or `api.startEdit(id)`) opens the core text editor on that string field; reposition it in the `editor` event.
+- `keepAnchors: true`: when the core resize handles resize the element, arrows attached with `fromAt`/`toAt` keep their pixel height (the y fraction is rescaled) and self-loop waypoints only follow the centre. Used by `lifeline`. Without it, self-loop waypoints scale with the box.
 - `resizable: true`: shows the four core resize handles (they patch `x, y, w, h`).
 - `color: 'fill'|'stroke'`: the core palette offers that colour mode for this type and patches `color`.
 - Moving (`x, y` shift), duplicate, delete, undo, z-order and live sync need nothing from the renderer.
@@ -102,11 +106,12 @@ api.addRenderer(type, { draw(n, el, id), box(el, id, measure), hit(el, x, y, id,
 ## Shape kinds (new `kind` for `type: 'shape'`)
 
 ```js
-api.addShape(kind, { draw(svg, w, h, el), hit(x, y, w, h), inset })
+api.addShape(kind, { draw(svg, w, h, el), hit(x, y, w, h, el), inset, outer(el, box) })
 ```
 
 - `draw` appends the outline to `svg` (size `w` x `h`, origin top-left) and returns the one element that gets the fill and stroke styles. Leave 1 px for the stroke, as the core kinds do.
-- `hit` (optional): local coordinates inside the box; default is the whole box.
+- `hit` (optional): local coordinates inside the box; the fifth argument is the element (for label-dependent geometry). Default is the whole box.
+- `outer(el, box)` (optional): the board-px area the kind really draws, when it paints outside `x, y, w, h` (a label under the symbol). Only `api.extent`, fit and export use it; hit testing, resizing and connectors keep using the box. Return the box unchanged when nothing sticks out.
 - `inset: true`: the label gets the `wb-inset` padding (as ellipse and diamond do).
 - Core kinds (`rect, rounded, ellipse, diamond, pill`) cannot be replaced. Unknown kinds still draw as `rounded`.
 
@@ -136,6 +141,21 @@ Called on every selection render while the user can edit, the tool is `select` a
 
 Core `arrow` and `line` elements both use `headStart`/`headEnd` (`none|arrow|dot`). For arrows, a missing field falls back to the legacy `heads: [start, end]` (`circle` = dot) or `head` (`both|none`), else start none, end arrow. Head nodes carry the `wb-head-fill` class so line-style decorators leave them undashed.
 
+Arrows also take `none, arrow, open, triangle, diamond, diamond-open, circle, circle-open, crow-many, crow-one, crow-zero-many, crow-one-many, crow-zero-one, bar` (`dot` = `circle`), sized by `strokeWidth`. Stroked head parts carry `wb-head-line` (hollow ones also `wb-head-hollow`, filled with the paper colour); any class containing `wb-head` must be left undashed.
+
+## Connectors
+
+Arrow fields (all optional; without them an arrow routes exactly as before):
+
+- `route`: `orthogonal` (default) | `straight` | `curved`. Curved routes are sampled into the same polyline, so hit tests, boxes and decorators need nothing new.
+- `points`: user waypoints `[[x, y], …]` in board px (at most 50, coordinates within ±1,000,000). Moving the whole arrow (selected, duplicated, or both ends moving whole) shifts them; so does moving the one element both ends attach to (self-loops), and resizing it (see `keepAnchors`).
+- `fromAt` / `toAt`: `[fx, fy]` fractions (0–1) of the end's box. A point on the outline leaves along that edge's normal; an inside point (lifelines use `[0.5, fy]`) leaves toward the next point. `fromSide` / `toSide` still win for the direction.
+- `fromSide` / `toSide`: `top|right|bottom|left` only (the server refuses anything else).
+- `label` (falls back to `text`; the label editor opens with `text` and saves it as `label`) at `labelAt` (0–1 of the path length, default 0.5).
+- `msg`: `sync` (filled head) | `async` (open head) | `return` / `create` (open head, dashed unless `lineStyle` is set). Explicit `headStart` / `headEnd` win.
+
+API: `api.arrowPoints(el)` is the rendered route of an arrow element (or `null`); `api.pathAt(pts, t)` the point at fraction `t` of a polyline; `api.targetAt(x, y, skip)` the topmost element an arrow end can attach to at a board point (not arrows, strokes or `line` renderers; falls back to any box containing the point). A double-click on a plugin handle (`addHandles`) is left to the handle's gesture; the core does not open the text editor for it.
+
 ## Final renders
 
 A thumbnail or export render gets one hello with `final: true` and is captured right after. The core hides its own chrome then; module UI that viewers can see (minimap, export button, grid toggle, laser overlay) must hide itself on `api.on('hello', ({final}) => ...)` when `final` is true.
@@ -161,7 +181,7 @@ A thumbnail or export render gets one hello with `final: true` and is captured r
 
 `api.onMove(({dx, dy, ids, boxes, p, e}) => ({dx, dy}) | undefined)` runs on each frame of a selection drag, in registration order, before the core shifts the elements. `ids` are the moving ids, `boxes` a `Map(id -> box at drag start)`. Return an adjusted delta to snap. Clear guides on `moveend`.
 
-`api.onPoint((p, tool, e) => ({x, y}) | undefined)` runs for every board point of a tool gesture (pointerdown, move, up) while the tool is not `select`, in registration order. Return an adjusted point to snap (the grid uses it for every tool except `pen`, `highlighter`, `eraser` and the core `arrow`).
+`api.onPoint((p, tool, e) => ({x, y}) | undefined)` runs for every board point of a tool gesture (pointerdown, move, up) while the tool is not `select`, in registration order. Return an adjusted point to snap (the grid uses it for every tool except `pen`, `highlighter`, `eraser`, the core `arrow` and the sequence `message` tool, whose height is the message's place in time).
 
 ## Presence
 
@@ -187,3 +207,35 @@ env.emitDoc('keydown', { key: 'l', target: null, preventDefault() {} });
 ```
 
 `env` also has `root`, `find(...classes)`, `streams`, `posts`, `head`, `window`, and `wb` (pure helpers such as `wb.boxOf`, `wb.hitTest`). `bootBoard(srcs, { currentScript: url })` turns the module loader on. `internal/runtimes/whiteboard_plugin_test.mjs` shows each extension point in use.
+
+## Shape library catalogue
+
+The `library` module (`whiteboard-library@1.js`) owns the "Thư viện" panel and adds `api.library` to the shared `api` object. Other modules add their stencils with:
+
+```js
+const items = [{ name: 'Máy chủ', en: 'server rack', el: { type: 'shape', kind: 'arch.server', w: 80, h: 90 } }];
+if (api.library) api.library.add('Kiến trúc & mạng', items);
+else (api.libraryQueue ||= []).push(['Kiến trúc & mạng', items]);
+```
+
+- `api.library.add(category, items)`: `category` is the Vietnamese heading. Known headings keep this order whatever the load order: `Lưu đồ`, `UML`, `BPMN`, `Kiến trúc & mạng`, `Tổ chức & mind map`; a new heading goes after them. Adding to an existing heading appends to it.
+- Item: `name` (Vietnamese, shown and searched), `en` (optional English words, searched), `el` (the element template; `type` defaults to `shape`; `x, y` are set on placement, centred on `w, h`, default 160x80). Items without a string `name` or an object `el` are skipped. Search folds accents and `đ`, and matches every word against name, `en`, kind and heading.
+- `api.libraryQueue`: a module that runs before the library pushes `[category, items]` pairs here; the library drains it when it installs `api.library`. After that, `api.libraryQueue.push(pair)` still works (it calls `add` at once), so either pattern is safe in any load order.
+- Clicking an item places it at the view centre; dragging drops it at the pointer. Both are one undo step, select the new element and switch to `select`. Editors only.
+- Stencil kinds drawn by the library module: `flow.terminator, flow.process, flow.decision, flow.data, flow.document, flow.multi-document, flow.predefined, flow.manual-input, flow.preparation, flow.delay, flow.connector, flow.offpage, flow.database, flow.stored-data`, `bpmn.event-start, bpmn.event-intermediate, bpmn.event-end, bpmn.task, bpmn.subprocess, bpmn.gateway-exclusive, bpmn.gateway-parallel, bpmn.gateway-inclusive, bpmn.data-object, bpmn.data-store`, `org.card` (first text line is the name, in bold), `mind.topic-central`, `mind.topic`. BPMN events, gateways, data object and data store put their label under the symbol (node class `wb-lib-below`).
+- Mind map and org chart helpers: with one `mind.*` topic or `org.card` selected (tool `select`, not editing), Tab adds a child connected by an arrow (`headEnd: 'none'`; mind map: to the right, stacked under the last child; org: below, spread right of the last child) and Enter adds a sibling (a child of the same parent; a root gets an unconnected neighbour). Each is one undo step together with the text typed, and the new element opens in text edit.
+
+## Rows (record rows, lanes)
+
+- Renderer member `rows(el, id)` (optional): array of board-px boxes `{x, y, w, h}`, one per addressable row of the element. Records return one box per row (index across sections); lanes return one box per lane (title band included). Must not throw on any stored value.
+- `api.rowBox(id, row)`: board box of row `row` of element `id`, or `null` when the element, its `rows` or that index is missing.
+- `api.rowAt(id, x, y)`: index of the row whose box contains board point `x, y`, else `-1`. Use it to set `toRow` when an arrow is dropped on a record.
+- Arrows: `fromRow` / `toRow` (integer) on an arrow end that names an element with `rows` routes that end from the row box instead of the element box (core `arrowPoints`). Without an explicit `fromSide` / `toSide`, a row end leaves from the left or right side, whichever faces the other end. An out-of-range row falls back to the whole element.
+- Inserting or deleting a record row in the inline editor shifts `fromRow`/`toRow` of attached arrows in the same undo step (an arrow on a deleted row loses its row and side). Removing the last lane clears arrow ends on that lane. Lanes are row targets too: an arrow with `toRow` on a pool attaches to that lane.
+- Known limit: `sections` and `lanes` are patched as whole lists, so two editors changing different rows of the same record (or lanes of one pool) at the same moment keep only the later list. Edits to different records are unaffected.
+
+## Auto-layout and Mermaid
+
+- `whiteboard-diagram-parse@1.js` holds the pure parsers and the layered/tree layout (`window.__wbDiagram`); `whiteboard-mermaid@1.js` builds elements, owns paste, the "Dán Mermaid" dialog and "Sắp xếp". It does nothing if the parse module failed to load.
+- Layered layout inserts dummy nodes for edges that skip ranks; those arrows get `points` through the free slots and explicit `fromSide`/`toSide` along the direction, so they never cross a node. Subgraphs are laid out as blocks (inside first), so a section never covers a node outside it. Nesting is capped at 50, and subgraphs count against the 500-node cap.
+- "Sắp xếp" moves sections, frames and pools as one block with everything fully inside them, writes fresh sides on the arrows it lays out (not on row ends), clears stale sides and waypoints on other arrows whose ends moved, and shifts self-loop waypoints with their element.

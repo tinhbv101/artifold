@@ -1,0 +1,22 @@
+.wb-lib{left:var(--wb-sl);top:calc(var(--wb-st) + 48px);bottom:calc(var(--wb-sb) + 56px);z-index:3;width:272px;max-width:calc(100% - var(--wb-sl) - var(--wb-sr));
+display:flex;flex-direction:column;border:1px solid var(--wb-line);border-radius:12px;background:var(--wb-card);box-shadow:0 4px 16px rgb(0 0 0/.14)}
+.wb-lib-top{display:flex;gap:6px;padding:8px;border-bottom:1px solid var(--wb-line)}
+.wb-lib-search{flex:1;min-width:0;height:32px;padding:0 10px;border:1px solid var(--wb-line-strong);border-radius:8px;background:var(--wb-paper);color:var(--wb-ink);font:inherit}
+.wb-lib-search:focus-visible{outline:2px solid var(--wb-clay);outline-offset:1px}
+.wb-lib-close{width:32px;height:32px;padding:0;border:0;border-radius:8px;background:none;color:var(--wb-ink);font:inherit;font-size:15px;cursor:pointer}
+.wb-lib-list{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:4px 8px 10px}
+.wb-lib-cat{margin:10px 2px 4px;font-size:12px;font-weight:650;color:var(--wb-muted);text-transform:uppercase;letter-spacing:.03em}
+.wb-lib-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:2px}
+.wb-lib-item{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;padding:6px 2px;border:0;border-radius:9px;background:none;
+color:var(--wb-ink);font:inherit;cursor:grab;touch-action:pan-y}
+.wb-lib-item:focus-visible,.wb-lib-close:focus-visible{outline:2px solid var(--wb-clay);outline-offset:1px}
+.wb-lib-thumb{position:relative;width:48px;height:36px;overflow:hidden;pointer-events:none}
+.wb-lib-thumb>.wb-el{left:0!important;top:0!important;transform-origin:0 0}
+.wb-lib-name{max-width:100%;font-size:11px;line-height:1.25;text-align:center;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.wb-lib-empty{padding:16px;color:var(--wb-muted);text-align:center}
+@media (hover:hover){.wb-lib-item:hover,.wb-lib-close:hover{background:rgb(127 127 127/.12)}}
+@media (pointer:coarse){.wb-lib{bottom:calc(var(--wb-sb) + 64px)}.wb-lib-close,.wb-lib-search{height:44px}.wb-lib-close{width:44px}}
+.wb-lib-below .wb-label{inset:auto;left:50%;top:100%;width:max-content;max-width:200px;margin-top:4px;padding:0;transform:translateX(-50%)}
+.wb-org-card .wb-line:first-child{font-weight:650}
+.wb-org-card .wb-line+.wb-line{font-size:.85em;opacity:.8}
+.wb-mind-central .wb-label{font-weight:650}

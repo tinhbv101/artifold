@@ -45,10 +45,9 @@ export function boot(srcs, rootId, opts = {}) {
     getAttribute(k) { return this.attrs[k] ?? null; }
     removeAttribute(k) { delete this.attrs[k]; }
     toggleAttribute() {}
-    addEventListener(type, fn) { (this._on ??= {})[type] = fn; }
+    addEventListener(type, fn) { ((this._on ??= {})[type] ??= []).push(fn); }
     removeEventListener() {}
-    // Calls the last listener added for type.
-    fire(type, e = {}) { this._on?.[type]?.(e); }
+    fire(type, e = {}) { for (const fn of this._on?.[type] || []) fn(e); }
     getBoundingClientRect() { return { left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, x: 0, y: 0 }; }
     get clientWidth() { return 800; }
     get clientHeight() { return 600; }

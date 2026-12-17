@@ -1,5 +1,5 @@
 window.Whiteboard.register((api) => {
-  const GRID = 24, SNAP_PX = 6, FREEHAND = new Set(['pen', 'highlighter', 'eraser', 'arrow']);
+  const GRID = 24, SNAP_PX = 6, FREEHAND = new Set(['pen', 'highlighter', 'eraser', 'arrow', 'message']);
   const groupsOf = (el) => (api.isObj(el) && Array.isArray(el.groups) ? el.groups : []);
   const union = (bs) => {
     const x = Math.min(...bs.map((b) => b.x)), y = Math.min(...bs.map((b) => b.y));

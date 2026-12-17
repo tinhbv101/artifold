@@ -34,6 +34,34 @@ import (
 	"teampages/internal/pages"
 )
 
+const boardElements = " meta id board = {v:1, title, order:[ids back to front]};" +
+	" elements (x,y = top-left px): shape {kind rect|rounded|ellipse|diamond|pill|triangle|hexagon|star|parallelogram|cylinder|cloud|callout, x, y, w, h, color yellow|peach|pink|green|blue|purple|white or #rrggbb, stroke (outline colour), text}," +
+	" container {x, y, w, h, text}, text {x, y, text, size small|body|large|title|huge}, arrow {from, to: id or [x,y], label, headStart/headEnd none|arrow|dot}," +
+	" stroke {x, y, points: [dx, dy, ...] relative to x,y, width, color, highlight}, line {x, y, points: [0, 0, dx, dy], color, strokeWidth, lineStyle solid|dashed|dotted, headStart/headEnd none|arrow|dot} (free line or arrow not tied to elements), table {x, y, cols, rows}, image {x, y, w, h, src: data:image/...}; optional on any element: rotation (degrees; shape, text, image), opacity 0.1-1, strokeWidth 0.5-32, lineStyle solid|dashed|dotted, bold, textAlign left|center|right, locked, groups [group ids]; new ids e1, e2, ...."
+
+const boardDiagrams = " Diagrams (all fields optional unless named):" +
+	" arrow also takes route orthogonal|straight|curved, points [[x,y],...] waypoints (board px, at most 50), fromSide/toSide top|right|bottom|left," +
+	" fromAt/toAt [fx, fy] (0-1 fractions of the end's box), fromRow/toRow (0-based row of a record across its sections, or lane of a pool), label + labelAt 0-1," +
+	" headStart/headEnd none|arrow|dot|open|triangle|diamond|diamond-open|circle|circle-open|crow-many|crow-one|crow-zero-many|crow-one-many|crow-zero-one|bar" +
+	" (UML: triangle inheritance, diamond composition, diamond-open aggregation, open dependency; ER: crow-one, crow-zero-one, crow-many, crow-zero-many, crow-one-many)," +
+	" msg sync|async|return|create (sequence message heads; return/create dashed). Write arrow text as label." +
+	" record {x, y, w (220), title, stereotype e.g. «interface», color, sections: [[{text, key pk|fk|pkfk}], ...]} for UML classes (2 sections: attributes, methods) and ER tables (1 section);" +
+	" height is computed: 34 + 16 with stereotype + per section 8 + 26 per row; at most 20 sections, 200 rows." +
+	" lanes {x, y, w, h, title, orientation horizontal|vertical, lanes: [{title, size (relative weight)}] at most 20, color}: BPMN pool; elements fully inside move with it; put pools, frames and containers first in meta.order." +
+	" lifeline {x, y, w (120), h (320), text, kind object|actor, color, activations [[y0, y1], ...] px from the head bottom (head 40, actor 64)};" +
+	" messages are arrows from/to lifelines with fromAt/toAt [0.5, fy] (fy = height fraction of the lifeline box), msg, route straight; a self-message adds points [[cx+40, y], [cx+40, y+30]]." +
+	" frame {x, y, w, h, text alt|loop|opt|par|..., label (first guard), dividers [y, ...] px from the frame top, guards [text, ...] one per divider}." +
+	" Shape kinds with default w x h:" +
+	" flow.terminator 140x56, flow.process 140x70, flow.decision 140x100, flow.data 150x70, flow.document 140x80, flow.multi-document 150x90, flow.predefined 150x70," +
+	" flow.manual-input 140x70, flow.preparation 150x70, flow.delay 130x70, flow.connector 50x50, flow.offpage 60x70, flow.database 100x110, flow.stored-data 140x70;" +
+	" bpmn.event-start, bpmn.event-intermediate, bpmn.event-end 48x48, bpmn.task 140x80, bpmn.subprocess 150x90, bpmn.gateway-exclusive, bpmn.gateway-parallel, bpmn.gateway-inclusive 60x60," +
+	" bpmn.data-object 50x66, bpmn.data-store 70x66 (events, gateways and data draw their text under the symbol);" +
+	" uml.actor 60x110, uml.usecase 180x80, uml.component 180x90, uml.package 180x110, uml.note 160x90, uml.interface 90x60, uml.node 180x110;" +
+	" arch.server, arch.database, arch.queue, arch.cache, arch.loadbalancer, arch.firewall, arch.user, arch.mobile, arch.browser, arch.cloud, arch.storage, arch.api," +
+	" arch.container, arch.function, arch.monitor, arch.internet 80x90 (icon with text under it);" +
+	" org.card 180x70 with text \"Name\\nRole\" (first line bold), mind.topic-central 200x100, mind.topic 140x44; link org/mind nodes with arrows headEnd none." +
+	" Lay out top-down or left-right with 50 px between nodes and 80 between ranks."
+
 const pageNotes = " New pages are private; share them on the web. Pages run sandboxed: no localStorage and no cookies." +
 	" Page code can fetch attached Notion data as JSON from `${base}/_data/<name>`, where" +
 	" base = location.pathname.split(\"/\").slice(0, 3).join(\"/\"); attach sources first with set_data_sources (owner only)." +
@@ -45,12 +73,10 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" before _rt/dash@1.js, which provides the claude.ai dashboard API `dash` (dash.data, dash.loader, dash.calc, dash.draw, dash.params)." +
 	" Wrap content in <div id=\"dash-root\">; dash.draw(\"name\", fn) renders into each <div data-draw=\"name\">; dash.data(id) returns {status, data, columns, message}." +
 	" Whiteboard: _rt/whiteboard@1.css + <div id=\"board\"></div> + <script src=\"_rt/whiteboard@1.js\" defer>; the board is live and shared, so its content goes through board_read/board_write, not files;" +
-	" it loads its own modules (whiteboard-shapes@1.js, whiteboard-lines@1.js, whiteboard-images@1.js, whiteboard-props@1.js, whiteboard-layout@1.js, whiteboard-nav@1.js" +
-	" and whiteboard-shapes@1.css, whiteboard-lines@1.css, whiteboard-images@1.css, whiteboard-props@1.css, whiteboard-layout@1.css, whiteboard-nav@1.css), so pages never include them" +
-	" (a root board.json {meta, elements:{id:{...}}} seeds an empty board once). meta id board = {v:1, title, order:[ids back to front]};" +
-	" elements (x,y = top-left px): shape {kind rect|rounded|ellipse|diamond|pill|triangle|hexagon|star|parallelogram|cylinder|cloud|callout, x, y, w, h, color yellow|peach|pink|green|blue|purple|white or #rrggbb, stroke (outline colour), text}," +
-	" container {x, y, w, h, text}, text {x, y, text, size small|body|large|title|huge}, arrow {from, to: id or [x,y], label, headStart/headEnd none|arrow|dot}," +
-	" stroke {x, y, points: [dx, dy, ...] relative to x,y, width, color, highlight}, line {x, y, points: [0, 0, dx, dy], color, strokeWidth, lineStyle solid|dashed|dotted, headStart/headEnd none|arrow|dot} (free line or arrow not tied to elements), table {x, y, cols, rows}, image {x, y, w, h, src: data:image/...}; optional on any element: rotation (degrees; shape, text, image), opacity 0.1-1, strokeWidth 0.5-32, lineStyle solid|dashed|dotted, bold, textAlign left|center|right, locked, groups [group ids]; new ids e1, e2, ...." +
+	" it loads its own modules (whiteboard-shapes@1.js, whiteboard-lines@1.js, whiteboard-images@1.js, whiteboard-props@1.js, whiteboard-layout@1.js, whiteboard-nav@1.js, whiteboard-library@1.js, whiteboard-stencils@1.js, whiteboard-connectors@1.js, whiteboard-records@1.js, whiteboard-sequence@1.js, whiteboard-diagram-parse@1.js, whiteboard-mermaid@1.js" +
+	" and whiteboard-shapes@1.css, whiteboard-lines@1.css, whiteboard-images@1.css, whiteboard-props@1.css, whiteboard-layout@1.css, whiteboard-nav@1.css, whiteboard-library@1.css, whiteboard-stencils@1.css, whiteboard-connectors@1.css, whiteboard-records@1.css, whiteboard-sequence@1.css, whiteboard-diagram-parse@1.css, whiteboard-mermaid@1.css), so pages never include them" +
+	" (a root board.json {meta, elements:{id:{...}}} seeds an empty board once)." +
+	boardElements + boardDiagrams +
 	" Lead with a title and short summary, one block per thing people move, at most 4 colours each meaning one thing, about 1500x750 with 24 px gaps (64 where arrows run)." +
 	" Tables for point-by-point comparison, time left to right, align centres of what an arrow joins; add new ids to meta.order." +
 	" Read before changing a board others edit and write only what changes; never rebuild it." +
@@ -250,8 +276,8 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 	h.addManageTools(srv)
 	mcp.AddTool(srv, &mcp.Tool{Name: "read", Description: "Read the files of a page version. Text files include their content; binary files only their size. data_sources lists the attached Notion sources."}, h.read)
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_data_sources", Description: "Attach Notion databases to a page you own, replacing its whole list. Connect Notion in Settings first and share each database with the integration. Page code reads each source at <base>/_data/<name>."}, h.setDataSources)
-	mcp.AddTool(srv, &mcp.Tool{Name: "board_read", Description: "Read a whiteboard page's live board: meta, elements and who is editing now. Any member who can view the page may read."}, h.boardRead)
-	mcp.AddTool(srv, &mcp.Tool{Name: "board_write", Description: "Change a whiteboard page's live board (edit access needed); people watching see it at once under your name. Send only what changes. Ops are {op: set|patch|delete, coll, id, data|fields, if_seq?}."}, h.boardWrite)
+	mcp.AddTool(srv, &mcp.Tool{Name: "board_read", Description: "Read a whiteboard page's live board: meta, elements and who is editing now. Any member who can view the page may read. Element formats are listed in board_write."}, h.boardRead)
+	mcp.AddTool(srv, &mcp.Tool{Name: "board_write", Description: "Change a whiteboard page's live board (edit access needed); people watching see it at once under your name. Send only what changes. Ops are {op: set|patch|delete, coll, id, data|fields, if_seq?}; a null field in patch deletes it." + boardElements + boardDiagrams}, h.boardWrite)
 	mcp.AddTool(srv, &mcp.Tool{Name: "sheet_read", Description: "Read a sheet page's live cells: input as typed (formulas in A1 form) and the computed value, plus its tabs and who is editing now. Any member who can view the page may read."}, h.sheetRead)
 	mcp.AddTool(srv, &mcp.Tool{Name: "sheet_write", Description: "Change a sheet page's live cells with A1-addressed ops (edit access needed); people watching see it at once under your name." +
 		" Ops: {set:\"B2\", input, fmt?}, {set:\"A1:C2\", inputs:[[…]]}, {clear:range}, {format:range, fmt}, {insert_rows|delete_rows|insert_cols|delete_cols:{at, count}}," +

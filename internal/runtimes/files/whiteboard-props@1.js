@@ -3,6 +3,10 @@ window.Whiteboard.register((api) => {
   const ROTATES = new Set(['shape', 'text', 'image']);
   const HIGHLIGHT_OPACITY = 0.35;
   const STYLES = ['solid', 'dashed', 'dotted'], HEADS = ['none', 'arrow', 'dot'], WIDTHS = [1, 2, 4, 8];
+  const MORE_HEADS = [['open', 'mũi tên mở'], ['triangle', 'tam giác rỗng'], ['diamond', 'thoi đặc'], ['diamond-open', 'thoi rỗng'], ['circle-open', 'tròn rỗng'],
+    ['bar', 'vạch'], ['crow-one', 'chân gà một'], ['crow-many', 'chân gà nhiều'], ['crow-one-many', 'chân gà một hoặc nhiều'], ['crow-zero-many', 'chân gà không hoặc nhiều'], ['crow-zero-one', 'chân gà không hoặc một']];
+  const ARROW_HEADS = [...HEADS, ...MORE_HEADS.map(([v]) => v)];
+  const MSG_HEAD = { sync: 'arrow', async: 'open', return: 'open', create: 'open' };
   const LINE = ['stroke', 'width', 'lineStyle', 'opacity', 'heads'];
   const CONTROLS = {
     shape: ['fill', 'stroke', 'width', 'lineStyle', 'opacity', 'size', 'bold', 'align', 'kind'],
@@ -38,7 +42,7 @@ window.Whiteboard.register((api) => {
   }
 
   const ANY = ['fill', 'stroke'];
-  const controlsOf = (el) => (!api.isObj(el) || el.locked ? [] : CONTROLS[el.type] || ['opacity']);
+  const controlsOf = (el) => (!api.isObj(el) || el.locked ? [] : (Object.hasOwn(CONTROLS, el.type) && CONTROLS[el.type]) || ['opacity']);
   const takes = (el, key) => controlsOf(el).includes(key);
 
   function common(els) {
@@ -55,8 +59,9 @@ window.Whiteboard.register((api) => {
   function headsOf(el) {
     const own = [el.headStart, el.headEnd];
     if (el.type === 'line') return own.map((v) => (HEADS.includes(v) ? v : 'none'));
-    const raw = Array.isArray(el.heads) ? el.heads : el.head === 'both' ? ['arrow', 'arrow'] : el.head === 'none' ? ['none', 'none'] : ['none', 'arrow'];
-    return [0, 1].map((i) => (HEADS.includes(own[i]) ? own[i] : raw[i] === 'circle' ? 'dot' : raw[i] === 'arrow' ? 'arrow' : 'none'));
+    const raw = Object.hasOwn(MSG_HEAD, el.msg) ? ['none', MSG_HEAD[el.msg]]
+      : Array.isArray(el.heads) ? el.heads : el.head === 'both' ? ['arrow', 'arrow'] : el.head === 'none' ? ['none', 'none'] : ['none', 'arrow'];
+    return [0, 1].map((i) => (own[i] === 'circle' ? 'dot' : ARROW_HEADS.includes(own[i]) ? own[i] : raw[i] === 'circle' ? 'dot' : ARROW_HEADS.includes(raw[i]) ? raw[i] : 'none'));
   }
 
   function unrotate(b, deg, x, y) {
@@ -246,15 +251,31 @@ window.Whiteboard.register((api) => {
   const widthG = group('width');
   for (const w of WIDTHS) button(widthG, `Độ dày ${w}`, String(w), () => apply(() => ({ strokeWidth: w })), (el) => el.strokeWidth === w);
   const styleG = group('lineStyle');
-  const styleOf = (el) => (STYLES.includes(el.lineStyle) ? el.lineStyle : el.dash ? 'dashed' : 'solid');
+  const styleOf = (el) => (STYLES.includes(el.lineStyle) ? el.lineStyle : el.dash || el.msg === 'return' || el.msg === 'create' ? 'dashed' : 'solid');
   for (const [v, label, glyph] of [['solid', 'Nét liền', '—'], ['dashed', 'Nét đứt', '┄'], ['dotted', 'Nét chấm', '⋯']]) {
     button(styleG, label, glyph, () => apply((el) => (el.type === 'arrow' ? { lineStyle: v, dash: null } : { lineStyle: v })), (el) => styleOf(el) === v);
   }
-  const headG = group('heads');
+  const headG = group('heads', 'wb-pcolors');
   for (const [end, side] of [[0, 'Đầu'], [1, 'Cuối']]) {
     for (const [v, name, glyph] of [['none', 'không', '—'], ['arrow', 'mũi tên', end ? '→' : '←'], ['dot', 'chấm', '●']]) {
       button(headG, `${side}: ${name}`, glyph, () => apply(headFields(end, v)), (el) => headsOf(el)[end] === v);
     }
+    const toggle = button(headG, `${side}: kiểu khác`, '⋯', () => { row.hidden = !row.hidden; });
+    const row = api.h('div', 'wb-prow', headG);
+    row.hidden = true;
+    for (const [v, name] of MORE_HEADS) {
+      const b = button(row, `${side}: ${name}`, '', () => { apply(headFields(end, v)); row.hidden = true; }, (el) => headsOf(el)[end] === v);
+      const svg = api.drawEl({ type: 'arrow', from: end ? [4, 10] : [32, 10], to: end ? [32, 10] : [4, 10], headStart: 'none', headEnd: v }).children[0];
+      if (!svg) continue;
+      svg.setAttribute('width', 36);
+      svg.setAttribute('height', 20);
+      b.appendChild(svg);
+    }
+    painters.push((first, els) => {
+      const all = els.length > 0 && els.every((el) => el.type === 'arrow');
+      toggle.hidden = !all;
+      if (!all) row.hidden = true;
+    });
   }
   const opG = group('opacity');
   const op = api.h('input', 'wb-prange', opG);

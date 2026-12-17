@@ -27,6 +27,8 @@ func BoardText(recs []Record) string {
 		_ = json.Unmarshal(r.Data, &el) // a bad record reads as empty
 		parts = append(parts, Scalar(el["text"]), Scalar(el["label"]))
 		parts = append(parts, tableCells(el)...)
+		parts = append(parts, guardTexts(el)...)
+		parts = append(parts, recordTexts(el)...)
 	}
 	return JoinText(parts)
 }

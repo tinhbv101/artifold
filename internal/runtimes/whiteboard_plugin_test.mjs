@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bootBoard, hello, drag, walk, moduleSrc, plain, EDITOR, VIEWER } from './testdata/whiteboard.mjs';
 
-const AREAS = ['shapes', 'lines', 'images', 'props', 'layout', 'nav'];
+const AREAS = ['shapes', 'lines', 'images', 'props', 'layout', 'nav', 'library', 'stencils', 'connectors', 'records', 'sequence', 'diagram-parse', 'mermaid'];
 const SELF = 'http://localhost/t/tok/_rt/whiteboard@1.js';
 
 function plugin(fn) {
@@ -263,4 +263,15 @@ test('plugin: a throwing render listener does not stop later listeners', () => {
   ]);
   hello(env, { a: { type: 'shape', x: 0, y: 0 } });
   assert.ok(env.window.seen > 0);
+});
+
+test('plugin: a throwing handle hook is reported and the other hooks still place their handles', () => {
+  const mod = `window.Whiteboard.register((api) => {
+    api.addHandles(() => { throw new Error('bad'); });
+    api.addHandles((ids, add) => { if (ids.length) add(0, 0, () => ({}), 'wb-good-knob'); });
+  });`;
+  const env = bootBoard([mod]);
+  hello(env, { a: { type: 'shape', x: 0, y: 0, w: 50, h: 50 } });
+  env.board.select(['a']);
+  assert.ok(env.find('wb-good-knob'));
 });

@@ -49,7 +49,7 @@ window.Whiteboard.register((api) => {
   let boxesDirty = true, boxFrame = 0;
   function drawBoxes() {
     boxesDirty = false;
-    boxes = Object.keys(api.elements).map((id) => api.box(id)).filter(Boolean);
+    boxes = Object.keys(api.elements).map((id) => api.extent(id)).filter(Boolean);
     miniEls.replaceChildren(...boxes.map((b) => s('rect', { class: 'wb-mini-el', x: b.x, y: b.y, width: b.w, height: b.h })));
   }
   function drawMini() {
@@ -184,7 +184,8 @@ window.Whiteboard.register((api) => {
   }
   const exportArea = (ids) => {
     const u = union(ids.map((id) => {
-      const el = api.elements[id], b = turned(api.box(id), el), top = el?.type === 'container' ? b.y - SECTION_TITLE : b.y;
+      const el = api.elements[id], box = api.box(id), x = api.extent(id), same = ['x', 'y', 'w', 'h'].every((k) => x[k] === box[k]);
+      const b = same ? turned(box, el) : x, top = el?.type === 'container' ? b.y - SECTION_TITLE : b.y;
       return { x: b.x, y: top, w: b.w, h: b.y + b.h - top };
     }));
     const x = Math.floor(u.x - EXPORT_PAD), y = Math.floor(u.y - EXPORT_PAD);

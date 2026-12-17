@@ -39,7 +39,7 @@ func TestSlidesRuntimeNames(t *testing.T) {
 
 func TestWhiteboardRuntimeNames(t *testing.T) {
 	names := []string{"whiteboard@1.js", "whiteboard@1.css"}
-	for _, m := range []string{"shapes", "lines", "images", "props", "layout", "nav"} {
+	for _, m := range []string{"shapes", "lines", "images", "props", "layout", "nav", "library", "stencils", "connectors", "records", "sequence", "diagram-parse", "mermaid"} {
 		names = append(names, "whiteboard-"+m+"@1.js", "whiteboard-"+m+"@1.css")
 	}
 	for _, n := range names {

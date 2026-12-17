@@ -32,7 +32,7 @@ var ErrRate = errors.New("thao tác quá nhanh, hãy thử lại")
 var imageSrcRe = regexp.MustCompile(`^data:image/(svg\+xml|png|jpeg|webp)[;,]`)
 
 // placed types are drawn at x,y; arrows hang off other elements instead.
-var placed = map[string]bool{"shape": true, "container": true, "text": true, "stroke": true, "line": true, "table": true, "image": true}
+var placed = map[string]bool{"shape": true, "container": true, "text": true, "stroke": true, "line": true, "table": true, "image": true, "lifeline": true, "frame": true, "record": true, "lanes": true}
 
 // BoardValidator checks the board fields the runtime relies on; unknown types and fields pass.
 func BoardValidator(coll, id string, d map[string]json.RawMessage) error {
@@ -74,6 +74,11 @@ func validElement(d map[string]json.RawMessage) error {
 	if err := validStyle(d); err != nil {
 		return err
 	}
+	if typ == "arrow" {
+		if err := validConnector(d); err != nil {
+			return err
+		}
+	}
 	if !placed[typ] {
 		return nil
 	}
@@ -96,14 +101,68 @@ func validElement(d map[string]json.RawMessage) error {
 		if json.Unmarshal(d["src"], &src) != nil || len(src) > maxImageSrc || !imageSrcRe.MatchString(src) {
 			return errors.New("ảnh chỉ nhận data:image/svg+xml, png, jpeg hoặc webp, tối đa 200 KB")
 		}
+	case "lifeline", "frame":
+		return validSequence(typ, d)
+	case "record":
+		return validRecord(d)
+	case "lanes":
+		return validLanes(d)
 	}
 	return nil
 }
 
 var (
-	styleNumbers = []string{"rotation", "opacity", "strokeWidth"}
-	styleWords   = []string{"lineStyle", "headStart", "headEnd"}
+	styleNumbers = []string{"rotation", "opacity", "strokeWidth", "labelAt"}
+	styleWords   = []string{"lineStyle", "headStart", "headEnd", "route", "msg"}
 )
+
+const maxWaypoints = 50
+
+func numberPair(v []any) bool {
+	if len(v) != 2 {
+		return false
+	}
+	x, a := v[0].(float64)
+	y, b := v[1].(float64)
+	return a && b && math.Abs(x) <= maxStyleNumber && math.Abs(y) <= maxStyleNumber
+}
+
+var arrowSides = []string{"top", "right", "bottom", "left"}
+
+func validConnector(d map[string]json.RawMessage) error {
+	if raw, ok := d["points"]; ok {
+		var pts [][]any
+		if json.Unmarshal(raw, &pts) != nil || pts == nil || len(pts) > maxWaypoints || slices.ContainsFunc(pts, func(p []any) bool { return !numberPair(p) }) {
+			return fmt.Errorf("points của mũi tên là danh sách [x, y], tối đa %d điểm", maxWaypoints)
+		}
+	}
+	for _, f := range []string{"fromAt", "toAt"} {
+		raw, ok := d[f]
+		if !ok {
+			continue
+		}
+		var v []any
+		if json.Unmarshal(raw, &v) != nil || !numberPair(v) {
+			return fmt.Errorf("%s phải là hai số [x, y]", f)
+		}
+	}
+	for _, f := range []string{"fromRow", "toRow"} {
+		raw, ok := d[f]
+		if !ok {
+			continue
+		}
+		var v float64
+		if !isNumber(raw) || json.Unmarshal(raw, &v) != nil || v < 0 || v > maxStyleNumber || v != math.Trunc(v) {
+			return fmt.Errorf("%s phải là số thứ tự dòng", f)
+		}
+	}
+	for _, f := range []string{"fromSide", "toSide"} {
+		if raw, ok := d[f]; ok && !oneOf(raw, arrowSides) {
+			return fmt.Errorf("%s chỉ nhận top, right, bottom hoặc left", f)
+		}
+	}
+	return nil
+}
 
 const (
 	maxStyleNumber = 1e6

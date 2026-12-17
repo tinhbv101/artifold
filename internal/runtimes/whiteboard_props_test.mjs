@@ -213,6 +213,8 @@ test('props: arrow heads write headStart/headEnd on arrows and lines; line style
   assert.equal(els.l.headEnd, 'none');
   env.board.select(['a']);
   assert.equal(byLabel(env, 'Đầu: chấm').attrs['aria-pressed'], 'true');
+  byLabel(env, 'Cuối: chân gà không hoặc một').fire('click');
+  assert.equal(plain(env.board.state.elements).a.headEnd, 'crow-zero-one');
 });
 
 test('props: the bar stays hidden for viewers and for other tools; Ctrl+B toggles bold', () => {
