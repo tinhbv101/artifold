@@ -24,6 +24,7 @@ import (
 	"teampages/internal/live/sheet"
 	"teampages/internal/livedata"
 	"teampages/internal/pages"
+	"teampages/internal/templates"
 )
 
 //go:embed templates/*.html
@@ -68,6 +69,7 @@ var tmpl = func() map[string]*template.Template {
 		"error": {"error.html"}, "admin": {"admin.html"}, "keys": {"keys.html", "_key_created.html"},
 		"share": {"_share_dialog.html"}, "versions": {"_versions_dialog.html"},
 		"public": {"public.html"}, "data-sources": {"_data_sources_dialog.html"}, "activity": {"activity.html"},
+		"status": {"status.html"},
 	}
 	for name, files := range sets {
 		set := template.Must(base.Clone())
@@ -121,6 +123,8 @@ type viewData struct {
 	LiveLabels                    map[string]string
 	Unread                        func() int // header badge; call only when rendering the header
 	Activity                      []activityItem
+	Health                        *statusView
+	Templates                     []templates.Template
 }
 
 type pageHandlers struct{ d Deps }
@@ -205,7 +209,9 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h pageHandlers) newPage(w http.ResponseWriter, r *http.Request) {
-	render(w, "new", "layout", http.StatusOK, h.data(r, "New page"))
+	v := h.data(r, "New page")
+	v.Templates = templates.List()
+	render(w, "new", "layout", http.StatusOK, v)
 }
 
 // refreshMs is when pages re-fetch content URLs: a minute before the token expires.
@@ -237,6 +243,7 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.Title, v.Page, v.FrameURL = p.Title, p, h.frameURL(p.ID, version, v.User.ID)
+	h.markPageRead(r, v.User.ID, p.ID)
 	if version != p.CurrentVersion {
 		v.Version = version
 	}

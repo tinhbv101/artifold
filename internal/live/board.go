@@ -23,7 +23,8 @@ const (
 
 // Board is the whiteboard kind.
 var Board = Kind{Name: "board", Marker: "_rt/whiteboard@1.js", SeedFile: "board.json", Label: "Bảng trắng",
-	Validate: BoardValidator, Limits: Limits{MaxRecords: MaxRecords, MaxBytes: MaxPageBytes}, ParseSeed: parseSeed, Text: BoardText}
+	Validate: BoardValidator, Limits: Limits{MaxRecords: MaxRecords, MaxBytes: MaxPageBytes}, ParseSeed: parseSeed, Text: BoardText,
+	Stamp: boardStamp, Check: boardCheck, Private: []string{"comments"}}
 
 // ErrRate refuses writes above the per-user batch rate.
 var ErrRate = errors.New("thao tác quá nhanh, hãy thử lại")
@@ -41,6 +42,8 @@ func BoardValidator(coll, id string, d map[string]json.RawMessage) error {
 		return validMeta(id, d)
 	case "elements":
 		return validElement(d)
+	case "comments":
+		return validBoardComment(id, d)
 	}
 	return nil
 }
@@ -357,6 +360,8 @@ func (s *Server) Write(ctx context.Context, userID int64, pageID string, ops []O
 	if err != nil {
 		return 0, err
 	}
+	ctx = apiWrite(ctx)
+	s.beforeCommit(ctx, pageID, k, a, len(ops))
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	res, err := s.commit(ctx, pageID, a, ops, k, MaxOps)

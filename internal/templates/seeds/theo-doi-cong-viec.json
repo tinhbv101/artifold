@@ -1,0 +1,7 @@
+[
+ {"rename_tab": ["Trang tính 1", "Công việc"]},
+ {"tab": "Công việc", "set": "A1", "inputs": [["Việc", "Người phụ trách", "Bắt đầu", "Hạn chót", "Trạng thái", "Số ngày", "Ghi chú"], ["Chốt yêu cầu tính năng", "Lan", "=DATE(2027,1,4)", "=DATE(2027,1,8)", "Xong", "=D2-C2", null], ["Thiết kế giao diện", "Hà", "=DATE(2027,1,6)", "=DATE(2027,1,15)", "Xong", "=D3-C3", null], ["Xây dựng API", "Minh", "=DATE(2027,1,11)", "=DATE(2027,1,29)", "Đang làm", "=D4-C4", null], ["Viết kiểm thử", "Tuấn", "=DATE(2027,1,18)", "=DATE(2027,2,5)", "Đang làm", "=D5-C5", null], ["Tài liệu hướng dẫn", "Thảo", "=DATE(2027,1,25)", "=DATE(2027,2,10)", "Chưa bắt đầu", "=D6-C6", null], ["Phát hành bản thử", "Lan", "=DATE(2027,2,8)", "=DATE(2027,2,12)", "Chưa bắt đầu", "=D7-C7", null], [], ["Tổng số việc", "=COUNTA(A2:A7)"], ["Đã xong", "=COUNTIF(E2:E7,\"Xong\")"], ["Đang làm", "=COUNTIF(E2:E7,\"Đang làm\")"], ["Tiến độ", "=IFERROR(B10/B9,0)"]]},
+ {"tab": "Công việc", "format": "C2:D7", "fmt": {"k": "date"}},
+ {"tab": "Công việc", "format": "F2:F7", "fmt": {"k": "num", "d": 0}},
+ {"tab": "Công việc", "format": "B12", "fmt": {"k": "pct", "d": 0}}
+]

@@ -1,0 +1,396 @@
+(() => {
+  const MAX_TEXT = 2000, ARM_MS = 3000, POP_W = 300, ID = /^[A-Za-z0-9_.~:@+-]{1,40}$/;
+  const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+  const time = (c) => (c.at === null ? Infinity : c.at);
+  const byTime = (a, b) => time(a) - time(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+  function threads(st) {
+    const recs = isObj(st?.comments) ? st.comments : {}, roots = [], replies = new Map();
+    for (const [id, c] of Object.entries(recs)) {
+      if (!isObj(c) || typeof c.text !== 'string') continue;
+      const item = { id, text: c.text, by: typeof c.by === 'string' ? c.by : '', uid: Number.isInteger(c.uid) ? c.uid : null, at: Number.isFinite(c.at) ? c.at : null };
+      if (typeof c.parent === 'string') {
+        if (c.gone === 1) continue;
+        if (!replies.has(c.parent)) replies.set(c.parent, []);
+        replies.get(c.parent).push(item);
+      } else {
+        roots.push({ ...item, x: Number(c.x) || 0, y: Number(c.y) || 0, el: typeof c.el === 'string' ? c.el : null, resolved: c.resolved === 1, gone: c.gone === 1 });
+      }
+    }
+    roots.sort(byTime).forEach((t, i) => {
+      t.n = i + 1;
+      t.replies = (replies.get(t.id) || []).sort(byTime);
+    });
+    return roots.filter((t) => !t.gone);
+  }
+  const isOwn = (c, me) => Boolean(me?.id > 0 && (c.uid == null || c.uid === me.id));
+  function cleanText(s) {
+    const t = String(s).trim(), n = [...t].length;
+    return n >= 1 && n <= MAX_TEXT ? t : null;
+  }
+
+  const fold = (s) => String(s).normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLowerCase();
+  function mentionAt(text, caret) {
+    const m = /(?:^|[^\p{L}\p{N}_])@(\S{0,64})$/u.exec(String(text).slice(0, caret));
+    return m ? { start: caret - m[1].length - 1, q: m[1] } : null;
+  }
+  function matchPeople(list, q) {
+    const f = fold(q), rank = (p) => {
+      const name = fold(p.name), tok = p.token.slice(1).toLowerCase();
+      if (f === '' || name.split(/\s+/).some((w) => w.startsWith(f)) || tok.startsWith(f)) return 0;
+      return name.includes(f) || tok.includes(f) ? 1 : 2;
+    };
+    return list.map((p) => [rank(p), p]).filter(([r]) => r < 2).sort((a, b) => a[0] - b[0]).map(([, p]) => p).slice(0, 6);
+  }
+  const MENTION = /(^|[^\p{L}\p{N}_])@([A-Za-z0-9._-]+(?:@[A-Za-z0-9.-]+\.[A-Za-z]{2,})?)/gu;
+  function mentionParts(text, people) {
+    const s = String(text), known = new Set(people.map((p) => p.token.toLowerCase())), out = [];
+    let at = 0;
+    for (const m of s.matchAll(MENTION)) {
+      const tok = '@' + m[2].replace(/\.+$/, ''), i = m.index + m[1].length;
+      if (!known.has(tok.toLowerCase())) continue;
+      if (i > at) out.push({ t: s.slice(at, i) });
+      out.push({ t: tok, m: true });
+      at = i + tok.length;
+    }
+    if (at < s.length || !out.length) out.push({ t: s.slice(at) });
+    return out;
+  }
+  function hashThread(hash) {
+    if (!String(hash).startsWith('#thread=')) return null;
+    try { return decodeURIComponent(hash.slice(8)); } catch (_) { return null; }
+  }
+
+  window.WhiteboardComments = { threads, isOwn, cleanText, mentionAt, matchPeople, mentionParts, hashThread };
+
+  window.Whiteboard.register((api) => {
+    const { h } = api;
+    let final = false, last = [], cur = null, ed = null, armed = null, open = false, filter = 'open', people = [], mp = null;
+    let want = hashThread(location.hash), popKey = '';
+    if (want && !ID.test(want)) want = null;
+    const me = () => api.me, member = () => me()?.id > 0 && !final, can = () => member() && api.canEdit();
+
+    function button(parent, text, label, cls = 'wb-cb') {
+      const b = h('button', cls, parent);
+      b.type = 'button';
+      b.textContent = text;
+      if (label) b.title = label;
+      b.setAttribute('aria-label', label || text);
+      return b;
+    }
+    const on = (b, fn) => b.addEventListener('click', (e) => { e.stopPropagation?.(); fn(); b.blur(); });
+
+    const pins = h('div', 'wb-cpins', api.world);
+    const listBtn = button(api.root, 'Bình luận', 'Danh sách bình luận', 'wb-ui wb-cbtn');
+    const panel = h('aside', 'wb-ui wb-cpanel', api.root), head = h('div', 'wb-chead', panel);
+    panel.setAttribute('aria-label', 'Bình luận');
+    h('div', 'wb-ctitle', head).textContent = 'Bình luận';
+    const pick = h('select', 'wb-cfilter', head);
+    pick.setAttribute('aria-label', 'Lọc bình luận');
+    for (const [v, t] of [['open', 'Đang mở'], ['done', 'Đã xong'], ['all', 'Tất cả']]) Object.assign(h('option', '', pick), { value: v, textContent: t });
+    const closePanel = button(head, '×', 'Đóng danh sách');
+    const list = h('div', 'wb-clist', panel);
+    const pop = h('div', 'wb-ui wb-cpop', api.root);
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', 'Chuỗi bình luận');
+    const mlist = h('ul', 'wb-ui wb-mpick', api.root);
+    mlist.id = 'wb-mpick';
+    mlist.setAttribute('role', 'listbox');
+    mlist.setAttribute('aria-label', 'Nhắc đến');
+    panel.hidden = pop.hidden = mlist.hidden = true;
+
+    const ta = h('textarea', 'wb-cinput');
+    ta.rows = 3;
+    ta.setAttribute('aria-label', 'Nội dung bình luận');
+    ta.setAttribute('aria-autocomplete', 'list');
+    ta.setAttribute('aria-controls', mlist.id);
+    ta.addEventListener('input', () => mFind());
+    ta.addEventListener('blur', () => mClose());
+    ta.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (mKey(e)) return;
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) e.preventDefault(), submit();
+      else if (e.key === 'Escape') e.preventDefault(), close();
+    });
+
+    function mClose() {
+      mp = null;
+      mlist.hidden = true;
+      ta.setAttribute('aria-expanded', 'false');
+    }
+    function mFind() {
+      const at = people.length && ta.selectionStart === ta.selectionEnd ? mentionAt(ta.value, ta.selectionStart) : null;
+      const items = at ? matchPeople(people, at.q) : [];
+      if (!items.length) return mClose();
+      mp = { start: at.start, items, i: 0 };
+      mPaint();
+    }
+    function mPaint() {
+      const r = ta.getBoundingClientRect(), rr = api.root.getBoundingClientRect();
+      mlist.replaceChildren();
+      mp.items.forEach((p, k) => {
+        const o = h('li', 'wb-mopt', mlist);
+        o.id = 'wb-mopt-' + k;
+        o.setAttribute('role', 'option');
+        o.setAttribute('aria-selected', String(k === mp.i));
+        o.textContent = p.name + ' · ' + p.token;
+        o.addEventListener('pointerdown', (e) => { e.preventDefault(); mp.i = k; mPut(); });
+      });
+      ta.setAttribute('aria-activedescendant', 'wb-mopt-' + mp.i);
+      ta.setAttribute('aria-expanded', 'true');
+      Object.assign(mlist.style, { left: r.left - rr.left + 'px', top: r.bottom - rr.top + 4 + 'px' });
+      mlist.hidden = false;
+    }
+    function mPut() {
+      const tok = mp.items[mp.i].token + ' ', c = mp.start + tok.length;
+      ta.value = ta.value.slice(0, mp.start) + tok + ta.value.slice(ta.selectionStart);
+      ta.setSelectionRange(c, c);
+      mClose();
+    }
+    function mKey(e) {
+      if (!mp) return false;
+      const n = mp.items.length;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') mp.i = (mp.i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n, mPaint();
+      else if ((e.key === 'Enter' || e.key === 'Tab') && !e.isComposing && e.keyCode !== 229) mPut();
+      else if (e.key === 'Escape') mClose();
+      else return false;
+      e.preventDefault();
+      return true;
+    }
+
+    const comments = () => (isObj(api.state.comments) ? api.state.comments : {});
+    function freshId() {
+      let id;
+      do id = 'k' + api.newId(); while (Object.hasOwn(comments(), id));
+      return id;
+    }
+    const send = (ops) => { if (can()) api.edit(ops); };
+    const patch = (id, fields) => send([{ op: 'patch', coll: 'comments', id, fields }]);
+
+    function pinAt(t) {
+      if (!t.el) return { x: t.x, y: t.y };
+      const b = api.box(t.el);
+      return b ? { x: b.x + t.x * b.w, y: b.y + t.y * b.h } : null;
+    }
+    function place(p) {
+      const id = api.hitTest(p.x, p.y), el = id ? api.elements[id] : null, b = el && el.type !== 'arrow' ? api.box(id) : null;
+      const frac = (v) => Math.round(Math.min(1, Math.max(0, v)) * 1e4) / 1e4;
+      cur = b && b.w > 0 && b.h > 0
+        ? { draft: true, el: id, x: frac((p.x - b.x) / b.w), y: frac((p.y - b.y) / b.h) }
+        : { draft: true, x: Math.round(p.x), y: Math.round(p.y) };
+      ed = null;
+      ta.value = '';
+      paint(true);
+      ta.focus();
+    }
+    function openThread(id, center) {
+      const t = last.find((x) => x.id === id);
+      if (!t) return;
+      if (cur?.id !== id) ta.value = '';
+      cur = { id };
+      ed = null;
+      const p = center && pinAt(t);
+      if (p) {
+        const r = api.root.getBoundingClientRect(), z = api.view.z;
+        api.setView({ x: r.width / 2 - p.x * z, y: r.height / 2 - p.y * z });
+      }
+      paint(true);
+    }
+    function close() {
+      cur = ed = null;
+      mClose();
+      paint(true);
+    }
+    function submit() {
+      const text = cleanText(ta.value);
+      if (!text) return api.toast(`Bình luận dài 1–${MAX_TEXT.toLocaleString('vi-VN')} ký tự`);
+      if (cur?.draft) {
+        const id = freshId(), data = cur.el ? { el: cur.el, x: cur.x, y: cur.y, text } : { x: cur.x, y: cur.y, text };
+        send([{ op: 'set', coll: 'comments', id, data }]);
+        cur = { id };
+      } else if (ed) {
+        patch(ed, { text });
+        ed = null;
+      } else if (cur) send([{ op: 'set', coll: 'comments', id: freshId(), data: { parent: cur.id, text } }]);
+      ta.value = '';
+      paint(true);
+    }
+    function remove(id) {
+      if (armed !== id) {
+        armed = id;
+        setTimeout(() => { if (armed === id) armed = null, paint(true); }, ARM_MS);
+        return paint(true);
+      }
+      armed = null;
+      patch(id, { gone: 1 });
+      if (cur?.id === id) cur = null;
+      paint(true);
+    }
+
+    api.addTool({ id: 'comment', label: 'Bình luận', glyph: '❝', key: 'c', gesture: (p0) => ({
+      end() {
+        api.setTool('select');
+        place(p0);
+      },
+    }) });
+    api.addKey((e) => {
+      if (e.key !== 'Escape' || !cur) return false;
+      close();
+      return true;
+    });
+
+    const author = (c) => c.by || (isOwn(c, me()) ? me().name : 'Thành viên');
+    const when = (c) => (c.at === null ? 'Đang gửi…'
+      : new Date(c.at * 1000).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }));
+    function textInto(parent, text) {
+      parent.append(...mentionParts(text, people).map((p) => (p.m ? Object.assign(h('span', 'mention'), { textContent: p.t }) : document.createTextNode(p.t))));
+    }
+    function entry(parent, c) {
+      const el = h('div', 'wb-centry', parent);
+      h('div', 'wb-cmeta', el).textContent = author(c) + ' · ' + when(c);
+      if (ed === c.id) return el.append(ta);
+      textInto(h('div', 'wb-ctext', el), c.text);
+      if (!can() || !isOwn(c, me())) return;
+      const row = h('div', 'wb-crow', el);
+      on(button(row, 'Sửa', '', 'wb-cb wb-clink'), () => { ed = c.id; ta.value = c.text; paint(true); ta.focus(); });
+      on(button(row, armed === c.id ? 'Xoá thật?' : 'Xoá', '', 'wb-cb wb-clink wb-cdanger'), () => remove(c.id));
+    }
+    function buildPop(t) {
+      pop.replaceChildren();
+      const top = h('div', 'wb-crow wb-ctop', pop);
+      h('div', 'wb-ctitle', top).textContent = t ? `Bình luận ${t.n}` + (t.resolved ? ' · Đã xong' : '') : 'Bình luận mới';
+      on(button(top, '×', 'Đóng'), close);
+      if (t) {
+        entry(pop, t);
+        for (const r of t.replies) entry(pop, r);
+      }
+      if (!can()) {
+        if (!t) cur = null;
+        return;
+      }
+      if (!ed) pop.append(ta);
+      const row = h('div', 'wb-crow', pop);
+      if (ed) on(button(row, 'Huỷ', ''), () => { ed = null; ta.value = ''; paint(true); });
+      if (t && !ed) on(button(row, t.resolved ? 'Mở lại' : 'Xong', ''), () => patch(t.id, { resolved: t.resolved ? null : 1 }));
+      on(button(row, ed ? 'Lưu' : t ? 'Trả lời' : 'Gửi', '', 'wb-cb wb-cmain'), submit);
+    }
+    function placePop() {
+      const t = cur?.id ? last.find((x) => x.id === cur.id) : null, p = t ? pinAt(t) : cur?.draft ? pinAt(cur) : null;
+      const v = api.view, r = api.root.getBoundingClientRect();
+      placeAt(r, p ? p.x * v.z + v.x : r.width / 2, p ? p.y * v.z + v.y : r.height / 3);
+    }
+    function placeAt(r, sx, sy) {
+      pop.style.left = Math.max(8, Math.min(sx + 18, r.width - POP_W - 8)) + 'px';
+      pop.style.top = Math.max(8, Math.min(sy - 12, r.height - 160)) + 'px';
+    }
+    function pin(x, y, label, id) {
+      const p = button(pins, label, 'Bình luận ' + label, 'wb-ui wb-cpin');
+      p.style.left = x + 'px';
+      p.style.top = y + 'px';
+      p.dataset.id = id;
+      return p;
+    }
+    function paintPins() {
+      pins.replaceChildren();
+      if (!member()) return;
+      for (const t of last) {
+        if (t.resolved && t.id !== cur?.id) continue;
+        const p = pinAt(t);
+        if (!p) continue;
+        const b = pin(p.x, p.y, String(t.n), t.id);
+        b.classList.toggle('wb-ccur', t.id === cur?.id);
+        on(b, () => openThread(t.id));
+      }
+      if (cur?.draft) {
+        const p = cur.el ? pinAt(cur) : cur;
+        if (p) pin(p.x, p.y, '+', '').classList.add('wb-ccur');
+      }
+    }
+    function paintList() {
+      list.replaceChildren();
+      const shown = last.filter((t) => filter === 'all' || (filter === 'done') === t.resolved);
+      for (const t of shown) {
+        const c = h('article', 'wb-ccard', list);
+        c.dataset.id = t.id;
+        c.classList.toggle('wb-ccur', t.id === cur?.id);
+        const go = button(c, `${t.n}. ${author(t)}`, 'Mở bình luận ' + t.n, 'wb-cb wb-clink');
+        on(go, () => openThread(t.id, true));
+        textInto(h('div', 'wb-ctext', c), t.text);
+        const n = t.replies.length;
+        h('div', 'wb-cmeta', c).textContent = when(t) + (n ? ` · ${n} trả lời` : '') + (t.el && !api.box(t.el) ? ' · phần tử đã xoá' : '');
+      }
+      if (!shown.length) h('div', 'wb-cmeta', list).textContent = 'Chưa có bình luận nào';
+    }
+
+    function paint(force) {
+      if (!member()) open = false, cur = ed = null;
+      last = member() ? threads(api.state) : [];
+      if (cur?.id && !last.some((t) => t.id === cur.id)) cur = ed = null;
+      if (cur?.draft && !can()) cur = null;
+      if (want && member() && last.some((t) => t.id === want)) {
+        const id = want;
+        want = null;
+        openThread(id, true);
+      }
+      const nOpen = last.filter((t) => !t.resolved).length;
+      listBtn.hidden = !member();
+      listBtn.textContent = nOpen ? `Bình luận · ${nOpen}` : 'Bình luận';
+      listBtn.setAttribute('aria-pressed', String(open));
+      panel.hidden = !open;
+      if (open) api.openSheet(panel, closeList);
+      else api.closeSheet(panel);
+      paintPins();
+      if (open) paintList();
+      const t = cur?.id ? last.find((x) => x.id === cur.id) : null;
+      const key = JSON.stringify([t, cur, ed, armed, people.length, can()]);
+      if (cur && (force || key !== popKey)) {
+        const typing = document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd] : null;
+        buildPop(t);
+        if (typing && ta.isConnected !== false) ta.focus(), ta.setSelectionRange(...typing);
+      }
+      popKey = key;
+      pop.hidden = !cur;
+      if (!cur) mClose();
+      if (cur && api.isPhone()) {
+        pop.style.left = pop.style.top = '';
+        api.openSheet(pop, close);
+      } else {
+        api.closeSheet(pop);
+        if (cur) placePop();
+      }
+    }
+
+    function closeList() {
+      open = false;
+      paint(true);
+    }
+    on(listBtn, () => { open = !open; paint(true); });
+    on(closePanel, closeList);
+    listBtn.dataset.glyph = '☰';
+    api.addMore(listBtn);
+    api.sheetGrip(panel, closeList);
+    pick.addEventListener('change', () => { filter = pick.value; paint(true); });
+    addEventListener('message', (e) => {
+      if (e.source !== window.parent || window.parent === window || !isObj(e.data)) return;
+      const m = e.data;
+      if (m.k === 'people' && Array.isArray(m.list)) {
+        people = m.list.filter((p) => isObj(p) && typeof p.name === 'string' && typeof p.token === 'string' && p.token.startsWith('@'));
+        paint(true);
+      } else if (m.k === 'open-thread' && typeof m.id === 'string' && ID.test(m.id)) {
+        want = m.id;
+        paint(true);
+      }
+    });
+    addEventListener('hashchange', () => {
+      want = hashThread(location.hash);
+      paint(true);
+    });
+    api.on('hello', ({ final: f }) => {
+      final = Boolean(f);
+      paint(true);
+    });
+    api.on('render', () => paint(false));
+    api.on('view', () => { if (cur) placePop(); });
+  });
+})();

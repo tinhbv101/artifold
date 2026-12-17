@@ -17,11 +17,20 @@ window.Whiteboard.register((api) => {
 
 ## Load order
 
-1. The page loads `whiteboard@1.js` (core). At parse time it records its own `<script src>` (`document.currentScript`, else the first `script[src*="whiteboard@1.js"]`).
-2. `init()` builds the DOM and `api`, runs any `register` calls already queued, then appends to `<head>`, for each area in `shapes, lines, images, props, layout, nav, library, stencils, connectors, records, sequence, diagram-parse, mermaid` (13 areas): `<link rel=stylesheet href=".../whiteboard-<area>@1.css">` and `<script async=false src=".../whiteboard-<area>@1.js">`, from the same directory as the core. `async=false` means modules execute in that list order, so decorators run in that order.
-3. The stream connects at once, but every stream event (hello, batch, presence) is held until all 26 tags (13 scripts, 13 stylesheets) fire `load` or `error`, or 2 s pass (`MODULE_WAIT_MS`). Then held events replay in order. So the first snapshot, including the thumbnail's final snapshot, renders with every module's renderers and decorators in place. A final hello that arrives while held closes the stream immediately so the server's end of stream never triggers a reconnect.
+1. The page loads `whiteboard@1.js`, the core's bootstrap. At parse time it records its own `<script src>` (`document.currentScript`, else the first `script[src*="whiteboard@1.js"]`) and inserts right after that tag one `<script async=false>` per core part, from the same directory, in this order:
+   - `whiteboard-core-model@1.js`: constants, helpers, `applyOps`, `invert`, `Outbox`, z-order, text layout.
+   - `whiteboard-core-geometry@1.js`: boxes, arrow routing, hit tests, move and duplicate sets.
+   - `whiteboard-core-draw@1.js`: DOM drawing (`drawEl`, built-in elements, decorators).
+   - `whiteboard-core-board@1.js`: board state, rendering, view, local edits, flush, selection.
+   - `whiteboard-core-ui@1.js`: toolbar, palette, panels, sheets, action bar, text editing.
+   - `whiteboard-core-gestures@1.js`: pointer gestures and keys.
+   - `whiteboard-core-live@1.js`: presence, connection, module loading, the plugin API, `window.Whiteboard`, `window.__wb`; it runs `init()` last.
+
+   The bootstrap also defines `window.Whiteboard.register` as a queue, so a `register` call made before the parts have run is kept. The parts share internals through `window.__wbCore`, which only the core uses; modules use `api`. Pages include only `whiteboard@1.js`.
+2. `init()` builds the DOM and `api`, runs any `register` calls already queued, then appends to `<head>`, for each area in `shapes, lines, images, props, layout, nav, library, stencils, connectors, records, sequence, diagram-parse, mermaid, export, comments` (15 areas): `<link rel=stylesheet href=".../whiteboard-<area>@1.css">` and `<script async=false src=".../whiteboard-<area>@1.js">`, from the same directory as the core. `async=false` means modules execute in that list order, so decorators run in that order.
+3. The stream connects at once, but every stream event (hello, batch, presence) is held until all 30 tags (15 scripts, 15 stylesheets) fire `load` or `error`, or 2 s pass (`MODULE_WAIT_MS`). Then held events replay in order. So the first snapshot, including the thumbnail's final snapshot, renders with every module's renderers and decorators in place. A final hello that arrives while held closes the stream immediately so the server's end of stream never triggers a reconnect.
 4. A missing or failing module file only fires `error`; the board renders without it. A module that arrives after the 2 s cap still works: `addRenderer`, `addShape` and `addDecorator` re-render the whole board.
-5. Without a detectable core URL (the node tests) nothing is loaded and nothing is held.
+5. Without a detectable core URL (the core inlined or renamed) the bootstrap loads no parts, so no board renders. The node tests run the bootstrap and the parts as one script (`testdata/whiteboard.mjs` `CORE`), so there nothing is loaded and nothing is held.
 
 Every area ships a `.js` and a `.css` file (an empty `.css` is fine; deleting one makes a 404 in the console). Pages never include module files themselves.
 
@@ -38,6 +47,7 @@ Every area ships a `.js` and a `.css` file (an empty `.css` is fine; deleting on
 | `api.tool` | Active tool id (`select`, `block`, `sticky`, `text`, `section`, `arrow`, `pen`, or a module tool). |
 | `api.editing` | Id whose text is being edited, or `null`. |
 | `api.peers` | The live `Map(client -> {by, cursor, sel, t, node})` of other editors. Read only. |
+| `api.liveFetch(path, init)` | `fetch` of `<live>/_live/<path>` with the viewer's live token, or `null` when there is none (public-link viewers). Send JSON bodies as strings so no CORS preflight is needed. |
 | `api.toBoard(clientX, clientY)` | Client px to board px `{x, y}`. |
 | `api.box(id)` | Board-px box `{x, y, w, h}` of any element (arrows: bounding box of the route), using measured text sizes; `null` if missing. |
 | `api.extent(id)` | `api.box(id)` grown by what the element draws outside it (a shape kind's `outer`, e.g. BPMN labels under the symbol). Fit, export and the minimap use it. |
@@ -74,6 +84,17 @@ api.addTool({ id, label, glyph, key, gesture(p0, e) })
 - `label`: Vietnamese, used for `title` and `aria-label`. `glyph`: button text.
 - `key` (optional): one lowercase key that selects the tool when no modifier is held and focus is not in a text field.
 - Returns the button, so a module can put extra controls next to it.
+- `mobile` (optional): `'primary'` keeps the button in the toolbar on phones; `'more'` (the default for new ids) moves it into the "Thêm" sheet. Reusing a core id keeps the core's slot unless `mobile` is given. Core primary: `select`, `block`, `text`, `arrow`, `pen`, undo, and the Thêm button itself.
+
+## Phones
+
+Phone mode is `(pointer:coarse) and (max-width:600px), (pointer:coarse) and (max-height:500px)`; the core then sets `#board.wb-phone`. Desktop and tablets are unchanged.
+
+- `api.isPhone()`: whether phone mode is on.
+- `api.addMore(button)`: list a button that lives outside the toolbar (nav, grid) in the Thêm sheet; hide its own bar for editors with `#board.wb-phone:has(>.wb-tools:not([hidden]))`. Thêm rows copy the button's `aria-label`, text and `aria-pressed` when the sheet opens, and a tap calls `button.click()`.
+- `api.openSheet(node, close)` / `api.closeSheet(node)`: call when a popup, panel or dialog opens or closes. On phones opening one calls the previous one's `close`, so only one is open; on desktop it only records it. `#board.wb-sheet-open` hides the zoom bar and minimap meanwhile.
+- `api.sheetGrip(node, close)`: prepends a drag handle (shown on phones only); pulling it down 48 px calls `close`.
+- Selection panels (`addPanel`) form one bottom sheet on phones: it opens from the action bar's "Kiểu" button, or by itself while a non-`select` tool has a panel (pen options), and has its own close button.
 - `gesture(p0, e)` is called on pointerdown on the board (not on `.wb-ui`) while this tool is active and the user can edit. `p0` is the board point, `e` the pointer event. Return a gesture object (any member optional):
 
 ```js
@@ -174,7 +195,7 @@ A thumbnail or export render gets one hello with `final: true` and is captured r
 | `render` | ids array | elements were (re)drawn after any edit or stream batch |
 | `view` | `{x, y, z, left, top}` | after the camera painted |
 | `tool` | tool id | tool changed (also on hello) |
-| `hello` | `{final, me}` | a stream hello was applied; a listener added after a hello is called at once with the last one |
+| `hello` | `{final, me, title}` (`title`: the page title, members only, else empty) | a stream hello was applied; a listener added after a hello is called at once with the last one |
 | `presence` | the raw presence message | another editor's cursor or selection changed |
 | `moveend` | `{moved}` | a selection drag ended or was cancelled |
 | `editor` | `{id, ta, el}` | the in-place text editor (`ta`, a textarea in board px) was placed or resized for element `id`; restyle it to match decorators (font size, bold, rotation) |
@@ -221,7 +242,8 @@ else (api.libraryQueue ||= []).push(['Kiến trúc & mạng', items]);
 - `api.library.add(category, items)`: `category` is the Vietnamese heading. Known headings keep this order whatever the load order: `Lưu đồ`, `UML`, `BPMN`, `Kiến trúc & mạng`, `Tổ chức & mind map`; a new heading goes after them. Adding to an existing heading appends to it.
 - Item: `name` (Vietnamese, shown and searched), `en` (optional English words, searched), `el` (the element template; `type` defaults to `shape`; `x, y` are set on placement, centred on `w, h`, default 160x80). Items without a string `name` or an object `el` are skipped. Search folds accents and `đ`, and matches every word against name, `en`, kind and heading.
 - `api.libraryQueue`: a module that runs before the library pushes `[category, items]` pairs here; the library drains it when it installs `api.library`. After that, `api.libraryQueue.push(pair)` still works (it calls `add` at once), so either pattern is safe in any load order.
-- Clicking an item places it at the view centre; dragging drops it at the pointer. Both are one undo step, select the new element and switch to `select`. Editors only.
+- Clicking an item places it at the view centre (on phones, the centre of the board area above the sheet; if that is under 120 px tall the sheet closes first); dragging drops it at the pointer. Touch: a move under 10 px is a tap; a longer move scrolls the list while the finger stays on the sheet and becomes a drag once it leaves; a 450 ms hold starts a drag at once. Both are one undo step, select the new element and switch to `select`. Editors only.
+- Team library (heading `Của nhóm`, first): the list comes from `GET <live>/_live/library` when the panel opens, at most once a minute and again after a save (`{items: [{id, name, author_id, author, created_at, can_delete, preview: [{id, data}]}]}`, newest first). `preview` is made by the server when the item is saved: the first 40 elements with only their geometry, colour and arrow fields (no text, images, rows), arrows whose ends were cut are dropped. The full item comes from `GET <live>/_live/library/item?id=N` (`{id, name, elements}`) on the first insert or drag of that item and is kept for the session. "Lưu vào thư viện nhóm" posts the selection (arrows with an end outside it are dropped; coordinates moved to the group's top-left) to `POST <live>/_live/library` `{name, elements}`; `POST <live>/_live/library/delete` `{id}` removes an item (author or admin). Any signed-in member with a live token may list and add; items are checked with the board validator, at most 200 KB each, 50 per member, 500 items and 20 MB in all; adds and deletes are limited to 5/s and list/item reads to 10/s per user. Inserting makes a fresh copy: new ids; arrow `from`/`to` and `groups` re-pointed (the only id references elements hold; `fromRow`/`toRow` are row indexes and stay; frame, section and lane containment is by geometry and moves with the copy; comments are not copied); one undo step.
 - Stencil kinds drawn by the library module: `flow.terminator, flow.process, flow.decision, flow.data, flow.document, flow.multi-document, flow.predefined, flow.manual-input, flow.preparation, flow.delay, flow.connector, flow.offpage, flow.database, flow.stored-data`, `bpmn.event-start, bpmn.event-intermediate, bpmn.event-end, bpmn.task, bpmn.subprocess, bpmn.gateway-exclusive, bpmn.gateway-parallel, bpmn.gateway-inclusive, bpmn.data-object, bpmn.data-store`, `org.card` (first text line is the name, in bold), `mind.topic-central`, `mind.topic`. BPMN events, gateways, data object and data store put their label under the symbol (node class `wb-lib-below`).
 - Mind map and org chart helpers: with one `mind.*` topic or `org.card` selected (tool `select`, not editing), Tab adds a child connected by an arrow (`headEnd: 'none'`; mind map: to the right, stacked under the last child; org: below, spread right of the last child) and Enter adds a sibling (a child of the same parent; a root gets an unconnected neighbour). Each is one undo step together with the text typed, and the new element opens in text edit.
 
@@ -232,10 +254,22 @@ else (api.libraryQueue ||= []).push(['Kiến trúc & mạng', items]);
 - `api.rowAt(id, x, y)`: index of the row whose box contains board point `x, y`, else `-1`. Use it to set `toRow` when an arrow is dropped on a record.
 - Arrows: `fromRow` / `toRow` (integer) on an arrow end that names an element with `rows` routes that end from the row box instead of the element box (core `arrowPoints`). Without an explicit `fromSide` / `toSide`, a row end leaves from the left or right side, whichever faces the other end. An out-of-range row falls back to the whole element.
 - Inserting or deleting a record row in the inline editor shifts `fromRow`/`toRow` of attached arrows in the same undo step (an arrow on a deleted row loses its row and side). Removing the last lane clears arrow ends on that lane. Lanes are row targets too: an arrow with `toRow` on a pool attaches to that lane.
-- Known limit: `sections` and `lanes` are patched as whole lists, so two editors changing different rows of the same record (or lanes of one pool) at the same moment keep only the later list. Edits to different records are unaffected.
+- Concurrent row edits: the records module sends row and lane edits as guarded patches. An op may carry a client-only `rebase(latestRecord) -> fields | null` (plus `group`); the outbox re-applies it on the latest server record, sends `if_seq`, and on a `409 {conflict: true}` waits for the newer record, rebases and resends (at most 5 times, then the old drop + toast). `rebase`, `group`, `tries` and `hold` never go on the wire. Two editors changing different rows of one record both keep their change.
+- Known limits: undo of a row edit restores the whole `sections`/`lanes` from before, so it can remove another editor's row change made in between; two editors changing the same row at once: the first write wins and the second is dropped without a toast; old clients and MCP still write whole `sections` without `if_seq` and can overwrite a row edit.
 
 ## Auto-layout and Mermaid
 
 - `whiteboard-diagram-parse@1.js` holds the pure parsers and the layered/tree layout (`window.__wbDiagram`); `whiteboard-mermaid@1.js` builds elements, owns paste, the "Dán Mermaid" dialog and "Sắp xếp". It does nothing if the parse module failed to load.
 - Layered layout inserts dummy nodes for edges that skip ranks; those arrows get `points` through the free slots and explicit `fromSide`/`toSide` along the direction, so they never cross a node. Subgraphs are laid out as blocks (inside first), so a section never covers a node outside it. Nesting is capped at 50, and subgraphs count against the 500-node cap.
 - "Sắp xếp" moves sections, frames and pools as one block with everything fully inside them, writes fresh sides on the arrows it lays out (not on row ends), clears stale sides and waypoints on other arrows whose ends moved, and shifts self-loop waypoints with their element.
+
+## Export
+
+- `whiteboard-export@1.js` holds pure functions on `window.__wbExport`: `mermaid(elements, selection, boxOf)` returns `{kind, text}` or `{error}` (flowchart, sequence with notes, frames and activations, ER, class; the selection or the whole board), and `pdf(jpegBytes, w, h, pageW, pageH)` writes a one-page PDF. The nav module builds the "Xuất bảng" menu (PNG, SVG, PDF, Mermaid) and uses them. Text is written with Mermaid entity codes (`#quot;`, `#124;`, `#59;`); the parser decodes `#name;` and `#<decimal>;` codes, so an export re-imports with the same text.
+- Known limit: the SVG keeps the board's `foreignObject` HTML text, so it opens in browsers but not in tools such as Inkscape or Illustrator. The PDF is a raster JPEG.
+
+## Comments
+
+- `whiteboard-comments@1.js` owns the `comment` tool (key `c`), pins in `api.world`, thread popovers, the "Bình luận" list button and the @mention picker. Comments live in the board's `comments` collection (`Board.Private`: hidden from public links, renders and history restores), written with `api.edit` and not part of undo.
+- On phones the thread and compose popovers open as a bottom sheet through `api.openSheet`, so only one sheet is open at a time.
+- Known limit: a thread whose pinned element was deleted has no pin; it stays in the list marked "phần tử đã xoá".

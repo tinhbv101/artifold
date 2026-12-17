@@ -4,11 +4,17 @@
   const maxOf = (list) => list.reduce((m, v) => (v > m ? v : m), -Infinity);
   const NAME = /^[\p{L}\p{N}_]+/u, ER_NAME = /^[\p{L}\p{N}_-]+/u;
 
+  const ENTITY = { quot: '"', amp: '&', lt: '<', gt: '>', apos: "'", nbsp: '\u00a0' };
+  const decode = (s) => s.replace(/#(\d{1,7}|[a-z]+);/g, (m, c) => {
+    if (/^\d/.test(c)) return +c <= 0x10ffff ? String.fromCodePoint(+c) : m;
+    return ENTITY[c] ?? m;
+  });
+
   const clean = (t) => {
     let s = String(t ?? '').trim();
     if (s.length > 1 && s.startsWith('"') && s.endsWith('"')) s = s.slice(1, -1);
     if (s.length > 1 && s.startsWith('`') && s.endsWith('`')) s = s.slice(1, -1);
-    return s.replace(/<br\s?\/?>/gi, '\n').trim().slice(0, MAX_TEXT);
+    return decode(s.replace(/<br\s?\/?>/gi, '\n')).trim().slice(0, MAX_TEXT);
   };
 
   function lines(text) {

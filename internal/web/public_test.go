@@ -123,7 +123,7 @@ func TestPublicViewSignsPublicToken(t *testing.T) {
 	pub := "/p/" + m[1]
 
 	body := anon(e.srv, pub).Body.String()
-	if !strings.Contains(body, `allow="fullscreen"`) {
+	if !strings.Contains(body, `allow="fullscreen *"`) {
 		t.Error("public view iframe allow=fullscreen missing")
 	}
 	src := iframeSrc.FindStringSubmatch(body)

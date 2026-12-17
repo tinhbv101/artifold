@@ -131,6 +131,15 @@ func TestMCP_Notifications(t *testing.T) {
 	if r.Unread != 1 {
 		t.Errorf("empty mark_read left unread = %d, want 1", r.Unread)
 	}
+	mustCall(t, bs, "mark_read", MarkReadIn{PageID: "other"}, &r)
+	if r.Unread != 1 {
+		t.Errorf("mark_read of another page left unread = %d, want 1", r.Unread)
+	}
+	mustCall(t, bs, "mark_read", MarkReadIn{PageID: pub.ID}, &r)
+	if r.Unread != 0 {
+		t.Errorf("unread after mark_read page_id = %d", r.Unread)
+	}
+	e.note(t, b.ID, pub.ID)
 	mustCall(t, bs, "mark_read", MarkReadIn{All: true}, &r)
 	if r.Unread != 0 {
 		t.Errorf("unread after mark_read = %d", r.Unread)

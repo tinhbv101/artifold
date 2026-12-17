@@ -82,6 +82,8 @@ type Service struct {
 	wait  time.Duration
 	mu    sync.Mutex
 	busy  map[int64]bool
+
+	onResult func(error)
 }
 
 // New returns a service; a nil Capturer turns export off.
@@ -125,20 +127,12 @@ func (s *Service) Export(ctx context.Context, userID int64, pageID, format, artb
 	if err != nil {
 		return Result{}, err
 	}
-	// Chrome prints error pages too, so check the content server answers with the page first.
-	if pf, ok := s.c.(thumbs.Preflighter); ok {
-		if err := pf.Preflight(ctx, u); err != nil {
-			return Result{}, fmt.Errorf("export: preflight: %w", err)
-		}
+	data, err := s.render(ctx, u, j)
+	if s.onResult != nil && ctx.Err() == nil {
+		s.onResult(err)
 	}
-	data, err := s.c.Capture(ctx, u+j.frag, j.shot)
 	if err != nil {
-		return Result{}, fmt.Errorf("export: capture: %w", err)
-	}
-	if j.trim {
-		if data, err = trimPNG(data); err != nil {
-			return Result{}, err
-		}
+		return Result{}, err
 	}
 	mime := "image/png"
 	if j.shot.PDF {
@@ -146,6 +140,26 @@ func (s *Service) Export(ctx context.Context, userID int64, pageID, format, artb
 	}
 	return Result{Data: data, MIME: mime, Filename: j.name}, nil
 }
+
+func (s *Service) render(ctx context.Context, u string, j job) ([]byte, error) {
+	// Chrome prints error pages too, so check the content server answers with the page first.
+	if pf, ok := s.c.(thumbs.Preflighter); ok {
+		if err := pf.Preflight(ctx, u); err != nil {
+			return nil, fmt.Errorf("export: preflight: %w", err)
+		}
+	}
+	data, err := s.c.Capture(ctx, u+j.frag, j.shot)
+	if err != nil {
+		return nil, fmt.Errorf("export: capture: %w", err)
+	}
+	if j.trim {
+		return trimPNG(data)
+	}
+	return data, nil
+}
+
+// OnResult gets every render's outcome, nil on success; access, format and busy errors are not renders. Call it before serving.
+func (s *Service) OnResult(f func(error)) { s.onResult = f }
 
 // Check runs Export's checks (enabled, access, format, slides, artboard size) without rendering.
 func (s *Service) Check(ctx context.Context, userID int64, pageID, format, artboard string) error {

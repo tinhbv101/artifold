@@ -50,12 +50,19 @@ type Worker struct {
 	queue   chan notify.Note
 
 	timeout, retryDelay time.Duration
+	onResult            func(error)
 }
 
 func NewWorker(devices *Store, senders map[string]Sender, notes *notify.Store, pages notify.Viewer, users notify.Namer) *Worker {
 	return &Worker{devices: devices, senders: senders, notes: notes, pages: pages, users: users,
 		queue: make(chan notify.Note, queueSize), timeout: 10 * time.Second, retryDelay: 2 * time.Second}
 }
+
+// OnResult gets every send's outcome, nil on success; dead device tokens are not reported. Call it before Run.
+func (w *Worker) OnResult(f func(error)) { w.onResult = f }
+
+// IsConfigError reports whether err comes from the server's provider settings rather than the device.
+func IsConfigError(err error) bool { return errors.Is(err, errConfig) }
 
 // Enqueue never blocks: notes that do not fit are dropped (in-app notifications still have them).
 func (w *Worker) Enqueue(notes []notify.Note) {
@@ -113,6 +120,9 @@ func (w *Worker) deliver(ctx context.Context, n notify.Note) {
 			continue
 		}
 		err := w.send(ctx, s, d, m)
+		if w.onResult != nil && ctx.Err() == nil && !errors.Is(err, ErrInvalidToken) {
+			w.onResult(err)
+		}
 		switch {
 		case errors.Is(err, ErrInvalidToken):
 			rerr := w.devices.remove(ctx, d)

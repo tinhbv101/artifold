@@ -59,6 +59,7 @@ export function boot(srcs, rootId, opts = {}) {
     closest() { return null; }
     focus() {}
     blur() {}
+    click() { this.fire('click', { target: this }); }
     select() {}
     scrollTo() {}
     setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; }
@@ -80,13 +81,13 @@ export function boot(srcs, rootId, opts = {}) {
       querySelector: () => null, querySelectorAll: () => [], createElement: (t) => new El(t), createElementNS: (_, t) => new El(t),
       createTextNode: (t) => ({ tagName: '#TEXT', className: '', textContent: String(t), children: [] }),
       body: new El('body'), head: new El('head'), title: '', baseURI: 'http://localhost/p/abc/x',
-      currentScript: opts.currentScript ? { src: opts.currentScript } : null,
+      currentScript: opts.currentScript ? { src: opts.currentScript, after(...n) { this.next = n; } } : null,
     },
     location: { pathname: '/p/abc/x', href: 'http://localhost/p/abc/x', hash: opts.hash ?? '', search: '' },
     CSS: { escape: (s) => String(s) },
     URL: { createObjectURL: () => 'blob:' + ++tid, revokeObjectURL() {} }, Blob, crypto: globalThis.crypto,
     innerWidth: 1280, innerHeight: 960, devicePixelRatio: 1,
-    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    matchMedia: (q) => ({ matches: Boolean(opts.media?.(q)), addEventListener() {} }),
     ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
     getComputedStyle: () => ({ getPropertyValue: () => '' }),
     requestAnimationFrame: (fn) => ctx.setTimeout(fn, 16), cancelAnimationFrame: (id) => ctx.clearTimeout(id),
@@ -95,7 +96,7 @@ export function boot(srcs, rootId, opts = {}) {
     setInterval: (fn, ms) => { const t = { id: ++tid, at: now + ms, fn: () => { t.at = now + ms; timers.push(t); fn(); } }; timers.push(t); return t.id; },
     clearInterval: (id) => ctx.clearTimeout(id),
     addEventListener: (type, fn) => { (winOn[type] ??= []).push(fn); }, removeEventListener() {},
-    fetch: async (url, init) => { posts.push({ url, init }); return { ok: true, status: 200, json: async () => ({}) }; },
+    fetch: async (url, init) => { posts.push({ url, init }); return opts.fetch ? opts.fetch(url, init) : { ok: true, status: 200, json: async () => ({}) }; },
   };
   ctx.window = Object.assign(window, { visualViewport: null });
   vm.createContext(ctx);
@@ -126,5 +127,5 @@ export function boot(srcs, rootId, opts = {}) {
   // Calls every window listener for type, as a dispatched event would.
   const emit = (type, e) => (winOn[type] || []).forEach((fn) => fn(e));
   const emitDoc = (type, e) => (docOn[type] || []).forEach((fn) => fn(e));
-  return { window, root, streams, posts, tick, find, emit, emitDoc, head: ctx.document.head };
+  return { window, root, streams, posts, tick, find, emit, emitDoc, head: ctx.document.head, script: ctx.document.currentScript };
 }

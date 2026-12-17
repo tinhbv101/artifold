@@ -1,0 +1,45 @@
+{{define "content"}}
+{{with .Health}}
+<div class="mx-auto max-w-3xl space-y-6">
+  <div>
+    <h1 class="page-title">Tình trạng</h1>
+    <p class="mt-1 text-sm text-muted">Số liệu từ lúc máy chủ khởi động. Phiên bản {{.Version}}, đã chạy {{.Uptime}}.</p>
+  </div>
+  <dl class="grid grid-cols-2 gap-3" aria-label="Tổng quan">
+    <div class="card"><dt class="text-xs text-muted">Cơ sở dữ liệu</dt><dd class="font-serif">{{size .DBBytes}}</dd></div>
+    <div class="card"><dt class="text-xs text-muted">Ổ đĩa còn trống</dt><dd class="font-serif">{{.DiskFreePct}}% ({{size .DiskFreeBytes}})</dd></div>
+    <div class="card"><dt class="text-xs text-muted">Trang</dt><dd class="font-serif">{{.Pages}} (trực tiếp: {{.LivePages}})</dd></div>
+    <div class="card"><dt class="text-xs text-muted">Người dùng</dt><dd class="font-serif">{{.Users}}</dd></div>
+    <div class="card"><dt class="text-xs text-muted">Chrome</dt><dd class="font-serif">{{if eq .Chrome "ok"}}Hoạt động{{else if eq .Chrome "off"}}Tắt{{else}}Đang lỗi{{end}}</dd></div>
+  </dl>
+  <section class="space-y-2" aria-labelledby="jobs-title">
+    <h2 id="jobs-title" class="font-medium">Tác vụ nền</h2>
+    <ul class="sheet">
+      {{range .Counters}}
+      <li class="sheet-row">
+        <span class="min-w-0 flex-1 truncate text-sm">{{.Name}}</span>
+        <span class="text-sm">{{.OK}} thành công · {{.Failed}} lỗi</span>
+        {{if .LastErr}}<span class="text-xs text-muted">lỗi gần nhất: {{.LastErr}}, {{ago .LastErrAt}}</span>{{end}}
+      </li>
+      {{end}}
+    </ul>
+  </section>
+  <section class="space-y-2" aria-labelledby="errors-title">
+    <h2 id="errors-title" class="font-medium">Lỗi máy chủ gần đây</h2>
+    {{if .Errors}}
+    <ul class="sheet">
+      {{range .Errors}}
+      <li class="sheet-row">
+        <span class="min-w-0 flex-1 truncate text-sm">{{.Where}}</span>
+        <span class="badge badge-clay">{{.Status}}</span>
+        <span class="text-xs text-muted">{{ago .At}}</span>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p class="text-sm text-muted">Chưa có lỗi nào.</p>
+    {{end}}
+  </section>
+</div>
+{{end}}
+{{end}}

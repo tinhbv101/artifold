@@ -1,0 +1,37 @@
+{{define "history-dialog"}}
+<div class="space-y-5">
+  <div class="flex items-start justify-between gap-4">
+    <div class="min-w-0">
+      <h2 class="dialog-title">Lịch sử</h2>
+      <p class="mt-0.5 truncate text-sm text-muted" title="{{.Page.Title}}">{{.Page.Title}}</p>
+    </div>
+    <button type="button" class="btn-icon" x-on:click="close" aria-label="Đóng">{{template "icon-x"}}</button>
+  </div>
+  {{if .Snapshots}}
+  <ul class="max-h-[40vh] divide-y divide-line overflow-y-auto" aria-label="Các bản lưu">
+    {{range .Snapshots}}
+    <li class="flex items-center gap-3 py-2.5">
+      <div class="min-w-0 flex-1">
+        <p class="truncate text-sm">{{if .Author}}{{.Author}}{{else}}Hệ thống{{end}}</p>
+        <p class="text-xs text-muted"><time datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.Format "15:04 02/01/2006"}} UTC</time> · {{index $.Reasons .Reason}} · {{.Records}} phần tử</p>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" hx-get="/a/{{$.Page.ID}}/history/{{.ID}}/preview" hx-target="#history-preview" aria-label="Xem trước bản lưu {{.At.Format "15:04 02/01/2006"}}">Xem trước</button>
+      {{if $.CanEdit}}
+      <form method="post" action="/a/{{$.Page.ID}}/history/{{.ID}}/restore" hx-post="/a/{{$.Page.ID}}/history/{{.ID}}/restore" hx-target="#history-body" hx-confirm="Khôi phục trang về bản lưu lúc {{.At.Format "15:04 02/01/2006"}} UTC? Mọi người đang xem sẽ thấy ngay; trạng thái hiện tại được lưu lại để có thể khôi phục.">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button class="btn btn-ghost btn-sm">Khôi phục</button>
+      </form>
+      {{end}}
+    </li>
+    {{end}}
+  </ul>
+  <div id="history-preview" aria-live="polite"></div>
+  {{else}}
+  <p class="text-sm text-muted">Chưa có bản lưu nào. Trang được lưu tự động tối đa 10 phút một lần khi có người sửa.</p>
+  {{end}}
+</div>
+{{end}}
+
+{{define "history-preview"}}
+<iframe src="{{.URL}}" title="Xem trước bản lưu" sandbox="allow-scripts" class="block h-[40vh] w-full rounded-xl border border-line bg-white"></iframe>
+{{end}}

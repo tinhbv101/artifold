@@ -351,3 +351,213 @@ test('library: the BPMN label extent counts wrapped lines and turns with the sym
   const turned = api.extent('r');
   assert.ok(turned.y < -20 && turned.y + turned.h <= 48 + 1e-6, JSON.stringify(turned));
 });
+
+const TEAM_FULL = [
+  { id: 'p', data: { type: 'shape', kind: 'flow.process', x: 0, y: 0, w: 100, h: 60, groups: ['g'], text: 'Xử lý' } },
+  { id: 'q', data: { type: 'shape', x: 200, y: 20, w: 100, h: 60, groups: ['g'] } },
+  { id: 'r', data: { type: 'arrow', from: 'p', to: 'q', points: [[150, 30]] } },
+];
+const TEAM_ITEM = {
+  id: 7, name: 'Cặp xử lý', author_id: 2, author: 'Bình', can_delete: false,
+  preview: TEAM_FULL.map(({ id, data }) => ({ id, data: { ...data, text: undefined, groups: undefined } })),
+};
+
+function teamBoard(elements, { items = [TEAM_ITEM], full = { 7: TEAM_FULL }, me, extra, onPost } = {}) {
+  const fetch = async (url, init) => {
+    if (url.endsWith('/_live/library') && !init?.method) return { ok: true, status: 200, json: async () => ({ items }) };
+    const item = /\/_live\/library\/item\?id=(\d+)$/.exec(url);
+    if (item) return full[item[1]] ? { ok: true, status: 200, json: async () => ({ id: +item[1], name: 'x', elements: full[item[1]] }) } : { ok: false, status: 404, json: async () => ({ error: 'không tìm thấy mục trong thư viện' }) };
+    if (!url.includes('/_live/library')) return { ok: true, status: 200, json: async () => ({ seq: 1e9 }) };
+    const body = onPost ? onPost(url, JSON.parse(init.body)) : { id: 99 };
+    return { ok: true, status: 200, json: async () => body };
+  };
+  const env = bootBoard([moduleSrc('library'), grabApi], { fetch });
+  hello(env, elements, me, extra);
+  const api = env.window.api;
+  api.setView({ x: 0, y: 0, z: 1 });
+  return { env, api };
+}
+
+const heads = (env) => {
+  const out = [];
+  walk(env.find('wb-lib'), (n) => { if (n.cls?.has('wb-lib-cat') && !n.hidden) out.push(n.textContent); });
+  return out;
+};
+const libCalls = (env) => env.posts.filter((p) => String(p.url).includes('/_live/library'));
+
+test('library: team items load from the server under Của nhóm when the panel opens', async () => {
+  const { env } = teamBoard({});
+  assert.equal(libCalls(env).length, 0);
+  byLabel(env, 'Thư viện').fire('click');
+  await env.tick(10);
+  assert.equal(libCalls(env)[0].url, '/t/tok/_live/library');
+  assert.equal(heads(env)[0], 'Của nhóm');
+  const it = items(env)[0];
+  assert.equal(it.attrs['aria-label'], 'Cặp xử lý');
+  assert.ok(it.kids.some((c) => c.cls?.has('wb-lib-thumb')));
+  assert.equal(byLabel(env, 'Xoá "Cặp xử lý" khỏi thư viện nhóm'), null);
+  const search = byLabel(env, 'Tìm hình');
+  search.value = 'cap xu ly';
+  search.fire('input');
+  assert.deepEqual(items(env).map((b) => b.attrs['aria-label']), ['Cặp xử lý']);
+});
+
+test('library: a team item inserts as a fresh copy with re-pointed arrows, selected, one undo step', async () => {
+  const { env, api } = teamBoard({ p: shape('flow.process') });
+  byLabel(env, 'Thư viện').fire('click');
+  await env.tick(10);
+  assert.equal(libCalls(env).filter((c) => c.url.includes('/item')).length, 0);
+  items(env)[0].fire('click');
+  await env.tick(10);
+  assert.equal(libCalls(env).filter((c) => c.url.includes('/item')).length, 1);
+  const all = els(env), fresh = Object.keys(all).filter((id) => id !== 'p');
+  assert.equal(fresh.length, 3);
+  const arrow = all[fresh.find((id) => all[id].type === 'arrow')];
+  const [a, b] = ['flow.process', undefined].map((k) => fresh.find((id) => all[id].type === 'shape' && all[id].kind === k));
+  assert.deepEqual([arrow.from, arrow.to], [a, b]);
+  assert.notEqual(a, 'p');
+  const c = api.toBoard(400, 300), x0 = Math.round(c.x - 150), y0 = Math.round(c.y - 40);
+  assert.deepEqual([all[a].x, all[a].y, all[b].x, all[b].y], [x0, y0, x0 + 200, y0 + 20]);
+  assert.deepEqual(arrow.points, [[x0 + 150, y0 + 30]]);
+  assert.equal(all[a].groups[0], all[b].groups[0]);
+  assert.notEqual(all[a].groups[0], 'g');
+  assert.deepEqual(plain(api.selection).sort(), fresh.sort());
+  env.board.undo();
+  assert.deepEqual(Object.keys(els(env)), ['p']);
+});
+
+test('library: saving the selection posts a normalised payload under a name from the dialog', async () => {
+  const posted = [];
+  const { env, api } = teamBoard({
+    a: shape('flow.process', { x: 100, y: 50, w: 100, h: 60 }),
+    b: shape('flow.process', { x: 300, y: 80, w: 100, h: 60 }),
+    z: shape('flow.process', { x: 900, y: 900, w: 100, h: 60 }),
+    c: { type: 'arrow', from: 'a', to: 'b', points: [[250, 90]] },
+    d: { type: 'arrow', from: 'a', to: 'z' },
+  }, { items: [], onPost: (url, body) => { posted.push({ url, body }); return { id: 5 }; } });
+  byLabel(env, 'Thư viện').fire('click');
+  const save = byLabel(env, 'Lưu vào thư viện nhóm');
+  assert.equal(save.disabled, true);
+  api.select(['a', 'b', 'c', 'd']);
+  assert.equal(save.disabled, false);
+  assert.equal(env.find('wb-lib-dialog').hidden, true);
+  save.fire('click');
+  assert.equal(env.find('wb-lib-dialog').hidden, false);
+  const name = byLabel(env, 'Tên mục');
+  name.value = '  Hai bước  ';
+  byLabel(env, 'Lưu mục').fire('click');
+  await env.tick(10);
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].url, '/t/tok/_live/library');
+  const { name: n, elements } = posted[0].body;
+  assert.equal(n, 'Hai bước');
+  const byId = Object.fromEntries(elements.map((e) => [e.id, e.data]));
+  assert.deepEqual(Object.keys(byId).sort(), ['a', 'b', 'c']);
+  assert.deepEqual([byId.a.x, byId.a.y, byId.b.x, byId.b.y], [0, 0, 200, 30]);
+  assert.deepEqual([byId.c.from, byId.c.to, byId.c.points], ['a', 'b', [[150, 40]]]);
+  assert.equal(env.find('wb-lib-dialog').hidden, true);
+  assert.equal(libCalls(env).filter((p) => !p.init?.method).length, 2);
+});
+
+test('library: own team items can be deleted', async () => {
+  const posted = [];
+  const { env } = teamBoard({}, { items: [{ ...TEAM_ITEM, can_delete: true }], onPost: (url, body) => { posted.push({ url, body }); return {}; } });
+  byLabel(env, 'Thư viện').fire('click');
+  await env.tick(10);
+  byLabel(env, 'Xoá "Cặp xử lý" khỏi thư viện nhóm').fire('click');
+  await env.tick(10);
+  assert.deepEqual(posted, [{ url: '/t/tok/_live/library/delete', body: { id: 7 } }]);
+  assert.equal(items(env).length, ALL.length);
+});
+
+test('library: public viewers without a live token never ask for the team library', async () => {
+  const { env } = teamBoard({}, { extra: { liveToken: undefined } });
+  byLabel(env, 'Thư viện').fire('click');
+  await env.tick(10);
+  assert.equal(libCalls(env).length, 0);
+  assert.notEqual(heads(env)[0], 'Của nhóm');
+});
+
+test('library: the team list is cached for a minute, items are fetched once and only on insert', async () => {
+  const { env } = teamBoard({});
+  const lib = byLabel(env, 'Thư viện'), lists = () => libCalls(env).filter((c) => c.url.endsWith('/_live/library')).length;
+  lib.fire('click');
+  await env.tick(10);
+  lib.fire('click');
+  lib.fire('click');
+  await env.tick(10);
+  assert.equal(lists(), 1);
+  items(env)[0].fire('pointerdown', { button: 0, pointerId: 1, clientX: 0, clientY: 0 });
+  items(env)[0].fire('click');
+  await env.tick(10);
+  items(env)[0].fire('click');
+  await env.tick(10);
+  assert.equal(libCalls(env).filter((c) => c.url.includes('/item')).length, 1);
+  assert.equal(Object.keys(els(env)).length, 6);
+  lib.fire('click');
+  await env.tick(61000);
+  lib.fire('click');
+  await env.tick(10);
+  assert.equal(lists(), 2);
+});
+
+test('library: a missing team item toasts and inserts nothing', async () => {
+  const { env } = teamBoard({}, { full: {} });
+  byLabel(env, 'Thư viện').fire('click');
+  await env.tick(10);
+  items(env)[0].fire('click');
+  await env.tick(10);
+  assert.deepEqual(Object.keys(els(env)), []);
+  assert.match(env.find('wb-toast').textContent, /không tìm thấy/);
+});
+
+test('library: inserting a team item re-points every id reference and keeps rows and containment', async () => {
+  const full = [
+    { id: 'box', data: { type: 'container', x: 0, y: 0, w: 400, h: 300, text: 'Nhóm' } },
+    { id: 'rec', data: { type: 'record', x: 20, y: 40, w: 160, title: 'Bảng', sections: [[{ text: 'id' }, { text: 'ten' }]] } },
+    { id: 'life', data: { type: 'lifeline', x: 240, y: 40, w: 120, h: 200, text: 'A' } },
+    { id: 'fr', data: { type: 'frame', x: 220, y: 100, w: 160, h: 80, text: 'alt' } },
+    { id: 'pool', data: { type: 'lanes', x: 0, y: 320, w: 400, h: 160, lanes: [{ title: 'L1', size: 80 }, { title: 'L2', size: 80 }] } },
+    { id: 'a1', data: { type: 'arrow', from: 'rec', to: 'life', fromRow: 1, fromSide: 'right', groups: ['g1'] } },
+    { id: 'a2', data: { type: 'arrow', from: 'life', to: 'pool', toRow: 1, groups: ['g1'] } },
+  ];
+  const { env } = teamBoard({}, { items: [{ ...TEAM_ITEM, preview: full }], full: { 7: full } });
+  byLabel(env, 'Thư viện').fire('click');
+  await env.tick(10);
+  items(env)[0].fire('click');
+  await env.tick(10);
+  const all = els(env), olds = new Set(['box', 'rec', 'life', 'fr', 'pool', 'a1', 'a2', 'g1']);
+  assert.equal(Object.keys(all).length, 7);
+  const refs = [];
+  JSON.stringify(all, (k, v) => { if (typeof v === 'string') refs.push(v); return v; });
+  assert.deepEqual(refs.filter((v) => olds.has(v)), []);
+  const byType = (t) => Object.entries(all).find(([, e]) => e.type === t);
+  const [recId, rec] = byType('record'), [lifeId, life] = byType('lifeline'), [poolId, pool] = byType('lanes'), [, box] = byType('container'), [, fr] = byType('frame');
+  const arrows = Object.values(all).filter((e) => e.type === 'arrow');
+  const a1 = arrows.find((e) => e.from === recId), a2 = arrows.find((e) => e.to === poolId);
+  assert.deepEqual([a1.to, a1.fromRow, a1.fromSide, a2.from, a2.toRow], [lifeId, 1, 'right', lifeId, 1]);
+  assert.equal(a1.groups[0], a2.groups[0]);
+  const dx = rec.x - 20, dy = rec.y - 40;
+  assert.deepEqual([box.x, box.y, life.x - dx, fr.x - dx, fr.y - dy, pool.y - dy], [dx, dy, 240, 220, 100, 320]);
+  assert.deepEqual(plain(rec.sections), [[{ text: 'id' }, { text: 'ten' }]]);
+});
+
+test('library: a stripped server preview of every element type renders without errors or extra requests', async () => {
+  const preview = [
+    { id: 's', data: { type: 'stroke', x: 0, y: 0 } },
+    { id: 'l', data: { type: 'line', x: 0, y: 0 } },
+    { id: 'i', data: { type: 'image', x: 0, y: 0, w: 40, h: 40 } },
+    { id: 'p', data: { type: 'lanes', x: 0, y: 50, w: 200, h: 100 } },
+    { id: 'r', data: { type: 'record', x: 220, y: 0, w: 160 } },
+    { id: 'f', data: { type: 'frame', x: 0, y: 200, w: 100, h: 60 } },
+    { id: 'v', data: { type: 'lifeline', x: 120, y: 200, w: 120, h: 200 } },
+    { id: 't', data: { type: 'text', x: 0, y: 300 } },
+    { id: 'a', data: { type: 'arrow', from: 'r', to: 'p', toRow: 0 } },
+  ];
+  const { env } = teamBoard({}, { items: [{ ...TEAM_ITEM, preview }], full: {} });
+  byLabel(env, 'Thư viện').fire('click');
+  await env.tick(10);
+  assert.equal(items(env)[0].attrs['aria-label'], 'Cặp xử lý');
+  const calls = env.posts.filter((c) => !/\/_live\/(library|presence)/.test(String(c.url)));
+  assert.deepEqual(calls, []);
+});

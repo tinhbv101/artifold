@@ -123,7 +123,7 @@ func TestDesignThreadReplies(t *testing.T) {
 	s.ReadLive(func(context.Context, string) (int64, []live.Record, error) {
 		return 4, []live.Record{root, r1, r2, later, other}, nil
 	})
-	s.DesignComments(context.Background(), "p1", live.Author{ID: uC.ID, Name: "c"}, []live.Record{r2})
+	s.LiveComments(context.Background(), "p1", live.Author{ID: uC.ID, Name: "c"}, []live.Record{r2})
 	eq(t, kinds(t, st), "1:mention:tt1:3", "2:reply:tt1:3", "4:comment:tt1:3")
 }
 
@@ -131,7 +131,7 @@ func TestDesignNewThreadNotifiesOwner(t *testing.T) {
 	s, st, _ := newTestService(t, uA, uO)
 	root := comment("t9", 5, uA.ID, "", "hello")
 	s.ReadLive(func(context.Context, string) (int64, []live.Record, error) { return 5, []live.Record{root}, nil })
-	s.DesignComments(context.Background(), "p1", live.Author{ID: uA.ID}, []live.Record{root, {Coll: "artboards", ID: "b1", Seq: 5}})
+	s.LiveComments(context.Background(), "p1", live.Author{ID: uA.ID}, []live.Record{root, {Coll: "artboards", ID: "b1", Seq: 5}})
 	eq(t, kinds(t, st), "4:comment:tt9:1")
 }
 
@@ -141,8 +141,8 @@ func TestDesignEditDoesNotNotify(t *testing.T) {
 		t.Error("read live store for an event with no created comments")
 		return 0, nil, nil
 	})
-	s.DesignComments(context.Background(), "p1", live.Author{ID: uA.ID}, nil)
-	s.DesignComments(context.Background(), "p1", live.Author{ID: uA.ID}, []live.Record{{Coll: "artboards", ID: "b1"}})
+	s.LiveComments(context.Background(), "p1", live.Author{ID: uA.ID}, nil)
+	s.LiveComments(context.Background(), "p1", live.Author{ID: uA.ID}, []live.Record{{Coll: "artboards", ID: "b1"}})
 	eq(t, kinds(t, st))
 }
 
@@ -163,7 +163,7 @@ func TestSystemAuthorIgnored(t *testing.T) {
 		return 1, []live.Record{comment("t1", 1, 0, "", "@a")}, nil
 	})
 	s.PageComment(ctx, "p1", auth.User{}, 1, "@a")
-	s.DesignComments(ctx, "p1", live.Author{}, []live.Record{comment("t1", 1, 0, "", "@a")})
+	s.LiveComments(ctx, "p1", live.Author{}, []live.Record{comment("t1", 1, 0, "", "@a")})
 	s.Share(ctx, "p1", auth.User{}, "a@example.com")
 	eq(t, kinds(t, st))
 }

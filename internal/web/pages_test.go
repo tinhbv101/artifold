@@ -235,7 +235,7 @@ func TestView(t *testing.T) {
 	if !strings.Contains(body, `sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"`) {
 		t.Fatal("iframe sandbox missing")
 	}
-	if !strings.Contains(body, `allow="fullscreen"`) {
+	if !strings.Contains(body, `allow="fullscreen *"`) {
 		t.Fatal("iframe allow=fullscreen missing")
 	}
 	m := iframeSrc.FindStringSubmatch(body)

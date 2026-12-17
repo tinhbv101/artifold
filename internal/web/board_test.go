@@ -67,7 +67,7 @@ func TestViewBoardOnlineAndViewport(t *testing.T) {
 	e.hub.Subscribe(board.ID, live.NewClient(live.Author{ID: 0, Name: "Thành viên"}, false, true))
 
 	body := owner.get("/a/" + board.ID).Body.String()
-	for _, want := range []string{"Bình", "Bảng trắng", "viewport-fit=cover", "interactive-widget=resizes-content", "maximum-scale=1", `allow="fullscreen"`, "board-frame", "board-full", `x-on:click="toggleBoard"`, "data-live"} {
+	for _, want := range []string{"Bình", "Bảng trắng", "viewport-fit=cover", "interactive-widget=resizes-content", "maximum-scale=1", `allow="fullscreen *"`, "board-frame", "board-full", `x-on:click="toggleBoard"`, "data-live"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("board view lacks %q", want)
 		}
@@ -91,7 +91,7 @@ func TestViewBoardOnlineAndViewport(t *testing.T) {
 		t.Fatal("enable: no link")
 	}
 	body = anon(e.srv, "/p/"+m[1]).Body.String()
-	for _, want := range []string{"viewport-fit=cover", "interactive-widget=resizes-content", "board-frame", `allow="fullscreen"`} {
+	for _, want := range []string{"viewport-fit=cover", "interactive-widget=resizes-content", "board-frame", `allow="fullscreen *"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("public board lacks %q", want)
 		}

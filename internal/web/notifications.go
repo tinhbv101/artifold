@@ -60,8 +60,7 @@ func (h pageHandlers) activity(w http.ResponseWriter, r *http.Request) {
 		}
 		list = append(list, activityItem{n, activityHref(n)})
 	}
-	// A GET from another site must not change state.
-	if site := r.Header.Get("Sec-Fetch-Site"); site == "" || site == "same-origin" || site == "none" {
+	if ownSite(r) {
 		if err := h.d.Notify.MarkRead(r.Context(), u.ID, ids); err != nil {
 			h.fail(w, r, err)
 			return
@@ -71,6 +70,20 @@ func (h pageHandlers) activity(w http.ResponseWriter, r *http.Request) {
 	v.Activity = list
 	w.Header().Set("Cache-Control", "no-store")
 	render(w, "activity", "layout", http.StatusOK, v)
+}
+
+func ownSite(r *http.Request) bool {
+	site := r.Header.Get("Sec-Fetch-Site")
+	return site == "" || site == "same-origin" || site == "none"
+}
+
+func (h pageHandlers) markPageRead(r *http.Request, uid int64, pageID string) {
+	if !ownSite(r) {
+		return
+	}
+	if err := h.d.Notify.MarkPageRead(r.Context(), uid, pageID); err != nil {
+		log.Printf("mark page read %s: %v", pageID, err)
+	}
 }
 
 func (h pageHandlers) readAll(w http.ResponseWriter, r *http.Request) {

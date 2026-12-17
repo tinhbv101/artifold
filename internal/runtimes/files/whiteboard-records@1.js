@@ -195,50 +195,97 @@ window.Whiteboard.register((api) => {
     });
   }
 
-  function fieldsFor(me, el, change) {
-    const value = me.input.value;
-    if (me.t.title) return { title: value };
-    if (el.type === 'lanes') return { lanes: lanesOf(el).map((l, i) => (i === me.t.lane ? { ...l, title: value } : l)) };
-    const secs = sectionsOf(el), at = recordLayout(el).rows[me.t.row];
-    if (!at) return null;
-    const row = { ...secs[at.s][at.i], text: value };
-    if (BADGES[me.key]) row.key = me.key;
-    else delete row.key;
-    secs[at.s][at.i] = row;
-    change?.(secs, at);
-    return { sections: secs };
+  const nearest = (list, i, same) => {
+    let best = -1;
+    list.forEach((x, j) => { if (same(x) && (best < 0 || Math.abs(j - i) < Math.abs(best - i))) best = j; });
+    return best;
+  };
+  const textIs = (t) => (r) => str(r.text) === t;
+  const titleIs = (t) => (l) => str(l.title) === t;
+
+  function runRows(el, steps) {
+    const secs = sectionsOf(el), shifts = [];
+    const flat = (s, j) => secs.slice(0, s).reduce((n, l) => n + l.length, 0) + j;
+    for (const st of steps) {
+      if (st.ins) {
+        if (!secs.length && st.s === 0) secs.push([]);
+        const list = secs[st.s];
+        if (!list || secs.flat().length >= MAX_ROWS) return null;
+        const j = st.prev === null ? -1 : nearest(list, st.i - 1, textIs(st.prev));
+        const at = st.prev === null ? 0 : j >= 0 ? j + 1 : Math.min(st.i, list.length);
+        list.splice(at, 0, { text: '' });
+        shifts.push([flat(st.s, at), 1]);
+        continue;
+      }
+      const list = secs[st.s] || [], j = nearest(list, st.i, textIs(st.old));
+      if (j < 0 && st.del) continue;
+      if (j < 0) return null;
+      if (st.del) {
+        shifts.push([flat(st.s, j), -1]);
+        list.splice(j, 1);
+        continue;
+      }
+      const row = { ...list[j], text: st.text };
+      if (BADGES[st.key]) row.key = st.key;
+      else delete row.key;
+      list[j] = row;
+    }
+    return { fields: { sections: secs }, shifts };
   }
 
-  function rowShift(id, at, by) {
-    const ops = [];
+  function shiftEnds(a, id, shifts) {
+    if (!isObj(a) || a.type !== 'arrow') return null;
+    const f = {};
+    for (const [end, row, side] of [['from', 'fromRow', 'fromSide'], ['to', 'toRow', 'toSide']]) {
+      if (a[end] !== id || !Number.isInteger(a[row])) continue;
+      let r = a[row];
+      for (const [at, by] of shifts) if (r !== null && r >= at) r = by < 0 && r === at ? null : r + by;
+      if (r !== a[row]) Object.assign(f, r === null ? { [row]: null, [side]: null } : { [row]: r });
+    }
+    return Object.keys(f).length ? f : null;
+  }
+
+  function guardedOps(id, run, extra = {}) {
+    const res = { shifts: [] }, group = res;
+    const rebase = (el) => {
+      const out = isObj(el) ? run(el) : null;
+      res.shifts = out ? out.shifts : [];
+      return out && { ...extra, ...out.fields };
+    };
+    const first = rebase(api.elements[id]);
+    if (!first) return [];
+    const ops = [{ ...api.patchOp(id, first), rebase, group }];
     for (const [aid, a] of Object.entries(api.elements)) {
-      if (!isObj(a) || a.type !== 'arrow') continue;
-      const f = {};
-      for (const [end, row, side] of [['from', 'fromRow', 'fromSide'], ['to', 'toRow', 'toSide']]) {
-        if (a[end] !== id || !Number.isInteger(a[row]) || a[row] < at) continue;
-        if (by < 0 && a[row] === at) Object.assign(f, { [row]: null, [side]: null });
-        else f[row] = a[row] + by;
-      }
-      if (Object.keys(f).length) ops.push(api.patchOp(aid, f));
+      const ends = (cur) => shiftEnds(cur, id, res.shifts), f = ends(a);
+      if (f) ops.push({ ...api.patchOp(aid, f), rebase: ends, group });
     }
     return ops;
   }
 
-  function save(me, change, shift) {
-    const el = api.elements[me.id];
-    if (!isObj(el)) return false;
-    if (me.t.title && el.type === 'record' && change) {
-      const secs = sectionsOf(el);
-      change(secs);
-      return apply(me, el, { title: me.input.value, sections: secs }, shift);
+  function rowOps(me, el, extra) {
+    if (me.t.title) return extra.length ? guardedOps(me.id, (cur) => runRows(cur, extra), { title: me.input.value }) : [api.patchOp(me.id, { title: me.input.value })];
+    if (el.type === 'lanes') {
+      const old = str(lanesOf(el)[me.t.lane]?.title), title = me.input.value, i = me.t.lane;
+      return guardedOps(me.id, (cur) => {
+        const list = lanesOf(cur), j = nearest(list, i, titleIs(old));
+        return j < 0 ? null : { fields: { lanes: list.map((l, k) => (k === j ? { ...l, title } : l)) }, shifts: [] };
+      });
     }
-    const f = fieldsFor(me, el, change);
-    return Boolean(f) && apply(me, el, f, shift);
+    const at = recordLayout(el).rows[me.t.row];
+    if (!at) return [];
+    const old = str(at.row.text), key = BADGES[me.key] ? me.key : '', more = extra.map((st) => ({ s: at.s, ...st(at, old) }));
+    const edited = !more.some((st) => st.del) && (old !== me.input.value || str(at.row.key) !== key);
+    const steps = edited ? [{ s: at.s, i: at.i, old, text: me.input.value, key }, ...more] : more;
+    return guardedOps(me.id, (cur) => runRows(cur, steps));
   }
 
-  function apply(me, el, f, shift) {
+  function save(me, extra = []) {
+    const el = api.elements[me.id];
+    if (!isObj(el)) return false;
+    const ops = rowOps(me, el, extra);
+    if (!ops.length) return Boolean(me.t.title || el.type === 'lanes');
+    const f = ops[0].fields;
     if (Object.entries(f).every(([k, v]) => JSON.stringify(v) === JSON.stringify(el[k] ?? (k === 'title' ? '' : undefined)))) return true;
-    const ops = [api.patchOp(me.id, f), ...(shift ? rowShift(me.id, ...shift) : [])];
     api.edit(ops);
     api.commit(me.before, ops);
     return true;
@@ -270,15 +317,15 @@ window.Whiteboard.register((api) => {
       e.preventDefault();
       if (!isRec || rows >= MAX_ROWS) return close();
       if (t.title) {
-        save(me, (secs) => (secs.length ? secs[0].unshift({ text: '' }) : secs.push([{ text: '' }])), [0, 1]);
+        save(me, [{ ins: true, s: 0, i: 0, prev: null }]);
         return reopen(me, { row: 0 });
       }
-      save(me, (secs, at) => secs[at.s].splice(at.i + 1, 0, { text: '' }), [t.row + 1, 1]);
+      save(me, [(at) => ({ ins: true, i: at.i + 1, prev: me.input.value })]);
       return reopen(me, { row: t.row + 1 });
     }
     if (e.key === 'Backspace' && isRec && t.row !== undefined && me.input.value === '') {
       e.preventDefault();
-      save(me, (secs, at) => secs[at.s].splice(at.i, 1), [t.row, -1]);
+      save(me, [(at, old) => ({ del: true, i: at.i, old })]);
       return reopen(me, t.row > 0 ? { row: t.row - 1 } : { title: true });
     }
     if (e.key === 'Tab' && isRec) {
@@ -309,8 +356,14 @@ window.Whiteboard.register((api) => {
     let last = null;
     const opsAt = (p) => {
       const a = Math.round(api.clamp(sizes[i] + (L.vert ? p.x - p0.x : p.y - p0.y), lo, pair - lo));
-      const next = sizes.map((s, k) => (k === i ? a : k === i + 1 ? pair - a : s));
-      return [api.patchOp(id, { lanes: lanesOf(el).map((l, k) => ({ ...l, size: Math.round(next[k]) })) })];
+      const t0 = str(lanesOf(el)[i].title), t1 = str(lanesOf(el)[i + 1].title);
+      return guardedOps(id, (cur) => {
+        const list = sizedLanes(cur), j = nearest(list, i, titleIs(t0));
+        if (j < 0 || str(list[j + 1]?.title) !== t1) return null;
+        list[j] = { ...list[j], size: a };
+        list[j + 1] = { ...list[j + 1], size: pair - a };
+        return { fields: { lanes: list }, shifts: [] };
+      });
     };
     return {
       move(p) {
@@ -381,21 +434,34 @@ window.Whiteboard.register((api) => {
     const sel = api.selection, el = sel.length === 1 ? api.elements[sel[0]] : null;
     return isObj(el) && el.type === 'lanes' && !el.locked ? [sel[0], el] : [null, null];
   };
+  function sizedLanes(el) {
+    const L = laneLayout(el);
+    return lanesOf(el).map((l, i) => ({ ...l, size: Math.round(L.lanes[i].size) }));
+  }
+  function laneCount(grow, title, i) {
+    return (el) => {
+      const L = laneLayout(el), list = sizedLanes(el), dim = L.vert ? 'w' : 'h';
+      let span = L.vert ? L.w : L.h, shifts = [];
+      if (grow) {
+        if (list.length >= MAX_LANES) return null;
+        const size = list.length ? Math.round(span / list.length) : span;
+        if (list.length) span += size;
+        list.push({ title, size });
+      } else {
+        const j = nearest(list, i, titleIs(title));
+        if (j < 0 || list.length < 2) return null;
+        span -= list.splice(j, 1)[0].size;
+        shifts = [[j, -1]];
+      }
+      return { fields: { lanes: list, [dim]: Math.round(span) }, shifts };
+    };
+  }
   function resizeLanes(grow) {
     const [id, el] = poolNow();
     if (!id) return;
-    const L = laneLayout(el), list = lanesOf(el).map((l, i) => ({ ...l, size: Math.round(L.lanes[i].size) })), dim = L.vert ? 'w' : 'h';
-    let span = L.vert ? L.w : L.h;
-    if (grow) {
-      if (list.length >= MAX_LANES) return;
-      const size = list.length ? Math.round(span / list.length) : span;
-      if (list.length) span += size;
-      list.push({ title: `Làn ${list.length + 1}`, size });
-    } else {
-      if (list.length < 2) return;
-      span -= list.pop().size;
-    }
-    const before = api.state, ops = [api.patchOp(id, { lanes: list, [dim]: Math.round(span) }), ...(grow ? [] : rowShift(id, list.length, -1))];
+    const list = lanesOf(el), last = list.length - 1;
+    const before = api.state, ops = guardedOps(id, laneCount(grow, grow ? `Làn ${list.length + 1}` : str(list[last]?.title), last));
+    if (!ops.length) return;
     api.edit(ops);
     api.commit(before, ops);
   }

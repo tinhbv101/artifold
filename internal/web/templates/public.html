@@ -14,7 +14,7 @@
   </div>
   <div class="sheet p-1.5 sm:p-2{{if .Live}} board-frame{{end}}">
     {{if .Live}}<div class="board-bar"><span class="flex items-center gap-1.5 font-serif text-sm text-muted">{{template "logo-mark"}}Artifold</span><span class="truncate text-sm font-medium">{{.Page.Title}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="false" aria-label="Hiện trang đầy đủ" title="Hiện trang đầy đủ">{{template "icon-dots"}}</button></div>{{end}}
-    <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen" class="block h-[80vh] w-full rounded-xl bg-white"></iframe>
+    <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="block h-[80vh] w-full rounded-xl bg-white"></iframe>
   </div>
 </div>
 {{end}}

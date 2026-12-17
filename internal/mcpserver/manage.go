@@ -125,8 +125,9 @@ type NotificationsOut struct {
 }
 
 type MarkReadIn struct {
-	IDs []int64 `json:"ids,omitempty"`
-	All bool    `json:"all,omitempty"`
+	IDs    []int64 `json:"ids,omitempty"`
+	All    bool    `json:"all,omitempty"`
+	PageID string  `json:"page_id,omitempty" jsonschema:"mark all your unread notifications for this page read"`
 }
 
 type MarkReadOut struct {
@@ -147,7 +148,7 @@ func (h *handler) addManageTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{Name: "team_access", Description: "Give every whitelisted member view or edit access to a page you own, or turn it off with none."}, h.teamAccess)
 	mcp.AddTool(srv, &mcp.Tool{Name: "public_link", Description: "Turn a page's public link on or off (owner only). Anyone with the link can read the page without signing in; ask the user before turning it on."}, h.publicLink)
 	mcp.AddTool(srv, &mcp.Tool{Name: "notifications", Description: "Your notifications (mentions, replies, comments, shares), newest first, with the unread count."}, h.notifications)
-	mcp.AddTool(srv, &mcp.Tool{Name: "mark_read", Description: "Mark notifications read by id, or all with all:true."}, h.markRead)
+	mcp.AddTool(srv, &mcp.Tool{Name: "mark_read", Description: "Mark notifications read by id, all of one page with page_id, or all with all:true."}, h.markRead)
 }
 
 func ownerOnly(tool, what string, err error) error {
@@ -385,7 +386,12 @@ func (h *handler) markRead(ctx context.Context, req *mcp.CallToolRequest, in Mar
 	} else if ids == nil {
 		ids = []int64{}
 	}
-	if err := h.notes.MarkRead(ctx, u.ID, ids); err != nil {
+	if !in.All && in.PageID != "" {
+		err = h.notes.MarkPageRead(ctx, u.ID, in.PageID)
+	} else {
+		err = h.notes.MarkRead(ctx, u.ID, ids)
+	}
+	if err != nil {
 		return nil, MarkReadOut{}, toolErr("mark_read", err)
 	}
 	_, unread, err := h.notes.Feed(ctx, h.svc, h.users, u.ID, 0, 0)

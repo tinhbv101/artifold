@@ -1,0 +1,208 @@
+{
+ "meta": {
+  "v": 1,
+  "title": "Sơ đồ tư duy",
+  "order": [
+   "m0",
+   "m1",
+   "m2",
+   "m3",
+   "m4",
+   "m5",
+   "m6",
+   "m31",
+   "m32",
+   "m11",
+   "lm1",
+   "lm2",
+   "lm3",
+   "lm4",
+   "lm5",
+   "lm6",
+   "lm31",
+   "lm32",
+   "lm11",
+   "t1",
+   "t2"
+  ]
+ },
+ "elements": {
+  "t1": {
+   "type": "text",
+   "x": 0,
+   "y": 0,
+   "text": "Sơ đồ tư duy",
+   "size": "title"
+  },
+  "t2": {
+   "type": "text",
+   "x": 0,
+   "y": 64,
+   "wrap": 900,
+   "text": "Ghi chủ đề ở giữa, mỗi nhánh một ý lớn, thêm nhánh con khi cần."
+  },
+  "m0": {
+   "type": "shape",
+   "kind": "mind.topic-central",
+   "x": 560,
+   "y": 330,
+   "w": 200,
+   "h": 100,
+   "text": "Ra mắt sản phẩm mới",
+   "color": "yellow"
+  },
+  "m1": {
+   "type": "shape",
+   "kind": "mind.topic",
+   "x": 900,
+   "y": 200,
+   "w": 140,
+   "h": 44,
+   "text": "Mục tiêu",
+   "color": "blue"
+  },
+  "lm1": {
+   "type": "arrow",
+   "from": "m0",
+   "to": "m1",
+   "route": "curved",
+   "headEnd": "none"
+  },
+  "m2": {
+   "type": "shape",
+   "kind": "mind.topic",
+   "x": 900,
+   "y": 358,
+   "w": 140,
+   "h": 44,
+   "text": "Khách hàng",
+   "color": "green"
+  },
+  "lm2": {
+   "type": "arrow",
+   "from": "m0",
+   "to": "m2",
+   "route": "curved",
+   "headEnd": "none"
+  },
+  "m3": {
+   "type": "shape",
+   "kind": "mind.topic",
+   "x": 900,
+   "y": 516,
+   "w": 140,
+   "h": 44,
+   "text": "Kênh bán",
+   "color": "pink"
+  },
+  "lm3": {
+   "type": "arrow",
+   "from": "m0",
+   "to": "m3",
+   "route": "curved",
+   "headEnd": "none"
+  },
+  "m4": {
+   "type": "shape",
+   "kind": "mind.topic",
+   "x": 280,
+   "y": 200,
+   "w": 140,
+   "h": 44,
+   "text": "Ngân sách",
+   "color": "peach"
+  },
+  "lm4": {
+   "type": "arrow",
+   "from": "m0",
+   "to": "m4",
+   "route": "curved",
+   "headEnd": "none"
+  },
+  "m5": {
+   "type": "shape",
+   "kind": "mind.topic",
+   "x": 280,
+   "y": 358,
+   "w": 140,
+   "h": 44,
+   "text": "Nhân sự",
+   "color": "purple"
+  },
+  "lm5": {
+   "type": "arrow",
+   "from": "m0",
+   "to": "m5",
+   "route": "curved",
+   "headEnd": "none"
+  },
+  "m6": {
+   "type": "shape",
+   "kind": "mind.topic",
+   "x": 280,
+   "y": 516,
+   "w": 140,
+   "h": 44,
+   "text": "Lịch trình",
+   "color": "blue"
+  },
+  "lm6": {
+   "type": "arrow",
+   "from": "m0",
+   "to": "m6",
+   "route": "curved",
+   "headEnd": "none"
+  },
+  "m31": {
+   "type": "shape",
+   "kind": "mind.topic",
+   "x": 1120,
+   "y": 470,
+   "w": 160,
+   "h": 44,
+   "text": "Mạng xã hội",
+   "color": "white"
+  },
+  "lm31": {
+   "type": "arrow",
+   "from": "m3",
+   "to": "m31",
+   "route": "curved",
+   "headEnd": "none"
+  },
+  "m32": {
+   "type": "shape",
+   "kind": "mind.topic",
+   "x": 1120,
+   "y": 562,
+   "w": 160,
+   "h": 44,
+   "text": "Cửa hàng",
+   "color": "white"
+  },
+  "lm32": {
+   "type": "arrow",
+   "from": "m3",
+   "to": "m32",
+   "route": "curved",
+   "headEnd": "none"
+  },
+  "m11": {
+   "type": "shape",
+   "kind": "mind.topic",
+   "x": 1120,
+   "y": 200,
+   "w": 160,
+   "h": 44,
+   "text": "1.000 khách đầu tiên",
+   "color": "white"
+  },
+  "lm11": {
+   "type": "arrow",
+   "from": "m1",
+   "to": "m11",
+   "route": "curved",
+   "headEnd": "none"
+  }
+ }
+}

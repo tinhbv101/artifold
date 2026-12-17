@@ -1,0 +1,222 @@
+{
+ "meta": {
+  "v": 1,
+  "title": "Kiến trúc hệ thống",
+  "order": [
+   "net",
+   "u1",
+   "u2",
+   "lb",
+   "gw",
+   "s1",
+   "s2",
+   "ca",
+   "db",
+   "q1",
+   "fn",
+   "mo",
+   "a1",
+   "a2",
+   "a3",
+   "a4",
+   "a5",
+   "a6",
+   "a7",
+   "a8",
+   "a9",
+   "a10",
+   "t1",
+   "t2"
+  ]
+ },
+ "elements": {
+  "t1": {
+   "type": "text",
+   "x": 0,
+   "y": 0,
+   "text": "Kiến trúc hệ thống",
+   "size": "title"
+  },
+  "t2": {
+   "type": "text",
+   "x": 0,
+   "y": 64,
+   "wrap": 900,
+   "text": "Luồng một yêu cầu từ người dùng tới các dịch vụ phía sau. Sửa tên và thêm thành phần cho hệ thống của bạn."
+  },
+  "net": {
+   "type": "container",
+   "x": 520,
+   "y": 140,
+   "w": 700,
+   "h": 400,
+   "text": "Mạng nội bộ"
+  },
+  "u1": {
+   "type": "shape",
+   "kind": "arch.user",
+   "x": 0,
+   "y": 200,
+   "w": 80,
+   "h": 90,
+   "text": "Người dùng"
+  },
+  "u2": {
+   "type": "shape",
+   "kind": "arch.mobile",
+   "x": 0,
+   "y": 380,
+   "w": 80,
+   "h": 90,
+   "text": "Ứng dụng di động"
+  },
+  "lb": {
+   "type": "shape",
+   "kind": "arch.loadbalancer",
+   "x": 180,
+   "y": 290,
+   "w": 80,
+   "h": 90,
+   "text": "Cân bằng tải"
+  },
+  "gw": {
+   "type": "shape",
+   "kind": "arch.api",
+   "x": 360,
+   "y": 290,
+   "w": 80,
+   "h": 90,
+   "text": "Cổng API"
+  },
+  "s1": {
+   "type": "shape",
+   "kind": "arch.server",
+   "x": 580,
+   "y": 200,
+   "w": 80,
+   "h": 90,
+   "text": "Dịch vụ đơn hàng"
+  },
+  "s2": {
+   "type": "shape",
+   "kind": "arch.server",
+   "x": 580,
+   "y": 400,
+   "w": 80,
+   "h": 90,
+   "text": "Dịch vụ thanh toán"
+  },
+  "ca": {
+   "type": "shape",
+   "kind": "arch.cache",
+   "x": 800,
+   "y": 290,
+   "w": 80,
+   "h": 90,
+   "text": "Bộ nhớ đệm"
+  },
+  "db": {
+   "type": "shape",
+   "kind": "arch.database",
+   "x": 1000,
+   "y": 200,
+   "w": 80,
+   "h": 90,
+   "text": "CSDL đơn hàng"
+  },
+  "q1": {
+   "type": "shape",
+   "kind": "arch.queue",
+   "x": 800,
+   "y": 400,
+   "w": 80,
+   "h": 90,
+   "text": "Hàng đợi sự kiện"
+  },
+  "fn": {
+   "type": "shape",
+   "kind": "arch.function",
+   "x": 1000,
+   "y": 400,
+   "w": 80,
+   "h": 90,
+   "text": "Gửi thông báo"
+  },
+  "mo": {
+   "type": "shape",
+   "kind": "arch.monitor",
+   "x": 360,
+   "y": 460,
+   "w": 80,
+   "h": 90,
+   "text": "Giám sát"
+  },
+  "a1": {
+   "type": "arrow",
+   "from": "u1",
+   "to": "lb",
+   "route": "orthogonal",
+   "label": "HTTPS"
+  },
+  "a2": {
+   "type": "arrow",
+   "from": "u2",
+   "to": "lb",
+   "route": "orthogonal",
+   "label": "HTTPS"
+  },
+  "a3": {
+   "type": "arrow",
+   "from": "lb",
+   "to": "gw",
+   "route": "orthogonal"
+  },
+  "a4": {
+   "type": "arrow",
+   "from": "gw",
+   "to": "s1",
+   "route": "orthogonal",
+   "label": "REST"
+  },
+  "a5": {
+   "type": "arrow",
+   "from": "gw",
+   "to": "s2",
+   "route": "orthogonal",
+   "label": "REST"
+  },
+  "a6": {
+   "type": "arrow",
+   "from": "s1",
+   "to": "ca",
+   "route": "orthogonal"
+  },
+  "a7": {
+   "type": "arrow",
+   "from": "s1",
+   "to": "db",
+   "route": "orthogonal",
+   "label": "SQL"
+  },
+  "a8": {
+   "type": "arrow",
+   "from": "s2",
+   "to": "q1",
+   "route": "orthogonal",
+   "label": "sự kiện"
+  },
+  "a9": {
+   "type": "arrow",
+   "from": "q1",
+   "to": "fn",
+   "route": "orthogonal"
+  },
+  "a10": {
+   "type": "arrow",
+   "from": "gw",
+   "to": "mo",
+   "route": "orthogonal",
+   "label": "số liệu"
+  }
+ }
+}

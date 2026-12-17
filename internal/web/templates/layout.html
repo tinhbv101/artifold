@@ -21,7 +21,8 @@
     <nav class="hidden items-center gap-6 sm:flex" aria-label="Main">
       <a href="/" class="nav-link{{if eq .Title "Pages"}} nav-link-active{{end}}"{{if eq .Title "Pages"}} aria-current="page"{{end}}>Pages</a>
       <a href="/keys" class="nav-link{{if eq .Title "Settings"}} nav-link-active{{end}}"{{if eq .Title "Settings"}} aria-current="page"{{end}}>Settings</a>
-      {{if .User.IsAdmin}}<a href="/admin/whitelist" class="nav-link{{if eq .Title "Whitelist"}} nav-link-active{{end}}"{{if eq .Title "Whitelist"}} aria-current="page"{{end}}>Members</a>{{end}}
+      {{if .User.IsAdmin}}<a href="/admin/whitelist" class="nav-link{{if eq .Title "Whitelist"}} nav-link-active{{end}}"{{if eq .Title "Whitelist"}} aria-current="page"{{end}}>Members</a>
+      <a href="/admin/status" class="nav-link{{if eq .Title "Tình trạng"}} nav-link-active{{end}}"{{if eq .Title "Tình trạng"}} aria-current="page"{{end}}>Tình trạng</a>{{end}}
     </nav>
     <div class="ml-auto flex items-center gap-2">
       <a href="/new" class="btn btn-primary btn-sm">{{template "icon-plus"}} New page</a>
@@ -37,7 +38,8 @@
         <div class="menu w-60">
           <p class="truncate px-3 pt-2 pb-1 text-xs text-muted" title="{{.User.Email}}">{{.User.Email}}</p>
           <a href="/keys" class="menu-item sm:hidden">Settings</a>
-          {{if .User.IsAdmin}}<a href="/admin/whitelist" class="menu-item sm:hidden">Members</a>{{end}}
+          {{if .User.IsAdmin}}<a href="/admin/whitelist" class="menu-item sm:hidden">Members</a>
+          <a href="/admin/status" class="menu-item sm:hidden">Tình trạng</a>{{end}}
           <form method="post" action="/logout">
             <input type="hidden" name="csrf" value="{{.CSRF}}">
             <button class="menu-item">Sign out</button>

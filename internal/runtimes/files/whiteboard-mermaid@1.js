@@ -389,6 +389,7 @@
       });
       const idsOf = (back) => placed.filter((i) => Boolean(i.back) === back).map((i) => ids.get(i.key));
       const before = api.state;
+      api.checkpoint?.();
       api.edit([...ops, api.orderOp(idsOf(false), idsOf(true))]);
       api.commit(before, ops);
       api.setTool('select');
@@ -424,7 +425,10 @@
     dlg.setAttribute('aria-label', 'Hộp dán Mermaid');
     const top = h('div', 'wb-mm-top', dlg);
     h('div', 'wb-mm-title', top).textContent = 'Dán sơ đồ Mermaid';
-    const close = () => { dlg.hidden = true; };
+    const close = () => {
+      dlg.hidden = true;
+      api.closeSheet(dlg);
+    };
     button(top, 'wb-mm-close', '✕', 'Đóng hộp Mermaid', close);
     const ta = h('textarea', 'wb-mm-text', dlg);
     ta.setAttribute('aria-label', 'Mã Mermaid');
@@ -446,6 +450,7 @@
     menu.setAttribute('aria-label', 'Hướng sắp xếp');
     const runArrange = (dir) => {
       menu.hidden = true;
+      api.closeSheet(menu);
       if (!api.canEdit()) return;
       const sel = api.selection, ids = sel.length >= 2 ? sel : Object.keys(api.elements);
       let ops;
@@ -467,18 +472,21 @@
     button(menu, 'wb-mm-dir', '↓ Từ trên xuống', 'Sắp xếp từ trên xuống', () => runArrange('TB'));
     button(menu, 'wb-mm-dir', '→ Từ trái sang', 'Sắp xếp từ trái sang', () => runArrange('LR'));
 
-    api.addTool({ id: 'mermaid', label: 'Dán Mermaid', glyph: '⟨/⟩', gesture: () => ({}) });
-    api.addTool({ id: 'arrange', label: 'Sắp xếp', glyph: '⊞', gesture: () => ({}) });
+    api.addTool({ id: 'mermaid', label: 'Dán Mermaid', glyph: '⟨/⟩', mobile: 'more', gesture: () => ({}) });
+    api.addTool({ id: 'arrange', label: 'Sắp xếp', glyph: '⊞', mobile: 'more', gesture: () => ({}) });
     api.on('tool', (t) => {
       if (t !== 'mermaid' && t !== 'arrange') return;
       if (api.canEdit() && t === 'mermaid') {
         menu.hidden = true;
         dlg.hidden = false;
+        api.openSheet(dlg, close);
         ta.focus();
       }
       if (api.canEdit() && t === 'arrange') {
         dlg.hidden = true;
         menu.hidden = !menu.hidden;
+        if (menu.hidden) api.closeSheet(menu);
+        else api.openSheet(menu, () => { menu.hidden = true; });
       }
       api.setTool('select');
     });

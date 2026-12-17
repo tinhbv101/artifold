@@ -13,3 +13,5 @@ border:1px solid var(--wb-line);border-radius:10px;background:var(--wb-card);box
 .wb-mm-text:focus-visible,.wb-mm-close:focus-visible,.wb-mm-go:focus-visible,.wb-mm-dir:focus-visible{outline:2px solid var(--wb-clay);outline-offset:1px}
 @media (hover:hover){.wb-mm-close:hover,.wb-mm-dir:hover{background:rgb(127 127 127/.12)}}
 @media (pointer:coarse){.wb-mm-close{width:44px;height:44px}.wb-mm-go,.wb-mm-dir{height:44px}}
+#board.wb-phone .wb-mm-dialog{top:calc(var(--wb-st) + 44px);max-height:calc(100% - var(--wb-st) - var(--wb-sb) - 102px);box-sizing:border-box}
+#board.wb-phone .wb-mm-text{flex:1 1 auto;min-height:60px}

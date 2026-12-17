@@ -136,6 +136,7 @@ type helloMsg struct {
 		CanEdit             bool
 	}
 	LiveToken string
+	Title     string
 	Snapshot  *[]Record
 	Changes   *[]Record
 }
@@ -279,6 +280,9 @@ func TestStreamHelloSnapshot(t *testing.T) {
 	if !h.Me.CanEdit || h.Me.ID != e.editor.ID || h.Me.Name != "editor" || h.Me.Client == "" || h.Me.Color != colorFor(e.editor.ID) {
 		t.Errorf("me = %+v", h.Me)
 	}
+	if h.Title != "board" {
+		t.Errorf("title = %q, want the page title", h.Title)
+	}
 	lt, err := content.VerifyLive(e.key, h.LiveToken, e.clock.now())
 	if err != nil || lt.UserID != e.editor.ID || lt.PageID != e.page.ID || !lt.Exp.Equal(e.clock.now().Add(LiveTokenTTL)) {
 		t.Errorf("liveToken = %+v, %v", lt, err)
@@ -350,7 +354,7 @@ func TestOpsBroadcastToOtherStreams(t *testing.T) {
 		t.Errorf("bad id = %d %s", status, body)
 	}
 	status, body = e.post(t, eh.LiveToken, "ops", `{"ops":[{"op":"patch","coll":"el","id":"a","fields":{"x":2},"if_seq":0}]}`)
-	if status != 409 || !strings.Contains(body, `"refused":["a"]`) {
+	if status != 409 || !strings.Contains(body, `"refused":["a"]`) || !strings.Contains(body, `"conflict":true`) {
 		t.Errorf("conflict = %d %s", status, body)
 	}
 	status, body = e.post(t, eh.LiveToken, "ops", `{"ops":[]}`)
@@ -428,6 +432,9 @@ func TestPublicStreamNoToken(t *testing.T) {
 	p, ph := e.stream(t, pubTok, 0)
 	if ph.Me.CanEdit || ph.LiveToken != "" || ph.Me.Name != publicName || ph.Me.ID != 0 || ph.Me.Color != colorForClient(ph.Me.Client) {
 		t.Errorf("public hello = %+v", ph)
+	}
+	if ph.Title != "" {
+		t.Errorf("public title = %q, want none", ph.Title)
 	}
 
 	_, eh := e.stream(t, e.memberTok(e.page.ID, e.editor.ID), 0)

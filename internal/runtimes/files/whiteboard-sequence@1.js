@@ -296,7 +296,7 @@ window.Whiteboard.register((api) => {
   }
 
   api.addTool({
-    id: 'message', label: 'Tin nhắn', glyph: '⇢',
+    id: 'message', label: 'Tin nhắn', glyph: '⇢', mobile: 'more',
     gesture(p0) {
       const src = lifelineAt(p0);
       if (!src) {

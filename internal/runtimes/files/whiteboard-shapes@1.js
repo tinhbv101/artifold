@@ -106,7 +106,7 @@ window.Whiteboard.register((api) => {
   }
 
   const btn = api.addTool({
-    id: 'block', label: 'Hình', glyph: '◇', key: 'r',
+    id: 'block', label: 'Hình', glyph: '◇', key: 'r', mobile: 'primary',
     gesture(p0) {
       let last = null;
       return {
@@ -158,6 +158,8 @@ window.Whiteboard.register((api) => {
   function setOpen(open) {
     pop.hidden = !open;
     btn.setAttribute('aria-expanded', String(open));
+    if (open) api.openSheet(pop, () => setOpen(false));
+    else api.closeSheet(pop);
   }
 
   function pick(k) {

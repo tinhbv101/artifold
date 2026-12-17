@@ -2,6 +2,7 @@ window.Whiteboard.register((api) => {
   const MINI_W = 200, MINI_H = 140, MINI_PAD = 40;
   const LASER_MAX = 64, LASER_FADE_MS = 1000, LASER_STALE_MS = 1500, LASER_KEEP_MS = 500, LASER_RED = '#e5484d';
   const EXPORT_PAD = 24, EXPORT_SCALE = 2, EXPORT_MAX_PX = 16e6, SECTION_TITLE = 28;
+  const JPEG_QUALITY = 0.92, PT_PER_PX = 0.75, PDF_MAX_PT = 14400;
   const HEX = /^#[0-9a-f]{6}$/i, FALLBACK_COLOR = '#7a6f63';
   const VARS = ['--wb-paper', '--wb-dot', '--wb-card', '--wb-ink', '--wb-muted', '--wb-line', '--wb-line-strong', '--wb-sel',
     '--wb-section', '--wb-clay', '--wb-lost', '--wb-tint', '--wb-sans', '--wb-mono'];
@@ -84,6 +85,7 @@ window.Whiteboard.register((api) => {
     drawMini();
   };
   const miniBtn = button('Bản đồ thu nhỏ', '▦', toggleMini);
+  api.addMore(miniBtn);
 
   const laserLayer = h('div', 'wb-laser', api.world);
   const pad = h('div', 'wb-ui wb-laser-pad', api.root);
@@ -166,6 +168,7 @@ window.Whiteboard.register((api) => {
     laserBtn.setAttribute('aria-pressed', String(laserOn));
   }
   const laserBtn = button('Bút laser', '✦', () => setLaser(!laserOn));
+  api.addMore(laserBtn);
 
   api.on('presence', (p) => {
     if (p.gone) return dropTrail(p.client);
@@ -207,57 +210,134 @@ window.Whiteboard.register((api) => {
     }
   }
   const readableCss = async () => (await Promise.all([...(document.styleSheets || [])].map(sheetText))).join('\n');
-  function svgDoc(nodes, a, cs, css) {
+  function svgDoc(nodes, a, cs, css, bg) {
     const ser = new window.XMLSerializer();
     const vars = VARS.map((n) => `${n}:${cs.getPropertyValue(n)}`).join(';');
     const style = `${vars};--wb-z:1;position:relative;width:${a.w}px;height:${a.h}px;overflow:hidden;font-family:${cs.fontFamily || 'sans-serif'};color:${cs.color || 'inherit'}`;
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${a.w}" height="${a.h}" viewBox="0 0 ${a.w} ${a.h}">`
+      + `<rect width="100%" height="100%" fill="${xml(bg)}"/>`
       + `<foreignObject x="0" y="0" width="${a.w}" height="${a.h}"><div xmlns="http://www.w3.org/1999/xhtml" style="${xml(style)}">`
       + `<style>${xml(css)}</style><div class="wb-world" style="transform:translate(${-a.x}px,${-a.y}px)">`
       + nodes.map((n) => ser.serializeToString(n)).join('') + '</div></div></foreignObject></svg>';
   }
-  const exportFailed = () => api.toast('Trình duyệt không xuất được ảnh PNG');
-  const fileName = () => (str(api.state.meta?.board?.title).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').trim() || 'Bảng trắng') + '.png';
-  function download(blob) {
+  const exportFailed = (what) => () => api.toast(`Trình duyệt không xuất được ${what}`);
+  let pageTitle = '';
+  const fileName = (ext) => ([pageTitle, str(api.state.meta?.board?.title)].map((t) => t.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').trim()).find(Boolean) || 'Bảng trắng') + '.' + ext;
+  function download(blob, ext) {
     const url = URL.createObjectURL(blob), a = h('a', '', document.body);
     a.href = url;
-    a.download = fileName();
+    a.download = fileName(ext);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
-  function paintPng(img, a, bg) {
-    const c = document.createElement('canvas'), w = Math.floor(a.w * a.scale), hh = Math.floor(a.h * a.scale), g = c.getContext('2d');
-    c.width = w;
-    c.height = hh;
-    g.fillStyle = bg;
-    g.fillRect(0, 0, w, hh);
-    g.drawImage(img, 0, 0, w, hh);
-    c.toBlob((blob) => (blob ? download(blob) : exportFailed()), 'image/png');
-  }
-  async function exportPng() {
+  async function boardSvg() {
     const want = new Set(api.selection);
     const nodes = [...(api.world.firstChild?.children || [])]
       .filter((n) => Object.hasOwn(api.elements, n.dataset?.id) && api.box(n.dataset.id) && (!want.size || want.has(n.dataset.id)));
-    if (!nodes.length) return api.toast('Bảng chưa có gì để xuất');
+    if (!nodes.length) {
+      api.toast('Bảng chưa có gì để xuất');
+      return null;
+    }
+    const a = exportArea(nodes.map((n) => n.dataset.id)), cs = getComputedStyle(api.root);
+    const bg = cs.backgroundColor || cs.getPropertyValue('--wb-paper') || '#ffffff';
+    return { a, bg, svg: svgDoc(nodes, a, cs, await readableCss(), bg) };
+  }
+  function rasterise({ a, bg, svg }, type, quality, done, failed) {
+    const img = new window.Image();
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas'), w = Math.floor(a.w * a.scale), hh = Math.floor(a.h * a.scale), g = c.getContext('2d');
+        c.width = w;
+        c.height = hh;
+        g.fillStyle = bg;
+        g.fillRect(0, 0, w, hh);
+        g.drawImage(img, 0, 0, w, hh);
+        c.toBlob((blob) => (blob ? done(blob, w, hh) : failed()), type, quality);
+      } catch {
+        failed();
+      }
+    };
+    img.onerror = failed;
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+  const exporter = (what, run) => async () => {
+    const failed = exportFailed(what);
     try {
-      const a = exportArea(nodes.map((n) => n.dataset.id)), cs = getComputedStyle(api.root);
-      const bg = cs.backgroundColor || cs.getPropertyValue('--wb-paper') || '#ffffff';
-      const img = new window.Image();
-      img.onload = () => {
-        try {
-          paintPng(img, a, bg);
-        } catch {
-          exportFailed();
-        }
-      };
-      img.onerror = exportFailed;
-      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgDoc(nodes, a, cs, await readableCss()));
+      const doc = await boardSvg();
+      if (doc) await run(doc, failed);
     } catch {
-      exportFailed();
+      failed();
+    }
+  };
+  const exportPng = exporter('ảnh PNG', (doc, failed) => rasterise(doc, 'image/png', undefined, (blob) => download(blob, 'png'), failed));
+  const exportSvg = exporter('SVG', (doc) => download(new Blob([doc.svg], { type: 'image/svg+xml' }), 'svg'));
+  const exportPdf = exporter('PDF', (doc, failed) => rasterise(doc, 'image/jpeg', JPEG_QUALITY, async (blob, w, hh) => {
+    try {
+      const k = Math.min(PT_PER_PX, PDF_MAX_PT / Math.max(doc.a.w, doc.a.h));
+      const bytes = window.__wbExport.pdf(new Uint8Array(await blob.arrayBuffer()), w, hh, doc.a.w * k, doc.a.h * k);
+      download(new Blob([bytes], { type: 'application/pdf' }), 'pdf');
+    } catch {
+      failed();
+    }
+  }, failed));
+
+  const dlg = h('div', 'wb-ui wb-export-dialog', api.root);
+  dlg.hidden = true;
+  dlg.setAttribute('role', 'dialog');
+  dlg.setAttribute('aria-label', 'Mã Mermaid');
+  const dlgTop = h('div', 'wb-export-top', dlg);
+  h('div', 'wb-export-title', dlgTop).textContent = 'Mã Mermaid';
+  const closeDlg = h('button', 'wb-export-close', dlgTop);
+  closeDlg.type = 'button';
+  closeDlg.textContent = '✕';
+  closeDlg.setAttribute('aria-label', 'Đóng hộp Mermaid');
+  closeDlg.addEventListener('click', () => { dlg.hidden = true; });
+  const dlgText = h('textarea', 'wb-export-text', dlg);
+  dlgText.readOnly = true;
+  dlgText.spellcheck = false;
+  dlgText.setAttribute('aria-label', 'Mã Mermaid để chép');
+  dlgText.addEventListener('keydown', (e) => { if (e.key === 'Escape') dlg.hidden = true; });
+  async function exportMermaid() {
+    const out = window.__wbExport?.mermaid(api.elements, api.selection, api.box);
+    if (!out) return api.toast('Trình duyệt không xuất được Mermaid');
+    if (out.error) return api.toast(out.error);
+    try {
+      await window.navigator.clipboard.writeText(out.text);
+      api.toast('Đã chép Mermaid');
+    } catch {
+      dlgText.value = out.text;
+      dlg.hidden = false;
+      dlgText.focus();
+      dlgText.select();
     }
   }
-  button('Xuất ảnh PNG', '⤓', exportPng);
+
+  const menu = h('div', 'wb-ui wb-export-menu', api.root);
+  menu.hidden = true;
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', 'Định dạng xuất');
+  for (const [label, glyph, fn] of [['Xuất ảnh PNG', 'PNG', exportPng], ['Xuất SVG', 'SVG', exportSvg], ['Xuất PDF', 'PDF', exportPdf], ['Chép Mermaid', 'Mermaid', exportMermaid]]) {
+    const b = h('button', '', menu);
+    b.type = 'button';
+    b.textContent = glyph;
+    b.setAttribute('role', 'menuitem');
+    b.setAttribute('aria-label', label);
+    b.addEventListener('click', () => {
+      menu.hidden = true;
+      api.closeSheet(menu);
+      b.blur();
+      fn();
+    });
+  }
+  const exportBtn = button('Xuất bảng', '⤓', () => {
+    menu.hidden = !menu.hidden;
+    exportBtn.setAttribute('aria-expanded', String(!menu.hidden));
+    if (menu.hidden) api.closeSheet(menu);
+    else api.openSheet(menu, () => { menu.hidden = true; });
+  });
+  exportBtn.setAttribute('aria-haspopup', 'menu');
+  api.addMore(exportBtn);
 
   api.addKey((e) => {
     if (!plainKey(e)) return false;
@@ -266,6 +346,7 @@ window.Whiteboard.register((api) => {
     if (k === 'm') return toggleMini(), true;
     if (k === 'k') return setLaser(!laserOn), true;
     if (e.key === 'Escape' && laserOn) return setLaser(false), true;
+    if (e.key === 'Escape' && !menu.hidden) return (menu.hidden = true), true;
     return false;
   });
   api.on('tool', (t) => { if (laserOn && t !== 'select') setLaser(false); });
@@ -280,7 +361,9 @@ window.Whiteboard.register((api) => {
   api.on('view', drawMini);
   api.on('hello', (e) => {
     final = Boolean(e.final);
+    pageTitle = str(e.title);
     bar.hidden = laserLayer.hidden = final;
+    if (final) menu.hidden = dlg.hidden = true;
     setLaser(laserOn && !final);
     boxesDirty = true;
     drawMini();

@@ -46,7 +46,7 @@ func (s *Server) Update(ctx context.Context, userID int64, pageID, kind string, 
 	if err != nil {
 		return 0, err
 	}
-	return s.edit(ctx, pageID, k, a, maxOps, fn)
+	return s.edit(apiWrite(ctx), pageID, k, a, maxOps, fn)
 }
 
 // EditAsSystem is Update for server maintenance: no access check, attributed to no user (id 0).
@@ -73,10 +73,13 @@ func (s *Server) edit(ctx context.Context, pageID string, k Kind, a Author, maxO
 // editOnce computes outside writeMu and commits only if the page seq is unchanged; after optimisticTries
 // misses it computes under the lock, so a busy page still makes progress. fn may run more than once.
 func (s *Server) editOnce(ctx context.Context, pageID string, k Kind, a Author, maxOps int, fn EditFunc) (int64, error) {
-	for range optimisticTries {
+	for try := range optimisticTries {
 		seq, ops, err := s.compute(ctx, pageID, fn)
 		if err != nil || len(ops) == 0 {
 			return seq, err
+		}
+		if try == 0 {
+			s.beforeCommit(ctx, pageID, k, a, len(ops))
 		}
 		if res, ok, err := s.commitIfSeq(ctx, pageID, seq, a, ops, k, maxOps); ok || err != nil {
 			return res.Seq, err

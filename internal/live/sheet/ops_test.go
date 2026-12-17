@@ -278,3 +278,28 @@ func must1[T any](v T, err error) T {
 	}
 	return v
 }
+
+func TestExpandWidth(t *testing.T) {
+	recs := apply(nil, must1(Kind.ParseSeed(nil)))
+	recs = expandOK(t, recs, A1Op{Width: "B:C", Px: 220}, A1Op{Width: "AB:AB", Px: 90})
+	g := Load(recs)
+	tab := g.Tabs()[0].ID
+	widths := map[string]float64{}
+	for _, r := range recs {
+		if r.Coll == "cols" {
+			var d struct{ W float64 }
+			_ = json.Unmarshal(r.Data, &d)
+			widths[r.ID] = d.W
+		}
+	}
+	for n, want := range map[int]float64{1: 0, 2: 220, 3: 220, 4: 0, 28: 90} {
+		if got := widths[mustCol(g, tab, n)]; got != want {
+			t.Errorf("column %d width %v, want %v", n, got, want)
+		}
+	}
+	for _, op := range []A1Op{{Width: "A1", Px: 100}, {Width: "2:3", Px: 100}, {Width: "A:A"}, {Width: "A:A", Px: 2001}} {
+		if _, err := Expand(Load(recs), []A1Op{op}, counter("q")); err == nil {
+			t.Errorf("%+v accepted", op)
+		}
+	}
+}

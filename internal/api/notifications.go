@@ -58,8 +58,9 @@ func (a api) listNotifications(r *http.Request, u auth.User) (int, any, error) {
 
 func (a api) readNotifications(r *http.Request, u auth.User) (int, any, error) {
 	var in struct {
-		IDs []int64 `json:"ids"`
-		All bool    `json:"all"`
+		IDs    []int64 `json:"ids"`
+		All    bool    `json:"all"`
+		PageID string  `json:"page_id"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return 0, nil, err
@@ -71,7 +72,13 @@ func (a api) readNotifications(r *http.Request, u auth.User) (int, any, error) {
 	} else if ids == nil {
 		ids = []int64{}
 	}
-	if err := a.d.Notify.MarkRead(r.Context(), u.ID, ids); err != nil {
+	var err error
+	if !in.All && in.PageID != "" {
+		err = a.d.Notify.MarkPageRead(r.Context(), u.ID, in.PageID)
+	} else {
+		err = a.d.Notify.MarkRead(r.Context(), u.ID, ids)
+	}
+	if err != nil {
 		return 0, nil, err
 	}
 	n, err := a.unread(r.Context(), u.ID)

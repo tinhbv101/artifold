@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bootBoard, hello, drag, walk, moduleSrc, plain, EDITOR, VIEWER } from './testdata/whiteboard.mjs';
+import { bootBoard, hello, drag, walk, moduleSrc, plain, EDITOR, VIEWER, CORE_PARTS, BOOT, coreSrc } from './testdata/whiteboard.mjs';
+import { boot } from './testdata/fakedom.mjs';
 
-const AREAS = ['shapes', 'lines', 'images', 'props', 'layout', 'nav', 'library', 'stencils', 'connectors', 'records', 'sequence', 'diagram-parse', 'mermaid'];
+const AREAS = ['shapes', 'lines', 'images', 'props', 'layout', 'nav', 'library', 'stencils', 'connectors', 'records', 'sequence', 'diagram-parse', 'mermaid', 'export', 'comments'];
 const SELF = 'http://localhost/t/tok/_rt/whiteboard@1.js';
 
 function plugin(fn) {
@@ -181,6 +182,8 @@ test('plugin: events, move hooks, handles, keys and presence extras', async () =
 
 test('loader: modules and their CSS load from the core\'s own URL; a missing file does not block the board', async () => {
   const env = bootBoard([], { currentScript: SELF });
+  assert.deepEqual(env.script.next.map((t) => t.src), CORE_PARTS.map((p) => `http://localhost/t/tok/_rt/whiteboard-core-${p}@1.js`));
+  assert.ok(env.script.next.every((t) => t.tagName === 'SCRIPT' && t.async === false));
   const tags = [...env.head.children];
   assert.deepEqual(tags.filter((t) => t.tagName === 'SCRIPT').map((t) => t.src), AREAS.map((a) => `http://localhost/t/tok/_rt/whiteboard-${a}@1.js`));
   assert.deepEqual(tags.filter((t) => t.tagName === 'LINK').map((t) => t.href), AREAS.map((a) => `http://localhost/t/tok/_rt/whiteboard-${a}@1.css`));
@@ -209,6 +212,11 @@ test('loader: a final hello held for modules closes the stream at once and never
   assert.ok(env.board.nodes.get('a'));
   await env.tick(120000);
   assert.equal(env.streams.length, 1);
+});
+
+test('loader: a register call made before the core parts have run is queued and gets the api', () => {
+  const env = boot([BOOT, plugin((api) => { window.early = api; }), ...CORE_PARTS.map(coreSrc)], 'board');
+  assert.equal(typeof env.window.early?.addTool, 'function');
 });
 
 test('loader: modules register before the held snapshot renders', () => {

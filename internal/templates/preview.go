@@ -1,0 +1,137 @@
+package templates
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"regexp"
+
+	"teampages/internal/live"
+	"teampages/internal/live/design"
+)
+
+// Preview is a thumbnail drawn as boxes in seed coordinates.
+type Preview struct {
+	ViewBox string
+	Boxes   []Box
+}
+
+type Box struct {
+	X, Y, W, H float64
+	Fill       string
+}
+
+var palette = map[string]string{"yellow": "#fde68a", "peach": "#fed7aa", "pink": "#fbcfe8", "green": "#bbf7d0",
+	"blue": "#bfdbfe", "purple": "#ddd6fe", "white": "#ffffff"}
+
+var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+func fill(c, def string) string {
+	if p, ok := palette[c]; ok {
+		return p
+	}
+	if hexColor.MatchString(c) {
+		return c
+	}
+	return def
+}
+
+func preview(kind string, seed []byte) Preview {
+	var boxes []Box
+	switch kind {
+	case live.Board.Name:
+		boxes = boardBoxes(seed)
+	case design.Kind.Name:
+		boxes = designBoxes(seed)
+	default:
+		boxes = sheetBoxes()
+	}
+	return framed(boxes)
+}
+
+type element struct {
+	Type, Kind, Color string
+	X, Y, W, H        float64
+	Stereotype        string
+	Sections          [][]json.RawMessage
+}
+
+func boardBoxes(seed []byte) []Box {
+	var file struct {
+		Meta     struct{ Order []string }
+		Elements map[string]element
+	}
+	if err := json.Unmarshal(seed, &file); err != nil {
+		panic(err)
+	}
+	var out []Box
+	for _, id := range file.Meta.Order {
+		e, ok := file.Elements[id]
+		if !ok || e.Type == "arrow" || e.Type == "text" {
+			continue
+		}
+		def := "#e7e5e4"
+		if e.Type == "container" {
+			def = "#f5f5f4"
+		}
+		if e.Type == "record" && e.H == 0 {
+			e.H = recordHeight(e)
+		}
+		out = append(out, Box{e.X, e.Y, max(e.W, 40), max(e.H, 30), fill(e.Color, def)})
+	}
+	return out
+}
+
+func recordHeight(e element) float64 {
+	h := 34.0
+	if e.Stereotype != "" {
+		h += 16
+	}
+	for _, s := range e.Sections {
+		h += 8 + 26*float64(len(s))
+	}
+	return h
+}
+
+func designBoxes(seed []byte) []Box {
+	ops, err := design.ParseSeed(seed)
+	if err != nil {
+		panic(err)
+	}
+	var out []Box
+	for _, o := range ops {
+		if o.Coll != "artboards" {
+			continue
+		}
+		var a struct{ X, Y, W, H float64 }
+		if err := json.Unmarshal(o.Data, &a); err != nil {
+			panic(err)
+		}
+		out = append(out, Box{a.X, a.Y, a.W, a.H, "#ffffff"})
+	}
+	return out
+}
+
+func sheetBoxes() []Box {
+	var out []Box
+	for r := range 7 {
+		for c := range 4 {
+			f := "#ffffff"
+			if r == 0 {
+				f = "#d6d3d1"
+			}
+			out = append(out, Box{float64(c * 100), float64(r * 30), 100, 30, f})
+		}
+	}
+	return out
+}
+
+func framed(boxes []Box) Preview {
+	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for _, b := range boxes {
+		x0, y0 = min(x0, b.X), min(y0, b.Y)
+		x1, y1 = max(x1, b.X+b.W), max(y1, b.Y+b.H)
+	}
+	pad := max(x1-x0, y1-y0) * 0.04
+	return Preview{fmt.Sprintf("%.0f %.0f %.0f %.0f", x0-pad, y0-pad, x1-x0+2*pad, y1-y0+2*pad), boxes}
+}

@@ -16,3 +16,4 @@ background-image:radial-gradient(circle,rgb(127 127 127/.45) 1px,transparent 1.5
 @media (hover:hover){.wb-layout-btn:not(:disabled):not([aria-pressed=true]):hover,.wb-gridbar button:not([aria-pressed=true]):hover{background:rgb(127 127 127/.12)}}
 @media (pointer:coarse){.wb-layout-btn{min-width:44px;height:44px}.wb-gridbar button{min-width:44px;height:44px}}
 @media (max-width:819px),(max-height:500px){.wb-gridbar{top:calc(var(--wb-st) + 44px);bottom:auto}}
+#board.wb-phone:has(>.wb-tools:not([hidden])) .wb-gridbar{display:none}

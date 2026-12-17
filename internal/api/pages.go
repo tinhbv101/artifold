@@ -14,6 +14,7 @@ import (
 	"teampages/internal/live/design"
 	"teampages/internal/live/sheet"
 	"teampages/internal/pages"
+	"teampages/internal/templates"
 )
 
 type personJSON struct {
@@ -172,7 +173,11 @@ func (a api) createPage(r *http.Request, u auth.User) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	p, err := a.d.Pages.Create(r.Context(), u, fields["title"], files)
+	title, files, err := templates.Apply(fields["template"], fields["title"], files)
+	if err != nil {
+		return 0, nil, err
+	}
+	p, err := a.d.Pages.Create(r.Context(), u, title, files)
 	if err != nil {
 		return 0, nil, err
 	}

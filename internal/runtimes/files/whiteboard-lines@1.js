@@ -202,11 +202,11 @@ window.Whiteboard.register((api) => {
     add(p.at(-1)[0], p.at(-1)[1], endG(ids[0], false), 'wb-line-end');
   });
 
-  api.addTool({ id: 'line', label: 'Đường thẳng', glyph: '╱', key: 'l', gesture: (p) => lineG(p, false) });
-  api.addTool({ id: 'freearrow', label: 'Mũi tên tự do', glyph: '➚', key: 'a', gesture: (p) => lineG(p, true) });
-  api.addTool({ id: 'pen', label: 'Bút', glyph: '✎', key: 'p', gesture: (p) => penG(p, false) });
-  api.addTool({ id: 'highlighter', label: 'Bút dạ quang', glyph: '▍', key: 'h', gesture: (p) => penG(p, true) });
-  api.addTool({ id: 'eraser', label: 'Tẩy', glyph: '⌫', key: 'e', gesture: eraserG });
+  api.addTool({ id: 'line', label: 'Đường thẳng', glyph: '╱', key: 'l', mobile: 'more', gesture: (p) => lineG(p, false) });
+  api.addTool({ id: 'freearrow', label: 'Mũi tên tự do', glyph: '➚', key: 'a', mobile: 'more', gesture: (p) => lineG(p, true) });
+  api.addTool({ id: 'pen', label: 'Bút', glyph: '✎', key: 'p', mobile: 'primary', gesture: (p) => penG(p, false) });
+  api.addTool({ id: 'highlighter', label: 'Bút dạ quang', glyph: '▍', key: 'h', mobile: 'more', gesture: (p) => penG(p, true) });
+  api.addTool({ id: 'eraser', label: 'Tẩy', glyph: '⌫', key: 'e', mobile: 'more', gesture: eraserG });
 
   const panel = h('div', 'wb-pen-opts'), painters = [];
   function choice(parent, label, isOn, fn) {

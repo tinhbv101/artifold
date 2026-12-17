@@ -13,6 +13,7 @@ import (
 	"teampages/internal/export"
 	"teampages/internal/live"
 	"teampages/internal/livedata"
+	"teampages/internal/monitor"
 	"teampages/internal/notify"
 	"teampages/internal/pages"
 )
@@ -37,6 +38,8 @@ type Deps struct {
 	Thumbs interface {
 		Rev(pageID string, version int, live bool) int64
 	}
+	// Monitor answers /healthz on every host, records 5xx answers and feeds /admin/status; nil turns all three off.
+	Monitor *monitor.Monitor
 }
 
 func hostOf(origin string) string {
@@ -51,8 +54,15 @@ func NewServer(deps Deps) http.Handler {
 	appHost, contentHost := hostOf(deps.Cfg.AppOrigin), hostOf(deps.Cfg.ContentOrigin)
 	app := appMux(deps)
 	csp := "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com " +
-		deps.Cfg.ContentOrigin + "; frame-src " + deps.Cfg.ContentOrigin + "; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"
+		deps.Cfg.ContentOrigin + "; frame-src " + deps.Cfg.ContentOrigin + " blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if deps.Monitor != nil {
+			if r.URL.Path == "/healthz" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+				deps.Monitor.ServeHTTP(w, r)
+				return
+			}
+			w = recordErrors(w, r, deps.Monitor)
+		}
 		switch {
 		case strings.EqualFold(r.Host, contentHost):
 			// No mux in front: it would redirect raw ../ paths before the handler's own checks.
@@ -116,6 +126,7 @@ func appMux(deps Deps) http.Handler {
 	mux.Handle("GET /{$}", read(ph.list))
 	mux.Handle("GET /new", read(ph.newPage))
 	mux.Handle("POST /pages", upload(ph.create))
+	mux.Handle("POST /pages/template", write(ph.createFromTemplate))
 	mux.Handle("GET /a/{id}", read(ph.view))
 	mux.Handle("GET /a/{id}/frame-url", read(ph.frameURLJSON))
 	mux.Handle("GET /a/{id}/export.xlsx", read(ph.export))
@@ -124,6 +135,9 @@ func appMux(deps Deps) http.Handler {
 	mux.Handle("POST /a/{id}/versions", upload(ph.newVersion))
 	mux.Handle("GET /a/{id}/versions", read(ph.versionsDialog))
 	mux.Handle("POST /a/{id}/versions/{v}/restore", write(ph.action(ph.restoreVersion)))
+	mux.Handle("GET /a/{id}/history", read(ph.historyDialog))
+	mux.Handle("GET /a/{id}/history/{sid}/preview", read(ph.historyPreview))
+	mux.Handle("POST /a/{id}/history/{sid}/restore", write(ph.restoreSnapshot))
 	mux.Handle("POST /a/{id}/rename", write(ph.action(ph.rename)))
 	mux.Handle("POST /a/{id}/delete", write(ph.action(ph.remove)))
 	mux.Handle("POST /a/{id}/restore", write(ph.action(ph.restore)))
@@ -152,6 +166,9 @@ func appMux(deps Deps) http.Handler {
 	mux.Handle("GET /admin/whitelist", read(ph.adminOnly(ph.whitelist)))
 	mux.Handle("POST /admin/whitelist", write(ph.adminOnly(ph.addAllowed)))
 	mux.Handle("POST /admin/whitelist/delete", write(ph.adminOnly(ph.removeAllowed)))
+	if deps.Monitor != nil {
+		mux.Handle("GET /admin/status", read(ph.adminOnly(ph.status)))
+	}
 	if deps.API != nil {
 		mux.Handle("/api/v1/", deps.API)
 	}

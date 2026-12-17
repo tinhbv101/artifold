@@ -98,7 +98,7 @@ func TestPrivateCollsHiddenFromPublic(t *testing.T) {
 	c := context.Background()
 	e := newHTTPEnv(t)
 	k := Board
-	k.Validate = nil
+	k.Validate, k.Stamp, k.Check = nil, nil, nil
 	k.Private = []string{"comments"}
 	e.srv.Register(k)
 	_, err := e.ps.EnablePublicLink(c, e.owner, e.page.ID)

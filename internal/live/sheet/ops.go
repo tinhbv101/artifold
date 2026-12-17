@@ -40,6 +40,8 @@ type A1Op struct {
 	AddTab     string         `json:"add_tab,omitempty" jsonschema:"name of a new tab (added last, 50 rows × 26 columns)"`
 	RenameTab  []string       `json:"rename_tab,omitempty" jsonschema:"[old name, new name]"`
 	DeleteTab  string         `json:"delete_tab,omitempty" jsonschema:"name of the tab to delete; the last tab cannot be deleted"`
+	Width      string         `json:"width,omitempty" jsonschema:"whole columns to resize, such as A:A or B:D; needs px"`
+	Px         int            `json:"px,omitempty" jsonschema:"column width in px for width, 1-2000"`
 }
 
 // Span is a run of rows or columns by 1-based position.
@@ -190,13 +192,13 @@ func (e *expander) addTabID(id, name string) error {
 func (e *expander) apply(op A1Op) error {
 	n := 0
 	for _, has := range []bool{op.Set != "", op.Clear != "", op.Format != "", op.InsertRows != nil, op.DeleteRows != nil,
-		op.InsertCols != nil, op.DeleteCols != nil, op.AddTab != "", op.RenameTab != nil, op.DeleteTab != ""} {
+		op.InsertCols != nil, op.DeleteCols != nil, op.AddTab != "", op.RenameTab != nil, op.DeleteTab != "", op.Width != ""} {
 		if has {
 			n++
 		}
 	}
 	if n != 1 {
-		return errors.New("mỗi thao tác cần đúng một lệnh: set, clear, format, insert_rows, delete_rows, insert_cols, delete_cols, add_tab, rename_tab hoặc delete_tab")
+		return errors.New("mỗi thao tác cần đúng một lệnh: set, clear, format, width, insert_rows, delete_rows, insert_cols, delete_cols, add_tab, rename_tab hoặc delete_tab")
 	}
 	switch {
 	case op.AddTab != "":
@@ -217,6 +219,8 @@ func (e *expander) apply(op A1Op) error {
 		return e.clear(t.ID, op.Clear)
 	case op.Format != "":
 		return e.format(t.ID, op.Format, op.Fmt)
+	case op.Width != "":
+		return e.width(t.ID, op.Width, op.Px)
 	case op.InsertRows != nil:
 		return e.insertSpan(t.ID, "rows", *op.InsertRows)
 	case op.DeleteRows != nil:
@@ -700,6 +704,31 @@ func (e *expander) format(tab, s string, f map[string]any) error {
 			if err := e.editCell(tab, r, c, func(cell map[string]json.RawMessage) error { setFmt(cell, f); return nil }); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+func (e *expander) width(tab, s string, px int) error {
+	if px < 1 || px > maxSize {
+		return fmt.Errorf("px phải từ 1 đến %d", maxSize)
+	}
+	r0, c0, _, c1, err := parseRange(s)
+	if err == nil && (r0 != 0 || c0 == 0) {
+		err = fmt.Errorf("width cần cột như A:A hoặc B:D, không nhận %q", s)
+	}
+	if err != nil {
+		return err
+	}
+	if err := e.grow(tab, 1, c1); err != nil {
+		return err
+	}
+	for c := c0; c <= c1; c++ {
+		id, _ := e.g.ColID(tab, c)
+		m := e.get("cols", id)
+		m["w"] = js(px)
+		if err := e.put("cols", id, m); err != nil {
+			return err
 		}
 	}
 	return nil

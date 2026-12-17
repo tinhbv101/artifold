@@ -23,6 +23,8 @@ type Config struct {
 	ChromeTmp string
 	// Push key file paths and APNs ids; a provider missing any of its values is off.
 	FCMCredentials, APNSKey, APNSKeyID, APNSTeamID, APNSTopic string
+	// AlertWebhook receives {"text": ...} alerts; empty turns alerts off. It holds a secret, so it is never logged.
+	AlertWebhook string
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -60,6 +62,9 @@ func Load(getenv func(string) string) (Config, error) {
 
 	c.FCMCredentials, c.APNSKey = getenv("TP_FCM_CREDENTIALS"), getenv("TP_APNS_KEY")
 	c.APNSKeyID, c.APNSTeamID, c.APNSTopic = getenv("TP_APNS_KEY_ID"), getenv("TP_APNS_TEAM_ID"), getenv("TP_APNS_TOPIC")
+	if c.AlertWebhook = getenv("TP_ALERT_WEBHOOK"); c.AlertWebhook != "" && !webhookURL(c.AlertWebhook) {
+		return Config{}, fmt.Errorf("TP_ALERT_WEBHOOK must be an https URL (http only for localhost)")
+	}
 	c.Chrome = getenv("TP_CHROME")
 	if c.ChromeTmp = getenv("TP_CHROME_TMP"); c.ChromeTmp == "" {
 		c.ChromeTmp = filepath.Join(c.DataDir, "tmp")
@@ -118,6 +123,15 @@ func checkOrigin(s string) error {
 		return nil
 	}
 	return fmt.Errorf("%q must use https (http only for localhost)", s)
+}
+
+func webhookURL(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	h := u.Hostname()
+	return u.Scheme == "https" || (u.Scheme == "http" && (h == "localhost" || h == "127.0.0.1" || h == "::1"))
 }
 
 func positiveInt(getenv func(string) string, key string, def int) (int, error) {

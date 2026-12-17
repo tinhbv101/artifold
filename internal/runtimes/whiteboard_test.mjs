@@ -1,10 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { boot } from './testdata/fakedom.mjs';
-
-const SRC = readFileSync(new URL('./files/whiteboard@1.js', import.meta.url), 'utf8');
+import { CORE as SRC } from './testdata/whiteboard.mjs';
 
 function load() {
   // readyState 'loading' with a no-op listener keeps init() from touching the stub DOM.

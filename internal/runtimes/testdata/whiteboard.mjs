@@ -3,7 +3,10 @@ import { boot } from './fakedom.mjs';
 
 const read = (name) => readFileSync(new URL('../files/' + name, import.meta.url), 'utf8');
 
-export const CORE = read('whiteboard@1.js');
+export const CORE_PARTS = ['model', 'geometry', 'draw', 'board', 'ui', 'gestures', 'live'];
+export const BOOT = read('whiteboard@1.js');
+export const coreSrc = (part) => read(`whiteboard-core-${part}@1.js`);
+export const CORE = [BOOT, ...CORE_PARTS.map(coreSrc)].join('\n');
 export const moduleSrc = (area) => read(`whiteboard-${area}@1.js`);
 export const EDITOR = { id: 1, name: 'An', color: '#3a6ea5', canEdit: true, client: 'c1' };
 export const VIEWER = { id: 0, name: '', canEdit: false, client: 'r1' };

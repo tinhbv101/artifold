@@ -76,8 +76,9 @@ type Kind struct {
 	// Stamp runs after the merge and before Validate (old nil on create, or on a delete of a record that does not
 	// parse; merged nil on delete) and returns the object to store; its error refuses the op with its text.
 	// System edits pass Author{ID: 0}. nil: no-op.
-	Stamp   func(a Author, op Op, old, merged map[string]json.RawMessage, now time.Time) (map[string]json.RawMessage, error)
-	Private []string // collections withheld from public-link viewers
+	Stamp      func(a Author, op Op, old, merged map[string]json.RawMessage, now time.Time) (map[string]json.RawMessage, error)
+	Private    []string // collections withheld from public-link viewers
+	SoftDelete []string
 	// Text returns the page's searchable plain text from a snapshot. nil: the page is indexed by title only.
 	Text func(recs []Record) string
 }
@@ -126,7 +127,7 @@ type Result struct {
 	Seq     int64    `json:"seq"`
 	Applied []Record `json:"applied"`
 	Skipped []string `json:"skipped"`
-	Created []Record `json:"-"` // records that were missing or deleted before this batch
+	Created []Record `json:"-"`
 }
 
 type RefusedError struct {

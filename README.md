@@ -29,6 +29,21 @@ prototypes, one-off tools. One Go binary, one SQLite file.
   **public link** that anyone can open without signing in.
 - **Version history**: every upload is a version you can view or restore.
 - **Comments** and **pins** on each page.
+- **Templates**: "Trang mới" offers ready pages: whiteboards (Họp nhìn lại, Kiến trúc hệ thống, Lưu đồ phê
+  duyệt, Sơ đồ ER mẫu, Sơ đồ tư duy), Design (Trang giới thiệu, Ứng dụng 3 màn hình, Bài trình bày 5 trang)
+  and Sheets (Ngân sách, Theo dõi công việc). The seed files live in `internal/templates`.
+- **Live page history**: whiteboards, sheets and design pages keep restorable snapshots ("Lịch sử"):
+  one at most every 10 minutes while edited and before large MCP writes, imports and restores, 50 per
+  page plus up to 20 older daily ones. Each one can be previewed and restored by editors.
+- **Whiteboard comments**: pin a thread to a point or an element, reply, resolve and @mention; hidden
+  from public links and thumbnails.
+- **Team shape library**: save a whiteboard selection under "Của nhóm" in the library panel for the whole
+  team; the author or an admin can delete it.
+- **Exports**: whiteboards export the board or the selection to PNG, SVG and PDF in the browser, and
+  diagrams to Mermaid text (flowchart, sequence, ER, class) on the clipboard.
+- **Monitoring**: `GET /healthz` for uptime checks and the admin page "Tình trạng" (`/admin/status`) with
+  database size, free disk, counts, recent errors and render failures; optional alerts to a webhook
+  (`TP_ALERT_WEBHOOK`). See [deploy](docs/deploy.md).
 - **Claude Code over MCP**: page, sharing, comment, version and notification tools with per-user API keys (see [Publish from Claude Code (MCP)](#publish-from-claude-code-mcp)).
 - **Live Notion data**: attach a Notion database to a page and read it from page code.
 - **Google sign-in** with an email whitelist managed by the admin.
@@ -116,10 +131,10 @@ upgrades) follow **[docs/deploy.md](docs/deploy.md)**.
 
 The server offers:
 
-- Pages: `publish`, `update`, `read`, `list` (`trash: true` for your trash), `rename`, `delete` (to the trash), `restore`, `versions`, `restore_version`, `pin`, `export`.
+- Pages: `publish` (with an optional `template`), `templates`, `update`, `read`, `list` (`trash: true` for your trash), `rename`, `delete` (to the trash), `restore`, `versions`, `restore_version`, `pin`, `export`.
 - Sharing (owner only): `sharing`, `share`, `team_access`, `public_link`.
 - Comments and notifications: `comments`, `comment`, `delete_comment`, `notifications`, `mark_read`.
-- Live pages: `board_read`/`board_write`, `sheet_read`/`sheet_write`, `design_read`/`design_write`; Notion data: `set_data_sources`.
+- Live pages: `board_read`/`board_write` (including board comment threads), `sheet_read`/`sheet_write`, `design_read`/`design_write`, `live_history`/`live_restore`; Notion data: `set_data_sources`.
 
 Notes for page authors:
 
@@ -265,6 +280,10 @@ The mobile apps use `/api/v1` on the app origin. The full contract is in the
 - **Sheets**: a sheet page's JSON has `export_url` (otherwise `null`), which returns the `.xlsx`
   with the same Bearer token.
 - Nothing extra is needed on the proxy or in Google: `/auth/mobile/start` reuses `/auth/callback`.
+- **Templates and history**: `GET /api/v1/templates`; `GET /api/v1/pages/{id}/history` and
+  `POST /api/v1/pages/{id}/history/{sid}/restore` for live pages.
+- **Notifications**: `POST /api/v1/notifications/read` takes `{"ids": [...]}`, `{"all": true}` or
+  `{"page_id": "…"}`; the apps send `page_id` once a page has loaded.
 
 ## Related repositories
 

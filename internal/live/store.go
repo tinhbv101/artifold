@@ -29,6 +29,7 @@ type row struct {
 	dbSeq    int64
 	origLen  int
 	origLive bool
+	existed  bool
 	live     bool
 	changed  bool
 }
@@ -140,7 +141,7 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, k
 		}
 		rec := Record{Coll: rk.coll, ID: rk.id, Data: r.data, Seq: seq, Deleted: !r.live}
 		res.Applied = append(res.Applied, rec)
-		if r.live && !r.origLive {
+		if r.live && !r.existed {
 			res.Created = append(res.Created, rec)
 		}
 	}
@@ -213,6 +214,7 @@ func loadRow(ctx context.Context, tx *sql.Tx, pageID string, k key) (*row, error
 	if err != nil {
 		return nil, err
 	}
+	r.existed = true
 	if !deleted && data.Valid {
 		r.data, r.origLen, r.origLive, r.live = json.RawMessage(data.String), len(data.String), true, true
 	}

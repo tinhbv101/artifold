@@ -206,3 +206,23 @@ func TestRenderTokenRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotToken(t *testing.T) {
+	key := []byte("test-key-0123456789")
+	now := time.Unix(1_800_000_000, 0)
+	s := Sign(key, Token{PageID: "p1", Version: 2, Exp: now.Add(time.Minute), UserID: 7, Snapshot: 42})
+	got, err := Verify(key, s, now)
+	if err != nil || got.UserID != 7 || got.Snapshot != 42 || got.Public || got.Render {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	for name, payload := range map[string]string{
+		"no user":       "p1|2|1800000060|s|0|42",
+		"no snapshot":   "p1|2|1800000060|s|7|0",
+		"snapshot on m": "p1|2|1800000060|m|7|42",
+		"short":         "p1|2|1800000060|s|7",
+	} {
+		if _, err := Verify(key, signPayload(key, payload), now); err == nil {
+			t.Errorf("%s: want error", name)
+		}
+	}
+}

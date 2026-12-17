@@ -452,8 +452,12 @@ func TestResultCreatedOnlyNewRecords(t *testing.T) {
 	if got := apply(gone, set("comments", "c2", `{"text":"new"}`)); fmt.Sprint(got) != "[comments/c2]" {
 		t.Errorf("soft delete + new Created = %v", got)
 	}
-	apply(del("e1"))
-	if got := apply(set("elements", "e1", `{}`)); fmt.Sprint(got) != "[elements/e1]" {
-		t.Errorf("recreated after delete Created = %v", got)
+	ungone := Op{Op: "patch", Coll: "comments", ID: "c1", Fields: map[string]json.RawMessage{"gone": json.RawMessage(`null`)}}
+	if got := apply(ungone); len(got) != 0 {
+		t.Errorf("un-gone Created = %v", got)
+	}
+	apply(del("e1"), Op{Op: "delete", Coll: "comments", ID: "c2"})
+	if got := apply(set("elements", "e1", `{}`), set("comments", "c2", `{"text":"new"}`)); len(got) != 0 {
+		t.Errorf("set again after delete Created = %v", got)
 	}
 }

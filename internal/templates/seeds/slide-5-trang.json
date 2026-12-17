@@ -1,0 +1,29 @@
+{
+ "artboards": [
+  {
+   "name": "1. Mở đầu",
+   "kind": "slide",
+   "html": "<!DOCTYPE html><html lang=\"vi\"><head><meta charset=\"utf-8\"><style>\nbody{margin:0;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#1f2430}\nbody{height:100vh;box-sizing:border-box;padding:120px 160px;display:flex;flex-direction:column;justify-content:center;background:#fffdf8}\nh1{font-size:96px;line-height:1.05;margin:0 0 32px}\nh2{font-size:72px;margin:0 0 48px}\np,li{font-size:40px;line-height:1.5;color:#3d4250}\nul{margin:0;padding-left:48px}\n.kicker{font-size:28px;letter-spacing:.12em;text-transform:uppercase;color:#c2410c;margin:0 0 24px}\n.dark{background:#1f2430;color:#fff}\n.dark p{color:#c9cdd8}\nbody{background:#1f2430;color:#fff}\np,li{color:#c9cdd8}\n</style></head><body>\n<p class=\"kicker\">Họp kế hoạch quý</p><h1>Tăng tốc giao hàng</h1><p>Nhóm Vận hành · Tháng 1</p>\n</body></html>"
+  },
+  {
+   "name": "2. Vấn đề",
+   "kind": "slide",
+   "html": "<!DOCTYPE html><html lang=\"vi\"><head><meta charset=\"utf-8\"><style>\nbody{margin:0;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#1f2430}\nbody{height:100vh;box-sizing:border-box;padding:120px 160px;display:flex;flex-direction:column;justify-content:center;background:#fffdf8}\nh1{font-size:96px;line-height:1.05;margin:0 0 32px}\nh2{font-size:72px;margin:0 0 48px}\np,li{font-size:40px;line-height:1.5;color:#3d4250}\nul{margin:0;padding-left:48px}\n.kicker{font-size:28px;letter-spacing:.12em;text-transform:uppercase;color:#c2410c;margin:0 0 24px}\n.dark{background:#1f2430;color:#fff}\n.dark p{color:#c9cdd8}\n</style></head><body>\n<h2>Vấn đề</h2><ul><li>Thời gian giao trung bình 3,2 ngày</li><li>12% đơn bị giao lại lần hai</li><li>Khách hỏi tình trạng đơn qua điện thoại</li></ul>\n</body></html>"
+  },
+  {
+   "name": "3. Giải pháp",
+   "kind": "slide",
+   "html": "<!DOCTYPE html><html lang=\"vi\"><head><meta charset=\"utf-8\"><style>\nbody{margin:0;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#1f2430}\nbody{height:100vh;box-sizing:border-box;padding:120px 160px;display:flex;flex-direction:column;justify-content:center;background:#fffdf8}\nh1{font-size:96px;line-height:1.05;margin:0 0 32px}\nh2{font-size:72px;margin:0 0 48px}\np,li{font-size:40px;line-height:1.5;color:#3d4250}\nul{margin:0;padding-left:48px}\n.kicker{font-size:28px;letter-spacing:.12em;text-transform:uppercase;color:#c2410c;margin:0 0 24px}\n.dark{background:#1f2430;color:#fff}\n.dark p{color:#c9cdd8}\n</style></head><body>\n<h2>Giải pháp</h2><ul><li>Gom đơn theo khu vực mỗi sáng</li><li>Gửi tin nhắn hẹn giờ trước khi giao</li><li>Trang tra cứu đơn cho khách</li></ul>\n</body></html>"
+  },
+  {
+   "name": "4. Kế hoạch",
+   "kind": "slide",
+   "html": "<!DOCTYPE html><html lang=\"vi\"><head><meta charset=\"utf-8\"><style>\nbody{margin:0;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#1f2430}\nbody{height:100vh;box-sizing:border-box;padding:120px 160px;display:flex;flex-direction:column;justify-content:center;background:#fffdf8}\nh1{font-size:96px;line-height:1.05;margin:0 0 32px}\nh2{font-size:72px;margin:0 0 48px}\np,li{font-size:40px;line-height:1.5;color:#3d4250}\nul{margin:0;padding-left:48px}\n.kicker{font-size:28px;letter-spacing:.12em;text-transform:uppercase;color:#c2410c;margin:0 0 24px}\n.dark{background:#1f2430;color:#fff}\n.dark p{color:#c9cdd8}\n</style></head><body>\n<h2>Kế hoạch</h2><ul><li>Tháng 1: thử ở hai quận</li><li>Tháng 2: mở rộng toàn thành phố</li><li>Tháng 3: đo kết quả, điều chỉnh</li></ul>\n</body></html>"
+  },
+  {
+   "name": "5. Kết",
+   "kind": "slide",
+   "html": "<!DOCTYPE html><html lang=\"vi\"><head><meta charset=\"utf-8\"><style>\nbody{margin:0;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#1f2430}\nbody{height:100vh;box-sizing:border-box;padding:120px 160px;display:flex;flex-direction:column;justify-content:center;background:#fffdf8}\nh1{font-size:96px;line-height:1.05;margin:0 0 32px}\nh2{font-size:72px;margin:0 0 48px}\np,li{font-size:40px;line-height:1.5;color:#3d4250}\nul{margin:0;padding-left:48px}\n.kicker{font-size:28px;letter-spacing:.12em;text-transform:uppercase;color:#c2410c;margin:0 0 24px}\n.dark{background:#1f2430;color:#fff}\n.dark p{color:#c9cdd8}\nbody{background:#1f2430;color:#fff}\np,li{color:#c9cdd8}\n</style></head><body>\n<h1>Cảm ơn</h1><p>Câu hỏi và góp ý</p>\n</body></html>"
+  }
+ ]
+}

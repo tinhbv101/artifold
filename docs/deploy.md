@@ -251,6 +251,59 @@ server never logs key contents or device tokens. A wrong topic or Firebase proje
 `push: config error: <platform>: ...` (`DeviceTokenNotForTopic`, `SENDER_ID_MISMATCH`); devices are
 kept, so fix the config and restart.
 
+## Monitoring
+
+### Health check
+
+`GET /healthz` needs no login and answers on any host name, so it works both on the VPS and
+through the proxy:
+
+```sh
+curl -s http://127.0.0.1:18640/healthz
+curl -s https://app.example.com/healthz
+# {"ok":true,"db":"ok","disk_free_pct":63.2,"chrome":"ok","version":"1a2b3c4d5e6f"}
+```
+
+It answers 200 when the database responds, the data disk has at least 10% free and Chrome is not
+failing, and 503 otherwise. `chrome` is `off` when `TP_CHROME` is empty (that is not an error),
+and `failing` when the startup check failed or at least 5 thumbnail/export renders failed in the
+last 10 minutes with no success since. The body holds no user data.
+
+Point an uptime monitor (UptimeRobot, Healthchecks, Uptime Kuma, ...) at
+`https://app.example.com/healthz`, checking every 1-5 minutes and alerting on any non-200 answer
+or a timeout.
+
+### Status page
+
+Signed in as `TP_ADMIN_EMAIL`, open **Tình trạng** (`/admin/status`): database size, free disk,
+page/live page/user counts, uptime, success and failure counts for thumbnails, exports and push
+since the last start, and the last 20 server errors (route only, never the URL or error text).
+Counters live in memory and reset on restart; details stay in `journalctl -u teampages`.
+
+### Alerts
+
+Set `TP_ALERT_WEBHOOK` in `/etc/teampages.env` and restart. The server POSTs
+`{"text": "[app.example.com] ..."}` there when:
+
+- it starts after a crash or kill (the `running` marker in `TP_DATA_DIR` was not removed by a
+  clean shutdown),
+- the data disk has less than 10% free (checked hourly and on every `/healthz` call),
+- 5 or more thumbnail/export renders fail within 10 minutes,
+- a push provider is misconfigured (key file unreadable at start, or the provider rejects the
+  server's config).
+
+Each kind is sent at most once per hour. Messages never carry tokens, paths or page content; a
+failed send is only logged. The URL must be https (http only for `localhost`/`127.0.0.1`).
+
+- **Slack**: create an Incoming Webhook for a channel and paste its URL.
+- **Telegram**: Telegram's bot API expects `chat_id` and `text`, so run a small relay that receives
+  `{"text": ...}` and calls `sendMessage` (for example a local relay on `http://127.0.0.1:<port>/`),
+  and paste the relay's URL.
+
+The unit restarts the service 5 s after a crash (`Restart=on-failure`) and gives up after 5 failed
+starts within 5 minutes (`StartLimitIntervalSec`/`StartLimitBurst`); then run
+`sudo systemctl reset-failed teampages && sudo systemctl start teampages` once the cause is fixed.
+
 ## Backup
 
 All state lives in `TP_DATA_DIR` (`/var/lib/teampages`): `app.db` (SQLite) and `pages/` (files).

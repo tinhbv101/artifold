@@ -187,3 +187,27 @@ func TestLoad_PushProviders(t *testing.T) {
 		t.Errorf("no push env: PushProviders = %v", p)
 	}
 }
+
+func TestLoad_AlertWebhook(t *testing.T) {
+	env := validEnv()
+	c, err := Load(getenv(env))
+	if err != nil || c.AlertWebhook != "" {
+		t.Fatalf("unset: %q, %v", c.AlertWebhook, err)
+	}
+	env["TP_ALERT_WEBHOOK"] = "https://hooks.example.test/services/x"
+	if c, err = Load(getenv(env)); err != nil || c.AlertWebhook != env["TP_ALERT_WEBHOOK"] {
+		t.Fatalf("set: %q, %v", c.AlertWebhook, err)
+	}
+	for _, bad := range []string{"hooks.example.test/x", "ftp://hooks.example.test/x", "http://hooks.example.test/x"} {
+		env["TP_ALERT_WEBHOOK"] = bad
+		if _, err := Load(getenv(env)); err == nil || !strings.Contains(err.Error(), "TP_ALERT_WEBHOOK") || strings.Contains(err.Error(), "hooks.example.test") {
+			t.Errorf("%q: err = %v", bad, err)
+		}
+	}
+	for _, local := range []string{"http://127.0.0.1:9000/relay", "http://[::1]:9000/relay", "http://localhost:9000/relay"} {
+		env["TP_ALERT_WEBHOOK"] = local
+		if _, err := Load(getenv(env)); err != nil {
+			t.Fatalf("local relay %s: %v", local, err)
+		}
+	}
+}

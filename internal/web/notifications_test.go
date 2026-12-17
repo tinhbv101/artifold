@@ -147,9 +147,44 @@ func TestViewPeopleOnlyForCurrentDesign(t *testing.T) {
 	for _, tc := range []struct {
 		path string
 		want bool
-	}{{"/a/" + d.ID, true}, {"/a/" + d.ID + "?v=1", false}, {"/a/" + plain.ID, false}} {
+	}{{"/a/" + d.ID, true}, {"/a/" + d.ID + "?v=1", false}, {"/a/" + plain.ID, false}, {"/a/" + owner.createBoard("Bảng").ID, true}} {
 		if got := strings.Contains(owner.get(tc.path).Body.String(), `data-people="/a/`); got != tc.want {
 			t.Errorf("%s: data-people %v, want %v", tc.path, got, tc.want)
 		}
+	}
+}
+
+func TestViewMarksPageNotesRead(t *testing.T) {
+	e := newTestEnv(t)
+	owner, viewer := e.login(t, "owner@example.com"), e.login(t, "viewer@example.com")
+	p, other := owner.create("Kế hoạch"), owner.create("Khác")
+	for _, id := range []string{p.ID, other.ID} {
+		if err := e.ps.SetShare(context.Background(), owner.user, id, viewer.user.Email, pages.RoleView); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.note(t, viewer.user.ID, owner.user.ID, "mention", p.ID, "tc1")
+	e.note(t, viewer.user.ID, owner.user.ID, "comment", p.ID, "c2")
+	e.note(t, viewer.user.ID, owner.user.ID, "comment", other.ID, "c3")
+	unread := func() int {
+		t.Helper()
+		n, err := e.notes.Unread(context.Background(), viewer.user.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if w := viewer.get("/a/"+p.ID, "Sec-Fetch-Site", "cross-site"); w.Code != http.StatusOK || unread() != 3 {
+		t.Fatalf("cross-site view = %d, unread %d", w.Code, unread())
+	}
+	w := viewer.get("/a/" + p.ID)
+	if w.Code != http.StatusOK || unread() != 1 {
+		t.Fatalf("view = %d, unread %d; want 1", w.Code, unread())
+	}
+	if !strings.Contains(w.Body.String(), bellBadge) {
+		t.Error("badge gone though another page still has an unread note")
+	}
+	if viewer.get("/a/" + other.ID); unread() != 0 {
+		t.Fatalf("unread after opening the other page = %d", unread())
 	}
 }

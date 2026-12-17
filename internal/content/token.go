@@ -23,6 +23,7 @@ type Token struct {
 	UserID    int64
 	Render    bool
 	RenderFor int64
+	Snapshot  int64
 }
 
 // LiveToken lets one user write to a page's live data until Exp, outliving the content token.
@@ -39,6 +40,9 @@ var b64 = base64.RawURLEncoding
 // Sign returns "<payload>.<mac>", both base64url so the token is one path segment.
 func Sign(key []byte, t Token) string {
 	kind, uid := "m", t.UserID
+	if t.Snapshot > 0 {
+		return signPayload(key, fmt.Sprintf("%s|%d|%d|s|%d|%d", t.PageID, t.Version, t.Exp.Unix(), uid, t.Snapshot))
+	}
 	if t.Render {
 		kind, uid = "r", t.RenderFor
 	} else if t.Public {
@@ -49,6 +53,9 @@ func Sign(key []byte, t Token) string {
 
 func Verify(key []byte, s string, now time.Time) (Token, error) {
 	parts, ok := verifyParts(key, s)
+	if ok && len(parts) == 6 && parts[3] == "s" {
+		return verifySnapshot(parts, now)
+	}
 	// 4 parts: payloads signed before tokens carried the user; they expire within the content TTL.
 	if !ok || (len(parts) != 4 && len(parts) != 5) || (parts[3] != "m" && parts[3] != "p" && parts[3] != "r") {
 		return Token{}, ErrBadToken
@@ -77,6 +84,17 @@ func Verify(key []byte, s string, now time.Time) (Token, error) {
 		return Token{}, ErrBadToken
 	}
 	return t, nil
+}
+
+func verifySnapshot(parts []string, now time.Time) (Token, error) {
+	v, err1 := strconv.Atoi(parts[1])
+	exp, err2 := strconv.ParseInt(parts[2], 10, 64)
+	uid, err3 := strconv.ParseInt(parts[4], 10, 64)
+	snap, err4 := strconv.ParseInt(parts[5], 10, 64)
+	if errors.Join(err1, err2, err3, err4) != nil || uid <= 0 || snap <= 0 || !now.Before(time.Unix(exp, 0)) {
+		return Token{}, ErrBadToken
+	}
+	return Token{PageID: parts[0], Version: v, Exp: time.Unix(exp, 0), UserID: uid, Snapshot: snap}, nil
 }
 
 // SignLive signs "live|page|uid|exp"; the leading tag and field order keep it from parsing as a content token.

@@ -1,0 +1,178 @@
+{
+ "meta": {
+  "v": 1,
+  "title": "Sơ đồ ER mẫu",
+  "order": [
+   "kh",
+   "dh",
+   "ct",
+   "sp",
+   "r1",
+   "r2",
+   "r3",
+   "t1",
+   "t2"
+  ]
+ },
+ "elements": {
+  "t1": {
+   "type": "text",
+   "x": 0,
+   "y": 0,
+   "text": "Sơ đồ ER mẫu",
+   "size": "title"
+  },
+  "t2": {
+   "type": "text",
+   "x": 0,
+   "y": 64,
+   "wrap": 900,
+   "text": "Bốn bảng của một cửa hàng trực tuyến. Khoá chính (PK), khoá ngoại (FK) và quan hệ một - nhiều."
+  },
+  "kh": {
+   "type": "record",
+   "x": 0,
+   "y": 140,
+   "w": 220,
+   "title": "khach_hang",
+   "color": "blue",
+   "sections": [
+    [
+     {
+      "text": "id: int",
+      "key": "pk"
+     },
+     {
+      "text": "ho_ten: text"
+     },
+     {
+      "text": "email: text"
+     },
+     {
+      "text": "dien_thoai: text"
+     }
+    ]
+   ]
+  },
+  "dh": {
+   "type": "record",
+   "x": 340,
+   "y": 140,
+   "w": 220,
+   "title": "don_hang",
+   "color": "green",
+   "sections": [
+    [
+     {
+      "text": "id: int",
+      "key": "pk"
+     },
+     {
+      "text": "khach_hang_id: int",
+      "key": "fk"
+     },
+     {
+      "text": "ngay_dat: date"
+     },
+     {
+      "text": "tong_tien: decimal"
+     },
+     {
+      "text": "trang_thai: text"
+     }
+    ]
+   ]
+  },
+  "ct": {
+   "type": "record",
+   "x": 680,
+   "y": 140,
+   "w": 220,
+   "title": "chi_tiet_don",
+   "color": "peach",
+   "sections": [
+    [
+     {
+      "text": "id: int",
+      "key": "pk"
+     },
+     {
+      "text": "don_hang_id: int",
+      "key": "fk"
+     },
+     {
+      "text": "san_pham_id: int",
+      "key": "fk"
+     },
+     {
+      "text": "so_luong: int"
+     },
+     {
+      "text": "don_gia: decimal"
+     }
+    ]
+   ]
+  },
+  "sp": {
+   "type": "record",
+   "x": 1020,
+   "y": 140,
+   "w": 220,
+   "title": "san_pham",
+   "color": "purple",
+   "sections": [
+    [
+     {
+      "text": "id: int",
+      "key": "pk"
+     },
+     {
+      "text": "ten: text"
+     },
+     {
+      "text": "gia: decimal"
+     },
+     {
+      "text": "ton_kho: int"
+     }
+    ]
+   ]
+  },
+  "r1": {
+   "type": "arrow",
+   "from": "kh",
+   "to": "dh",
+   "fromRow": 0,
+   "toRow": 1,
+   "headStart": "crow-one",
+   "headEnd": "crow-zero-many",
+   "fromSide": "right",
+   "toSide": "left",
+   "route": "orthogonal"
+  },
+  "r2": {
+   "type": "arrow",
+   "from": "dh",
+   "to": "ct",
+   "fromRow": 0,
+   "toRow": 1,
+   "headStart": "crow-one",
+   "headEnd": "crow-one-many",
+   "fromSide": "right",
+   "toSide": "left",
+   "route": "orthogonal"
+  },
+  "r3": {
+   "type": "arrow",
+   "from": "sp",
+   "to": "ct",
+   "fromRow": 0,
+   "toRow": 2,
+   "headStart": "crow-one",
+   "headEnd": "crow-zero-many",
+   "fromSide": "left",
+   "toSide": "right",
+   "route": "orthogonal"
+  }
+ }
+}

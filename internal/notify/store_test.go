@@ -103,3 +103,30 @@ func TestStoreListReadPurge(t *testing.T) {
 		t.Fatalf("cap purge: len=%d", len(list))
 	}
 }
+
+func TestStoreMarkPageRead(t *testing.T) {
+	s, d, _ := newTestStore(t)
+	ctx := context.Background()
+	if _, err := d.Exec(`INSERT INTO pages(id, owner_id, title, current_version, created_at, updated_at) VALUES ('p2', 1, 't', 1, 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Insert(ctx, []Note{
+		{UserID: 1, ActorID: 3, Kind: "comment", PageID: "p1"},
+		{UserID: 1, ActorID: 3, Kind: "mention", PageID: "p1", Ref: "c1"},
+		{UserID: 1, ActorID: 3, Kind: "comment", PageID: "p2"},
+		{UserID: 2, ActorID: 3, Kind: "comment", PageID: "p1"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkPageRead(ctx, 1, "p1"); err != nil {
+		t.Fatal(err)
+	}
+	for uid, want := range map[int64]int{1: 1, 2: 1} {
+		if n, err := s.Unread(ctx, uid); err != nil || n != want {
+			t.Errorf("Unread(%d) = %d, %v; want %d", uid, n, err, want)
+		}
+	}
+	if list, _ := s.List(ctx, 1, 0, 10); list[0].PageID != "p2" || list[0].Read || !list[1].Read || !list[2].Read {
+		t.Fatalf("List = %+v", list)
+	}
+}

@@ -86,6 +86,12 @@ func (s *Store) MarkRead(ctx context.Context, userID int64, ids []int64) error {
 	return err
 }
 
+func (s *Store) MarkPageRead(ctx context.Context, userID int64, pageID string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE notifications SET read_at = ? WHERE user_id = ? AND page_id = ? AND read_at IS NULL`,
+		s.now().Unix(), userID, pageID)
+	return err
+}
+
 func (s *Store) Unread(ctx context.Context, userID int64) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM notifications WHERE user_id = ? AND read_at IS NULL`, userID).Scan(&n)

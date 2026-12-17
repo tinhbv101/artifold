@@ -25,6 +25,7 @@ import (
 	"teampages/internal/live/sheet"
 	"teampages/internal/livedata"
 	"teampages/internal/mcpserver"
+	"teampages/internal/monitor"
 	"teampages/internal/notify"
 	"teampages/internal/notion"
 	"teampages/internal/pages"
@@ -64,6 +65,7 @@ type app struct {
 	push       *push.Worker
 	devices    *push.Store
 	sessionTTL time.Duration
+	mon        *monitor.Monitor
 }
 
 // liveAccess gives the live routes page access and display names.
@@ -78,6 +80,11 @@ func (a liveAccess) UserName(ctx context.Context, id int64) (string, error) {
 		return u.Email, err
 	}
 	return u.Name, err
+}
+
+func (a liveAccess) IsAdmin(ctx context.Context, id int64) (bool, error) {
+	u, err := a.users.UserByID(ctx, id)
+	return u.IsAdmin, err
 }
 
 // newApp wires the services; a nil renderer disables thumbnail rendering.
@@ -100,6 +107,8 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	ps.OnAccessChange(hub.CloseAll)
 	th := thumbs.NewService(cfg.DataDir, r, thumbFrameURL(cfg, ps))
 	th.SetLive(liveThumbFrameURL(cfg, ps), thumbs.LiveEvery)
+	mon := newMonitor(cfg, d, r)
+	th.OnResult(mon.Recorder(monitor.KindThumbs))
 	ps.OnNewVersion(func(id string, v int, owner int64) {
 		// A page that turned plain must not keep serving its old live image.
 		if err := th.DropLive(id); err != nil {
@@ -126,12 +135,13 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		pw = push.NewWorker(devices, senders, notes, ps, store)
 		nt.OnNew(pw.Enqueue)
 	}
+	watchPush(mon, cfg, providers, pw)
 	liveSrv.OnCommit(func(id, kind string, a live.Author, res live.Result) {
 		idx.EnqueueLive(id)
 		th.EnqueueLive(id)
 		// Off the write lock: reading viewers and the thread must not stall every live writer.
-		if kind == design.Kind.Name && len(res.Created) > 0 {
-			go nt.DesignComments(context.Background(), id, a, res.Created)
+		if (kind == design.Kind.Name || kind == live.Board.Name) && len(res.Created) > 0 {
+			go nt.LiveComments(context.Background(), id, a, res.Created)
 		}
 	})
 	// A live version never has a versioned thumbnail, so falling back to live.jpg cannot shadow one.
@@ -142,6 +152,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		return thumbs.LivePath(cfg.DataDir, id), true
 	}
 	exp := newExport(cfg, ps, liveSrv, r)
+	exp.OnResult(mon.Recorder(monitor.KindExport))
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Keys: keys, Pages: ps,
 		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, time.Now),
@@ -155,8 +166,9 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		Thumbs:     th,
 		Export:     exp,
 		Notify:     notes,
+		Monitor:    mon,
 	})
-	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL}, nil
+	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL, mon}, nil
 }
 
 // newPush builds a sender per device platform from the configured key files; a provider that fails to load is logged and left off.
@@ -403,8 +415,9 @@ func backfill(ctx context.Context, ps *pages.Service, th *thumbs.Service) {
 	}
 }
 
-// maintain purges old trash, sessions, notifications and push devices, and compacts sheets and designs; errors are only logged.
+// maintain purges old trash, sessions, notifications and push devices, and compacts sheets, designs and board comments; errors are only logged.
 func maintain(ctx context.Context, a app, now time.Time, retention time.Duration) {
+	a.mon.CheckDisk()
 	if n, err := a.pages.PurgeTrash(ctx, now.Add(-retention)); err != nil {
 		log.Printf("purge trash: %v", err)
 	} else if n > 0 {
@@ -425,7 +438,7 @@ func maintain(ctx context.Context, a app, now time.Time, retention time.Duration
 	compacts := []struct {
 		kind    string
 		compact func(context.Context, *live.Server, string, time.Time) (int64, error)
-	}{{sheet.Kind.Name, sheet.Compact}, {design.Kind.Name, design.Compact}}
+	}{{sheet.Kind.Name, sheet.Compact}, {design.Kind.Name, design.Compact}, {live.Board.Name, live.CompactBoard}}
 	for _, c := range compacts {
 		ids, err := a.pages.LivePageIDs(ctx, c.kind)
 		if err != nil {
@@ -481,6 +494,17 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	cleanExit, err := markRun(cfg.DataDir, a.mon)
+	if err != nil {
+		return err
+	}
+	mcpserver.OnInternalError = func(tool string) { a.mon.ServerError("MCP "+tool, http.StatusInternalServerError) }
+	exitedCleanly, serving := false, false
+	defer func() {
+		if exitedCleanly || !serving {
+			cleanExit()
+		}
+	}()
 	go maintainLoop(ctx, a, cfg.TrashRetention)
 
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: a.handler, ReadHeaderTimeout: readHeaderTimeout,
@@ -491,6 +515,7 @@ func run() error {
 		return err
 	}
 	errc := make(chan error, 1)
+	serving = true
 	go func() { errc <- srv.Serve(ln) }()
 	waitSearch := startSearch(ctx, a)
 	pushDone := make(chan struct{})
@@ -521,5 +546,6 @@ func run() error {
 		log.Printf("shutdown: %v; closing open connections", err)
 		srv.Close()
 	}
+	exitedCleanly = true
 	return nil
 }

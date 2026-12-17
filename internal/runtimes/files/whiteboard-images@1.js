@@ -154,7 +154,7 @@ window.Whiteboard.register((api) => {
     if (files.length) addFiles(files, centre());
   });
 
-  api.addTool({ id: 'image', label: 'Ảnh', glyph: '▣', gesture: () => ({}) });
+  api.addTool({ id: 'image', label: 'Ảnh', glyph: '▣', mobile: 'more', gesture: () => ({}) });
   api.on('tool', (t) => {
     if (t !== 'image') return;
     if (api.canEdit()) input.click();

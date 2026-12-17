@@ -95,6 +95,18 @@ func TestNotificationsAPI(t *testing.T) {
 			t.Fatalf("%s marked something read: unread = %d", body, n)
 		}
 	}
+	other := alice.createPage("Other")
+	decode[struct{}](t, alice.do(http.MethodPut, "/api/v1/pages/"+other.ID+"/shares", map[string]string{"email": "bob@example.com", "role": "viewer"}), http.StatusNoContent)
+	e.note(bob.id, alice.id, "comment", other.ID, "c3")
+	if n := read(`{"page_id":"` + p.ID + `"}`); n != 1 {
+		t.Fatalf("after reading page %s, unread = %d, want 1", p.ID, n)
+	}
+	if items := list("").Items; items[0].PageID != other.ID || items[0].Read {
+		t.Fatalf("page_id read touched another page: %+v", items[0])
+	}
+	if n := read(`{"page_id":""}`); n != 1 {
+		t.Fatalf("empty page_id marked something read: unread = %d", n)
+	}
 	if n := read(`{"all":true}`); n != 0 {
 		t.Fatalf("after all, unread = %d", n)
 	}
@@ -118,7 +130,7 @@ func TestNotificationsAPI(t *testing.T) {
 		Pages  []pageBody
 		Unread *int
 	}](t, alice.do(http.MethodGet, "/api/v1/pages", nil), http.StatusOK)
-	if len(pl.Pages) != 1 || pl.Unread == nil || *pl.Unread != 1 {
+	if len(pl.Pages) != 2 || pl.Unread == nil || *pl.Unread != 1 {
 		t.Fatalf("pages list = %+v", pl)
 	}
 }

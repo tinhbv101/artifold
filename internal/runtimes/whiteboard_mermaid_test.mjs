@@ -706,3 +706,24 @@ test('mermaid: the size pre-check counts what the board already holds against th
   paste(small, 'flowchart TD\nA --> B');
   assert.equal(Object.keys(els(small)).length, 4);
 });
+
+test('mermaid: an import saves a checkpoint before its ops are sent', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const env = bootBoard([PARSE, SRC, GRAB], {
+    fetch: async (url) => {
+      if (url.endsWith('/_live/checkpoint')) await gate;
+      return { ok: true, status: url.endsWith('/_live/checkpoint') ? 204 : 200, json: async () => ({}) };
+    },
+  });
+  hello(env, {});
+  env.window.api.setView({ x: 0, y: 0, z: 1 });
+  assert.equal(paste(env, 'flowchart LR\nA-->B'), true);
+  const sent = () => env.posts.map((p) => p.url.split('/_live/')[1]).filter((u) => u !== 'presence');
+  await env.tick(1000);
+  assert.deepEqual(sent(), ['checkpoint']);
+  release();
+  await env.tick(1000);
+  await env.tick(1000);
+  assert.deepEqual(sent(), ['checkpoint', 'ops']);
+});

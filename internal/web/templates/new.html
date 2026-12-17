@@ -1,8 +1,29 @@
 {{define "content"}}
-<div class="mx-auto max-w-xl">
-  <h1 class="page-title">New page</h1>
-  <p class="mt-1 text-sm text-muted">Upload one HTML file, several files, or a whole folder. An <code>index.html</code> at the root is required.</p>
-  <form method="post" action="/pages" enctype="multipart/form-data" class="card mt-6 space-y-5" x-data="upload" {{template "limits" .}} x-on:submit.prevent="submit">
+<h1 class="page-title">Trang mới</h1>
+<p class="mt-1 text-sm text-muted">Bắt đầu từ một mẫu có sẵn nội dung, hoặc tải lên trang của bạn.</p>
+<h2 class="mt-8 text-sm font-medium">Mẫu</h2>
+<ul class="cards mt-2" role="list">
+  {{range .Templates}}
+  <li class="card-item group">
+    <div class="peek" aria-hidden="true">
+      <div class="peek-sheet">
+        <svg width="100%" height="100%" viewBox="{{.Preview.ViewBox}}" preserveAspectRatio="xMidYMid meet">{{range .Preview.Boxes}}<rect x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="{{.H}}" rx="8" fill="{{.Fill}}" stroke="#a8a29e" stroke-width="1" vector-effect="non-scaling-stroke"/>{{end}}</svg>
+      </div>
+    </div>
+    <form method="post" action="/pages/template" class="card-body">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="template" value="{{.Name}}">
+      <p class="card-meta">{{index $.LiveLabels .Kind}}</p>
+      <button class="card-title after:absolute after:inset-0" aria-label="Tạo trang từ mẫu {{.Title}}">{{.Title}}</button>
+      <p class="card-snippet">{{.Description}}</p>
+    </form>
+  </li>
+  {{end}}
+</ul>
+<div class="mt-8 max-w-xl">
+  <h2 class="text-sm font-medium">Trang trống</h2>
+  <p class="mt-1 text-sm text-muted">Tải lên một tệp HTML, nhiều tệp hoặc cả thư mục. Cần có <code>index.html</code> ở thư mục gốc.</p>
+  <form method="post" action="/pages" enctype="multipart/form-data" class="card mt-4 space-y-5" x-data="upload" {{template "limits" .}} x-on:submit.prevent="submit">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label class="block">
       <span class="text-sm font-medium">Title</span>

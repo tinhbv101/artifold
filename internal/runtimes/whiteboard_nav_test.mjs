@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bootBoard, hello, walk, moduleSrc, VIEWER } from './testdata/whiteboard.mjs';
+import { bootBoard, hello, walk, moduleSrc, plain, VIEWER } from './testdata/whiteboard.mjs';
 
 const GRAB = 'window.Whiteboard.register((api) => { window.api = api; });';
 const NARROW = 'matchMedia = (q) => ({ matches: /max-width/.test(q), addEventListener() {} });';
@@ -209,17 +209,18 @@ window.XMLSerializer = class { serializeToString(n) { return '<n id="' + n.datas
 window.Image = class { set src(v) { this._src = v; window.loaded = v; Promise.resolve().then(() => (window.imageFails ? this.onerror?.() : this.onload?.())); } };
 const proto = Object.getPrototypeOf(document.body);
 proto.getContext = function () { const c = this; return { fillRect() { c.filled = true; }, drawImage() { c.drawn = true; } }; };
-proto.toBlob = function (cb) { window.canvas = this; cb(window.noBlob ? null : { size: 1 }); };
+proto.toBlob = function (cb, type, quality) { window.canvas = this; window.blobType = [type, quality]; cb(window.noBlob ? null : { size: 1, arrayBuffer: async () => new Uint8Array([0xff, 0xd8, 0xff, 0xd9]).buffer }); };
+URL.createObjectURL = (b) => { window.made = b; return 'blob:x'; };
 proto.click = function () { window.clicked = this; };
 `;
 
-async function exportBoard(elements, { select = [], title, fail, pre = '' } = {}) {
-  const env = bootBoard([STUBS + pre, moduleSrc('nav'), GRAB]);
-  hello(env, elements);
+async function exportBoard(elements, { select = [], title, page, fail, pre = '', as = 'Xuất ảnh PNG' } = {}) {
+  const env = bootBoard([STUBS + pre, moduleSrc('nav'), moduleSrc('export'), GRAB]);
+  hello(env, elements, undefined, page === undefined ? {} : { title: page });
   if (title !== undefined) env.streams.at(-1).emit('batch', { seq: 2, ops: [{ op: 'set', coll: 'meta', id: 'board', data: { title } }] });
   Object.assign(env.window, fail || {});
   env.window.api.select(select);
-  button(env, 'Xuất ảnh PNG').fire('click');
+  button(env, as).fire('click');
   await env.tick(10);
   return env;
 }
@@ -237,6 +238,13 @@ test('nav: export renders the whole board at 2x with padding and the board title
   assert.match(svg, /translate\(24px,24px\)/);
   assert.match(svg, /<n id="a"\/><n id="b"\/>/);
   assert.equal(env.window.clicked.download, 'Kếhoạch Q1.png');
+});
+
+test('nav: export file name is the page title from hello, else the board title', async () => {
+  const env = await exportBoard(ELS, { title: 'Bảng nháp', page: 'Kế hoạch: quý 1' });
+  assert.equal(env.window.clicked.download, 'Kế hoạch quý 1.png');
+  const blank = await exportBoard(ELS, { title: 'Bảng nháp', page: '  ' });
+  assert.equal(blank.window.clicked.download, 'Bảng nháp.png');
 });
 
 test('nav: export uses only the selection, counts section titles, and clamps huge areas', async () => {
@@ -322,4 +330,68 @@ globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
   const env = await exportBoard(ELS, { pre });
   assert.match(svgOf(env), /\.own\{\}/);
   assert.equal(env.find('wb-toast')?.textContent?.includes('không xuất được') ?? false, false);
+});
+
+test('nav: the export button opens a menu with PNG, SVG, PDF and Mermaid', () => {
+  const env = board(ELS);
+  const menu = env.find('wb-export-menu');
+  assert.equal(menu.hidden, true);
+  button(env, 'Xuất bảng').fire('click');
+  assert.equal(menu.hidden, false);
+  const labels = [];
+  walk(menu, (n) => { if (n.tagName === 'BUTTON') labels.push(n.attrs['aria-label']); });
+  assert.deepEqual(labels, ['Xuất ảnh PNG', 'Xuất SVG', 'Xuất PDF', 'Chép Mermaid']);
+  key(env, 'Escape');
+  assert.equal(menu.hidden, true);
+});
+
+test('nav: SVG export downloads the board SVG with a background and no scripts', async () => {
+  const env = await exportBoard(ELS, { title: 'Kế hoạch', as: 'Xuất SVG' });
+  const blob = env.window.made;
+  assert.equal(blob.type, 'image/svg+xml');
+  const svg = await blob.text();
+  assert.match(svg, /^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" width="548" height="448" viewBox="0 0 548 448">/);
+  assert.match(svg, /<rect width="100%" height="100%" fill="/);
+  assert.match(svg, /<n id="a"\/><n id="b"\/>/);
+  assert.doesNotMatch(svg, /<script/i);
+  assert.equal(env.window.clicked.download, 'Kế hoạch.svg');
+  assert.equal(env.window.canvas, undefined);
+});
+
+test('nav: PDF export embeds a JPEG of the board on a page sized to it', async () => {
+  const env = await exportBoard(ELS, { title: 'Kế hoạch', as: 'Xuất PDF' });
+  assert.deepEqual(plain(env.window.blobType), ['image/jpeg', 0.92]);
+  const blob = env.window.made;
+  assert.equal(blob.type, 'application/pdf');
+  const s = Buffer.from(await blob.arrayBuffer()).toString('latin1');
+  assert.ok(s.startsWith('%PDF-1.4'));
+  assert.match(s, /\/MediaBox \[0 0 411 336\]/);
+  assert.match(s, /\/Width 1096 \/Height 896/);
+  assert.equal(env.window.clicked.download, 'Kế hoạch.pdf');
+  const failed = await exportBoard(ELS, { as: 'Xuất PDF', fail: { noBlob: true } });
+  assert.match(failed.find('wb-toast').textContent, /không xuất được/);
+});
+
+test('nav: Mermaid export copies to the clipboard or shows the text in a dialog', async () => {
+  const clip = "window.navigator = { clipboard: { writeText: async (t) => { window.copied = t; } } };";
+  const env = await exportBoard(ELS, { as: 'Chép Mermaid', pre: clip });
+  assert.match(env.window.copied, /^flowchart TD\n {2}n1\["/);
+  assert.equal(env.find('wb-toast').textContent, 'Đã chép Mermaid');
+  assert.equal(env.find('wb-export-dialog').hidden, true);
+
+  const denied = await exportBoard(ELS, { as: 'Chép Mermaid', pre: "window.navigator = { clipboard: { writeText: async () => { throw new Error('denied'); } } };" });
+  const dlg = denied.find('wb-export-dialog');
+  assert.equal(dlg.hidden, false);
+  let ta = null;
+  walk(dlg, (n) => { if (n.tagName === 'TEXTAREA') ta = n; });
+  assert.match(ta.value, /^flowchart TD\n/);
+  button(denied, 'Đóng hộp Mermaid').fire('click');
+  assert.equal(dlg.hidden, true);
+
+  const none = await exportBoard(ELS, { as: 'Chép Mermaid' });
+  assert.equal(none.find('wb-export-dialog').hidden, false);
+
+  const empty = await exportBoard({ s: { type: 'stroke', points: [[0, 0], [5, 5]] } }, { as: 'Chép Mermaid', pre: clip });
+  assert.equal(empty.window.copied, undefined);
+  assert.match(empty.find('wb-toast').textContent, /Mermaid/);
 });

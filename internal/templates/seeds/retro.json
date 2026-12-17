@@ -1,0 +1,155 @@
+{
+ "meta": {
+  "v": 1,
+  "title": "Họp nhìn lại",
+  "order": [
+   "c1",
+   "c2",
+   "c3",
+   "n11",
+   "n12",
+   "n13",
+   "n21",
+   "n22",
+   "n23",
+   "n31",
+   "n32",
+   "n33",
+   "t1",
+   "t2"
+  ]
+ },
+ "elements": {
+  "t1": {
+   "type": "text",
+   "x": 0,
+   "y": 0,
+   "text": "Họp nhìn lại",
+   "size": "title"
+  },
+  "t2": {
+   "type": "text",
+   "x": 0,
+   "y": 64,
+   "wrap": 900,
+   "text": "Mỗi người viết ghi chú vào từng cột, rồi cả nhóm chọn hành động cho đợt tới."
+  },
+  "c1": {
+   "type": "container",
+   "x": 0,
+   "y": 140,
+   "w": 460,
+   "h": 560,
+   "text": "Tốt",
+   "color": "green"
+  },
+  "n11": {
+   "type": "shape",
+   "kind": "rounded",
+   "x": 24,
+   "y": 200,
+   "w": 190,
+   "h": 160,
+   "color": "yellow",
+   "text": "Bàn giao đúng hạn bản phát hành"
+  },
+  "n12": {
+   "type": "shape",
+   "kind": "rounded",
+   "x": 246,
+   "y": 200,
+   "w": 190,
+   "h": 160,
+   "color": "yellow",
+   "text": "Họp đứng ngắn gọn, đúng giờ"
+  },
+  "n13": {
+   "type": "shape",
+   "kind": "rounded",
+   "x": 24,
+   "y": 390,
+   "w": 190,
+   "h": 160,
+   "color": "yellow",
+   "text": "Tài liệu API rõ ràng hơn"
+  },
+  "c2": {
+   "type": "container",
+   "x": 500,
+   "y": 140,
+   "w": 460,
+   "h": 560,
+   "text": "Chưa tốt",
+   "color": "pink"
+  },
+  "n21": {
+   "type": "shape",
+   "kind": "rounded",
+   "x": 524,
+   "y": 200,
+   "w": 190,
+   "h": 160,
+   "color": "yellow",
+   "text": "Nhiều việc phát sinh giữa chừng"
+  },
+  "n22": {
+   "type": "shape",
+   "kind": "rounded",
+   "x": 746,
+   "y": 200,
+   "w": 190,
+   "h": 160,
+   "color": "yellow",
+   "text": "Môi trường thử nghiệm hay lỗi"
+  },
+  "n23": {
+   "type": "shape",
+   "kind": "rounded",
+   "x": 524,
+   "y": 390,
+   "w": 190,
+   "h": 160,
+   "color": "yellow",
+   "text": "Thiếu kiểm thử tự động"
+  },
+  "c3": {
+   "type": "container",
+   "x": 1000,
+   "y": 140,
+   "w": 460,
+   "h": 560,
+   "text": "Hành động",
+   "color": "yellow"
+  },
+  "n31": {
+   "type": "shape",
+   "kind": "rounded",
+   "x": 1024,
+   "y": 200,
+   "w": 190,
+   "h": 160,
+   "color": "yellow",
+   "text": "Chốt phạm vi trước mỗi đợt\nPhụ trách: Lan"
+  },
+  "n32": {
+   "type": "shape",
+   "kind": "rounded",
+   "x": 1246,
+   "y": 200,
+   "w": 190,
+   "h": 160,
+   "color": "yellow",
+   "text": "Sửa môi trường thử nghiệm\nPhụ trách: Minh"
+  },
+  "n33": {
+   "type": "shape",
+   "kind": "rounded",
+   "x": 1024,
+   "y": 390,
+   "w": 190,
+   "h": 160,
+   "color": "yellow",
+   "text": "Thêm kiểm thử cho luồng thanh toán\nPhụ trách: Hà"
+  }
+ }
+}

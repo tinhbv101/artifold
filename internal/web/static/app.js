@@ -425,7 +425,6 @@
             frame.addEventListener("load", ready);
             ready();
           }
-          // Design only: the runtime has no session, so it gets the mention list and the #thread= link from here.
           var peopleURL = this.$root.dataset.people;
           if (peopleURL) {
             var dframe = this.$refs.frame, st = frameState(dframe);

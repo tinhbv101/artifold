@@ -74,34 +74,34 @@ func (s *Service) PageComment(ctx context.Context, pageID string, actor auth.Use
 	s.send(ctx, pageID, actor.ID, "c"+strconv.FormatInt(commentID, 10), r, viewers)
 }
 
-type designComment struct {
+type liveComment struct {
 	UID    int64  `json:"uid"`
 	Text   string `json:"text"`
 	Parent string `json:"parent"`
 }
 
-// DesignComments notifies for each newly created design comment: mentions, earlier thread participants, the owner.
-func (s *Service) DesignComments(ctx context.Context, pageID string, a live.Author, created []live.Record) {
+// LiveComments notifies for each newly created comment on a design or whiteboard page: mentions, earlier thread participants, the owner.
+func (s *Service) LiveComments(ctx context.Context, pageID string, a live.Author, created []live.Record) {
 	if a.ID == 0 || !hasComment(created) {
 		return
 	}
 	viewers, owner, err := s.audience(ctx, pageID)
 	if err != nil {
-		log.Printf("notify design %s: %v", pageID, err)
+		log.Printf("notify comments %s: %v", pageID, err)
 		return
 	}
 	_, recs, err := s.readLive(ctx, pageID)
 	if err != nil {
-		log.Printf("notify design %s: %v", pageID, err)
+		log.Printf("notify comments %s: %v", pageID, err)
 		return
 	}
 	for _, c := range created {
 		if c.Coll != "comments" || c.Deleted {
 			continue
 		}
-		var d designComment
+		var d liveComment
 		if err := json.Unmarshal(c.Data, &d); err != nil {
-			log.Printf("notify design %s/%s: %v", pageID, c.ID, err)
+			log.Printf("notify comments %s/%s: %v", pageID, c.ID, err)
 			continue
 		}
 		thread := d.Parent
@@ -111,7 +111,7 @@ func (s *Service) DesignComments(ctx context.Context, pageID string, a live.Auth
 		r := recipients{}
 		r.add(owner, "comment")
 		for _, p := range recs {
-			var pd designComment
+			var pd liveComment
 			if p.Coll != "comments" || p.ID == c.ID || json.Unmarshal(p.Data, &pd) != nil {
 				continue
 			}

@@ -55,11 +55,12 @@ type Service struct {
 	liveEvery time.Duration
 	now       func() time.Time
 
-	mu      sync.Mutex
-	pending map[string]pendingJob
-	liveDue map[string]time.Time
-	running *job
-	failed  map[job]bool
+	mu       sync.Mutex
+	pending  map[string]pendingJob
+	liveDue  map[string]time.Time
+	running  *job
+	failed   map[job]bool
+	onResult func(error)
 }
 
 // NewService returns a service; a nil renderer disables rendering but Has still reads the disk.
@@ -80,6 +81,22 @@ func NewService(dataDir string, r Renderer, frameURL func(ctx context.Context, p
 // SetLive enables live thumbnails at most once per every; frame returns "" when the page should not be rendered now. Call it before Run.
 func (s *Service) SetLive(frame func(ctx context.Context, pageID string) string, every time.Duration) {
 	s.liveFrame, s.liveEvery = frame, every
+}
+
+// OnResult gets every Chrome render's outcome, nil on success; skipped jobs are not reported.
+func (s *Service) OnResult(f func(error)) {
+	s.mu.Lock()
+	s.onResult = f
+	s.mu.Unlock()
+}
+
+func (s *Service) result(ctx context.Context, err error) {
+	s.mu.Lock()
+	f := s.onResult
+	s.mu.Unlock()
+	if f != nil && ctx.Err() == nil {
+		f(err)
+	}
 }
 
 // HasLive reports whether a live page has a thumbnail.
@@ -286,10 +303,12 @@ func (s *Service) render(ctx context.Context, j job, ownerID int64) error {
 			log.Printf("thumbs: skip %s@%d: %v", j.id, j.version, err)
 			return nil
 		} else if err != nil {
+			s.result(ctx, err)
 			return err
 		}
 	}
 	jpg, err := s.r.Render(rctx, u)
+	s.result(ctx, err)
 	if err != nil {
 		return err
 	}

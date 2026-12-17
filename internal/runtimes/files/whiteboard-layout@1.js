@@ -142,6 +142,7 @@ window.Whiteboard.register((api) => {
   gridBtn.textContent = '#';
   gridBtn.setAttribute('aria-label', 'Lưới');
   gridBtn.setAttribute('aria-pressed', 'false');
+  api.addMore(gridBtn);
   function paintGrid(v = api.view) {
     gridEl.hidden = !gridOn;
     if (!gridOn) return;

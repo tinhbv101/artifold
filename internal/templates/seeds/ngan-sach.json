@@ -1,0 +1,11 @@
+[
+ {"rename_tab": ["Trang tính 1", "Ngân sách"]},
+ {"add_tab": "Theo nhóm"},
+ {"tab": "Ngân sách", "set": "A1", "inputs": [["Hạng mục", "Nhóm", "Dự kiến", "Thực tế", "Chênh lệch", "Tỉ lệ đã dùng"], ["Lương nhân viên", "Nhân sự", 60000000, 60000000, "=C2-D2", "=IFERROR(D2/C2,0)"], ["Thuê văn phòng", "Vận hành", 15000000, 15000000, "=C3-D3", "=IFERROR(D3/C3,0)"], ["Điện, nước, mạng", "Vận hành", 3500000, 4100000, "=C4-D4", "=IFERROR(D4/C4,0)"], ["Quảng cáo trực tuyến", "Tiếp thị", 12000000, 9800000, "=C5-D5", "=IFERROR(D5/C5,0)"], ["Phần mềm, dịch vụ", "Vận hành", 4000000, 4500000, "=C6-D6", "=IFERROR(D6/C6,0)"], ["Đào tạo", "Nhân sự", 5000000, 2000000, "=C7-D7", "=IFERROR(D7/C7,0)"], ["Dự phòng", "Khác", 6000000, 0, "=C8-D8", "=IFERROR(D8/C8,0)"], ["Tổng cộng", null, "=SUM(C2:C8)", "=SUM(D2:D8)", "=SUM(E2:E8)", "=IFERROR(D9/C9,0)"], [], ["Hạn mức tháng", null, 115000000, null, null, null], ["Còn lại", null, "=C11-D9", null, null, "=IF(C12<0,\"Vượt hạn mức\",\"Trong hạn mức\")"]]},
+ {"tab": "Ngân sách", "format": "C2:E12", "fmt": {"k": "cur", "cur": "VND"}},
+ {"tab": "Ngân sách", "format": "F2:F9", "fmt": {"k": "pct", "d": 0}},
+ {"tab": "Ngân sách", "width": "A:A", "px": 180},
+ {"tab": "Ngân sách", "width": "C:E", "px": 120},
+ {"tab": "Theo nhóm", "set": "A1", "inputs": [["Nhóm", "Dự kiến", "Thực tế"], ["Nhân sự", "=SUMIF('Ngân sách'!B2:B8,A2,'Ngân sách'!C2:C8)", "=SUMIF('Ngân sách'!B2:B8,A2,'Ngân sách'!D2:D8)"], ["Vận hành", "=SUMIF('Ngân sách'!B2:B8,A3,'Ngân sách'!C2:C8)", "=SUMIF('Ngân sách'!B2:B8,A3,'Ngân sách'!D2:D8)"], ["Tiếp thị", "=SUMIF('Ngân sách'!B2:B8,A4,'Ngân sách'!C2:C8)", "=SUMIF('Ngân sách'!B2:B8,A4,'Ngân sách'!D2:D8)"], ["Khác", "=SUMIF('Ngân sách'!B2:B8,A5,'Ngân sách'!C2:C8)", "=SUMIF('Ngân sách'!B2:B8,A5,'Ngân sách'!D2:D8)"], ["Tổng cộng", "=SUM(B2:B5)", "=SUM(C2:C5)"]]},
+ {"tab": "Theo nhóm", "format": "B2:C6", "fmt": {"k": "cur", "cur": "VND"}}
+]

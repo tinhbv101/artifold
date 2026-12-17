@@ -1,0 +1,199 @@
+{
+ "meta": {
+  "v": 1,
+  "title": "Lưu đồ phê duyệt",
+  "order": [
+   "f1",
+   "f2",
+   "f3",
+   "f4",
+   "f5",
+   "f6",
+   "f7",
+   "r1",
+   "d1",
+   "a1",
+   "a2",
+   "a3",
+   "a4",
+   "a5",
+   "a6",
+   "a7",
+   "a8",
+   "a9",
+   "a10",
+   "t1",
+   "t2"
+  ]
+ },
+ "elements": {
+  "t1": {
+   "type": "text",
+   "x": 0,
+   "y": 0,
+   "text": "Lưu đồ phê duyệt",
+   "size": "title"
+  },
+  "t2": {
+   "type": "text",
+   "x": 0,
+   "y": 64,
+   "wrap": 900,
+   "text": "Quy trình duyệt một đề nghị thanh toán, từ lúc gửi tới khi lưu hồ sơ."
+  },
+  "f1": {
+   "type": "shape",
+   "kind": "flow.terminator",
+   "x": 0,
+   "y": 140,
+   "w": 140,
+   "h": 56,
+   "text": "Bắt đầu"
+  },
+  "f2": {
+   "type": "shape",
+   "kind": "flow.process",
+   "x": 0,
+   "y": 246,
+   "w": 140,
+   "h": 70,
+   "text": "Nhân viên gửi đề nghị"
+  },
+  "f3": {
+   "type": "shape",
+   "kind": "flow.decision",
+   "x": 0,
+   "y": 366,
+   "w": 140,
+   "h": 100,
+   "text": "Trưởng phòng duyệt?"
+  },
+  "f4": {
+   "type": "shape",
+   "kind": "flow.process",
+   "x": 0,
+   "y": 516,
+   "w": 140,
+   "h": 70,
+   "text": "Kế toán kiểm tra chứng từ"
+  },
+  "f5": {
+   "type": "shape",
+   "kind": "flow.decision",
+   "x": 0,
+   "y": 636,
+   "w": 140,
+   "h": 100,
+   "text": "Chứng từ đủ?"
+  },
+  "f6": {
+   "type": "shape",
+   "kind": "flow.document",
+   "x": 0,
+   "y": 786,
+   "w": 140,
+   "h": 80,
+   "text": "Lưu hồ sơ thanh toán"
+  },
+  "f7": {
+   "type": "shape",
+   "kind": "flow.terminator",
+   "x": 0,
+   "y": 916,
+   "w": 140,
+   "h": 56,
+   "text": "Kết thúc"
+  },
+  "r1": {
+   "type": "shape",
+   "kind": "flow.process",
+   "x": 260,
+   "y": 381,
+   "w": 150,
+   "h": 70,
+   "text": "Trả lại, yêu cầu bổ sung"
+  },
+  "d1": {
+   "type": "shape",
+   "kind": "flow.database",
+   "x": 260,
+   "y": 761,
+   "w": 100,
+   "h": 110,
+   "text": "Sổ kế toán"
+  },
+  "a1": {
+   "type": "arrow",
+   "from": "f1",
+   "to": "f2",
+   "route": "orthogonal"
+  },
+  "a2": {
+   "type": "arrow",
+   "from": "f2",
+   "to": "f3",
+   "route": "orthogonal"
+  },
+  "a3": {
+   "type": "arrow",
+   "from": "f3",
+   "to": "f4",
+   "route": "orthogonal",
+   "label": "Có"
+  },
+  "a4": {
+   "type": "arrow",
+   "from": "f4",
+   "to": "f5",
+   "route": "orthogonal"
+  },
+  "a5": {
+   "type": "arrow",
+   "from": "f5",
+   "to": "f6",
+   "route": "orthogonal",
+   "label": "Có"
+  },
+  "a6": {
+   "type": "arrow",
+   "from": "f6",
+   "to": "f7",
+   "route": "orthogonal"
+  },
+  "a7": {
+   "type": "arrow",
+   "from": "f3",
+   "to": "r1",
+   "route": "orthogonal",
+   "label": "Không",
+   "fromSide": "right",
+   "toSide": "left"
+  },
+  "a8": {
+   "type": "arrow",
+   "from": "f5",
+   "to": "r1",
+   "route": "orthogonal",
+   "label": "Không",
+   "fromSide": "right",
+   "toSide": "bottom"
+  },
+  "a9": {
+   "type": "arrow",
+   "from": "r1",
+   "to": "f2",
+   "route": "orthogonal",
+   "fromSide": "top",
+   "toSide": "right"
+  },
+  "a10": {
+   "type": "arrow",
+   "from": "f6",
+   "to": "d1",
+   "route": "orthogonal",
+   "fromSide": "right",
+   "toSide": "left",
+   "lineStyle": "dashed"
+  }
+ }
+}
