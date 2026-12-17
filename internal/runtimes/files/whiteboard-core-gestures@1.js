@@ -414,6 +414,7 @@
     document.addEventListener('keyup', (e) => { if (e.key === ' ') spaceUp(); });
     addEventListener('blur', spaceUp);
     root.addEventListener('wheel', (e) => {
+      if (!(e.ctrlKey || e.metaKey) && e.target?.closest?.('.wb-ui, .wb-editor')) return;
       e.preventDefault();
       const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
       // Trackpad pinch arrives as ctrl+wheel; plain wheel and trackpad scroll pan.

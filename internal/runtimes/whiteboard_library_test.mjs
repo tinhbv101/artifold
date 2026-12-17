@@ -561,3 +561,22 @@ test('library: a stripped server preview of every element type renders without e
   const calls = env.posts.filter((c) => !/\/_live\/(library|presence)/.test(String(c.url)));
   assert.deepEqual(calls, []);
 });
+
+test('library: wheel over a panel scrolls the panel, not the board', () => {
+  const env = bootBoard();
+  hello(env, {});
+  const v = env.board.view;
+  const x0 = v.x, y0 = v.y;
+  let prevented = 0;
+  const wheel = (inUi) => env.root.fire('wheel', {
+    deltaX: 0, deltaY: 40, deltaMode: 0, clientX: 10, clientY: 10,
+    target: { closest: (sel) => (inUi && sel.includes('.wb-ui') ? {} : null) },
+    preventDefault() { prevented++; },
+  });
+  wheel(true);
+  assert.equal(prevented, 0);
+  assert.deepEqual([v.x, v.y], [x0, y0]);
+  wheel(false);
+  assert.equal(prevented, 1);
+  assert.notEqual(v.y, y0);
+});
