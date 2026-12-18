@@ -128,6 +128,8 @@ type Report struct {
 	Users                  int
 	Uptime                 time.Duration
 	Version                string
+	Storage                []UserStorage
+	Backup                 *BackupStatus
 }
 
 func (m *Monitor) Report(ctx context.Context) (Report, error) {
@@ -140,5 +142,10 @@ func (m *Monitor) Report(ctx context.Context) (Report, error) {
 		(SELECT COUNT(*) FROM pages WHERE deleted_at IS NULL),
 		(SELECT COUNT(*) FROM pages WHERE deleted_at IS NULL AND live_kind != ''),
 		(SELECT COUNT(*) FROM users)`).Scan(&r.DBBytes, &r.Pages, &r.LivePages, &r.Users)
+	if err != nil {
+		return r, err
+	}
+	r.Backup = m.lastBackup()
+	r.Storage, err = m.storage(ctx)
 	return r, err
 }

@@ -376,8 +376,10 @@ func (s *Server) Restore(ctx context.Context, userID int64, pageID string, snapI
 	seq, err := s.restoreTo(ctx, pageID, k, a, target)
 	if err != nil {
 		s.forgetGap(&s.hist.restore, gap)
+		return seq, err
 	}
-	return seq, err
+	s.audit(ctx, userID, "history_restore", pageID, map[string]any{"snapshot": snapID})
+	return seq, nil
 }
 
 func (s *Server) restoreTo(ctx context.Context, pageID string, k Kind, a Author, target []Record) (int64, error) {
@@ -463,6 +465,7 @@ func (s *Server) snapshotStream(w http.ResponseWriter, r *http.Request, pageID s
 	}
 	c := NewClient(Author{Name: publicName}, false, true)
 	h := hello{Seq: seq, Snapshot: &recs, Final: true, Me: self{Name: publicName, Color: colorForClient(c.ID), Client: c.ID}}
+	h.Now = s.now().UnixMilli()
 	data, err := json.Marshal(h)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})

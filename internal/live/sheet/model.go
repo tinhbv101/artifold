@@ -15,7 +15,7 @@ import (
 // Kind is the spreadsheet live kind.
 var Kind = live.Kind{Name: "sheet", Marker: "_rt/sheet@1.js", SeedFile: "sheet.json", Label: "Bảng tính",
 	Validate: Validate, Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 8 << 20}, Check: Check, ParseSeed: parseSeed,
-	Reclaim: reclaimOps, Text: Text}
+	Reclaim: reclaimOps, Text: Text, Import: Import}
 
 // ErrOutside means an address is well formed but beyond the tab's extent.
 var ErrOutside = errors.New("ô nằm ngoài phạm vi trang tính")
@@ -46,6 +46,9 @@ func Check(read func(coll string) ([]live.Record, error), ops []live.Op) error {
 		case "cols":
 			colOps[o.ID] = true
 		}
+	}
+	if err := checkObjectCaps(read, ops); err != nil {
+		return err
 	}
 	if len(tabOps) > 0 {
 		tabs, err := read("tabs")

@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"net/http"
 	"path"
 	"slices"
@@ -28,6 +27,7 @@ import (
 	"teampages/internal/export"
 	"teampages/internal/live"
 	"teampages/internal/live/design"
+	"teampages/internal/live/doc"
 	"teampages/internal/live/sheet"
 	"teampages/internal/livedata"
 	"teampages/internal/notify"
@@ -74,14 +74,14 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" before _rt/dash@1.js, which provides the claude.ai dashboard API `dash` (dash.data, dash.loader, dash.calc, dash.draw, dash.params)." +
 	" Wrap content in <div id=\"dash-root\">; dash.draw(\"name\", fn) renders into each <div data-draw=\"name\">; dash.data(id) returns {status, data, columns, message}." +
 	" Whiteboard: _rt/whiteboard@1.css + <div id=\"board\"></div> + <script src=\"_rt/whiteboard@1.js\" defer>; the board is live and shared, so its content goes through board_read/board_write, not files;" +
-	" it loads its own core parts (whiteboard-core-model@1.js, whiteboard-core-geometry@1.js, whiteboard-core-draw@1.js, whiteboard-core-board@1.js, whiteboard-core-ui@1.js, whiteboard-core-gestures@1.js, whiteboard-core-live@1.js), modules (whiteboard-shapes@1.js, whiteboard-lines@1.js, whiteboard-images@1.js, whiteboard-props@1.js, whiteboard-layout@1.js, whiteboard-nav@1.js, whiteboard-library@1.js, whiteboard-stencils@1.js, whiteboard-connectors@1.js, whiteboard-records@1.js, whiteboard-sequence@1.js, whiteboard-diagram-parse@1.js, whiteboard-mermaid@1.js, whiteboard-export@1.js, whiteboard-comments@1.js" +
-	" and whiteboard-shapes@1.css, whiteboard-lines@1.css, whiteboard-images@1.css, whiteboard-props@1.css, whiteboard-layout@1.css, whiteboard-nav@1.css, whiteboard-library@1.css, whiteboard-stencils@1.css, whiteboard-connectors@1.css, whiteboard-records@1.css, whiteboard-sequence@1.css, whiteboard-diagram-parse@1.css, whiteboard-mermaid@1.css, whiteboard-export@1.css, whiteboard-comments@1.css), so pages never include them" +
+	" it loads its own core parts (whiteboard-core-model@1.js, whiteboard-core-geometry@1.js, whiteboard-core-draw@1.js, whiteboard-core-board@1.js, whiteboard-core-ui@1.js, whiteboard-core-gestures@1.js, whiteboard-core-live@1.js), modules (whiteboard-shapes@1.js, whiteboard-lines@1.js, whiteboard-images@1.js, whiteboard-props@1.js, whiteboard-layout@1.js, whiteboard-nav@1.js, whiteboard-library@1.js, whiteboard-stencils@1.js, whiteboard-connectors@1.js, whiteboard-records@1.js, whiteboard-sequence@1.js, whiteboard-diagram-parse@1.js, whiteboard-mermaid@1.js, whiteboard-export@1.js, whiteboard-comments@1.js, whiteboard-follow@1.js, whiteboard-retro@1.js" +
+	" and whiteboard-shapes@1.css, whiteboard-lines@1.css, whiteboard-images@1.css, whiteboard-props@1.css, whiteboard-layout@1.css, whiteboard-nav@1.css, whiteboard-library@1.css, whiteboard-stencils@1.css, whiteboard-connectors@1.css, whiteboard-records@1.css, whiteboard-sequence@1.css, whiteboard-diagram-parse@1.css, whiteboard-mermaid@1.css, whiteboard-export@1.css, whiteboard-comments@1.css, whiteboard-follow@1.css, whiteboard-retro@1.css), so pages never include them" +
 	" (a root board.json {meta, elements:{id:{...}}} seeds an empty board once)." +
 	boardElements + boardDiagrams +
 	" Lead with a title and short summary, one block per thing people move, at most 4 colours each meaning one thing, about 1500x750 with 24 px gaps (64 where arrows run)." +
 	" Tables for point-by-point comparison, time left to right, align centres of what an arrow joins; add new ids to meta.order." +
 	" Read before changing a board others edit and write only what changes; never rebuild it." +
-	" Sheets: _rt/sheet@1.css + <div id=\"sheet\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/sheet-edit@1.js\" defer> + <script src=\"_rt/sheet@1.js\" defer>, in that order;" +
+	" Sheets: _rt/sheet@1.css + <div id=\"sheet\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/sheet-edit@1.js\" defer> + <script src=\"_rt/sheet-extras@1.js\" defer> + <script src=\"_rt/sheet@1.js\" defer>, in that order;" +
 	" the sheet is live and shared, so its content goes through sheet_read/sheet_write, not files" +
 	" (a root sheet.json seeds an empty sheet once: {\"tabs\":{\"name\":[[row…]…]}} in tab order, or a sheet_write op list run on a new sheet whose one tab is \"Trang tính 1\";" +
 	" without it a new sheet has that tab with 26 columns and 50 rows)." +
@@ -99,7 +99,9 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" kind web 1440x900, mobile 390x844, slide 1920x1080 (decks: presented in order), doc 1200 wide, other." +
 	" Each artboard is one complete HTML document, inline CSS and scripts, plain text in text elements;" +
 	" prototype links <a href=\"#artboard:Name\"> or data-goto=\"Name\"; start:1 marks the prototype start." +
-	" Read open comments with design_read, apply them, then reply and resolve with design_write."
+	" Read open comments with design_read, apply them, then reply and resolve with design_write." +
+	" Documents: _rt/doc@1.css + <div id=\"doc\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/doc-edit@1.js\" defer> + <script src=\"_rt/design-comments@1.js\" defer> + <script src=\"_rt/doc@1.js\" defer>, in that order;" +
+	" rich text people edit together block by block, so its content goes through doc_read/doc_write, not files (a root doc.json {\"markdown\":\"…\"} seeds it once)."
 
 // Clients that never send DELETE would otherwise leak sessions.
 const sessionIdleTimeout = 30 * time.Minute
@@ -144,17 +146,26 @@ type DeleteOut struct {
 }
 
 type ListIn struct {
-	Query string `json:"query,omitempty" jsonschema:"case-insensitive title filter"`
-	Trash bool   `json:"trash,omitempty" jsonschema:"list your trashed pages instead"`
+	Query       string `json:"query,omitempty" jsonschema:"search words: matches titles, page text, comments, tags and owner names"`
+	Trash       bool   `json:"trash,omitempty" jsonschema:"list your trashed pages instead"`
+	Kind        string `json:"kind,omitempty" jsonschema:"only this kind: board, sheet, design, doc or plain"`
+	Owner       string `json:"owner,omitempty" jsonschema:"only pages owned by this email"`
+	Tag         string `json:"tag,omitempty" jsonschema:"only pages with this tag"`
+	Folder      int64  `json:"folder,omitempty" jsonschema:"only pages in this folder or its subfolders (ids from folders)"`
+	UpdatedFrom string `json:"updated_from,omitempty" jsonschema:"only pages updated on or after this UTC day, YYYY-MM-DD"`
+	UpdatedTo   string `json:"updated_to,omitempty" jsonschema:"only pages updated on or before this UTC day, YYYY-MM-DD"`
 }
 
 type PageOut struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Owner     string `json:"owner" jsonschema:"owner email"`
-	Role      string `json:"role" jsonschema:"your role: owner, edit or view"`
-	Version   int    `json:"version" jsonschema:"current version"`
-	UpdatedAt string `json:"updated_at" jsonschema:"RFC 3339 time"`
+	ID        string   `json:"id"`
+	Title     string   `json:"title"`
+	Owner     string   `json:"owner" jsonschema:"owner email"`
+	Role      string   `json:"role" jsonschema:"your role: owner, edit or view"`
+	Version   int      `json:"version" jsonschema:"current version"`
+	UpdatedAt string   `json:"updated_at" jsonschema:"RFC 3339 time"`
+	Kind      string   `json:"kind,omitempty" jsonschema:"live kind; omitted for a plain page"`
+	Tags      []string `json:"tags,omitempty"`
+	FolderID  int64    `json:"folder_id,omitempty"`
 }
 
 type ListOut struct {
@@ -211,11 +222,12 @@ type BoardReadOut struct {
 	Elements      []map[string]any `json:"elements" jsonschema:"each element with its id"`
 	EditorsOnline []string         `json:"editors_online" jsonschema:"names of editors with the board open"`
 	Threads       []BoardThreadOut `json:"threads" jsonschema:"open comment threads, oldest first, with replies"`
+	Retro         *BoardRetroOut   `json:"retro,omitempty" jsonschema:"retro state and vote counts of the current round, when a retro was started"`
 }
 
 type BoardOp struct {
 	Op     string         `json:"op" jsonschema:"set (whole object), patch (listed fields; null removes one) or delete"`
-	Coll   string         `json:"coll" jsonschema:"elements, comments, or meta with id board"`
+	Coll   string         `json:"coll" jsonschema:"elements, comments, retro or votes, or meta with id board"`
 	ID     string         `json:"id" jsonschema:"1-40 chars of A-Za-z0-9_.~:@+-"`
 	Data   map[string]any `json:"data,omitempty" jsonschema:"the full object, for set"`
 	Fields map[string]any `json:"fields,omitempty" jsonschema:"changed fields, for patch"`
@@ -246,6 +258,8 @@ type SheetReadOut struct {
 	Cells         []sheet.CellOut `json:"cells" jsonschema:"cells with content or a number format, row by row"`
 	Truncated     bool            `json:"truncated,omitempty" jsonschema:"true when the area was cut to 5,000 cells; read the rest by range"`
 	EditorsOnline []string        `json:"editors_online" jsonschema:"names of editors with the sheet open"`
+
+	Objects []sheet.ObjectOut `json:"objects" jsonschema:"charts, dropdown lists and colour rules on every tab, with ids for delete_object"`
 }
 
 type SheetWriteIn struct {
@@ -276,19 +290,25 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 	mcp.AddTool(srv, &mcp.Tool{Name: "templates", Description: templatesDesc}, h.templates)
 	mcp.AddTool(srv, &mcp.Tool{Name: "update", Description: "Publish a new version of a page you can edit. Send the complete file set; files left out are dropped. On a conflict, call read and retry." + pageNotes}, h.update)
 	mcp.AddTool(srv, &mcp.Tool{Name: "delete", Description: "Move a page you own to the trash. It disappears from every list and its public link stops working; the owner can bring it back with restore (or the Trash tab on the web) until it is purged."}, h.delete)
-	mcp.AddTool(srv, &mcp.Tool{Name: "list", Description: "List the pages you can view (owned, shared with you, or open to the team), newest first. trash:true lists your trashed pages instead."}, h.list)
+	mcp.AddTool(srv, &mcp.Tool{Name: "list", Description: "List the pages you can view (owned, shared with you, or open to the team), newest first, or best match first with a query. Filter by kind, owner, tag, folder and updated days. trash:true lists your trashed pages instead."}, h.list)
 	h.addManageTools(srv)
+	h.addOrganizeTools(srv)
 	h.addHistoryTools(srv)
 	mcp.AddTool(srv, &mcp.Tool{Name: "read", Description: "Read the files of a page version. Text files include their content; binary files only their size. data_sources lists the attached Notion sources."}, h.read)
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_data_sources", Description: "Attach Notion databases to a page you own, replacing its whole list. Connect Notion in Settings first and share each database with the integration. Page code reads each source at <base>/_data/<name>."}, h.setDataSources)
 	mcp.AddTool(srv, &mcp.Tool{Name: "board_read", Description: "Read a whiteboard page's live board: meta, elements, open comment threads with replies, and who is editing now. Any member who can view the page may read. Element and comment formats are listed in board_write."}, h.boardRead)
-	mcp.AddTool(srv, &mcp.Tool{Name: "board_write", Description: "Change a whiteboard page's live board (edit access needed); people watching see it at once under your name. Send only what changes. Ops are {op: set|patch|delete, coll, id, data|fields, if_seq?}; a null field in patch deletes it." + boardElements + boardDiagrams + boardComments}, h.boardWrite)
+	mcp.AddTool(srv, &mcp.Tool{Name: "board_write", Description: "Change a whiteboard page's live board (edit access needed); people watching see it at once under your name. Send only what changes. Ops are {op: set|patch|delete, coll, id, data|fields, if_seq?}; a null field in patch deletes it." + boardElements + boardDiagrams + boardComments + boardRetro}, h.boardWrite)
 	mcp.AddTool(srv, &mcp.Tool{Name: "sheet_read", Description: "Read a sheet page's live cells: input as typed (formulas in A1 form) and the computed value, plus its tabs and who is editing now. Any member who can view the page may read."}, h.sheetRead)
 	mcp.AddTool(srv, &mcp.Tool{Name: "sheet_write", Description: "Change a sheet page's live cells with A1-addressed ops (edit access needed); people watching see it at once under your name." +
 		" Ops: {set:\"B2\", input, fmt?}, {set:\"A1:C2\", inputs:[[…]]}, {clear:range}, {format:range, fmt}, {width:\"A:B\", px}, {insert_rows|delete_rows|insert_cols|delete_cols:{at, count}}," +
-		" {add_tab:name}, {rename_tab:[old, new]}, {delete_tab:name}, each with an optional tab. Read first and write only what changes; at most 2,000 record changes per call."}, h.sheetWrite)
+		" {add_tab:name}, {rename_tab:[old, new]}, {delete_tab:name}," +
+		" {chart:{type: bar|line|pie, range, at?, w?, h?, title?}}, {validation:{range, list:[…]}}, {cond_format:{range, rule: gt|lt|between|eq|text|scale, value?, value2?, style: red|orange|yellow|green|blue|purple|gray}}," +
+		" {delete_object:id} (ids from sheet_read objects), {sort:{range, by: column letter, desc?}} (moves whole rows)," +
+		" each with an optional tab. Read first and write only what changes; at most 2,000 record changes per call."}, h.sheetWrite)
 	mcp.AddTool(srv, &mcp.Tool{Name: "design_read", Description: designReadDesc}, h.designRead)
 	mcp.AddTool(srv, &mcp.Tool{Name: "design_write", Description: designWriteDesc}, h.designWrite)
+	mcp.AddTool(srv, &mcp.Tool{Name: "doc_read", Description: docReadDesc}, h.docRead)
+	mcp.AddTool(srv, &mcp.Tool{Name: "doc_write", Description: docWriteDesc}, h.docWrite)
 	mcp.AddTool(srv, &mcp.Tool{Name: "export", Description: exportDesc}, h.export)
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
 		&mcp.StreamableHTTPOptions{
@@ -417,29 +437,27 @@ func (h *handler) list(ctx context.Context, req *mcp.CallToolRequest, in ListIn)
 	if err != nil {
 		return nil, ListOut{}, toolErr("list", err)
 	}
-	tabs := []pages.Tab{pages.TabMine, pages.TabShared, pages.TabTeam}
+	tab := pages.TabAll
 	if in.Trash {
-		tabs = []pages.Tab{pages.TabTrash}
+		tab = pages.TabTrash
 	}
-	byID := map[string]pages.Page{}
-	for _, tab := range tabs {
-		ps, err := h.svc.List(ctx, u, pages.ListFilter{Tab: tab, Query: in.Query})
-		if err != nil {
-			return nil, ListOut{}, toolErr("list", err)
-		}
-		for _, p := range ps {
-			if old, ok := byID[p.ID]; !ok || p.MyRole > old.MyRole {
-				byID[p.ID] = p
-			}
-		}
+	f, err := listFilter(in, tab)
+	if err != nil {
+		return nil, ListOut{}, toolErr("list", err)
 	}
-	merged := slices.SortedFunc(maps.Values(byID), func(a, b pages.Page) int {
-		return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), strings.Compare(a.ID, b.ID))
-	})
-	out := ListOut{Pages: make([]PageOut, 0, len(merged))}
-	for _, p := range merged {
+	ps, err := h.svc.List(ctx, u, f)
+	if err != nil {
+		return nil, ListOut{}, toolErr("list", err)
+	}
+	if f.Query == "" {
+		slices.SortStableFunc(ps, func(a, b pages.Page) int {
+			return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), strings.Compare(a.ID, b.ID))
+		})
+	}
+	out := ListOut{Pages: make([]PageOut, 0, len(ps))}
+	for _, p := range ps {
 		out.Pages = append(out.Pages, PageOut{ID: p.ID, Title: p.Title, Owner: p.OwnerEmail, Role: p.MyRole.String(),
-			Version: p.CurrentVersion, UpdatedAt: p.UpdatedAt.UTC().Format(time.RFC3339)})
+			Version: p.CurrentVersion, UpdatedAt: p.UpdatedAt.UTC().Format(time.RFC3339), Kind: p.LiveKind, Tags: p.Tags, FolderID: p.FolderID})
 	}
 	return nil, out, nil
 }
@@ -527,6 +545,7 @@ var liveTools = map[string]struct{ noun, read, write, marker string }{
 	live.Board.Name:  {"whiteboard", "board_read", "board_write", live.Board.Marker},
 	sheet.Kind.Name:  {"sheet", "sheet_read", "sheet_write", sheet.Kind.Marker},
 	design.Kind.Name: {"design", "design_read", "design_write", design.Kind.Marker},
+	doc.Kind.Name:    {"document", "doc_read", "doc_write", doc.Kind.Marker},
 }
 
 // liveErr names the refused ids so Claude can fix just those ops; want is the kind the tool works on.
@@ -563,7 +582,7 @@ func (h *handler) boardRead(ctx context.Context, req *mcp.CallToolRequest, in Bo
 		return nil, BoardReadOut{}, liveErr("board_read", live.Board.Name, err)
 	}
 	online := v.Online
-	out := BoardReadOut{Seq: v.Seq, Meta: map[string]any{}, Elements: []map[string]any{}, EditorsOnline: make([]string, 0, len(online)), Threads: openThreads(v.Records)}
+	out := BoardReadOut{Seq: v.Seq, Meta: map[string]any{}, Elements: []map[string]any{}, EditorsOnline: make([]string, 0, len(online)), Threads: openThreads(v.Records), Retro: retroOut(v.Records, u.ID)}
 	for _, r := range v.Records {
 		if r.Deleted || r.Coll != "meta" || r.ID != "board" {
 			continue
@@ -637,7 +656,7 @@ func (h *handler) sheetRead(ctx context.Context, req *mcp.CallToolRequest, in Sh
 		return nil, SheetReadOut{}, err // an unknown tab, a bad range or ErrHeavy, already in Vietnamese
 	}
 	out := SheetReadOut{Seq: v.Seq, Title: v.Page.Title, Tabs: res.Tabs, Tab: res.Tab, Range: res.Range, Cells: res.Cells,
-		Truncated: res.Truncated, EditorsOnline: make([]string, 0, len(v.Online))}
+		Truncated: res.Truncated, EditorsOnline: make([]string, 0, len(v.Online)), Objects: res.Objects}
 	for _, a := range v.Online {
 		out.EditorsOnline = append(out.EditorsOnline, a.Name)
 	}

@@ -27,8 +27,8 @@ window.Whiteboard.register((api) => {
    - `whiteboard-core-live@1.js`: presence, connection, module loading, the plugin API, `window.Whiteboard`, `window.__wb`; it runs `init()` last.
 
    The bootstrap also defines `window.Whiteboard.register` as a queue, so a `register` call made before the parts have run is kept. The parts share internals through `window.__wbCore`, which only the core uses; modules use `api`. Pages include only `whiteboard@1.js`.
-2. `init()` builds the DOM and `api`, runs any `register` calls already queued, then appends to `<head>`, for each area in `shapes, lines, images, props, layout, nav, library, stencils, connectors, records, sequence, diagram-parse, mermaid, export, comments` (15 areas): `<link rel=stylesheet href=".../whiteboard-<area>@1.css">` and `<script async=false src=".../whiteboard-<area>@1.js">`, from the same directory as the core. `async=false` means modules execute in that list order, so decorators run in that order.
-3. The stream connects at once, but every stream event (hello, batch, presence) is held until all 30 tags (15 scripts, 15 stylesheets) fire `load` or `error`, or 2 s pass (`MODULE_WAIT_MS`). Then held events replay in order. So the first snapshot, including the thumbnail's final snapshot, renders with every module's renderers and decorators in place. A final hello that arrives while held closes the stream immediately so the server's end of stream never triggers a reconnect.
+2. `init()` builds the DOM and `api`, runs any `register` calls already queued, then appends to `<head>`, for each area in `shapes, lines, images, props, layout, nav, library, stencils, connectors, records, sequence, diagram-parse, mermaid, export, comments, follow, retro` (17 areas): `<link rel=stylesheet href=".../whiteboard-<area>@1.css">` and `<script async=false src=".../whiteboard-<area>@1.js">`, from the same directory as the core. `async=false` means modules execute in that list order, so decorators run in that order.
+3. The stream connects at once, but every stream event (hello, batch, presence) is held until all 34 tags (17 scripts, 17 stylesheets) fire `load` or `error`, or 2 s pass (`MODULE_WAIT_MS`). Then held events replay in order. So the first snapshot, including the thumbnail's final snapshot, renders with every module's renderers and decorators in place. A final hello that arrives while held closes the stream immediately so the server's end of stream never triggers a reconnect.
 4. A missing or failing module file only fires `error`; the board renders without it. A module that arrives after the 2 s cap still works: `addRenderer`, `addShape` and `addDecorator` re-render the whole board.
 5. Without a detectable core URL (the core inlined or renamed) the bootstrap loads no parts, so no board renders. The node tests run the bootstrap and the parts as one script (`testdata/whiteboard.mjs` `CORE`), so there nothing is loaded and nothing is held.
 
@@ -44,6 +44,7 @@ Every area ships a `.js` and a `.css` file (an empty `.css` is fine; deleting on
 | `api.view` | Copy of `{x, y, z, left, top}`: screen = board * z + (x, y), offset by the board's client rect `left, top`. |
 | `api.me` | Hello's `me` (`{id, name, color, canEdit, client}`) or `null`. |
 | `api.canEdit()` | `Boolean(me?.canEdit)`. |
+| `api.serverNow()` | The server's clock in Unix ms, corrected from the `now` field of every hello and batch; use it for anything the server stamped, such as the retro timer's `ends`. |
 | `api.tool` | Active tool id (`select`, `block`, `sticky`, `text`, `section`, `arrow`, `pen`, or a module tool). |
 | `api.editing` | Id whose text is being edited, or `null`. |
 | `api.peers` | The live `Map(client -> {by, cursor, sel, t, node})` of other editors. Read only. |
@@ -197,6 +198,7 @@ A thumbnail or export render gets one hello with `final: true` and is captured r
 | `tool` | tool id | tool changed (also on hello) |
 | `hello` | `{final, me, title}` (`title`: the page title, members only, else empty) | a stream hello was applied; a listener added after a hello is called at once with the last one |
 | `presence` | the raw presence message | another editor's cursor or selection changed |
+| `avatar` | client id | a peer's avatar in the people bar was clicked or activated with Enter/Space |
 | `moveend` | `{moved}` | a selection drag ended or was cancelled |
 | `editor` | `{id, ta, el}` | the in-place text editor (`ta`, a textarea in board px) was placed or resized for element `id`; restyle it to match decorators (font size, bold, rotation) |
 
@@ -206,7 +208,7 @@ A thumbnail or export render gets one hello with `final: true` and is captured r
 
 ## Presence
 
-`api.setPresence(extra)` merges `extra` into every presence post until changed (`null` clears it) and sends one soon. The server forwards only `laser`: an array of at most 64 `{x, y}` board points (more is a 400); any other field is dropped. Receivers read `p.laser` in the `presence` event. Editors send cursor, selection and `extra`. Signed-in viewers send presence only while `extra.laser` is set, and only that field (the server drops their cursor and selection, same 10/s budget); public-link viewers have no live token and send nothing.
+`api.setPresence(extra)` merges the fields of `extra` into the fields sent with every presence post until changed (a field set to `null` removes it; `setPresence(null)` removes all) and sends one soon. The server forwards only two extra fields, typed and re-encoded: `laser`, an array of at most 64 `{x, y}` board points (more is a 400), and `view`, `{x, y, z, artboard?, follow?}` (board-px centre of the sender's screen, `|x|, |y|` ≤ 1,000,000, zoom 0.01–10, `artboard` an element id, `follow` the client id being followed; anything else in it is dropped, out of range is a 400); any other field is dropped. Receivers read `p.laser` and `p.view` in the `presence` event. Editors send cursor, selection and the extra fields. Signed-in viewers send presence only while `laser` or `view` is set, and only those fields (the server drops their cursor and selection, same 10/s budget); public-link viewers have no live token and send nothing.
 
 ## Helpers
 
@@ -267,6 +269,17 @@ else (api.libraryQueue ||= []).push(['Kiến trúc & mạng', items]);
 
 - `whiteboard-export@1.js` holds pure functions on `window.__wbExport`: `mermaid(elements, selection, boxOf)` returns `{kind, text}` or `{error}` (flowchart, sequence with notes, frames and activations, ER, class; the selection or the whole board), and `pdf(jpegBytes, w, h, pageW, pageH)` writes a one-page PDF. The nav module builds the "Xuất bảng" menu (PNG, SVG, PDF, Mermaid) and uses them. Text is written with Mermaid entity codes (`#quot;`, `#124;`, `#59;`); the parser decodes `#name;` and `#<decimal>;` codes, so an export re-imports with the same text.
 - Known limit: the SVG keeps the board's `foreignObject` HTML text, so it opens in browsers but not in tools such as Inkscape or Illustrator. The PDF is a raster JPEG.
+
+## Follow
+
+- `whiteboard-follow@1.js`: peer avatars (core people bar) carry `data-client`, `role=button` and the label "Theo dõi <tên>"; activating one emits `avatar`. The module then centres the view on that peer's last `view` (zoom clamped to 0.1–4) and keeps doing so on each of their presence posts, showing "Đang theo dõi … · Esc để dừng" with a "Dừng" button. It stops when the user's own view changes (a `view` event that does not match the last applied view), on Escape, on "Dừng", or when the peer leaves or expires.
+- Every member sends its `view` (debounced 500 ms, or at once while following or followed), with `follow` set while following. Anyone listed by a peer's `view.follow` sees "Bạn đang được theo dõi".
+
+## Retro
+
+- `whiteboard-retro@1.js` owns the "Retro" panel (editors), the `vote` tool, vote badges, the shared timer pill, the "Gom nhóm" selection panel, and replaces the core `sticky` tool's gesture (same behaviour, plus `hidden` while "Viết ẩn" is on).
+- Data, all in the board's records: `retro/board` `{round, votes (1–20), open, revealed, hide, dur, left, run, ends}` (`ends` in unix ms is stamped by the server whenever `run` starts or `left` changes while running); `votes/u<user id>` `{round, items: {element id: count}}` with `uid` stamped, writable only by that user, accepted only while the round is open and up to `votes` in all. `retro` and `votes` are `Board.Private`. An element's `hidden` is stamped to its creator's user id, can only be set when the element is created, and is removed on reveal; such elements are withheld from public links and renders (`Kind.Withheld`; a public batch gets a delete) and from search text.
+- Before reveal each member sees only their own vote counts; after reveal everyone sees totals, never names. Hidden stickies are blurred (and their text editor made read-only) for everyone but their author. Known limits: hidden text and other members' votes still reach every member's browser (it is hiding, not secrecy); the timer compares the server-stamped `ends` against each viewer's own clock, so clock skew shifts what each person sees.
 
 ## Comments
 

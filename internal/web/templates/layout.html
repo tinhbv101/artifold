@@ -22,7 +22,8 @@
       <a href="/" class="nav-link{{if eq .Title "Pages"}} nav-link-active{{end}}"{{if eq .Title "Pages"}} aria-current="page"{{end}}>Pages</a>
       <a href="/keys" class="nav-link{{if eq .Title "Settings"}} nav-link-active{{end}}"{{if eq .Title "Settings"}} aria-current="page"{{end}}>Settings</a>
       {{if .User.IsAdmin}}<a href="/admin/whitelist" class="nav-link{{if eq .Title "Whitelist"}} nav-link-active{{end}}"{{if eq .Title "Whitelist"}} aria-current="page"{{end}}>Members</a>
-      <a href="/admin/status" class="nav-link{{if eq .Title "Tình trạng"}} nav-link-active{{end}}"{{if eq .Title "Tình trạng"}} aria-current="page"{{end}}>Tình trạng</a>{{end}}
+      <a href="/admin/status" class="nav-link{{if eq .Title "Tình trạng"}} nav-link-active{{end}}"{{if eq .Title "Tình trạng"}} aria-current="page"{{end}}>Tình trạng</a>
+      <a href="/admin/channels" class="nav-link{{if eq .Title "Kênh thông báo"}} nav-link-active{{end}}"{{if eq .Title "Kênh thông báo"}} aria-current="page"{{end}}>Kênh thông báo</a>{{end}}
     </nav>
     <div class="ml-auto flex items-center gap-2">
       <a href="/new" class="btn btn-primary btn-sm">{{template "icon-plus"}} New page</a>
@@ -38,8 +39,11 @@
         <div class="menu w-60">
           <p class="truncate px-3 pt-2 pb-1 text-xs text-muted" title="{{.User.Email}}">{{.User.Email}}</p>
           <a href="/keys" class="menu-item sm:hidden">Settings</a>
+          <a href="/export/pages.zip" class="menu-item" data-export data-method="post" download>Tải tất cả trang</a>
+          {{if .User.IsAdmin}}<a href="/admin/audit" class="menu-item">Nhật ký</a>{{end}}
           {{if .User.IsAdmin}}<a href="/admin/whitelist" class="menu-item sm:hidden">Members</a>
-          <a href="/admin/status" class="menu-item sm:hidden">Tình trạng</a>{{end}}
+          <a href="/admin/status" class="menu-item sm:hidden">Tình trạng</a>
+          <a href="/admin/channels" class="menu-item sm:hidden">Kênh thông báo</a>{{end}}
           <form method="post" action="/logout">
             <input type="hidden" name="csrf" value="{{.CSRF}}">
             <button class="menu-item">Sign out</button>
@@ -53,6 +57,7 @@
 <main class="mx-auto max-w-6xl px-5 py-10">
 {{template "content" .}}
 </main>
+{{if .User.Email}}{{template "quick-switcher" .}}{{end}}
 <div x-data="toasts" class="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4" aria-live="polite">
   <template x-for="t in items" x-bind:key="t.id">
     <div class="toast" x-text="t.text"></div>

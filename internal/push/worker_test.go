@@ -258,3 +258,21 @@ func TestWorkerSkipsAfterCancel(t *testing.T) {
 		t.Errorf("logged after cancel: %s", logs)
 	}
 }
+
+func TestWorkerNamesGuestActor(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if err := f.devices.Register(ctx, f.alice.ID, "fcm", "a1"); err != nil {
+		t.Fatal(err)
+	}
+	rec := &recSender{}
+	w, nt, got := newWorker(t, f, rec)
+	nt.GuestComment(ctx, f.page.ID, "g1")
+	if len(*got) != 1 {
+		t.Fatalf("notes = %+v", *got)
+	}
+	w.deliver(ctx, (*got)[0])
+	if c := rec.calls(); len(c) != 1 || c[0].msg.Body != "Khách bình luận" {
+		t.Errorf("sends = %+v", c)
+	}
+}

@@ -156,22 +156,23 @@ func TestPublicLiveKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.PublicLiveKind(ctx, p.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := e.svc.PublicLiveKind(ctx, p.ID, 0); !errors.Is(err, ErrNotFound) {
 		t.Errorf("no link: err = %v", err)
 	}
 	if _, err := e.svc.EnablePublicLink(ctx, owner, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	if k, err := e.svc.PublicLiveKind(ctx, p.ID); err != nil || k != "board" {
+	gen, _ := e.svc.PublicLinkGen(ctx, p.ID)
+	if k, err := e.svc.PublicLiveKind(ctx, p.ID, gen); err != nil || k != "board" {
 		t.Errorf("link on = %q, %v", k, err)
 	}
 	if err := e.svc.Delete(ctx, owner, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.PublicLiveKind(ctx, p.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := e.svc.PublicLiveKind(ctx, p.ID, gen); !errors.Is(err, ErrNotFound) {
 		t.Errorf("trashed: err = %v", err)
 	}
-	if _, err := e.svc.PublicLiveKind(ctx, "missing"); !errors.Is(err, ErrNotFound) {
+	if _, err := e.svc.PublicLiveKind(ctx, "missing", gen); !errors.Is(err, ErrNotFound) {
 		t.Errorf("missing: err = %v", err)
 	}
 }

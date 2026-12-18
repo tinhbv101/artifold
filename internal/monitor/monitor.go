@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	KindThumbs = "thumbs"
-	KindExport = "export"
-	KindPush   = "push"
+	KindThumbs   = "thumbs"
+	KindExport   = "export"
+	KindPush     = "push"
+	KindChannels = "channels"
 
 	ChromeOK      = "ok"
 	ChromeOff     = "off"
@@ -59,6 +60,7 @@ type Monitor struct {
 	renderFail []time.Time
 	lastRender struct{ ok, fail time.Time }
 	errs       []ServerError
+	bk         backupState
 }
 
 func New(o Options) *Monitor {
@@ -72,7 +74,7 @@ func New(o Options) *Monitor {
 		o.Chrome = ChromeOff
 	}
 	return &Monitor{o: o, started: o.Now(), counters: map[string]*Counter{
-		KindThumbs: {}, KindExport: {}, KindPush: {},
+		KindThumbs: {}, KindExport: {}, KindPush: {}, KindChannels: {},
 	}}
 }
 

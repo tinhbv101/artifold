@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
+	"time"
 
 	"teampages/internal/auth"
 )
@@ -15,6 +17,10 @@ type PublicPage struct {
 	ID, Title      string
 	CurrentVersion int
 	LiveKind       string
+	ExpiresAt      time.Time
+	PasswordSalt   []byte
+	GuestComments  bool
+	Gen            int64
 }
 
 // PublicLink returns the page's public link token, or "" when the link is off.
@@ -31,6 +37,7 @@ func (s *Service) PublicLink(ctx context.Context, u auth.User, id string) (strin
 }
 
 // EnablePublicLink keeps a live token; after a revoke it issues a fresh one, so a revoked link never works again.
+// A re-enabled link gets back the options it had when it was turned off, under a new generation.
 func (s *Service) EnablePublicLink(ctx context.Context, u auth.User, id string) (string, error) {
 	p, err := s.authorize(ctx, u, id, RoleOwner)
 	if err != nil {
@@ -44,48 +51,119 @@ func (s *Service) EnablePublicLink(ctx context.Context, u auth.User, id string) 
 		return "", err
 	}
 	tok := base64.RawURLEncoding.EncodeToString(b)
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO page_links(page_id, token, created_at) VALUES (?, ?, ?)
-		ON CONFLICT(page_id) DO NOTHING`, id, tok, s.now().Unix()); err != nil {
+	gen, err := newLinkGen()
+	if err != nil {
 		return "", err
 	}
-	err = s.db.QueryRowContext(ctx, `SELECT token FROM page_links WHERE page_id = ?`, id).Scan(&tok)
-	return tok, err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `INSERT INTO page_links(page_id, token, created_at, gen, expires_at, password_hash, password_salt, password_iter, guest_comments)
+		SELECT ?, ?, ?, ?, CASE WHEN sv.expires_at > ? THEN sv.expires_at END, sv.password_hash, sv.password_salt, COALESCE(sv.password_iter, 0), COALESCE(sv.guest_comments, 0)
+		FROM (SELECT 1) LEFT JOIN page_link_saved sv ON sv.page_id = ? WHERE true
+		ON CONFLICT(page_id) DO NOTHING`, id, tok, s.now().Unix(), gen, s.now().Unix(), id)
+	if err != nil {
+		return "", err
+	}
+	added, _ := res.RowsAffected()
+	if added > 0 {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM page_link_saved WHERE page_id = ?`, id); err != nil {
+			return "", err
+		}
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT token FROM page_links WHERE page_id = ?`, id).Scan(&tok); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	if added > 0 {
+		s.audit(ctx, u.ID, "public_link_on", id, nil)
+	}
+	return tok, nil
 }
 
+// DisablePublicLink revokes the token and keeps the link's options for a later EnablePublicLink.
 func (s *Service) DisablePublicLink(ctx context.Context, u auth.User, id string) error {
 	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM page_links WHERE page_id = ?`, id)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO page_link_saved(page_id, expires_at, password_hash, password_salt, password_iter, guest_comments)
+		SELECT page_id, expires_at, password_hash, password_salt, password_iter, guest_comments FROM page_links WHERE page_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM page_links WHERE page_id = ?`, id); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
 	s.accessChanged(id)
+	s.audit(ctx, u.ID, "public_link_off", id, nil)
 	return nil
+}
+
+func newLinkGen() (int64, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return 0, err
+	}
+	return int64(binary.BigEndian.Uint64(b[:])>>1) | 1, nil
 }
 
 // PublicPage resolves a public link token without a user; trashed pages are not served.
 func (s *Service) PublicPage(ctx context.Context, token string) (PublicPage, error) {
 	var p PublicPage
-	err := s.db.QueryRowContext(ctx, `SELECT p.id, p.title, p.current_version, p.live_kind FROM page_links l
-		JOIN pages p ON p.id = l.page_id WHERE l.token = ? AND p.deleted_at IS NULL`, token).
-		Scan(&p.ID, &p.Title, &p.CurrentVersion, &p.LiveKind)
+	var exp sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `SELECT p.id, p.title, p.current_version, p.live_kind, l.expires_at, l.password_salt, l.guest_comments, l.gen
+		FROM page_links l JOIN pages p ON p.id = l.page_id WHERE l.token = ? AND p.deleted_at IS NULL`, token).
+		Scan(&p.ID, &p.Title, &p.CurrentVersion, &p.LiveKind, &exp, &p.PasswordSalt, &p.GuestComments, &p.Gen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PublicPage{}, ErrNotFound
 	}
-	return p, err
+	if err != nil {
+		return PublicPage{}, err
+	}
+	if exp.Valid {
+		p.ExpiresAt = time.Unix(exp.Int64, 0)
+		if !s.now().Before(p.ExpiresAt) {
+			return PublicPage{}, ErrLinkExpired
+		}
+	}
+	return p, nil
 }
 
-// PublicLiveKind returns a page's live kind for a public-link viewer: ErrNotFound unless the page is
-// untrashed and its public link is still on, so disabling the link also stops stream reconnects.
-func (s *Service) PublicLiveKind(ctx context.Context, id string) (string, error) {
+// PublicLiveKind returns a page's live kind for a public-link viewer holding a token of generation gen:
+// ErrNotFound unless the page is untrashed and its link is still on, unexpired and of that generation,
+// so disabling, expiry, or a password or expiry change also stops streams.
+func (s *Service) PublicLiveKind(ctx context.Context, id string, gen int64) (string, error) {
 	var kind string
 	err := s.db.QueryRowContext(ctx, `SELECT p.live_kind FROM pages p
-		WHERE p.id = ? AND p.deleted_at IS NULL AND EXISTS (SELECT 1 FROM page_links l WHERE l.page_id = p.id)`, id).Scan(&kind)
+		WHERE p.id = ? AND p.deleted_at IS NULL
+		AND EXISTS (SELECT 1 FROM page_links l WHERE l.page_id = p.id AND l.gen = ? AND (l.expires_at IS NULL OR l.expires_at > ?))`, id, gen, s.now().Unix()).Scan(&kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound
 	}
 	return kind, err
+}
+
+// PublicLinkGen returns the generation of a page's public link, or ErrNotFound when the page is trashed
+// or its link is off or expired. Public content tokens carry the generation they were issued under.
+func (s *Service) PublicLinkGen(ctx context.Context, id string) (int64, error) {
+	var gen int64
+	err := s.db.QueryRowContext(ctx, `SELECT l.gen FROM page_links l JOIN pages p ON p.id = l.page_id
+		WHERE l.page_id = ? AND p.deleted_at IS NULL AND (l.expires_at IS NULL OR l.expires_at > ?)`, id, s.now().Unix()).Scan(&gen)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	return gen, err
 }
 
 // OwnerVersion returns a page's owner and current version without any access check; callers have already authorized.

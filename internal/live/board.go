@@ -24,7 +24,7 @@ const (
 // Board is the whiteboard kind.
 var Board = Kind{Name: "board", Marker: "_rt/whiteboard@1.js", SeedFile: "board.json", Label: "Bảng trắng",
 	Validate: BoardValidator, Limits: Limits{MaxRecords: MaxRecords, MaxBytes: MaxPageBytes}, ParseSeed: parseSeed, Text: BoardText,
-	Stamp: boardStamp, Check: boardCheck, Private: []string{"comments"}}
+	Stamp: boardStamp, Check: boardChecks, Private: []string{"comments", "votes", "retro"}, Withheld: hiddenElement}
 
 // ErrRate refuses writes above the per-user batch rate.
 var ErrRate = errors.New("thao tác quá nhanh, hãy thử lại")
@@ -44,6 +44,10 @@ func BoardValidator(coll, id string, d map[string]json.RawMessage) error {
 		return validElement(d)
 	case "comments":
 		return validBoardComment(id, d)
+	case "retro":
+		return validRetro(id, d)
+	case "votes":
+		return validVotes(d)
 	}
 	return nil
 }
@@ -75,6 +79,9 @@ func validElement(d map[string]json.RawMessage) error {
 		return errors.New("phần tử thiếu type")
 	}
 	if err := validStyle(d); err != nil {
+		return err
+	}
+	if err := validHidden(d); err != nil {
 		return err
 	}
 	if typ == "arrow" {

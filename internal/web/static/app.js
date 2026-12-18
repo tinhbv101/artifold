@@ -243,9 +243,14 @@
   }
 
   // Fetches an export and saves it under the server's filename; errors become a toast so the page stays.
-  async function downloadExport(url) {
+  async function downloadExport(url, method) {
     try {
-      var res = await fetch(url, { credentials: "same-origin", headers: { "X-Requested-With": "fetch" } });
+      var opts = { credentials: "same-origin", headers: { "X-Requested-With": "fetch" } };
+      if (method === "post") {
+        opts.method = "POST";
+        opts.headers["X-CSRF-Token"] = csrf();
+      }
+      var res = await fetch(url, opts);
       checkSession(res);
       if (!res.ok) throw new Error(await res.text());
       var href = URL.createObjectURL(await res.blob());
@@ -270,11 +275,117 @@
     var label = a.textContent;
     a.setAttribute("aria-disabled", "true");
     a.textContent = "Đang xuất…";
-    downloadExport(a.href).finally(function () {
+    downloadExport(a.href, a.dataset.method).finally(function () {
       a.removeAttribute("aria-disabled");
       a.textContent = label;
     });
   });
+
+  document.addEventListener("change", function (e) {
+    var t = e.target;
+    if (t.matches && t.matches("[data-autosubmit]") && t.form) t.form.requestSubmit();
+  });
+
+  (function quickSwitcher() {
+    var dlg, input, list, items = [], active = -1, seq = 0, timer = 0;
+
+    function option(it, i) {
+      var li = document.createElement("li");
+      li.id = "quick-opt-" + i;
+      li.className = "quick-opt";
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected", i === active ? "true" : "false");
+      var title = document.createElement("span");
+      title.className = "truncate";
+      title.textContent = it.title;
+      var meta = document.createElement("span");
+      meta.className = "quick-meta";
+      meta.textContent = (it.recent ? "Mở gần đây · " : "") + it.owner;
+      li.append(title, meta);
+      li.addEventListener("pointerdown", function (e) { e.preventDefault(); go(i); });
+      return li;
+    }
+
+    function render() {
+      list.replaceChildren(...items.map(option));
+      if (!items.length) {
+        var none = document.createElement("li");
+        none.className = "px-3 py-2 text-sm text-muted";
+        none.textContent = input.value.trim() ? "Không có trang nào khớp" : "Chưa mở trang nào gần đây";
+        list.appendChild(none);
+      }
+      if (active >= 0) {
+        input.setAttribute("aria-activedescendant", "quick-opt-" + active);
+        list.children[active].scrollIntoView({ block: "nearest" });
+      } else {
+        input.removeAttribute("aria-activedescendant");
+      }
+    }
+
+    function load() {
+      var n = ++seq;
+      fetch("/quick?q=" + encodeURIComponent(input.value), { headers: { "X-Requested-With": "fetch" } })
+        .then(function (r) {
+          if (!r.ok) return r.text().then(function (t) { throw new Error(t); });
+          return r.json();
+        })
+        .then(function (d) {
+          if (n !== seq) return;
+          items = d.pages || [];
+          active = items.length ? 0 : -1;
+          render();
+        })
+        .catch(function (err) { if (n === seq) toast(err.message); });
+    }
+
+    function go(i) { if (items[i]) window.location.assign(items[i].url); }
+
+    function move(by) {
+      if (!items.length) return;
+      active = (active + by + items.length) % items.length;
+      render();
+    }
+
+    function open() {
+      input.value = "";
+      items = [];
+      active = -1;
+      render();
+      dlg.showModal();
+      input.focus();
+      load();
+    }
+
+    document.addEventListener("DOMContentLoaded", function () {
+      dlg = document.getElementById("quick");
+      if (!dlg) return;
+      input = document.getElementById("quick-input");
+      list = document.getElementById("quick-list");
+      input.addEventListener("input", function () {
+        clearTimeout(timer);
+        timer = setTimeout(load, 150);
+      });
+      input.addEventListener("keydown", function (e) {
+        if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
+        else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
+        else if (e.key === "Enter") { e.preventDefault(); go(active); }
+      });
+      dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (!dlg || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "k") return;
+      e.preventDefault();
+      if (dlg.open) dlg.close(); else open();
+    });
+
+    window.addEventListener("message", function (e) {
+      if (!dlg || !e.data || e.data.k !== "quick-open") return;
+      var ours = Array.prototype.some.call(document.querySelectorAll("iframe"), function (f) { return f.contentWindow === e.source; });
+      if (!ours) return;
+      if (dlg.open) dlg.close(); else open();
+    });
+  })();
 
   document.addEventListener("alpine:init", function () {
     Alpine.data("theme", function () {

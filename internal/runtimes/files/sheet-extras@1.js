@@ -1,0 +1,641 @@
+(() => {
+  const E = window.SheetEngine, X = window.SheetEdit, L = window.Live;
+  const PALETTE = {
+    red: { bg: '#fde2e1', fg: '#9b1c1c', solid: '#e5484d' },
+    orange: { bg: '#fde9d7', fg: '#9a4a00', solid: '#f08c2e' },
+    yellow: { bg: '#fdf3c4', fg: '#7a5d00', solid: '#e8c21a' },
+    green: { bg: '#ddf3e4', fg: '#1d6b37', solid: '#2f9e57' },
+    blue: { bg: '#dde9fb', fg: '#1e4e9c', solid: '#3b7ddd' },
+    purple: { bg: '#ece2fb', fg: '#5b2a9c', solid: '#8b5cf6' },
+    gray: { bg: '#e9e9ec', fg: '#3f3f46', solid: '#8b8b93' },
+  };
+  const SERIES = ['#3b7ddd', '#f08c2e', '#e5484d', '#2f9e57', '#8b5cf6', '#e8c21a', '#14b8a6', '#8b8b93'];
+  const RULES = [['gt', 'Lớn hơn'], ['lt', 'Nhỏ hơn'], ['between', 'Trong khoảng'], ['eq', 'Bằng'], ['text', 'Chứa chữ'], ['scale', 'Thang màu']];
+  const TYPES = [['bar', 'Cột'], ['line', 'Đường'], ['pie', 'Tròn']];
+  const STYLES = [['red', 'Đỏ'], ['orange', 'Cam'], ['yellow', 'Vàng'], ['green', 'Xanh lá'], ['blue', 'Xanh dương'], ['purple', 'Tím'], ['gray', 'Xám']];
+  const INVALID_BG = '#fdecea';
+
+  const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const own = (o, k) => (isObj(o) && Object.hasOwn(o, k) ? o[k] : undefined);
+  const live = (st, coll, tab) => Object.entries(own(st, coll) || {}).filter(([, d]) => isObj(d) && own(d, 'gone') !== 1 && own(d, 'tab') === tab);
+
+  function toIdRange(g, tab, a1) {
+    const s = String(a1).trim().toUpperCase();
+    if (!/^\$?[A-Z]{1,3}\$?[0-9]{1,7}(:\$?[A-Z]{1,3}\$?[0-9]{1,7})?$/.test(s)) throw new Error(`Vùng "${a1}" không hợp lệ — dùng dạng A1:C9`);
+    return E.toIdForm(g, tab, '=' + s).slice(1);
+  }
+  const colNum = (s) => [...s].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+  function boxOf(g, tab, idRange) {
+    const a1 = E.toA1Form(g, tab, '=' + idRange).slice(1).replaceAll('$', '');
+    const m = /^([A-Z]+)([0-9]+)(?::([A-Z]+)([0-9]+))?$/.exec(a1);
+    if (!m) return null;
+    const c1 = colNum(m[1]), r1 = Number(m[2]), c2 = m[3] ? colNum(m[3]) : c1, r2 = m[4] ? Number(m[4]) : r1;
+    return { t: Math.min(r1, r2) - 1, b: Math.max(r1, r2) - 1, l: Math.min(c1, c2) - 1, r: Math.max(c1, c2) - 1 };
+  }
+  const a1Of = (g, tab, idRange) => E.toA1Form(g, tab, '=' + idRange).slice(1);
+  function anchorIds(s) {
+    const m = /^\{r:([^,}]+),c:([^,}]+)\}$/.exec(String(s));
+    return m ? { row: m[1], col: m[2] } : null;
+  }
+  const inBox = (b, ri, ci) => ri >= b.t && ri <= b.b && ci >= b.l && ci <= b.r;
+
+  const numOf = (v) => (v?.k === 'num' ? v.v : null);
+  const textOf = (v) => (v?.k === 'num' ? E.fmtGeneral(v.v) : v?.k === 'bool' ? (v.v ? 'TRUE' : 'FALSE') : v && v.k !== 'empty' ? String(v.v ?? '') : '');
+  const KIND_RANK = { num: 0, str: 1, bool: 2, err: 3 };
+  const VI = new Intl.Collator('vi');
+  function compare(a, b, desc) {
+    const ra = KIND_RANK[a?.k] ?? 4, rb = KIND_RANK[b?.k] ?? 4;
+    if (ra !== rb || ra === 4) return ra - rb;
+    let c;
+    if (a.k === 'num') c = a.v - b.v;
+    else if (a.k === 'str') c = VI.compare(a.v, b.v);
+    else if (a.k === 'bool') c = Number(a.v) - Number(b.v);
+    else c = String(a.v).localeCompare(String(b.v));
+    return desc ? -c : c;
+  }
+
+  function chartData(g, values, tab, b) {
+    const val = (r, c) => values.get(E.cellKey(tab, g.rowId(tab, r + 1), g.colId(tab, c + 1)));
+    const labelCol = b.r > b.l ? b.l : null, c0 = labelCol === null ? b.l : b.l + 1;
+    const first = [];
+    for (let c = c0; c <= b.r; c++) first.push(val(b.t, c));
+    const filled = first.filter((v) => v && v.k !== 'empty');
+    const header = filled.length > 0 && filled.every((v) => v.k === 'str');
+    const r0 = header ? b.t + 1 : b.t, labels = [], series = [];
+    for (let r = r0; r <= b.b; r++) labels.push(labelCol === null ? String(r - r0 + 1) : textOf(val(r, labelCol)));
+    for (let c = c0; c <= b.r; c++) {
+      const values = [];
+      for (let r = r0; r <= b.b; r++) values.push(numOf(val(r, c)));
+      series.push({ name: header ? textOf(val(b.t, c)) : `Chuỗi ${c - c0 + 1}`, values });
+    }
+    return { labels, series };
+  }
+
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+  function axes(data, w, h) {
+    const all = data.series.flatMap((s) => s.values).filter((v) => v !== null);
+    let lo = Math.min(0, ...all), hi = Math.max(0, ...all);
+    if (lo === hi) hi = lo + 1;
+    const ticks = [0, 1, 2, 3, 4].map((i) => lo + ((hi - lo) * i) / 4), labels = ticks.map((v) => E.fmtGeneral(Math.round(v * 100) / 100));
+    const left = Math.min(Math.floor(w / 2), Math.max(44, Math.ceil(Math.max(...labels.map((t) => t.length)) * 6.5) + 8));
+    const box = { x: left, y: 10, w: Math.max(10, w - left - 10), h: Math.max(10, h - 40) };
+    const y = (v) => r2(box.y + box.h - ((v - lo) / (hi - lo)) * box.h), out = [];
+    ticks.forEach((v, i) => {
+      const yy = y(v);
+      out.push({ t: 'line', cls: 'sx-grid', a: { x1: box.x, x2: box.x + box.w, y1: yy, y2: yy } });
+      out.push({ t: 'text', cls: 'sx-tick', a: { x: box.x - 4, y: yy + 4, 'text-anchor': 'end' }, text: labels[i] });
+    });
+    const n = Math.max(1, data.labels.length), step = Math.ceil(n / Math.max(1, Math.floor(box.w / 48)));
+    data.labels.forEach((l, i) => {
+      if (i % step) return;
+      out.push({ t: 'text', cls: 'sx-tick', a: { x: r2(box.x + (box.w * (i + 0.5)) / n), y: box.y + box.h + 16, 'text-anchor': 'middle' }, text: cut(l, 10) });
+    });
+    return { box, y, out, n };
+  }
+  function legend(names, w, y0) {
+    return names.flatMap((name, i) => {
+      const x = 8 + (i % 4) * Math.floor((w - 16) / 4), y = y0 + Math.floor(i / 4) * 16;
+      return [{ t: 'rect', cls: 'sx-key', a: { x, y: y - 9, width: 10, height: 10, fill: SERIES[i % SERIES.length] } },
+        { t: 'text', cls: 'sx-tick', a: { x: x + 14, y }, text: cut(name, 16) }];
+    });
+  }
+  function chartShapes(type, data, w, h) {
+    if (type === 'pie') return pieShapes(data, w, h);
+    const keyH = data.series.length > 1 ? 16 * Math.ceil(data.series.length / 4) + 4 : 0;
+    const { box, y, out, n } = axes(data, w, h - keyH), slot = box.w / n;
+    data.series.forEach((s, si) => {
+      const color = SERIES[si % SERIES.length];
+      if (type === 'bar') {
+        const bw = Math.max(1, (slot * 0.8) / data.series.length);
+        s.values.forEach((v, i) => {
+          if (v === null) return;
+          const y0 = y(0), yv = y(v);
+          out.push({ t: 'rect', cls: 'sx-bar', a: { x: r2(box.x + slot * i + slot * 0.1 + bw * si), y: Math.min(y0, yv), width: r2(bw), height: r2(Math.abs(y0 - yv)), fill: color } });
+        });
+        return;
+      }
+      let pts = [];
+      const flush = () => {
+        if (pts.length) out.push({ t: 'polyline', cls: 'sx-line', a: { points: pts.join(' '), fill: 'none', stroke: color } });
+        pts = [];
+      };
+      s.values.forEach((v, i) => (v === null ? flush() : pts.push(`${r2(box.x + slot * (i + 0.5))},${y(v)}`)));
+      flush();
+    });
+    if (keyH) out.push(...legend(data.series.map((s) => s.name), w, h - keyH + 12));
+    return out;
+  }
+  function pieShapes(data, w, h) {
+    const s = data.series[0], out = [];
+    if (!s) return out;
+    const parts = s.values.map((v, i) => [data.labels[i], v]).filter(([, v]) => v > 0), total = parts.reduce((t, [, v]) => t + v, 0);
+    if (!total) return out;
+    const keyH = 16 * Math.ceil(parts.length / 4) + 4, cx = w / 2, cy = (h - keyH) / 2, rad = Math.max(4, Math.min(w, h - keyH) / 2 - 8);
+    let a = -Math.PI / 2;
+    parts.forEach(([, v], i) => {
+      const da = (v / total) * Math.PI * 2, b = a + da, fill = SERIES[i % SERIES.length];
+      const p = (t) => `${r2(cx + rad * Math.cos(t))},${r2(cy + rad * Math.sin(t))}`;
+      const d = parts.length === 1 ? `M${r2(cx - rad)},${r2(cy)}a${r2(rad)},${r2(rad)} 0 1,0 ${r2(rad * 2)},0a${r2(rad)},${r2(rad)} 0 1,0 ${r2(-rad * 2)},0`
+        : `M${r2(cx)},${r2(cy)}L${p(a)}A${r2(rad)},${r2(rad)} 0 ${da > Math.PI ? 1 : 0},1 ${p(b)}Z`;
+      out.push({ t: 'path', cls: 'sx-slice', a: { d, fill } });
+      a = b;
+    });
+    out.push(...legend(parts.map(([l, v]) => `${l} ${Math.round((v / total) * 100)}%`), w, h - keyH + 12));
+    return out;
+  }
+
+  function cfMatch(f, v) {
+    if (!v || v.k === 'empty') return false;
+    const n = numOf(v), a = own(f, 'a'), b = own(f, 'b');
+    switch (own(f, 'rule')) {
+      case 'gt': return n !== null && n > a;
+      case 'lt': return n !== null && n < a;
+      case 'between': return n !== null && n >= Math.min(a, b) && n <= Math.max(a, b);
+      case 'eq': return typeof a === 'number' ? n === a : textOf(v).toLowerCase() === String(a).toLowerCase();
+      case 'text': return textOf(v).toLowerCase().includes(String(a).toLowerCase());
+    }
+    return false;
+  }
+  const hex = (n) => Math.round(n).toString(16).padStart(2, '0');
+  function mix(to, t) {
+    const c = [1, 3, 5].map((i) => parseInt(to.slice(i, i + 2), 16));
+    return '#' + c.map((x) => hex(255 + (x - 255) * t)).join('');
+  }
+  function cfStyles(st, g, values, tab) {
+    const rules = [];
+    for (const [, f] of live(st, 'condfmts', tab)) {
+      const b = boxOf(g, tab, own(f, 'range')), pal = PALETTE[own(f, 'style')];
+      if (!b || !pal) continue;
+      const rule = { f, b, pal };
+      if (f.rule === 'scale') {
+        let lo = Infinity, hi = -Infinity;
+        for (let r = b.t; r <= b.b; r++) {
+          for (let c = b.l; c <= b.r; c++) {
+            const n = numOf(values.get(E.cellKey(tab, g.rowId(tab, r + 1), g.colId(tab, c + 1))));
+            if (n !== null) lo = Math.min(lo, n), hi = Math.max(hi, n);
+          }
+        }
+        Object.assign(rule, { lo, hi });
+      }
+      rules.push(rule);
+    }
+    const ra = g.rows.get(tab), ca = g.cols.get(tab);
+    return (rowId, colId) => {
+      const ri = (ra?.rank.get(rowId) || 0) - 1, ci = (ca?.rank.get(colId) || 0) - 1;
+      if (ri < 0 || ci < 0) return null;
+      let out = null;
+      for (const x of rules) {
+        if (!inBox(x.b, ri, ci)) continue;
+        const v = values.get(E.cellKey(tab, rowId, colId));
+        if (x.f.rule === 'scale') {
+          const n = numOf(v);
+          if (n !== null) out = { background: mix(x.pal.solid, x.hi > x.lo ? (n - x.lo) / (x.hi - x.lo) : 1) };
+        } else if (cfMatch(x.f, v)) out = { background: x.pal.bg, color: x.pal.fg };
+      }
+      return out;
+    };
+  }
+  function listFor(st, g, tab, rowId, colId) {
+    const ri = (g.rows.get(tab)?.rank.get(rowId) || 0) - 1, ci = (g.cols.get(tab)?.rank.get(colId) || 0) - 1;
+    if (ri < 0 || ci < 0) return null;
+    let out = null;
+    for (const [, v] of live(st, 'validations', tab)) {
+      const b = boxOf(g, tab, own(v, 'range'));
+      if (b && inBox(b, ri, ci) && Array.isArray(own(v, 'list'))) out = v.list;
+    }
+    return out;
+  }
+  const listOk = (list, text) => text === '' || list.includes(text);
+
+  function viewIds(ids, spec, valueOf, textOfId) {
+    const head = spec.header && ids.length ? [ids[0]] : [], body = spec.header ? ids.slice(1) : ids.slice();
+    const filters = Object.entries(spec.filters || {}).filter(([, q]) => q);
+    let out = body.filter((id) => filters.every(([col, q]) => textOfId(id, col).toLowerCase().includes(q.toLowerCase())));
+    if (spec.sort) {
+      const { col, desc } = spec.sort;
+      out = out.map((id, i) => [id, i]).sort((a, b) => compare(valueOf(a[0], col), valueOf(b[0], col), desc) || a[1] - b[1]).map((x) => x[0]);
+    }
+    return [...head, ...out];
+  }
+  const viewActive = (spec) => Boolean(spec && (spec.sort || Object.values(spec.filters || {}).some(Boolean)));
+  function viewGrid(g, specs, valueOf, textOfCell) {
+    let v = null;
+    for (const [tab, spec] of specs) {
+      const ax = g.rows.get(tab);
+      if (!ax || !viewActive(spec)) continue;
+      v ||= Object.assign({}, g, { rows: new Map(g.rows) });
+      const ids = viewIds(ax.ids, spec, (id, col) => valueOf(tab, id, col), (id, col) => textOfCell(tab, id, col));
+      v.rows.set(tab, { ids, ats: ids.map((id) => ax.ats[ax.rank.get(id) - 1]), rank: new Map(ids.map((id, i) => [id, i + 1])) });
+    }
+    return v || g;
+  }
+
+  const ROW_FIELDS = new Set(['tab', 'at', 'h', 'gone']);
+  function sortOps(ctx, values, tab, i0, i1, colId, desc) {
+    const ids = ctx.grid.rows.get(tab).ids.slice(i0, i1 + 1);
+    const val = (id) => values.get(E.cellKey(tab, id, colId));
+    const src = ids.map((id, i) => [id, i]).sort((a, b) => compare(val(a[0]), val(b[0]), desc) || a[1] - b[1]).map((x) => x[0]);
+    const to = new Map(src.map((s, i) => [s, ids[i]]));
+    const cellsOf = (id) => Object.entries(own(ctx.state.rows, id) || {}).filter(([k]) => !ROW_FIELDS.has(k));
+    const remap = (cell) => {
+      const v = own(cell, 'in');
+      if (typeof v !== 'string' || !v.startsWith('=')) return cell;
+      return { ...cell, in: v.replace(/([{,]r:)([^,}]+)/g, (m, p, id) => (to.has(id) ? p + to.get(id) : m)) };
+    };
+    const ops = [];
+    ids.forEach((id, i) => {
+      if (src[i] === id) return;
+      const fields = {};
+      for (const [k] of cellsOf(id)) fields[k] = null;
+      for (const [k, cell] of cellsOf(src[i])) fields[k] = remap(cell);
+      ops.push({ op: 'patch', coll: 'rows', id, fields });
+    });
+    return ops;
+  }
+
+  function parseCSV(text) {
+    const s = String(text).replace(/^\uFEFF/, '');
+    if (!s.trim()) return [];
+    const line = s.split(/\r?\n/, 1)[0], count = (ch) => line.split(ch).length;
+    const sep = count('\t') > 1 ? '\t' : count(';') > count(',') ? ';' : ',';
+    const rows = [];
+    let row = [], cell = '', q = false;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (q) {
+        if (ch === '"' && s[i + 1] === '"') cell += '"', i++;
+        else if (ch === '"') q = false;
+        else cell += ch;
+      } else if (ch === '"' && cell === '') q = true;
+      else if (ch === sep) row.push(cell), cell = '';
+      else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && s[i + 1] === '\n') i++;
+        row.push(cell), rows.push(row), row = [], cell = '';
+      } else cell += ch;
+    }
+    if (cell !== '' || row.length) row.push(cell), rows.push(row);
+    return rows.filter((r) => r.some((c) => c !== ''));
+  }
+  function freeName(g, name) {
+    const base = String(name).replace(/['![\]*?/\\:]/g, '_').trim().slice(0, 50) || 'Nhập';
+    for (let n = 1; ; n++) if (!g.tabByName(n === 1 ? base : `${base} (${n})`)) return n === 1 ? base : `${base} (${n})`;
+  }
+  function csvImportOps(ctx, name, rows) {
+    const add = X.addTabOps(ctx, freeName(ctx.grid, name)), tabId = add.find((o) => o.coll === 'tabs').id;
+    const st = L.applyOps(ctx.state, add).state, c2 = { state: st, grid: E.loadGrid(st), id: ctx.id };
+    const safe = rows.map((r) => r.map((t) => (/^[=']/.test(t) ? "'" + t : t)));
+    return X.order([...add, ...X.pasteOps(c2, tabId, { t: 0, b: 0, l: 0, r: 0 }, X.textClip(safe))]);
+  }
+
+  const NS = 'http://www.w3.org/2000/svg', CHART_HEAD = 28;
+  function attachUI(S) {
+    if (S.extras) return;
+    const U = window.SheetUI, views = new Map(), charts = new Map();
+    let cache = {}, viewedState = null, pendingTab = null, panelEl = null;
+    const px = (n) => n + 'px';
+    const el = (tag, cls, parent, text) => {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text !== undefined) n.textContent = text;
+      parent?.append(n);
+      return n;
+    };
+    const btn = (parent, text, title, cls = 'sh-tb') => {
+      const b = el('button', cls, parent, text);
+      b.type = 'button';
+      if (title) b.title = title, b.setAttribute('aria-label', title);
+      return b;
+    };
+    const viewing = () => viewActive(views.get(S.tab));
+    const editable = () => Boolean(S.me?.canEdit) && !viewing() && !S.thumb;
+    const valueOf = (tab, id, col) => S.recalc?.values.get(E.cellKey(tab, id, col));
+    const cellText = (tab, id, col) => U.display(valueOf(tab, id, col), own(own(S.state.rows, id), col)).text;
+    const stop = (n) => ['pointerdown', 'click', 'dblclick', 'contextmenu'].forEach((t) => n.addEventListener(t, (e) => e.stopPropagation()));
+    const send = (ops) => S.act(ops, { unit: 'dòng' });
+    const removeObject = (coll, id) => send([{ op: 'set', coll, id, data: { ...S.state[coll][id], gone: 1 } }]);
+    const addObject = (coll, data) => send([{ op: 'set', coll, id: S.newId(), data }]);
+
+    function rules(tab) {
+      if (cache.st === S.state && cache.g === S.data && cache.tab === tab) return cache;
+      const ok = Boolean(S.recalc);
+      cache = { st: S.state, g: S.data, tab, cf: ok ? cfStyles(S.state, S.data, S.recalc.values, tab) : () => null,
+        lists: live(S.state, 'validations', tab).map(([, v]) => ({ b: boxOf(S.data, tab, own(v, 'range')), list: own(v, 'list') })).filter((x) => x.b && Array.isArray(x.list)) };
+      return cache;
+    }
+    function listAt(tab, rowId, colId) {
+      const { lists } = rules(tab), ri = (S.data.rows.get(tab)?.rank.get(rowId) || 0) - 1, ci = (S.data.cols.get(tab)?.rank.get(colId) || 0) - 1;
+      let out = null;
+      for (const x of lists) if (inBox(x.b, ri, ci)) out = x.list;
+      return out;
+    }
+
+    const ext = {
+      view(data) {
+        viewedState = S.state;
+        return viewGrid(data, views, valueOf, cellText);
+      },
+      viewing,
+      style(tab, rowId, colId) {
+        const cf = rules(tab).cf(rowId, colId);
+        if (cf) return cf;
+        const list = cache.lists.length ? listAt(tab, rowId, colId) : null;
+        return list && !listOk(list, cellText(tab, rowId, colId)) ? { background: INVALID_BG } : null;
+      },
+      paint() {
+        if (viewing() && viewedState !== S.state) {
+          viewedState = S.state;
+          Promise.resolve().then(S.rebuild);
+        }
+        const t = pendingTab && S.grid.tabByName(pendingTab);
+        if (t) {
+          pendingTab = null;
+          Promise.resolve().then(() => S.switchTab(t.id));
+        }
+        paintCharts();
+        paintDropdown();
+        badge.hidden = !viewing();
+        banner.hidden = !(viewing() && S.me?.canEdit && !S.thumb);
+      },
+    };
+
+    function makeChart(id) {
+      const box = el('div', 'sx-chart', S.cells), head = el('div', 'sx-chead', box), title = el('span', 'sx-ctitle', head);
+      const del = btn(head, '✕', 'Xoá biểu đồ', 'sx-x'), svg = document.createElementNS(NS, 'svg');
+      box.setAttribute('role', 'figure');
+      box.append(svg);
+      stop(box);
+      del.addEventListener('click', () => removeObject('charts', id));
+      const n = { box, title, del, svg, sig: '', drag: null };
+      head.addEventListener('pointerdown', (e) => {
+        if (!editable() || e.target === del) return;
+        e.preventDefault();
+        head.setPointerCapture(e.pointerId);
+        n.drag = { x: e.clientX, y: e.clientY, left: box.offsetLeft, top: box.offsetTop };
+      });
+      head.addEventListener('pointermove', (e) => {
+        if (!n.drag) return;
+        box.style.left = px(Math.max(0, n.drag.left + e.clientX - n.drag.x));
+        box.style.top = px(Math.max(0, n.drag.top + e.clientY - n.drag.y));
+      });
+      const drop = () => {
+        if (!n.drag) return;
+        n.drag = null;
+        const tab = S.tab, ri = U.indexAt(S.rowOff, box.offsetTop), ci = U.indexAt(S.colOff, box.offsetLeft), c = own(S.state.charts, id);
+        if (ri < 0 || ci < 0 || !c) return;
+        const at = `{r:${S.grid.rows.get(tab).ids[ri]},c:${S.grid.cols.get(tab).ids[ci]}}`;
+        if (at !== c.at) send([{ op: 'patch', coll: 'charts', id, fields: { at } }]);
+        else S.render();
+      };
+      head.addEventListener('pointerup', drop);
+      head.addEventListener('pointercancel', drop);
+      return n;
+    }
+    function draw(n, c, d) {
+      const w = own(c, 'w'), h = own(c, 'h') - CHART_HEAD, title = String(own(c, 'title') || '');
+      n.title.textContent = title;
+      n.box.setAttribute('aria-label', title || 'Biểu đồ');
+      n.svg.setAttribute('width', w);
+      n.svg.setAttribute('height', h);
+      n.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+      n.svg.replaceChildren();
+      const shapes = d ? chartShapes(own(c, 'type'), d, w, h) : [{ t: 'text', cls: 'sx-tick', a: { x: 12, y: 24 }, text: 'Vùng dữ liệu không còn' }];
+      for (const s of shapes) {
+        const node = document.createElementNS(NS, s.t);
+        for (const [k, v] of Object.entries(s.a)) node.setAttribute(k, v);
+        if (s.cls) node.setAttribute('class', s.cls);
+        if (s.text !== undefined) node.textContent = s.text;
+        n.svg.append(node);
+      }
+    }
+    function paintCharts() {
+      const tab = S.tab, seen = new Set();
+      for (const [id, c] of tab ? live(S.state, 'charts', tab) : []) {
+        const at = anchorIds(own(c, 'at')), ri = (S.grid.rows.get(tab)?.rank.get(at?.row) || 0) - 1, ci = (S.grid.cols.get(tab)?.rank.get(at?.col) || 0) - 1;
+        if (ri < 0 || ci < 0) continue;
+        seen.add(id);
+        let n = charts.get(id);
+        if (!n) charts.set(id, n = makeChart(id));
+        n.del.hidden = !editable();
+        if (!n.drag) Object.assign(n.box.style, { left: px(S.colOff[ci]), top: px(S.rowOff[ri]), width: px(own(c, 'w')), height: px(own(c, 'h')) });
+        if (n.st === S.state && n.c === c) continue;
+        const b = boxOf(S.data, tab, own(c, 'range')), d = b && S.recalc ? chartData(S.data, S.recalc.values, tab, b) : null;
+        const sig = JSON.stringify([c, d]);
+        Object.assign(n, { st: S.state, c });
+        if (n.sig !== sig) n.sig = sig, draw(n, c, d);
+      }
+      for (const [id, n] of charts) if (!seen.has(id)) n.box.remove(), charts.delete(id);
+    }
+
+    const dd = btn(S.cells, '▾', 'Chọn từ danh sách', 'sx-dd');
+    stop(dd);
+    function paintDropdown() {
+      const s = S.sel, rowId = s && S.grid.rowId(S.tab, s.r1 + 1), colId = s && S.grid.colId(S.tab, s.c1 + 1);
+      const list = s && editable() && !S.editing && rowId && colId ? listAt(S.tab, rowId, colId) : null;
+      dd.hidden = !list;
+      if (list) Object.assign(dd.style, { left: px(S.colOff[s.c1 + 1] - 20), top: px(S.rowOff[s.r1] + 2) });
+    }
+    dd.addEventListener('click', () => {
+      const s = S.sel, tab = S.tab, list = listAt(tab, S.grid.rowId(tab, s.r1 + 1), S.grid.colId(tab, s.c1 + 1)) || [], r = dd.getBoundingClientRect();
+      S.openMenu(r.left, r.bottom, list.map((item) => [item, () => S.run(() => X.inputOps(S.ctx(), tab, s.r1, s.c1, /^[=']/.test(item) ? "'" + item : item))]));
+    });
+
+    function panel(title) {
+      panelEl?.remove();
+      const p = panelEl = el('div', 'sx-panel', S.root), head = el('div', 'sx-phead', p);
+      p.setAttribute('role', 'dialog');
+      p.setAttribute('aria-label', title);
+      el('strong', '', head, title);
+      const close = () => { p.remove(); if (panelEl === p) panelEl = null; S.focusGrid(); };
+      btn(head, '✕', 'Đóng', 'sx-x').addEventListener('click', close);
+      p.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+      return { p, close, body: el('div', 'sx-pbody', p) };
+    }
+    function field(parent, label, input) {
+      const l = el('label', 'sx-field', parent);
+      el('span', '', l, label);
+      l.append(input);
+      return input;
+    }
+    function input(value = '', max = 100) {
+      const i = el('input', 'sx-in');
+      Object.assign(i, { value, maxLength: max });
+      return i;
+    }
+    function select(options, value) {
+      const s = el('select', 'sx-in');
+      for (const [v, t] of options) Object.assign(el('option', '', s, t), { value: v });
+      s.value = value ?? options[0][0];
+      return s;
+    }
+    const selLabel = () => S.sel?.label || 'A1';
+    const tryRange = (text) => {
+      try {
+        return toIdRange(S.data, S.tab, text);
+      } catch (e) {
+        S.toast(e.message);
+        return null;
+      }
+    };
+    function existing(body, coll, describe) {
+      const rows = live(S.state, coll, S.tab);
+      if (!rows.length) return;
+      const ul = el('ul', 'sx-list', body);
+      for (const [id, d] of rows) {
+        const li = el('li', '', ul);
+        el('span', '', li, `${a1Of(S.data, S.tab, own(d, 'range'))}: ${describe(d)}`);
+        btn(li, '✕', 'Xoá', 'sx-x').addEventListener('click', () => { removeObject(coll, id); li.remove(); });
+      }
+    }
+
+    function chartPanel() {
+      const { body, close } = panel('Thêm biểu đồ');
+      const type = field(body, 'Loại', select(TYPES)), title = field(body, 'Tiêu đề', input()), rng = field(body, 'Vùng dữ liệu', input(selLabel(), 30));
+      btn(body, 'Thêm biểu đồ', '', 'sx-ok').addEventListener('click', () => {
+        const range = tryRange(rng.value), b = range && boxOf(S.data, S.tab, range);
+        if (!b) return;
+        const [, nc] = S.data.extent(S.tab), col = Math.min(b.r + 2, nc - 1);
+        const data = { tab: S.tab, type: type.value, range, at: `{r:${S.data.rowId(S.tab, b.t + 1)},c:${S.data.colId(S.tab, col + 1)}}`, w: 480, h: 300 };
+        if (title.value.trim()) data.title = title.value.trim();
+        addObject('charts', data);
+        close();
+      });
+      type.focus();
+    }
+    function listPanel() {
+      const { body, close } = panel('Danh sách thả xuống');
+      const items = field(body, 'Lựa chọn, mỗi dòng một mục', el('textarea', 'sx-in')), rng = field(body, 'Áp dụng cho', input(selLabel(), 30));
+      items.rows = 4;
+      btn(body, 'Thêm danh sách', '', 'sx-ok').addEventListener('click', () => {
+        const list = [...new Set(items.value.split('\n').map((x) => x.trim()).filter(Boolean))].map((x) => [...x].slice(0, 100).join('')).slice(0, 100);
+        const range = tryRange(rng.value);
+        if (!list.length) return S.toast('Cần ít nhất một lựa chọn');
+        if (range) addObject('validations', { tab: S.tab, range, list }), close();
+      });
+      existing(body, 'validations', (d) => own(d, 'list').join(', '));
+      items.focus();
+    }
+    function cfPanel() {
+      const { body, close } = panel('Tô màu theo điều kiện');
+      const rule = field(body, 'Khi ô', select(RULES)), a = field(body, 'Giá trị', input()), b = field(body, 'Đến', input());
+      const style = field(body, 'Màu', select(STYLES, 'green')), rng = field(body, 'Áp dụng cho', input(selLabel(), 30));
+      const shape = () => {
+        a.parentNode.hidden = rule.value === 'scale';
+        b.parentNode.hidden = rule.value !== 'between';
+      };
+      rule.addEventListener('change', shape);
+      shape();
+      btn(body, 'Thêm quy tắc', '', 'sx-ok').addEventListener('click', () => {
+        const r = rule.value, na = E.parseNumber(a.value), nb = E.parseNumber(b.value), data = { tab: S.tab, rule: r, style: style.value };
+        if (['gt', 'lt', 'between'].includes(r) && (na === null || (r === 'between' && nb === null))) return S.toast('Cần nhập số');
+        if ((r === 'eq' || r === 'text') && !a.value.trim()) return S.toast('Cần nhập giá trị');
+        if (r !== 'scale') data.a = r === 'text' || (r === 'eq' && na === null) ? a.value.trim() : na;
+        if (r === 'between') data.b = nb;
+        const range = tryRange(rng.value);
+        if (range) addObject('condfmts', { ...data, range }), close();
+      });
+      const names = Object.fromEntries(RULES), colours = Object.fromEntries(STYLES);
+      existing(body, 'condfmts', (d) => `${names[d.rule]} ${d.a ?? ''}${d.b !== undefined ? ' – ' + d.b : ''} → ${colours[d.style]}`);
+      rule.focus();
+    }
+    function viewPanel() {
+      const { body, close } = panel('Lọc và sắp xếp riêng');
+      el('p', 'sx-note', body, 'Chỉ mình bạn thấy, dữ liệu không đổi. Bảng chỉ xem cho đến khi tắt.');
+      const tab = S.tab, cur = views.get(tab) || { header: true, sort: null, filters: {} };
+      const colIds = S.data.cols.get(tab)?.ids || [], ci = Math.max(0, S.sel?.c1 ?? 0);
+      const col = field(body, 'Cột', select(colIds.map((id, i) => [id, E.colName(i + 1)]), colIds[ci]));
+      const q = field(body, 'Lọc: chứa', input()), dir = field(body, 'Sắp xếp', select([['', 'Không'], ['asc', 'Tăng dần'], ['desc', 'Giảm dần']]));
+      const head = el('input');
+      head.type = 'checkbox';
+      head.checked = cur.header;
+      field(body, 'Dòng 1 là tiêu đề', head);
+      const load = () => {
+        q.value = cur.filters[col.value] || '';
+        dir.value = cur.sort?.col === col.value ? (cur.sort.desc ? 'desc' : 'asc') : '';
+      };
+      col.addEventListener('change', load);
+      load();
+      btn(body, 'Áp dụng', '', 'sx-ok').addEventListener('click', () => {
+        const spec = { header: head.checked, filters: { ...cur.filters, [col.value]: q.value.trim() }, sort: cur.sort };
+        if (dir.value) spec.sort = { col: col.value, desc: dir.value === 'desc' };
+        else if (cur.sort?.col === col.value) spec.sort = null;
+        views.set(tab, spec);
+        S.rebuild();
+        close();
+      });
+      btn(body, 'Tắt chế độ xem', '', 'sx-ok sx-off').addEventListener('click', () => { views.delete(tab); S.rebuild(); close(); });
+      col.focus();
+    }
+
+    function lastUsed(tab) {
+      const ids = S.data.rows.get(tab)?.ids || [];
+      for (let i = ids.length - 1; i >= 0; i--) {
+        if (Object.entries(own(S.state.rows, ids[i]) || {}).some(([k, c]) => !ROW_FIELDS.has(k) && own(c, 'in') !== undefined)) return i;
+      }
+      return -1;
+    }
+    function sortData(x, y) {
+      const tab = S.tab, b = S.box(), colId = S.data.colId(tab, (S.sel?.c1 ?? 0) + 1), name = E.colName((S.sel?.c1 ?? 0) + 1);
+      const [i0, i1] = b.b > b.t ? [b.t, b.b] : [1, lastUsed(tab)];
+      const go = (desc) => {
+        if (i1 <= i0) return S.toast('Không có dòng nào để sắp xếp');
+        const ops = sortOps(S.ctx(), S.recalc.values, tab, i0, i1, colId, desc);
+        send(ops)?.then((ok) => ok && S.toast(`Đã sắp xếp dòng ${i0 + 1}–${i1 + 1} — Ctrl+Z để hoàn tác`));
+      };
+      S.openMenu(x, y, [[`Sắp xếp A → Z theo cột ${name}`, () => go(false)], [`Sắp xếp Z → A theo cột ${name}`, () => go(true)]]);
+    }
+
+    async function importFile(file) {
+      if (file.size > 5 << 20) return S.toast('Tệp quá lớn (tối đa 5 MB)');
+      const name = file.name.replace(/\.[^.]+$/, '');
+      if (/\.xlsx$/i.test(file.name)) {
+        if (!S.token) return S.toast('Chưa kết nối máy chủ — thử lại sau');
+        S.toast('Đang nhập tệp…', 20000);
+        try {
+          const r = await fetch(`/t/${S.token}/_live/import`, { method: 'POST', body: await file.arrayBuffer() }), j = await r.json();
+          if (!r.ok) return S.toast(j.error || 'Không nhập được tệp');
+          pendingTab = j.tab;
+          S.toast(`Đã nhập "${j.tab}"`);
+        } catch (_) {
+          S.toast('Mất kết nối — chưa nhập được tệp');
+        }
+        return;
+      }
+      const rows = parseCSV(await file.text());
+      if (!rows.length) return S.toast('Tệp trống');
+      const tabName = freeName(S.data, name);
+      const ok = S.run(() => csvImportOps(S.ctx(), name, rows));
+      const t = S.grid.tabByName(tabName);
+      if (ok && t) S.switchTab(t.id);
+    }
+
+    const grp = el('div', 'sh-grp', S.tools), picker = el('input', '', grp);
+    Object.assign(picker, { type: 'file', accept: '.csv,.tsv,.txt,.xlsx', hidden: true });
+    picker.setAttribute('aria-label', 'Chọn tệp CSV hoặc XLSX');
+    picker.addEventListener('change', () => {
+      const f = picker.files?.[0];
+      picker.value = '';
+      if (f) importFile(f);
+    });
+    btn(grp, 'Biểu đồ', 'Thêm biểu đồ từ vùng chọn').addEventListener('click', chartPanel);
+    btn(grp, 'Danh sách', 'Danh sách thả xuống').addEventListener('click', listPanel);
+    btn(grp, 'Tô màu', 'Tô màu theo điều kiện').addEventListener('click', cfPanel);
+    btn(grp, 'Sắp xếp', 'Sắp xếp dữ liệu cho mọi người').addEventListener('click', (e) => sortData(e.clientX, e.clientY));
+    btn(grp, 'Nhập tệp', 'Nhập CSV hoặc XLSX thành trang tính mới').addEventListener('click', () => picker.click());
+    btn(S.side, 'Lọc', 'Lọc và sắp xếp riêng cho bạn', 'sh-tb sx-viewbtn').addEventListener('click', viewPanel);
+    const badge = btn(S.side, 'Đang lọc', 'Chế độ xem riêng đang bật — bấm để đổi hoặc tắt', 'sx-badge');
+    badge.addEventListener('click', viewPanel);
+    const banner = el('div', 'sx-banner', S.root);
+    banner.setAttribute('role', 'status');
+    banner.hidden = true;
+    el('span', '', banner).textContent = 'Bạn đang xem theo bộ lọc riêng nên trang tính đang chỉ đọc.';
+    btn(banner, 'Tắt chế độ xem', 'Tắt chế độ xem để sửa tiếp', 'sx-ok').addEventListener('click', () => { views.delete(S.tab); S.rebuild(); });
+
+    S.extras = ext;
+    S.use(ext);
+  }
+
+  const pure = { PALETTE, toIdRange, boxOf, anchorIds, chartData, chartShapes, cfMatch, cfStyles, listFor, listOk, viewIds, viewActive, viewGrid, sortOps, parseCSV, csvImportOps, compare };
+  window.SheetExtras = { ...pure, attach: attachUI };
+  if (window.SheetUI?.sheet) attachUI(window.SheetUI.sheet);
+})();

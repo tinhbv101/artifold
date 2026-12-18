@@ -8,7 +8,10 @@ import (
 	"strings"
 
 	"teampages/internal/apikey"
+	"teampages/internal/archive"
+	"teampages/internal/audit"
 	"teampages/internal/auth"
+	"teampages/internal/channels"
 	"teampages/internal/config"
 	"teampages/internal/export"
 	"teampages/internal/live"
@@ -39,7 +42,10 @@ type Deps struct {
 		Rev(pageID string, version int, live bool) int64
 	}
 	// Monitor answers /healthz on every host, records 5xx answers and feeds /admin/status; nil turns all three off.
-	Monitor *monitor.Monitor
+	Monitor   *monitor.Monitor
+	Channels  *channels.Service
+	Audit     *audit.Log
+	ZipExport *archive.Exporter
 }
 
 func hostOf(origin string) string {
@@ -125,6 +131,14 @@ func appMux(deps Deps) http.Handler {
 	}))
 	mux.Handle("GET /{$}", read(ph.list))
 	mux.Handle("GET /new", read(ph.newPage))
+	mux.Handle("GET /quick", read(ph.quick))
+	mux.Handle("POST /a/{id}/tags", write(ph.action(ph.setTags)))
+	mux.Handle("POST /a/{id}/folder", write(ph.action(ph.moveToFolder)))
+	mux.Handle("POST /folders", write(ph.userAction(ph.createFolder)))
+	mux.Handle("POST /folders/{fid}/delete", write(ph.userAction(ph.deleteFolder)))
+	mux.Handle("POST /folders/{fid}/rename", write(ph.userAction(ph.renameFolder)))
+	mux.Handle("POST /views", write(ph.userAction(ph.saveView)))
+	mux.Handle("POST /views/{vid}/delete", write(ph.userAction(ph.deleteView)))
 	mux.Handle("POST /pages", upload(ph.create))
 	mux.Handle("POST /pages/template", write(ph.createFromTemplate))
 	mux.Handle("GET /a/{id}", read(ph.view))
@@ -152,8 +166,14 @@ func appMux(deps Deps) http.Handler {
 	mux.Handle("GET /a/{id}/data-sources", read(ph.dataSourcesDialog))
 	mux.Handle("POST /a/{id}/data-sources", write(ph.dataSourceAction(ph.addDataSource)))
 	mux.Handle("POST /a/{id}/data-sources/delete", write(ph.dataSourceAction(ph.removeDataSource)))
-	mux.HandleFunc("GET /p/{token}", ph.publicView)
-	mux.HandleFunc("GET /p/{token}/frame-url", ph.publicFrameURLJSON)
+	lh := newLinkHandlers(ph)
+	mux.HandleFunc("GET /p/{token}", lh.publicView)
+	mux.HandleFunc("GET /p/{token}/frame-url", lh.publicFrameURLJSON)
+	mux.Handle("POST /p/{token}/unlock", limitBody(formBodyLimit, http.HandlerFunc(lh.unlock)))
+	mux.Handle("POST /p/{token}/comments", limitBody(formBodyLimit, http.HandlerFunc(lh.guestComment)))
+	mux.Handle("POST /a/{id}/public/options", write(ph.shareAction(ph.setLinkOptions)))
+	mux.Handle("POST /a/{id}/guest-comments/{cid}/hide", write(ph.commentAction(ph.hideGuestComment)))
+	mux.Handle("POST /a/{id}/guest-comments/{cid}/delete", write(ph.commentAction(ph.deleteGuestComment)))
 	mux.Handle("GET /a/{id}/people", read(ph.people))
 	mux.Handle("GET /activity", read(ph.activity))
 	mux.Handle("POST /activity/read", write(ph.readAll))
@@ -168,6 +188,19 @@ func appMux(deps Deps) http.Handler {
 	mux.Handle("POST /admin/whitelist/delete", write(ph.adminOnly(ph.removeAllowed)))
 	if deps.Monitor != nil {
 		mux.Handle("GET /admin/status", read(ph.adminOnly(ph.status)))
+	}
+	if deps.Audit != nil {
+		mux.Handle("GET /admin/audit", read(ph.adminOnly(ph.adminAudit)))
+		mux.Handle("GET /a/{id}/audit", read(ph.pageAudit))
+	}
+	if deps.ZipExport != nil {
+		mux.Handle("POST /export/pages.zip", write(ph.exportAll))
+	}
+	if deps.Channels != nil {
+		mux.Handle("GET /admin/channels", read(ph.adminOnly(ph.channels)))
+		mux.Handle("POST /admin/channels", write(ph.adminOnly(ph.addChannel)))
+		mux.Handle("POST /admin/channels/{cid}/delete", write(ph.adminOnly(ph.deleteChannel)))
+		mux.Handle("POST /admin/channels/{cid}/test", write(ph.adminOnly(ph.testChannel)))
 	}
 	if deps.API != nil {
 		mux.Handle("/api/v1/", deps.API)

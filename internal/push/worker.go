@@ -157,6 +157,9 @@ func (w *Worker) message(ctx context.Context, n notify.Note) (Message, bool, err
 	if name == "" {
 		name = actor.Email
 	}
+	if n.ActorID == 0 {
+		name = notify.GuestName
+	}
 	// Same viewable count as the in-app badge, so the icon matches the bell.
 	_, unread, err := w.notes.Feed(ctx, w.pages, w.users, n.UserID, 0, 0)
 	if err != nil {

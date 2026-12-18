@@ -196,7 +196,7 @@ func TestRefusedSeedNotRetried(t *testing.T) {
 	e := newSeedEnv(t, pages.File{Path: "board.json", Data: []byte(`{"elements":{"e1":{"x":1}}}`)})
 	_, err := e.ps.EnablePublicLink(ctx, e.owner, e.page.ID)
 	must(t, err)
-	pubTok := content.Sign(e.key, content.Token{PageID: e.page.ID, Version: e.page.CurrentVersion, Exp: e.clock.now().Add(time.Minute), Public: true})
+	pubTok := content.Sign(e.key, content.Token{PageID: e.page.ID, Version: e.page.CurrentVersion, Exp: e.clock.now().Add(time.Minute), Public: true, LinkGen: e.linkGen()})
 	e.stream(t, pubTok, 0)
 	e.stream(t, pubTok, 0)
 	e.stream(t, e.versionTok(e.viewer.ID), 0)

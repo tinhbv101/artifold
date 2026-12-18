@@ -2,6 +2,8 @@ package live
 
 import (
 	"context"
+	"errors"
+	"os"
 
 	"teampages/internal/pages"
 )
@@ -122,3 +124,42 @@ func (s *Server) lockedEdit(ctx context.Context, pageID string, k Kind, a Author
 
 // Editors lists users who can edit and have the page open.
 func (s *Server) Editors(pageID string) []Author { return s.hub.Editors(pageID) }
+
+// Peek is View without side effects: a never-opened page shows its seed content but nothing is written.
+func (s *Server) Peek(ctx context.Context, userID int64, pageID, kind string) (View, error) {
+	p, err := s.pages.Access(ctx, userID, pageID)
+	if err != nil {
+		return View{}, err
+	}
+	k, ok := s.kinds[p.LiveKind]
+	if !ok || k.Name != kind {
+		return View{}, &NotLiveError{Kind: k.Name}
+	}
+	seq, recs, err := s.store.Snapshot(ctx, pageID)
+	if err != nil || seq > 0 || k.ParseSeed == nil {
+		return View{Page: p, Seq: seq, Records: recs}, err
+	}
+	ops, err := s.seedOps(k, pageID, p.CurrentVersion)
+	if err != nil {
+		return View{}, err
+	}
+	recs = make([]Record, 0, len(ops))
+	for _, o := range ops {
+		if o.Op == "set" {
+			recs = append(recs, Record{Coll: o.Coll, ID: o.ID, Data: o.Data})
+		}
+	}
+	return View{Page: p, Records: recs}, nil
+}
+
+func (s *Server) seedOps(k Kind, pageID string, version int) ([]Op, error) {
+	b, err := os.ReadFile(s.pages.FileOnDisk(pageID, version, k.SeedFile))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	ops, perr := k.ParseSeed(b)
+	if perr != nil {
+		return k.ParseSeed(nil)
+	}
+	return ops, nil
+}

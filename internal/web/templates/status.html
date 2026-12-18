@@ -24,6 +24,31 @@
       {{end}}
     </ul>
   </section>
+  <section class="space-y-2" aria-labelledby="backup-title">
+    <h2 id="backup-title" class="font-medium">Sao lưu</h2>
+    {{with .Backup}}
+    <p class="text-sm">{{if .Failed}}<span class="badge badge-clay">{{.Result}}</span>{{else}}{{.Result}}{{end}} · {{ago .At}}{{if .Bytes}} · {{size .Bytes}}{{end}}</p>
+    {{else}}
+    <p class="text-sm text-muted">Chưa có bản sao lưu.</p>
+    {{end}}
+  </section>
+  <section class="space-y-2" aria-labelledby="storage-title">
+    <h2 id="storage-title" class="font-medium">Dung lượng theo người dùng</h2>
+    <p class="text-xs text-muted">Mọi phiên bản và dữ liệu trực tiếp của trang người đó sở hữu, kể cả thùng rác.</p>
+    {{if .Storage}}
+    <ul class="sheet">
+      {{range .Storage}}
+      <li class="sheet-row">
+        <span class="min-w-0 flex-1 truncate text-sm">{{.Email}}</span>
+        <span class="text-xs text-muted">{{.Pages}} trang</span>
+        <span class="text-sm">{{size .Bytes}}</span>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p class="text-sm text-muted">Chưa có trang nào.</p>
+    {{end}}
+  </section>
   <section class="space-y-2" aria-labelledby="errors-title">
     <h2 id="errors-title" class="font-medium">Lỗi máy chủ gần đây</h2>
     {{if .Errors}}

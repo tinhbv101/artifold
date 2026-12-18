@@ -64,6 +64,9 @@ func (s *Store) Feed(ctx context.Context, pv Viewer, users Namer, userID, before
 			continue
 		}
 		name, ok := names[n.ActorID]
+		if n.ActorID == 0 {
+			name, ok = GuestName, true
+		}
 		if !ok {
 			u, err := users.UserByID(ctx, n.ActorID)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {

@@ -4,11 +4,14 @@ package config
 import (
 	"encoding/hex"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"teampages/internal/ratelimit"
 )
 
 type Config struct {
@@ -24,7 +27,10 @@ type Config struct {
 	// Push key file paths and APNs ids; a provider missing any of its values is off.
 	FCMCredentials, APNSKey, APNSKeyID, APNSTeamID, APNSTopic string
 	// AlertWebhook receives {"text": ...} alerts; empty turns alerts off. It holds a secret, so it is never logged.
-	AlertWebhook string
+	AlertWebhook   string
+	BackupDir      string
+	BackupS3       S3
+	TrustedProxies []netip.Prefix
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -93,6 +99,15 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if c.TrashRetention, err = positiveDuration(getenv, "TP_TRASH_RETENTION", 720*time.Hour); err != nil {
 		return Config{}, err
+	}
+	if c.BackupDir, c.BackupS3, err = loadBackup(getenv, c.DataDir); err != nil {
+		return Config{}, err
+	}
+	c.TrustedProxies = ratelimit.DefaultTrustedProxies
+	if v := getenv("TP_TRUSTED_PROXIES"); v != "" {
+		if c.TrustedProxies, err = ratelimit.ParsePrefixes(v); err != nil {
+			return Config{}, fmt.Errorf("TP_TRUSTED_PROXIES: %w", err)
+		}
 	}
 	return c, nil
 }

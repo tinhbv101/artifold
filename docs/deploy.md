@@ -129,6 +129,19 @@ on the host). The body limit allows the 30 MB upload cap, including MCP's base64
 `client_max_body_size` if you set `TP_MAX_VERSION_MB` above about 45. The `/mcp` block keeps MCP
 streams unbuffered and open.
 
+### Client addresses (`TP_TRUSTED_PROXIES`)
+
+Rate limits on public links (password attempts, guest comments) count per client address. The server
+reads the client from the right-most `X-Forwarded-For` entry only when the request comes from a trusted
+proxy, by default loopback and the Docker bridge range `172.16.0.0/12`. If your proxy reaches the app
+from another address, list it (CIDRs or single addresses, comma-separated):
+
+```sh
+TP_TRUSTED_PROXIES=127.0.0.1/32,172.16.0.0/12,10.0.0.5
+```
+
+IPv6 clients are counted per /64.
+
 ### Caddy (alternative)
 
 Add the two site blocks from `deploy/Caddyfile` to `/etc/caddy/Caddyfile`, then
@@ -307,8 +320,74 @@ starts within 5 minutes (`StartLimitIntervalSec`/`StartLimitBurst`); then run
 ## Backup
 
 All state lives in `TP_DATA_DIR` (`/var/lib/teampages`): `app.db` (SQLite) and `pages/` (files).
-Take a consistent database copy with the SQLite backup command, then copy it and the files to a
-backup folder (the data dir is readable only by `teampages`, hence `sudo`):
+Thumbnails, `tmp/` and search data are rebuilt on their own and are not backed up.
+
+### Daily backups
+
+The server backs itself up once a day during the 03:00 hour, server local time (set `TZ` in the unit
+or the VPS time zone if 03:00 UTC is not quiet for your team). Each run:
+
+1. copies the database with `VACUUM INTO` (a consistent copy taken while the service runs; other
+   requests wait for it, usually a few seconds),
+2. packs that copy as `app.db` plus the `pages/` folder into
+   `backup-YYYYMMDD-HHMMSS.tar.gz` in `TP_BACKUP_DIR` (default `/var/lib/teampages/backups`,
+   readable only by `teampages`; a folder outside `/var/lib/teampages` must also be added to
+   `ReadWritePaths=` in the unit, or the sandbox refuses the write),
+3. deletes all but the newest 14 backups in that folder (only files named `backup-*.tar.gz`),
+4. uploads the file to an S3-compatible bucket when `TP_BACKUP_S3_*` is set.
+
+`/admin/status` shows the last backup's time, size and result. A failed backup or upload sends an
+alert to `TP_ALERT_WEBHOOK` (see "Alerts"); the error itself is in the journal
+(`journalctl -u teampages | grep backup`). Keep an eye on disk use: 14 backups take about 14 times
+the data dir.
+
+Also keep `/etc/teampages.env` somewhere safe: a new `TP_SIGNING_KEY` invalidates open frame links
+and form tokens (users reload the page), but not sessions, keys or pages. Backups do not contain it.
+
+### Off-site copy (S3-compatible)
+
+Set all five variables in `/etc/teampages.env`, then restart:
+
+```sh
+TP_BACKUP_S3_ENDPOINT=https://s3.example.com      # your provider's S3-compatible https endpoint
+TP_BACKUP_S3_BUCKET=teampages-backups
+TP_BACKUP_S3_KEY_ID=...
+TP_BACKUP_S3_SECRET=...
+TP_BACKUP_S3_REGION=auto        # the provider's region name; for example "auto" or "us-east-1"
+```
+
+Backups hold `app.db` unencrypted: page content, comments, emails and the sealed channel and Notion
+secrets. Treat the bucket and its keys as being as sensitive as the VPS itself; client-side encryption
+is not built in.
+
+Uploads use path-style URLs (`<endpoint>/<bucket>/<file>`) and one signed PUT (AWS Signature
+Version 4), so a single backup can be at most **5 GiB**; a larger one stays on the VPS and the
+upload failure is alerted. Give the key write access to that bucket only, and set a lifecycle rule
+on the bucket to expire old objects, since the server never deletes uploaded backups.
+
+### Restore
+
+Test this on a copy first (another machine or another data dir), then on the VPS:
+
+```sh
+sudo systemctl stop teampages
+sudo mv /var/lib/teampages /var/lib/teampages.old          # keep until the restore is checked
+sudo install -d -o teampages -g teampages -m 0700 /var/lib/teampages
+sudo tar --no-same-owner -xzf /var/lib/teampages.old/backups/backup-YYYYMMDD-HHMMSS.tar.gz -C /var/lib/teampages
+sudo mv /var/lib/teampages.old/backups /var/lib/teampages/  # keep the backup history
+sudo chown -R teampages:teampages /var/lib/teampages
+sudo systemctl start teampages
+curl -fsS http://127.0.0.1:18640/healthz
+```
+
+For a backup from the bucket, download it first (with your provider's tool or console) and use that
+file in the `tar` line. The server migrates an older database on start, so a backup from an
+earlier release restores as is; a backup never needs the old `app.db-wal` file. Once pages open
+and sign-in works, remove `/var/lib/teampages.old`.
+
+### Manual backup
+
+To take one outside the schedule, for example before an upgrade:
 
 ```sh
 sudo apt install sqlite3
@@ -317,19 +396,40 @@ sudo install -d -m 0700 /var/backups/teampages
 sudo rsync -a /var/lib/teampages/app-backup.db /var/lib/teampages/pages /var/backups/teampages/
 ```
 
-Then copy `/var/backups/teampages` off the VPS with your usual tool.
+Do not copy `app.db` directly while the service runs. To restore this kind of copy, stop the
+service, put `app-backup.db` back as `/var/lib/teampages/app.db` and `pages/` beside it, owned by
+`teampages`, then start the service.
 
-Do not copy `app.db` directly while the service runs. Also keep `/etc/teampages.env` somewhere safe:
-a new `TP_SIGNING_KEY` invalidates open frame links and form tokens (users reload the page),
-but not sessions, keys or pages.
+### Export for users
 
-To restore: stop the service, put `app-backup.db` back as `/var/lib/teampages/app.db` and `pages/`
-beside it, owned by `teampages` (`sudo chown -R teampages:teampages /var/lib/teampages`), then
-start the service.
+Each user can download all their own pages from the account menu ("Tải tất cả trang", a POST with the
+form token): a zip with
+`pages.json` (titles and ids), each page's current files under `<page id>/`, and live pages' data
+as `live/<page id>.json`. A live page nobody has opened yet is exported from its seed without
+being written. Exports are capped at 500 MiB of page data and one per user every
+10 minutes.
+
+### Audit log
+
+Who created, published, renamed, trashed, restored, shared or unshared a page, changed team access
+or its public link, restored live history, changed the team library or the whitelist, and who
+exported their pages, changed a public link's options (expiry, password set or cleared, guest
+comments), and added, removed or test-sent a team channel is logged for 365 days. Admins see it at `/admin/audit` (filter by email,
+action, page id and dates); page owners see their page's entries under the page menu,
+"Hoạt động của trang". Entries hold ids, emails, roles and titles, never page content or link tokens.
 
 ## Upgrading
 
 Take a backup first.
+
+Round 3 (database migrations 10 to 14) notes:
+
+- The first start reindexes search for every page (migration 11 clears the index so comments, tags and
+  owner names get indexed); until it finishes, search results are incomplete.
+- Existing public links keep working; their content tokens stay valid until they expire as before.
+- Team channels queue events for up to 60 seconds; events still queued when the service stops or
+  restarts are dropped, not sent later.
+- Channel secrets are sealed with `TP_SIGNING_KEY`; after changing the key, re-add each channel.
 
 Before deploying the Notion data release, check that no page has a top-level `_data` folder, which
 that route would now shadow. This must print nothing:

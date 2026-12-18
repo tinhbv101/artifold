@@ -4,6 +4,13 @@
   const plugins = [];
   window.__wbCore = { SELF, board: [], plugins };
   window.Whiteboard = { register: (fn) => plugins.push(fn) };
+  if (typeof parent !== 'undefined' && parent !== self && typeof addEventListener === 'function') {
+    addEventListener('keydown', (e) => {
+      if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || String(e.key).toLowerCase() !== 'k') return;
+      e.preventDefault();
+      parent.postMessage({ k: 'quick-open' }, '*');
+    });
+  }
   const dir = /^(.*\/)whiteboard@1\.js(?:[?#].*)?$/.exec(SELF)?.[1];
   if (!dir) return;
   const at = document.currentScript?.src ? document.currentScript : document.querySelector('script[src*="whiteboard@1.js"]');

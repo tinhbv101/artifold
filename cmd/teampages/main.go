@@ -10,18 +10,23 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 
 	"teampages/internal/api"
 	"teampages/internal/apikey"
+	"teampages/internal/archive"
+	"teampages/internal/audit"
 	"teampages/internal/auth"
+	"teampages/internal/channels"
 	"teampages/internal/config"
 	"teampages/internal/content"
 	"teampages/internal/db"
 	"teampages/internal/export"
 	"teampages/internal/live"
 	"teampages/internal/live/design"
+	"teampages/internal/live/doc"
 	"teampages/internal/live/sheet"
 	"teampages/internal/livedata"
 	"teampages/internal/mcpserver"
@@ -30,6 +35,7 @@ import (
 	"teampages/internal/notion"
 	"teampages/internal/pages"
 	"teampages/internal/push"
+	"teampages/internal/ratelimit"
 	"teampages/internal/search"
 	"teampages/internal/thumbs"
 	"teampages/internal/web"
@@ -66,6 +72,9 @@ type app struct {
 	devices    *push.Store
 	sessionTTL time.Duration
 	mon        *monitor.Monitor
+	channels   *channels.Service
+	audit      *audit.Log
+	backup     archive.Runner
 }
 
 // liveAccess gives the live routes page access and display names.
@@ -94,7 +103,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	if err != nil {
 		return app{}, err
 	}
-	kinds := []live.Kind{live.Board, sheet.Kind, design.Kind}
+	kinds := []live.Kind{live.Board, sheet.Kind, design.Kind, doc.Kind}
 	ps := pages.NewService(d, store, cfg.DataDir,
 		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, live.Markers(kinds), time.Now)
 	keys := apikey.NewService(d, store, time.Now)
@@ -128,19 +137,30 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		nt.PageComment(context.Background(), id, u, c.ID, c.Body)
 	})
 	ps.OnShare(func(id string, u auth.User, email string) { nt.Share(context.Background(), id, u, email) })
+	ps.OnGuestComment(func(id string, c pages.Comment) {
+		nt.GuestComment(context.Background(), id, "g"+strconv.FormatInt(c.ID, 10))
+	})
+	liveSrv.OnGuestComment(func(id, thread string) { nt.GuestComment(context.Background(), id, "t"+thread) })
 	devices := push.NewStore(d, time.Now)
 	senders, providers := newPush(cfg)
 	var pw *push.Worker
 	if len(senders) > 0 {
 		pw = push.NewWorker(devices, senders, notes, ps, store)
-		nt.OnNew(pw.Enqueue)
 	}
+	chans := channels.New(d, sealer, ps, store, cfg.AppOrigin, time.Now)
+	chans.OnResult(mon.Recorder(monitor.KindChannels))
+	nt.OnNew(func(n []notify.Note) {
+		if pw != nil {
+			pw.Enqueue(n)
+		}
+		chans.Enqueue(n)
+	})
 	watchPush(mon, cfg, providers, pw)
 	liveSrv.OnCommit(func(id, kind string, a live.Author, res live.Result) {
 		idx.EnqueueLive(id)
 		th.EnqueueLive(id)
 		// Off the write lock: reading viewers and the thread must not stall every live writer.
-		if (kind == design.Kind.Name || kind == live.Board.Name) && len(res.Created) > 0 {
+		if (kind == design.Kind.Name || kind == live.Board.Name || kind == doc.Kind.Name) && len(res.Created) > 0 {
 			go nt.LiveComments(context.Background(), id, a, res.Created)
 		}
 	})
@@ -151,11 +171,15 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		}
 		return thumbs.LivePath(cfg.DataDir, id), true
 	}
+	al := audit.New(d, time.Now)
+	ps.OnAudit(al.Record)
+	store.OnAudit(al.Record)
+	liveSrv.OnAudit(al.Record)
 	exp := newExport(cfg, ps, liveSrv, r)
 	exp.OnResult(mon.Recorder(monitor.KindExport))
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Keys: keys, Pages: ps,
-		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, time.Now),
+		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, ps.PublicLinkGen, time.Now),
 		MCP:     mcpserver.New(keys, ps, data, liveSrv, exp, notes, store, cfg.AppOrigin),
 		API: api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes,
 			Devices: devices, Push: providers}),
@@ -167,8 +191,12 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		Export:     exp,
 		Notify:     notes,
 		Monitor:    mon,
+		Channels:   chans,
+		Audit:      al,
+		ZipExport:  archive.NewExporter(d, archive.PageSource(ps, liveSrv), archive.MaxExportBytes, time.Now),
 	})
-	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL, mon}, nil
+	bk := newBackup(cfg, d, mon)
+	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL, mon, chans, al, bk}, nil
 }
 
 // newPush builds a sender per device platform from the configured key files; a provider that fails to load is logged and left off.
@@ -218,7 +246,7 @@ func searchRender(ps *pages.Service, ls *live.Store, kind func(string) (live.Kin
 		}
 		k, ok := kind(doc.LiveKind)
 		if doc.LiveKind == "" || !ok || k.Text == nil {
-			return doc.Title, doc.Body, true, nil
+			return doc.Title, live.JoinText([]string{doc.Body, doc.Comments, doc.Meta}), true, nil
 		}
 		seq, recs, err := ls.Snapshot(ctx, id)
 		if err != nil {
@@ -230,7 +258,11 @@ func searchRender(ps *pages.Service, ls *live.Store, kind func(string) (live.Kin
 				return "", "", false, err
 			}
 		}
-		return doc.Title, k.Text(recs), true, nil
+		parts := []string{k.Text(recs), doc.Comments, doc.Meta}
+		if k.Name == live.Board.Name {
+			parts = append(parts, boardCommentText(recs))
+		}
+		return doc.Title, live.JoinText(parts), true, nil
 	}
 }
 
@@ -435,10 +467,14 @@ func maintain(ctx context.Context, a app, now time.Time, retention time.Duration
 	if _, err := a.devices.PurgeStale(ctx, now.Add(-a.sessionTTL)); err != nil {
 		log.Printf("purge push devices: %v", err)
 	}
+	if _, err := a.audit.Purge(ctx, now); err != nil {
+		log.Printf("purge audit log: %v", err)
+	}
+	backupIfDue(ctx, a, now)
 	compacts := []struct {
 		kind    string
 		compact func(context.Context, *live.Server, string, time.Time) (int64, error)
-	}{{sheet.Kind.Name, sheet.Compact}, {design.Kind.Name, design.Compact}, {live.Board.Name, live.CompactBoard}}
+	}{{sheet.Kind.Name, sheet.Compact}, {design.Kind.Name, design.Compact}, {live.Board.Name, live.CompactBoard}, {doc.Kind.Name, doc.Compact}}
 	for _, c := range compacts {
 		ids, err := a.pages.LivePageIDs(ctx, c.kind)
 		if err != nil {
@@ -477,6 +513,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	ratelimit.SetTrustedProxies(cfg.TrustedProxies)
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return err
 	}
@@ -525,8 +562,13 @@ func run() error {
 		}
 		close(pushDone)
 	}()
+	chansDone := make(chan struct{})
+	go func() {
+		a.channels.Run(ctx)
+		close(chansDone)
+	}()
 	// The workers write to the DB, so they must stop before the deferred d.Close; stop also covers a Serve error.
-	defer func() { stop(); waitSearch(); <-pushDone }()
+	defer func() { stop(); waitSearch(); <-pushDone; <-chansDone }()
 	// Renders load pages through this server, so they start only once it accepts connections.
 	if renderer != nil {
 		startThumbs(ctx, a)

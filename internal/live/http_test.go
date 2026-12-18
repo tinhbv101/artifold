@@ -76,7 +76,7 @@ func newHTTPEnv(t *testing.T) *httpEnv {
 	must(t, e.ps.SetShare(ctx, e.owner, e.page.ID, e.viewer.Email, pages.RoleView))
 
 	// Short server timeouts prove streams clear their deadlines.
-	ts := httptest.NewUnstartedServer(content.NewHandler(e.key, e.ps.FileOnDisk, nil, nil, e.srv, e.clock.now))
+	ts := httptest.NewUnstartedServer(content.NewHandler(e.key, e.ps.FileOnDisk, nil, nil, e.srv, e.ps.PublicLinkGen, e.clock.now))
 	ts.Config.ReadTimeout, ts.Config.WriteTimeout = 300*time.Millisecond, 300*time.Millisecond
 	ts.Start()
 	t.Cleanup(func() { e.hub.Shutdown(); ts.Close() })
@@ -428,7 +428,7 @@ func TestPublicStreamNoToken(t *testing.T) {
 	ctx := context.Background()
 	_, err := e.ps.EnablePublicLink(ctx, e.owner, e.page.ID)
 	must(t, err)
-	pubTok := content.Sign(e.key, content.Token{PageID: e.page.ID, Version: 1, Exp: e.clock.now().Add(time.Minute), Public: true})
+	pubTok := content.Sign(e.key, content.Token{PageID: e.page.ID, Version: 1, Exp: e.clock.now().Add(time.Minute), Public: true, LinkGen: e.linkGen()})
 	p, ph := e.stream(t, pubTok, 0)
 	if ph.Me.CanEdit || ph.LiveToken != "" || ph.Me.Name != publicName || ph.Me.ID != 0 || ph.Me.Color != colorForClient(ph.Me.Client) {
 		t.Errorf("public hello = %+v", ph)
@@ -471,7 +471,7 @@ func TestPublicStreamEndsAtTokenExpiry(t *testing.T) {
 	e.srv.ping = 20 * time.Millisecond
 	_, err := e.ps.EnablePublicLink(context.Background(), e.owner, e.page.ID)
 	must(t, err)
-	pubTok := content.Sign(e.key, content.Token{PageID: e.page.ID, Version: 1, Exp: e.clock.now().Add(time.Minute), Public: true})
+	pubTok := content.Sign(e.key, content.Token{PageID: e.page.ID, Version: 1, Exp: e.clock.now().Add(time.Minute), Public: true, LinkGen: e.linkGen()})
 	p, _ := e.stream(t, pubTok, 0)
 	m, mh := e.stream(t, e.memberTok(e.page.ID, e.editor.ID), 0)
 	// Past both content tokens: members hold a live token, so only the public stream ends.
@@ -688,7 +688,7 @@ func TestStreamCaps(t *testing.T) {
 	ctx := context.Background()
 	_, err := e.ps.EnablePublicLink(ctx, e.owner, e.page.ID)
 	must(t, err)
-	pubTok := content.Sign(e.key, content.Token{PageID: e.page.ID, Version: 1, Exp: e.clock.now().Add(time.Minute), Public: true})
+	pubTok := content.Sign(e.key, content.Token{PageID: e.page.ID, Version: 1, Exp: e.clock.now().Add(time.Minute), Public: true, LinkGen: e.linkGen()})
 
 	// Per member per page.
 	tok := e.memberTok(e.page.ID, e.editor.ID)

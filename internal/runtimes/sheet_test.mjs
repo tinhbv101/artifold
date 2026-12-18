@@ -487,30 +487,40 @@ test('sheet@1.js with every script present builds the UI and reports nothing mis
   assert.equal(typeof window.SheetUI.sheet.act, 'function');
 });
 
-test('Recalc: many dirty cells times many ranges recalculate no slower than a full recompute', () => {
+test('Recalc: many dirty cells times many ranges recalculate with no more work than a full recompute', () => {
   // A running sum (costly values), then a cheap chain beside 10,000 small ranges (costly range scan).
   for (const make of [(r) => [r, `=SUM(A$1:A${r})`], (r) => [r === 1 ? 1 : `=A${r - 1}+1`, '=SUM(B$1:B$2)']]) {
     run(make);
   }
 });
 
+let ops = 0;
+function countOps(rc) {
+  const proto = Object.getPrototypeOf(rc.eng);
+  if (proto.counted) return;
+  const { compute, each } = proto;
+  proto.compute = function (c) { ops++; return compute.call(this, c); };
+  proto.each = function (rr, f) { ops += (rr.r1 - rr.r0 + 1) * (rr.c1 - rr.c0 + 1); return each.call(this, rr, f); };
+  proto.counted = true;
+}
+
 function run(make) {
   const rows = [];
   for (let r = 1; r <= 10000; r++) rows.push(make(r));
   let st = new Fixture({ S: rows }).state();
   const now = new Date();
-  // A full recompute in Recalc: evaluation plus the reverse index.
-  let t0 = performance.now();
+  countOps(new S.Recalc(new Fixture({ S: [[1]] }).state(), now));
+  ops = 0;
   const rc = new S.Recalc(st, now);
-  const fullMs = performance.now() - t0;
+  const full = ops;
+  assert.ok(full > 10000, `full recompute counted ${full} operations`);
   for (const [row, n] of [['t1:r1', 5], ['t1:r5000', 9], ['t1:r10000', 2]]) {
-    const ops = [{ op: 'patch', coll: 'rows', id: row, fields: { 't1:c1': { in: n } } }];
-    st = S.applyOps(st, ops);
-    t0 = performance.now();
-    rc.update(st, ops);
-    const ms = performance.now() - t0;
-    console.log(`edit ${row}: ${ms.toFixed(1)} ms (full ${fullMs.toFixed(1)} ms)`);
-    assert.ok(ms < fullMs * 1.25 + 15, `${ms} ms vs full ${fullMs} ms`);
+    const edit = [{ op: 'patch', coll: 'rows', id: row, fields: { 't1:c1': { in: n } } }];
+    st = S.applyOps(st, edit);
+    ops = 0;
+    rc.update(st, edit);
+    assert.ok(ops <= full * 1.25 + 1000, `edit ${row}: ${ops} operations vs full ${full}`);
+    assert.ok(rc.scanWork <= 5e5 + 10001, `edit ${row}: dirty scan ran ${rc.scanWork} range checks past its cap`);
     assert.deepEqual(plain([...rc.values].sort()), plain([...S.evalAll(st, now)].sort()));
   }
 }

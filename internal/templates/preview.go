@@ -8,6 +8,7 @@ import (
 
 	"teampages/internal/live"
 	"teampages/internal/live/design"
+	"teampages/internal/live/doc"
 )
 
 // Preview is a thumbnail drawn as boxes in seed coordinates.
@@ -43,6 +44,8 @@ func preview(kind string, seed []byte) Preview {
 		boxes = boardBoxes(seed)
 	case design.Kind.Name:
 		boxes = designBoxes(seed)
+	case doc.Kind.Name:
+		boxes = docBoxes(seed)
 	default:
 		boxes = sheetBoxes()
 	}
@@ -108,6 +111,28 @@ func designBoxes(seed []byte) []Box {
 			panic(err)
 		}
 		out = append(out, Box{a.X, a.Y, a.W, a.H, "#ffffff"})
+	}
+	return out
+}
+
+func docBoxes(seed []byte) []Box {
+	ops, err := doc.ParseSeed(seed)
+	if err != nil {
+		panic(err)
+	}
+	out := []Box{{0, 0, 400, 520, "#ffffff"}}
+	y := 30.0
+	for _, o := range ops {
+		var b doc.Block
+		if err := json.Unmarshal(o.Data, &b); err != nil {
+			panic(err)
+		}
+		w, h, f := 300.0, 10.0, "#d6d3d1"
+		if b.Type == "heading" {
+			w, h, f = 220, 22-4*float64(b.Level), "#78716c"
+		}
+		out = append(out, Box{40, y, w, h, f})
+		y += h + 14
 	}
 	return out
 }

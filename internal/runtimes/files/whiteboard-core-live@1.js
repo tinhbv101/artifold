@@ -4,7 +4,7 @@
     PUBLIC_TTL, MAX_RETRY, hitTest, arrowPoints, pathMid, rowBoxOf, TYPES, inBox, drawEl, clamp, MINZ, MAXZ, SHAPES, DECOR, HIT_FRAMES,
     moveSet, shifted, colorOf, fontPx, strokePoints, nearLine, dims, FILLS, STROKES, invert, Outbox, netSkipped, viewportContent, dupEls,
     orderWith, placeBar, layoutText, routeArrow, parseInline, zOrder, boxOf, routeConnector, SELF, plugins } = K;
-  const MODULES = ['shapes', 'lines', 'images', 'props', 'layout', 'nav', 'library', 'stencils', 'connectors', 'records', 'sequence', 'diagram-parse', 'mermaid', 'export', 'comments'], MODULE_WAIT_MS = 2000;
+  const MODULES = ['shapes', 'lines', 'images', 'props', 'layout', 'nav', 'library', 'stencils', 'connectors', 'records', 'sequence', 'diagram-parse', 'mermaid', 'export', 'comments', 'follow', 'retro'], MODULE_WAIT_MS = 2000;
   let pluginApi = null;
   K.board.push((C) => {
     const { selected, pointers, view, peers, cursorLayer, selLayer, knobGestures, elBox, placeActions, handleHooks, resizable, boxed,
@@ -21,7 +21,7 @@
     let lastSent = 0, presTimer = 0, presExtra = null;
     // Only after this stream's hello, so the server knows me.client.
     const canSend = () => Boolean(C.me?.canEdit && liveTok && live);
-    const lasering = () => Boolean(C.me && !C.me.canEdit && liveTok && live && Array.isArray(presExtra?.laser));
+    const lasering = () => Boolean(C.me && !C.me.canEdit && liveTok && live && (Array.isArray(presExtra?.laser) || isObj(presExtra?.view)));
     function post(path, body, signal) {
       // A string body goes as text/plain, so the opaque-origin fetch needs no CORS preflight.
       return fetch(`/t/${liveTok}/_live/${path}`, { method: 'POST', body: JSON.stringify(body), signal });
@@ -30,7 +30,7 @@
       presTimer = 0;
       if (lasering()) {
         lastSent = Date.now();
-        return post('presence', { client: C.me.client, laser: presExtra.laser }).catch(() => {});
+        return post('presence', { client: C.me.client, laser: presExtra.laser, view: presExtra.view }).catch(() => {});
       }
       if (!canSend()) return;
       lastSent = Date.now();
@@ -48,7 +48,7 @@
       const p = toBoard(view, e.clientX, e.clientY);
       queuePresence({ x: Math.round(p.x), y: Math.round(p.y) });
     }
-    setInterval(() => { if (canSend() && Date.now() - lastSent > HEARTBEAT_MS - 500) flushPresence(); }, HEARTBEAT_MS);
+    setInterval(() => { if ((canSend() || lasering()) && Date.now() - lastSent > HEARTBEAT_MS - 500) flushPresence(); }, HEARTBEAT_MS);
 
     const peerColor = (p) => (HEX.test(p.by?.color) ? p.by.color : '#7a6f63');
     const peerName = (p) => str(p.by?.name) || 'Thành viên';
@@ -133,13 +133,25 @@
         const key = p.by?.id ? 'u' + p.by.id : client;
         if (seen.has(key) || (C.me && p.by?.id && p.by.id === C.me.id)) continue;
         seen.add(key);
-        list.push(p);
+        list.push({ ...p, client });
       }
       for (const p of list.slice(0, 6)) {
         const a = h('div', 'wb-avatar', people), name = peerName(p);
         a.style.background = peerColor(p);
         a.textContent = ([...name.trim()][0] || '?').toUpperCase();
         a.title = p.self ? name + ' (bạn)' : name;
+        if (p.self) continue;
+        a.dataset.client = p.client;
+        a.setAttribute('role', 'button');
+        a.setAttribute('aria-label', 'Theo dõi ' + name);
+        a.tabIndex = 0;
+        a.addEventListener('click', () => emit('avatar', p.client));
+        a.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          e.stopPropagation();
+          emit('avatar', p.client);
+        });
       }
       if (list.length > 6) h('div', 'wb-avatar wb-more', people).textContent = '+' + (list.length - 6);
     }
@@ -180,6 +192,7 @@
     }
 
     function onHello(h0) {
+      if (Number.isFinite(h0.now)) C.clockOffset = h0.now - Date.now();
       if (h0.final) {
         // Thumbnail render: the server ends the stream after this snapshot; close first so nothing below can leave a reconnect.
         C.es?.close();
@@ -284,6 +297,7 @@
       const src = C.es = new EventSource(url);
       listen(src, 'hello', onHello);
       listen(src, 'batch', (b) => {
+        if (Number.isFinite(b.now)) C.clockOffset = b.now - Date.now();
         if (!(b.seq > seq) || !Array.isArray(b.ops)) return;
         applyRemote(b.ops, b.seq);
         seq = b.seq;
@@ -328,6 +342,7 @@
         get tool() { return C.tool; },
         get editing() { return C.editing ? C.editing.id : null; },
         canEdit: () => Boolean(C.me?.canEdit),
+        serverNow: () => Date.now() + (C.clockOffset || 0),
         root, world, tmpLayer,
         toBoard: (clientX, clientY) => toBoard(view, clientX, clientY),
         box: elBox,
@@ -407,7 +422,9 @@
         },
         on,
         setPresence(extra) {
-          presExtra = isObj(extra) ? extra : null;
+          const next = isObj(extra) ? { ...presExtra, ...extra } : {};
+          for (const k of Object.keys(next)) if (next[k] === null || next[k] === undefined) delete next[k];
+          presExtra = Object.keys(next).length ? next : null;
           queuePresence(C.lastCursor);
         },
         get peers() { return peers; },

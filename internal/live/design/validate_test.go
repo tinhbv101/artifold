@@ -206,3 +206,46 @@ func TestHTMLEncodedCap(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestValidateComponents(t *testing.T) {
+	rec := func(name string, html, css int) string {
+		b, err := json.Marshal(map[string]string{"name": name, "html": strings.Repeat("x", html), "css": strings.Repeat("y", css)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	cases := []struct {
+		name, data string
+		ok         bool
+	}{
+		{"master", `{"name":"Nút chính","html":"<button data-slot=\"label\">Mua</button>","css":"button{color:red}"}`, true},
+		{"no css", `{"name":"Thẻ","html":"<div></div>"}`, true},
+		{"html at cap", rec("A", MaxComponentHTMLBytes, 0), true},
+		{"html over cap", rec("A", MaxComponentHTMLBytes+1, 0), false},
+		{"css at cap", rec("A", 1, MaxComponentCSSBytes), true},
+		{"css over cap", rec("A", 1, MaxComponentCSSBytes+1), false},
+		{"empty name", `{"name":"  ","html":"<p></p>"}`, false},
+		{"long name", rec(strings.Repeat("ệ", 101), 1, 0), false},
+		{"no html", `{"name":"A"}`, false},
+		{"html not string", `{"name":"A","html":1}`, false},
+		{"css not string", `{"name":"A","html":"","css":[]}`, false},
+		{"unknown field", `{"name":"A","html":"","x":1}`, false},
+	}
+	for _, c := range cases {
+		if err := Validate("components", "k1", obj(t, c.data)); (err == nil) != c.ok {
+			t.Errorf("%s: err = %v, want ok %v", c.name, err, c.ok)
+		}
+	}
+}
+
+func TestLoadComponents(t *testing.T) {
+	d := Load(append(recs("components",
+		"k2", `{"name":"Thẻ","html":"<div data-slot=\"t\">a</div>","css":".c{}"}`,
+		"k1", `{"name":"Nút","html":"<button>b</button>"}`),
+		live.Record{Coll: "components", ID: "k3", Data: json.RawMessage(`{"name":"Xoá","html":""}`), Deleted: true}))
+	got := d.Components()
+	if len(got) != 2 || got[0].ID != "k1" || got[0].Name != "Nút" || got[0].CSS != "" || got[1].ID != "k2" || got[1].CSS != ".c{}" || got[1].HTML != `<div data-slot="t">a</div>` {
+		t.Fatalf("components = %+v", got)
+	}
+}

@@ -14,14 +14,16 @@ import (
 
 // Limits from the spec.
 const (
-	MaxRecords    = 1000
-	MaxHTMLBytes  = 700 << 10
-	maxHTMLJSON   = 1000000 // encoded html string, so the record stays under the 1 MB cap
-	MaxTextRunes  = 4000
-	MaxSize       = 10000
-	maxNameRunes  = 100
-	maxTitleRunes = 200
-	maxCoord      = 1e7
+	MaxRecords            = 1000
+	MaxHTMLBytes          = 700 << 10
+	maxHTMLJSON           = 1000000 // encoded html string, so the record stays under the 1 MB cap
+	MaxTextRunes          = 4000
+	MaxComponentHTMLBytes = 200 << 10
+	MaxComponentCSSBytes  = 100 << 10
+	MaxSize               = 10000
+	maxNameRunes          = 100
+	maxTitleRunes         = 200
+	maxCoord              = 1e7
 )
 
 // Sizes are each kind's default artboard size; doc's height is a start, the runtime grows it to the content.
@@ -34,12 +36,13 @@ var (
 	artboardKeys = map[string]bool{"name": true, "kind": true, "x": true, "y": true, "w": true, "h": true, "start": true, "gone": true}
 	htmlKeys     = map[string]bool{"html": true}
 	commentKeys  = map[string]bool{"board": true, "x": true, "y": true, "text": true, "by": true, "uid": true, "at": true,
-		"parent": true, "resolved": true, "gone": true}
+		"parent": true, "resolved": true, "gone": true, "guest": true}
+	componentKeys = map[string]bool{"name": true, "html": true, "css": true}
 )
 
-// Validate checks design records (meta/design, artboards, html, comments); other collections are refused.
+// Validate checks design records (meta/design, artboards, html, comments, components); other collections are refused.
 func Validate(coll, id string, d map[string]json.RawMessage) error {
-	allowed := map[string]map[string]bool{"meta": metaKeys, "artboards": artboardKeys, "html": htmlKeys, "comments": commentKeys}[coll]
+	allowed := map[string]map[string]bool{"meta": metaKeys, "artboards": artboardKeys, "html": htmlKeys, "comments": commentKeys, "components": componentKeys}[coll]
 	if allowed == nil {
 		return errors.New("nhóm không thuộc bản thiết kế")
 	}
@@ -71,8 +74,24 @@ func Validate(coll, id string, d map[string]json.RawMessage) error {
 			}
 		}
 		return nil
+	case "components":
+		return validComponent(d)
 	}
 	return validComment(id, d)
+}
+
+func validComponent(d map[string]json.RawMessage) error {
+	var name, html, css string
+	if json.Unmarshal(d["name"], &name) != nil || strings.TrimSpace(name) == "" || utf8.RuneCountInString(name) > maxNameRunes {
+		return fmt.Errorf("tên component dài 1–%d ký tự", maxNameRunes)
+	}
+	if json.Unmarshal(d["html"], &html) != nil || len(html) > MaxComponentHTMLBytes {
+		return fmt.Errorf("html của component là chuỗi tối đa %d KB", MaxComponentHTMLBytes>>10)
+	}
+	if raw, ok := d["css"]; ok && (json.Unmarshal(raw, &css) != nil || len(css) > MaxComponentCSSBytes) {
+		return fmt.Errorf("css của component là chuỗi tối đa %d KB", MaxComponentCSSBytes>>10)
+	}
+	return nil
 }
 
 func validMeta(id string, d map[string]json.RawMessage) error {
@@ -150,7 +169,7 @@ func validComment(id string, d map[string]json.RawMessage) error {
 			}
 		}
 	}
-	return flags(d, "resolved", "gone")
+	return flags(d, "resolved", "gone", "guest")
 }
 
 // flags accepts each field absent or the number 1.

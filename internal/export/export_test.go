@@ -108,7 +108,7 @@ func newFixture(t *testing.T, kind string) *fixture {
 }
 
 func TestFormats(t *testing.T) {
-	for kind, want := range map[string]string{"": "pdf,png", "board": "png", "sheet": "png", "design": "pdf,png", "unknown": ""} {
+	for kind, want := range map[string]string{"": "pdf,png", "board": "png", "sheet": "png", "design": "pdf,png", "doc": "pdf", "unknown": ""} {
 		if got := strings.Join(Formats(kind), ","); got != want {
 			t.Errorf("Formats(%q) = %q, want %q", kind, got, want)
 		}
@@ -126,6 +126,7 @@ func TestExportPlainAndLive(t *testing.T) {
 		{"", "png", thumbs.Shot{W: 1280, H: 800, Scale: 2, Timeout: 30 * time.Second, MaxBytes: 40 << 20}, "image/png"},
 		{"board", "png", thumbs.Shot{W: 1600, H: 1000, Scale: 2, Timeout: 30 * time.Second, MaxBytes: 40 << 20}, "image/png"},
 		{"sheet", "png", thumbs.Shot{W: 1600, H: 1000, Scale: 2, Timeout: 30 * time.Second, MaxBytes: 40 << 20}, "image/png"},
+		{"doc", "pdf", thumbs.Shot{PDF: true, Timeout: 30 * time.Second, MaxBytes: 50 << 20}, "application/pdf"},
 	} {
 		f := newFixture(t, tc.kind)
 		res, err := f.svc.Export(ctx, 1, "p1", tc.format, "")
@@ -145,7 +146,7 @@ func TestExportPlainAndLive(t *testing.T) {
 func TestExportUnsupported(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct{ kind, format, artboard string }{
-		{"board", "pdf", ""}, {"sheet", "pdf", ""}, {"", "jpg", ""}, {"", "", ""},
+		{"board", "pdf", ""}, {"sheet", "pdf", ""}, {"doc", "png", ""}, {"", "jpg", ""}, {"", "", ""},
 		{"design", "png", ""}, {"design", "png", "nope"}, {"design", "png", "dead"}, {"design", "png", "a/b"}, {"design", "png", strings.Repeat("a", 41)},
 	} {
 		f := newFixture(t, tc.kind)

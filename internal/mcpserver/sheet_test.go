@@ -17,7 +17,7 @@ import (
 )
 
 const sheetShell = `<link rel="stylesheet" href="_rt/sheet@1.css"><script src="_rt/live@1.js" defer></script>` +
-	`<script src="_rt/sheet-engine@1.js" defer></script><script src="_rt/sheet-edit@1.js" defer></script><script src="_rt/sheet@1.js" defer></script><div id="sheet"></div>`
+	`<script src="_rt/sheet-engine@1.js" defer></script><script src="_rt/sheet-edit@1.js" defer></script><script src="_rt/sheet-extras@1.js" defer></script><script src="_rt/sheet@1.js" defer></script><div id="sheet"></div>`
 
 // sheetPage publishes a sheet page shared with an editor and a viewer; extra files go beside index.html.
 func sheetPage(t *testing.T, e *env, extra ...FileIn) (oKey, edKey, vKey, id string) {
@@ -271,7 +271,7 @@ func TestPublishDescriptionMentionsSheets(t *testing.T) {
 		if tl.Name != "publish" && tl.Name != "update" {
 			continue
 		}
-		for _, want := range []string{"sheet_write", "sheet@1.js", "sheet@1.css", "live@1.js", "sheet-engine@1.js", "sheet-edit@1.js", `<div id="sheet"></div>`, "sheet.json", "XLOOKUP"} {
+		for _, want := range []string{"sheet_write", "sheet@1.js", "sheet@1.css", "live@1.js", "sheet-engine@1.js", "sheet-edit@1.js", "sheet-extras@1.js", `<div id="sheet"></div>`, "sheet.json", "XLOOKUP"} {
 			if !strings.Contains(tl.Description, want) {
 				t.Errorf("%s description lacks %q", tl.Name, want)
 			}

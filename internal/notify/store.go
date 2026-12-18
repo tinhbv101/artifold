@@ -92,6 +92,13 @@ func (s *Store) MarkPageRead(ctx context.Context, userID int64, pageID string) e
 	return err
 }
 
+func (s *Store) unreadGuestNote(ctx context.Context, userID int64, pageID string) (bool, error) {
+	var found bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM notifications WHERE user_id = ? AND page_id = ? AND actor_id = 0 AND read_at IS NULL)`,
+		userID, pageID).Scan(&found)
+	return found, err
+}
+
 func (s *Store) Unread(ctx context.Context, userID int64) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM notifications WHERE user_id = ? AND read_at IS NULL`, userID).Scan(&n)

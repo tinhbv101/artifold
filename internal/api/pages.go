@@ -39,8 +39,10 @@ type pageJSON struct {
 	// Live kind ("board", "sheet", "design"); omitted for a plain page.
 	Kind string `json:"kind,omitempty"`
 	// Search results only: plain snippet text and the first match's [start, end) byte offsets in it.
-	Snippet      string `json:"snippet,omitempty"`
-	SnippetMatch []int  `json:"snippet_match,omitempty"`
+	Snippet      string   `json:"snippet,omitempty"`
+	SnippetMatch []int    `json:"snippet_match,omitempty"`
+	Tags         []string `json:"tags"`
+	FolderID     *int64   `json:"folder_id"`
 }
 
 type pageDetailJSON struct {
@@ -78,7 +80,10 @@ func visibility(p pages.Page) string {
 func (a api) pageJSON(p pages.Page, uid int64) pageJSON {
 	out := pageJSON{ID: p.ID, Title: p.Title, Version: p.CurrentVersion, Owner: personJSON{p.OwnerEmail, p.OwnerName},
 		Role: wireRoles[p.MyRole], Visibility: visibility(p), Pinned: p.Pinned, DeletedAt: optTS(p.DeletedAt), UpdatedAt: ts(p.UpdatedAt), Kind: p.LiveKind,
-		Snippet: p.Snippet, SnippetMatch: p.SnippetMatch, Exports: []string{}}
+		Snippet: p.Snippet, SnippetMatch: p.SnippetMatch, Exports: []string{}, Tags: append([]string{}, p.Tags...)}
+	if p.FolderID != 0 {
+		out.FolderID = &p.FolderID
+	}
 	// Null until the JPEG exists so clients never cache an error response as the thumbnail.
 	if p.DeletedAt == nil && a.d.Thumbs != nil {
 		if rev := a.d.Thumbs.Rev(p.ID, p.CurrentVersion, p.LiveKind != ""); rev != 0 {
@@ -153,11 +158,11 @@ func (a api) reply(r *http.Request, u auth.User, id string) (int, any, error) {
 }
 
 func (a api) listPages(r *http.Request, u auth.User) (int, any, error) {
-	tab := r.URL.Query().Get("tab")
-	if tab == "" {
-		tab = string(pages.TabMine)
+	f, err := pages.ParseFilter(r.URL.Query())
+	if err != nil {
+		return 0, nil, err
 	}
-	list, err := a.d.Pages.List(r.Context(), u, pages.ListFilter{Tab: pages.Tab(tab), Query: r.URL.Query().Get("q")})
+	list, err := a.d.Pages.List(r.Context(), u, f)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -188,6 +193,9 @@ func (a api) getPage(r *http.Request, u auth.User) (int, any, error) {
 	p, err := a.d.Pages.Get(r.Context(), u, r.PathValue("id"))
 	if err != nil {
 		return 0, nil, err
+	}
+	if err := a.d.Pages.Visit(r.Context(), u, p.ID); err != nil {
+		log.Printf("api visit: %v", err)
 	}
 	return http.StatusOK, pageDetailJSON{a.pageJSON(p, u.ID), a.frameURL(p.ID, p.CurrentVersion, u.ID), a.refreshMs()}, nil
 }

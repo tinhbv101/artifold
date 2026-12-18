@@ -316,6 +316,7 @@
   function goneOf(coll, d) {
     if (coll === 'tabs') return { name: own(d, 'name'), gone: 1 };
     if (coll === 'rows' || coll === 'cols') return { tab: own(d, 'tab'), at: own(d, 'at'), gone: 1 };
+    if (coll === 'charts' || coll === 'validations' || coll === 'condfmts') return { ...d, gone: 1 };
     return d;
   }
   // Per changed cell field (patches) or record (sets): u is the value undo writes, r the value redo writes.

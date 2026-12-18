@@ -175,7 +175,12 @@ func (s *Server) LibraryAdd(ctx context.Context, uid int64, name string, element
 	if n == 0 {
 		return 0, s.libraryFullReason(ctx, uid)
 	}
-	return res.LastInsertId()
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	s.audit(ctx, uid, "library_add", "", map[string]any{"id": id, "name": name})
+	return id, nil
 }
 
 func (s *Server) libraryFullReason(ctx context.Context, uid int64) error {
@@ -233,8 +238,11 @@ func (s *Server) LibraryDelete(ctx context.Context, uid, id int64) error {
 	case author != uid && !s.isAdmin(ctx, uid):
 		return errLibraryNotYours
 	}
-	_, err = s.store.db.ExecContext(ctx, `DELETE FROM team_library WHERE id = ?`, id)
-	return err
+	if _, err = s.store.db.ExecContext(ctx, `DELETE FROM team_library WHERE id = ?`, id); err != nil {
+		return err
+	}
+	s.audit(ctx, uid, "library_delete", "", map[string]any{"id": id})
+	return nil
 }
 
 func (s *Server) isAdmin(ctx context.Context, uid int64) bool {

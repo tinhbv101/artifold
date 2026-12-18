@@ -95,12 +95,19 @@ type RoleIn struct {
 }
 
 type PublicLinkIn struct {
-	ID      string `json:"id" jsonschema:"page id"`
-	Enabled bool   `json:"enabled" jsonschema:"true makes the page readable by anyone with the link"`
+	ID            string  `json:"id" jsonschema:"page id"`
+	Enabled       bool    `json:"enabled" jsonschema:"true makes the page readable by anyone with the link"`
+	Expires       *string `json:"expires,omitempty" jsonschema:"last day the link works, YYYY-MM-DD (UTC+7); empty string removes the expiry; omit to keep"`
+	Password      string  `json:"password,omitempty" jsonschema:"set a password visitors must enter (8-128 characters); omit to keep"`
+	ClearPassword bool    `json:"clear_password,omitempty" jsonschema:"remove the link's password"`
+	GuestComments *bool   `json:"guest_comments,omitempty" jsonschema:"let visitors comment under a display name; omit to keep"`
 }
 
 type PublicLinkOut struct {
-	PublicURL string `json:"public_url,omitempty"`
+	PublicURL     string `json:"public_url,omitempty"`
+	Expires       string `json:"expires,omitempty"`
+	HasPassword   bool   `json:"has_password,omitempty"`
+	GuestComments bool   `json:"guest_comments,omitempty"`
 }
 
 type NotificationsIn struct {
@@ -146,7 +153,7 @@ func (h *handler) addManageTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{Name: "sharing", Description: "Show who a page you own is shared with, its team access and its public link."}, h.sharing)
 	mcp.AddTool(srv, &mcp.Tool{Name: "share", Description: "Share a page you own with a whitelisted member as view or edit, or remove their share with role none."}, h.share)
 	mcp.AddTool(srv, &mcp.Tool{Name: "team_access", Description: "Give every whitelisted member view or edit access to a page you own, or turn it off with none."}, h.teamAccess)
-	mcp.AddTool(srv, &mcp.Tool{Name: "public_link", Description: "Turn a page's public link on or off (owner only). Anyone with the link can read the page without signing in; ask the user before turning it on."}, h.publicLink)
+	mcp.AddTool(srv, &mcp.Tool{Name: "public_link", Description: "Turn a page's public link on or off (owner only). Anyone with the link can read the page without signing in; ask the user before turning it on. While turning it on you may also set an expiry day, a password and guest comments; options you omit are kept, also across off and on. Changing the password or expiry signs out visitors already viewing."}, h.publicLink)
 	mcp.AddTool(srv, &mcp.Tool{Name: "notifications", Description: "Your notifications (mentions, replies, comments, shares), newest first, with the unread count."}, h.notifications)
 	mcp.AddTool(srv, &mcp.Tool{Name: "mark_read", Description: "Mark notifications read by id, all of one page with page_id, or all with all:true."}, h.markRead)
 }
@@ -348,11 +355,32 @@ func (h *handler) publicLink(ctx context.Context, req *mcp.CallToolRequest, in P
 		}
 		return nil, PublicLinkOut{}, nil
 	}
-	tok, err := h.svc.EnablePublicLink(ctx, u, in.ID)
+	wasOn, err := h.svc.PublicLink(ctx, u, in.ID)
 	if err != nil {
 		return nil, PublicLinkOut{}, ownerOnly("public_link", "change its public link", err)
 	}
-	return nil, PublicLinkOut{PublicURL: h.publicURL(tok)}, nil
+	if _, err := h.svc.EnablePublicLink(ctx, u, in.ID); err != nil {
+		return nil, PublicLinkOut{}, ownerOnly("public_link", "change its public link", err)
+	}
+	var o pages.LinkOptions
+	if in.Expires != nil || in.Password != "" || in.ClearPassword || in.GuestComments != nil {
+		o, err = h.svc.PatchPublicLinkOptions(ctx, u, in.ID, pages.LinkPatch{Expires: in.Expires, Password: in.Password, ClearPassword: in.ClearPassword, GuestComments: in.GuestComments})
+		if err != nil && wasOn == "" {
+			if derr := h.svc.DisablePublicLink(ctx, u, in.ID); derr != nil {
+				return nil, PublicLinkOut{}, toolErr("public_link", errors.Join(err, derr))
+			}
+		}
+	} else {
+		o, err = h.svc.PublicLinkOptions(ctx, u, in.ID)
+	}
+	if err != nil {
+		return nil, PublicLinkOut{}, ownerOnly("public_link", "change its public link", err)
+	}
+	out := PublicLinkOut{PublicURL: h.publicURL(o.Token), HasPassword: o.HasPassword, GuestComments: o.GuestComments}
+	if !o.ExpiresAt.IsZero() {
+		out.Expires = o.ExpiresAt.In(pages.LinkZone).AddDate(0, 0, -1).Format("2006-01-02")
+	}
+	return nil, out, nil
 }
 
 func (h *handler) notifications(ctx context.Context, req *mcp.CallToolRequest, in NotificationsIn) (*mcp.CallToolResult, NotificationsOut, error) {

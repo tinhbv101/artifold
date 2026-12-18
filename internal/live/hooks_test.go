@@ -108,7 +108,7 @@ func TestPrivateCollsHiddenFromPublic(t *testing.T) {
 	e.write(t, `[{"op":"set","coll":"comments","id":"c2","data":{"text":"y"}}]`)
 
 	pubTok := func() string {
-		return content.Sign(e.key, content.Token{PageID: e.page.ID, Version: 1, Exp: e.clock.now().Add(time.Minute), Public: true})
+		return content.Sign(e.key, content.Token{PageID: e.page.ID, Version: 1, Exp: e.clock.now().Add(time.Minute), Public: true, LinkGen: e.linkGen()})
 	}
 	colls := func(recs *[]Record) string {
 		if recs == nil {

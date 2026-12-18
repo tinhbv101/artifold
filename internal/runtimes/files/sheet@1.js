@@ -1,6 +1,7 @@
 // Artifold Sheet runtime: renders and edits the live sheet in <div id="sheet"> over _rt/live@1.js (sync),
 // _rt/sheet-engine@1.js (formulas) and _rt/sheet-edit@1.js (edit ops).
 (() => {
+  const SELF = document.currentScript?.src || '';
   const ROW_H = 24, COL_W = 100, HEAD_H = 24, ROWHEAD_W = 48, OVER = 4, MAX_SIZE = 2000, ADD_ROWS = 50, ADD_H = 52;
   const PEER_TTL = 30000, TAG_MS = 3000, PAD = 12, UNDO_MAX = 100, HOLD_MS = 500;
   const HEX = /^#[0-9a-fA-F]{6}$/, ALIGNS = new Set(['left', 'center', 'right']), ID = /^[A-Za-z0-9_.~:@+-]{1,40}$/;
@@ -232,7 +233,7 @@
     menuEl.setAttribute('role', 'menu');
     selEl.hidden = moreBtn.hidden = emptyEl.hidden = toastEl.hidden = guide.hidden = menuEl.hidden = true;
 
-    let state = {}, grid = E.loadGrid({}), recalc = null, me = null, tab = null, sel = null, frame = 0, idN = 0, ready = false, thumb = false;
+    let state = {}, grid = E.loadGrid({}), data = grid, ext = null, liveTok = null, recalc = null, me = null, tab = null, sel = null, frame = 0, idN = 0, ready = false, thumb = false;
     let rowIds = [], colIds = [], rowOff = offsets([], null, ROW_H), colOff = offsets([], null, COL_W), frozenH = 0;
     let edit = null, clip = null, drag = null;
     // touchUI: the last pointer was touch or pen (handles, long-press menu, keyboard only on tap-to-edit).
@@ -241,7 +242,7 @@
     const cellNodes = new Map(), frozenNodes = new Map(), rowNodes = new Map(), colNodes = new Map(), peers = new Map();
     const tabView = new Map(); // tabId -> {sel, rowA, colA} when switching tabs
     const perf = { renders: 0, last: 0, samples: [], apply: [] };
-    const canEdit = () => Boolean(me?.canEdit);
+    const canEdit = () => Boolean(me?.canEdit) && !ext?.viewing();
 
     let toastTimer = 0;
     function toast(msg, ms = 4000) {
@@ -259,7 +260,8 @@
     function rebuild() {
       const rowA = anchor(rowIds, rowOff, scroller.scrollTop), colA = anchor(colIds, colOff, scroller.scrollLeft);
       const was = JSON.stringify(selOut(sel));
-      grid = E.loadGrid(state);
+      data = E.loadGrid(state);
+      grid = ext?.view(data) || data;
       if (edit && !edit.orphan && !grid.rows.has(edit.tab)) {
         // The text floats in a read-only box so it can still be copied.
         Object.assign(edit, { dead: true, orphan: true });
@@ -393,7 +395,7 @@
       }
       addrEl.textContent = rangeLabel(selIdx.r1 + 1, selIdx.c1 + 1, selIdx.r2 + 1, selIdx.c2 + 1);
       const cell = cellOf(own(rowsOf(), sel.r1), sel.c1);
-      if (!edit) barEl.value = barText(grid, tab, own(cell, 'in'));
+      if (!edit) barEl.value = barText(data, tab, own(cell, 'in'));
       tbState?.(cell);
     }
 
@@ -460,7 +462,7 @@
     function rowCells(rowId, c0, c1) {
       const row = own(rowsOf(), rowId), list = [];
       for (let c = c0; c <= c1; c++) {
-        const cell = cellOf(row, colIds[c]), d = display(recalc?.values.get(E.cellKey(tab, rowId, colIds[c])), cell), st = cellStyle(cell);
+        const cell = cellOf(row, colIds[c]), d = display(recalc?.values.get(E.cellKey(tab, rowId, colIds[c])), cell), st = { ...cellStyle(cell), ...ext?.style(tab, rowId, colIds[c], cell) };
         list.push({ ...d, st, align: st.textAlign, w: colOff[c + 1] - colOff[c], font: `${st.fontStyle || ''} ${st.fontWeight || ''}` });
       }
       const fit = fitRow(list, (text, i) => measure(text, list[i].font));
@@ -483,6 +485,7 @@
         selEl.hidden = true;
         peerLayer.replaceChildren();
         placeEditor();
+        ext?.paint();
         return;
       }
       const top = scroller.scrollTop, left = scroller.scrollLeft;
@@ -559,6 +562,7 @@
       });
       paintPeers();
       placeEditor();
+      ext?.paint();
       perf.renders++;
       perf.last = performance.now() - t0;
       if (perf.samples.length < 5000) perf.samples.push(perf.last);
@@ -662,6 +666,7 @@
     function onHello(h0, st) {
       thumb = Boolean(h0.final);
       me = h0.me;
+      liveTok = h0.liveToken || liveTok;
       state = st;
       recalc = new E.Recalc(state);
       ready = true;
@@ -809,7 +814,7 @@
         // A tap-to-edit refocuses so the on-screen keyboard opens; typed keys (maybe an IME) keep their focus.
         if (mode === 'edit' && document.activeElement === ed) ed.blur();
       }
-      const cur = barText(grid, tab, own(cellOf(own(rowsOf(), sel.r1), sel.c1), 'in'));
+      const cur = barText(data, tab, own(cellOf(own(rowsOf(), sel.r1), sel.c1), 'in'));
       edit = { tab, row: sel.r1, col: sel.c1, mode, orig: cur, ref: null };
       // Re-assigning the same value would disturb an IME composition that just started.
       if (ed.value !== (text ?? cur)) ed.value = text ?? cur;
@@ -1414,16 +1419,34 @@
       get edit() { return edit && { ...edit, text: ed.value }; },
       get undo() { return undoSt.length; },
       get redo() { return redoSt.length; },
+      get data() { return data; },
+      get rowOff() { return rowOff; },
+      get colOff() { return colOff; },
+      get token() { return liveTok; },
+      get thumb() { return thumb; },
+      get editing() { return Boolean(edit); },
       live, peers, perf, cellNodes, render, select, setSel, switchTab, toast, ed, barEl, act, newId, undoRedo,
+      root, tools, side, cells, ctx, run, openMenu, rebuild, focusGrid, box: () => curBox(),
+      use(x) {
+        ext = x;
+        rebuild();
+      },
       selectA1(a1) {
         const p = grid.parse(tab, a1);
         select(rankOf(grid.rows.get(tab), p.row), rankOf(grid.cols.get(tab), p.col));
       },
     };
     focusGrid();
+    window.SheetExtras?.attach(window.SheetUI.sheet);
   }
 
   window.SheetUI = { offsets, indexAt, span, anchor, restore, display, barText, rangeLabel, selOut, selIn, cellStyle, cellOf, structural, recalcOps, fitRow, htmlRows, menuSpec, handleSel, vvBox };
+  const dir = /^(.*\/)sheet@1\.js(?:[?#].*)?$/.exec(SELF)?.[1];
+  if (dir && !window.SheetExtras) {
+    const js = document.createElement('script');
+    js.src = dir + 'sheet-extras@1.js';
+    document.head.append(js);
+  }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();

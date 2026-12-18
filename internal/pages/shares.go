@@ -67,6 +67,7 @@ func (s *Service) SetShare(ctx context.Context, u auth.User, id, email string, r
 		}
 	}
 	s.accessChanged(id)
+	s.audit(ctx, u.ID, "share", id, map[string]any{"email": email, "role": r.String()})
 	if added > 0 && s.onShare != nil {
 		s.onShare(id, u, email)
 	}
@@ -82,6 +83,7 @@ func (s *Service) RemoveShare(ctx context.Context, u auth.User, id, email string
 		return err
 	}
 	s.accessChanged(id)
+	s.audit(ctx, u.ID, "unshare", id, map[string]any{"email": auth.NormalizeEmail(email)})
 	return nil
 }
 
@@ -103,5 +105,6 @@ func (s *Service) SetTeamAccess(ctx context.Context, u auth.User, id string, r R
 		return err
 	}
 	s.accessChanged(id)
+	s.audit(ctx, u.ID, "team_access", id, map[string]any{"role": r.String()})
 	return nil
 }

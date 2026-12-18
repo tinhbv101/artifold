@@ -363,3 +363,46 @@ func TestDesignWriteTagHeavyHTML(t *testing.T) {
 	}
 	t.Fatal("no html record")
 }
+
+func TestDesignComponents(t *testing.T) {
+	e := newEnv(t)
+	_, edKey, vKey, id := designPage(t, e)
+	es := e.session(t, edKey)
+
+	if rd := dRead(t, es, DesignReadIn{ID: id}); rd.Components == nil || len(rd.Components) != 0 {
+		t.Fatalf("components on a new design = %#v", rd.Components)
+	}
+	out := dWrite(t, es, id, DesignOp{Component: &DesignComponentIn{Name: ptr("Nút"), HTML: ptr(`<button data-slot="label">Mua</button>`), CSS: ptr("button{color:red}")}})
+	if len(out.IDs) != 1 || !live.ValidID(out.IDs[0]) {
+		t.Fatalf("ids = %v", out.IDs)
+	}
+	cid := out.IDs[0]
+	rd := dRead(t, e.session(t, vKey), DesignReadIn{ID: id})
+	if len(rd.Components) != 1 || rd.Components[0] != (DesignComponentOut{ID: cid, Name: "Nút", HTML: `<button data-slot="label">Mua</button>`, CSS: "button{color:red}"}) {
+		t.Fatalf("components = %+v", rd.Components)
+	}
+
+	dWrite(t, es, id, DesignOp{Component: &DesignComponentIn{ID: cid, HTML: ptr(`<a data-slot="label">Mua ngay</a>`)}})
+	if c := dRead(t, es, DesignReadIn{ID: id}).Components[0]; c.Name != "Nút" || c.HTML != `<a data-slot="label">Mua ngay</a>` || c.CSS != "button{color:red}" {
+		t.Fatalf("after update = %+v", c)
+	}
+
+	for _, bad := range []struct {
+		op   DesignOp
+		want string
+	}{
+		{DesignOp{Component: &DesignComponentIn{ID: "nope", Name: ptr("X")}}, `"nope"`},
+		{DesignOp{Component: &DesignComponentIn{HTML: ptr("<p></p>")}}, "name"},
+		{DesignOp{Component: &DesignComponentIn{Name: ptr(""), HTML: ptr("<p></p>")}}, "tên component"},
+		{DesignOp{DeleteComponent: "nope"}, `"nope"`},
+	} {
+		if msg := call(t, es, "design_write", DesignWriteIn{ID: id, Ops: []DesignOp{bad.op}}, nil); !strings.Contains(msg, bad.want) {
+			t.Errorf("%+v: error %q, want %q", bad.op, msg, bad.want)
+		}
+	}
+
+	dWrite(t, es, id, DesignOp{DeleteComponent: cid})
+	if rd := dRead(t, es, DesignReadIn{ID: id}); len(rd.Components) != 0 {
+		t.Fatalf("after delete = %+v", rd.Components)
+	}
+}

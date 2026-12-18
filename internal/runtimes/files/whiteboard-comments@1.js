@@ -1,5 +1,5 @@
 (() => {
-  const MAX_TEXT = 2000, ARM_MS = 3000, POP_W = 300, ID = /^[A-Za-z0-9_.~:@+-]{1,40}$/;
+  const MAX_TEXT = 2000, GUEST_TEXT = 1000, GUEST_NAME = 50, GUEST_POLL_MS = 30000, ARM_MS = 3000, POP_W = 300, ID = /^[A-Za-z0-9_.~:@+-]{1,40}$/;
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
   const time = (c) => (c.at === null ? Infinity : c.at);
@@ -9,7 +9,7 @@
     const recs = isObj(st?.comments) ? st.comments : {}, roots = [], replies = new Map();
     for (const [id, c] of Object.entries(recs)) {
       if (!isObj(c) || typeof c.text !== 'string') continue;
-      const item = { id, text: c.text, by: typeof c.by === 'string' ? c.by : '', uid: Number.isInteger(c.uid) ? c.uid : null, at: Number.isFinite(c.at) ? c.at : null };
+      const item = { id, text: c.text, by: typeof c.by === 'string' ? c.by : '', uid: Number.isInteger(c.uid) ? c.uid : null, at: Number.isFinite(c.at) ? c.at : null, guest: c.guest === 1 };
       if (typeof c.parent === 'string') {
         if (c.gone === 1) continue;
         if (!replies.has(c.parent)) replies.set(c.parent, []);
@@ -25,9 +25,9 @@
     return roots.filter((t) => !t.gone);
   }
   const isOwn = (c, me) => Boolean(me?.id > 0 && (c.uid == null || c.uid === me.id));
-  function cleanText(s) {
+  function cleanText(s, max = MAX_TEXT) {
     const t = String(s).trim(), n = [...t].length;
-    return n >= 1 && n <= MAX_TEXT ? t : null;
+    return n >= 1 && n <= max ? t : null;
   }
 
   const fold = (s) => String(s).normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLowerCase();
@@ -70,6 +70,9 @@
     let want = hashThread(location.hash), popKey = '';
     if (want && !ID.test(want)) want = null;
     const me = () => api.me, member = () => me()?.id > 0 && !final, can = () => member() && api.canEdit();
+    const guestURL = location.pathname.split('/').slice(0, 3).join('/') + '/_live/guest-comments';
+    let guestOn = false, guestRecs = {}, guestPoll = null;
+    const guest = () => guestOn && me()?.id === 0 && !final, shown = () => member() || guest();
 
     function button(parent, text, label, cls = 'wb-cb') {
       const b = h('button', cls, parent);
@@ -89,6 +92,8 @@
     const pick = h('select', 'wb-cfilter', head);
     pick.setAttribute('aria-label', 'Lọc bình luận');
     for (const [v, t] of [['open', 'Đang mở'], ['done', 'Đã xong'], ['all', 'Tất cả']]) Object.assign(h('option', '', pick), { value: v, textContent: t });
+    const newBtn = button(head, 'Bình luận mới', 'Bình luận mới');
+    newBtn.hidden = true;
     const closePanel = button(head, '×', 'Đóng danh sách');
     const list = h('div', 'wb-clist', panel);
     const pop = h('div', 'wb-ui wb-cpop', api.root);
@@ -100,6 +105,12 @@
     mlist.setAttribute('aria-label', 'Nhắc đến');
     panel.hidden = pop.hidden = mlist.hidden = true;
 
+    const nameIn = h('input', 'wb-cname');
+    nameIn.maxLength = GUEST_NAME;
+    nameIn.placeholder = 'Tên của bạn';
+    nameIn.autocomplete = 'name';
+    nameIn.setAttribute('aria-label', 'Tên của bạn');
+    nameIn.addEventListener('keydown', (e) => e.stopPropagation());
     const ta = h('textarea', 'wb-cinput');
     ta.rows = 3;
     ta.setAttribute('aria-label', 'Nội dung bình luận');
@@ -176,7 +187,7 @@
     function place(p) {
       const id = api.hitTest(p.x, p.y), el = id ? api.elements[id] : null, b = el && el.type !== 'arrow' ? api.box(id) : null;
       const frac = (v) => Math.round(Math.min(1, Math.max(0, v)) * 1e4) / 1e4;
-      cur = b && b.w > 0 && b.h > 0
+      cur = b && b.w > 0 && b.h > 0 && !guest()
         ? { draft: true, el: id, x: frac((p.x - b.x) / b.w), y: frac((p.y - b.y) / b.h) }
         : { draft: true, x: Math.round(p.x), y: Math.round(p.y) };
       ed = null;
@@ -202,7 +213,40 @@
       mClose();
       paint(true);
     }
+    async function loadGuests() {
+      try {
+        const r = await fetch(guestURL);
+        const j = r.ok ? await r.json() : null;
+        guestOn = Array.isArray(j?.comments);
+        guestRecs = guestOn ? Object.fromEntries(j.comments.filter((c) => isObj(c) && typeof c.id === 'string' && isObj(c.data)).map((c) => [c.id, c.data])) : {};
+      } catch (_) {
+        guestOn = false;
+      }
+      if (guestOn && guestPoll === null) guestPoll = setInterval(loadGuests, GUEST_POLL_MS);
+      paint(true);
+    }
+    function startGuest() {
+      const r = api.root.getBoundingClientRect(), v = api.view;
+      place({ x: (r.width / 2 - v.x) / v.z, y: (r.height / 2 - v.y) / v.z });
+    }
+    async function submitGuest() {
+      const name = cleanText(nameIn.value, GUEST_NAME), text = cleanText(ta.value, GUEST_TEXT);
+      if (!name) return api.toast(`Hãy nhập tên (tối đa ${GUEST_NAME} ký tự)`);
+      if (!text) return api.toast(`Bình luận dài 1–${GUEST_TEXT.toLocaleString('vi-VN')} ký tự`);
+      const body = cur?.draft ? { name, text, x: Math.round(cur.x), y: Math.round(cur.y) } : { name, text, parent: cur.id };
+      try {
+        const r = await fetch(guestURL, { method: 'POST', body: JSON.stringify(body) });
+        if (!r.ok) return api.toast((await r.json().catch(() => null))?.error || 'Không gửi được bình luận');
+        const { id } = await r.json();
+        ta.value = '';
+        cur = cur?.draft && typeof id === 'string' ? { id } : cur;
+      } catch (_) {
+        return api.toast('Không gửi được bình luận');
+      }
+      await loadGuests();
+    }
     function submit() {
+      if (guest()) return submitGuest();
       const text = cleanText(ta.value);
       if (!text) return api.toast(`Bình luận dài 1–${MAX_TEXT.toLocaleString('vi-VN')} ký tự`);
       if (cur?.draft) {
@@ -240,7 +284,7 @@
       return true;
     });
 
-    const author = (c) => c.by || (isOwn(c, me()) ? me().name : 'Thành viên');
+    const author = (c) => (c.by || (isOwn(c, me()) ? me().name : 'Thành viên')) + (c.guest ? ' · Khách' : '');
     const when = (c) => (c.at === null ? 'Đang gửi…'
       : new Date(c.at * 1000).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }));
     function textInto(parent, text) {
@@ -251,9 +295,10 @@
       h('div', 'wb-cmeta', el).textContent = author(c) + ' · ' + when(c);
       if (ed === c.id) return el.append(ta);
       textInto(h('div', 'wb-ctext', el), c.text);
-      if (!can() || !isOwn(c, me())) return;
+      const own = isOwn(c, me());
+      if (!can() || !(own || c.guest)) return;
       const row = h('div', 'wb-crow', el);
-      on(button(row, 'Sửa', '', 'wb-cb wb-clink'), () => { ed = c.id; ta.value = c.text; paint(true); ta.focus(); });
+      if (own) on(button(row, 'Sửa', '', 'wb-cb wb-clink'), () => { ed = c.id; ta.value = c.text; paint(true); ta.focus(); });
       on(button(row, armed === c.id ? 'Xoá thật?' : 'Xoá', '', 'wb-cb wb-clink wb-cdanger'), () => remove(c.id));
     }
     function buildPop(t) {
@@ -265,14 +310,15 @@
         entry(pop, t);
         for (const r of t.replies) entry(pop, r);
       }
-      if (!can()) {
+      if (!can() && !(guest() && (!t || t.guest))) {
         if (!t) cur = null;
         return;
       }
+      if (guest()) pop.append(nameIn);
       if (!ed) pop.append(ta);
       const row = h('div', 'wb-crow', pop);
       if (ed) on(button(row, 'Huỷ', ''), () => { ed = null; ta.value = ''; paint(true); });
-      if (t && !ed) on(button(row, t.resolved ? 'Mở lại' : 'Xong', ''), () => patch(t.id, { resolved: t.resolved ? null : 1 }));
+      if (t && !ed && can()) on(button(row, t.resolved ? 'Mở lại' : 'Xong', ''), () => patch(t.id, { resolved: t.resolved ? null : 1 }));
       on(button(row, ed ? 'Lưu' : t ? 'Trả lời' : 'Gửi', '', 'wb-cb wb-cmain'), submit);
     }
     function placePop() {
@@ -293,7 +339,7 @@
     }
     function paintPins() {
       pins.replaceChildren();
-      if (!member()) return;
+      if (!shown()) return;
       for (const t of last) {
         if (t.resolved && t.id !== cur?.id) continue;
         const p = pinAt(t);
@@ -324,17 +370,18 @@
     }
 
     function paint(force) {
-      if (!member()) open = false, cur = ed = null;
-      last = member() ? threads(api.state) : [];
+      if (!shown()) open = false, cur = ed = null;
+      last = member() ? threads(api.state) : guest() ? threads({ comments: guestRecs }) : [];
       if (cur?.id && !last.some((t) => t.id === cur.id)) cur = ed = null;
-      if (cur?.draft && !can()) cur = null;
+      if (cur?.draft && !can() && !guest()) cur = null;
       if (want && member() && last.some((t) => t.id === want)) {
         const id = want;
         want = null;
         openThread(id, true);
       }
       const nOpen = last.filter((t) => !t.resolved).length;
-      listBtn.hidden = !member();
+      listBtn.hidden = !shown();
+      newBtn.hidden = !guest();
       listBtn.textContent = nOpen ? `Bình luận · ${nOpen}` : 'Bình luận';
       listBtn.setAttribute('aria-pressed', String(open));
       panel.hidden = !open;
@@ -343,7 +390,7 @@
       paintPins();
       if (open) paintList();
       const t = cur?.id ? last.find((x) => x.id === cur.id) : null;
-      const key = JSON.stringify([t, cur, ed, armed, people.length, can()]);
+      const key = JSON.stringify([t, cur, ed, armed, people.length, can(), guest()]);
       if (cur && (force || key !== popKey)) {
         const typing = document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd] : null;
         buildPop(t);
@@ -367,6 +414,7 @@
     }
     on(listBtn, () => { open = !open; paint(true); });
     on(closePanel, closeList);
+    on(newBtn, startGuest);
     listBtn.dataset.glyph = '☰';
     api.addMore(listBtn);
     api.sheetGrip(panel, closeList);
@@ -389,6 +437,7 @@
     api.on('hello', ({ final: f }) => {
       final = Boolean(f);
       paint(true);
+      if (me()?.id === 0 && !final) loadGuests();
     });
     api.on('render', () => paint(false));
     api.on('view', () => { if (cur) placePop(); });

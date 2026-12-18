@@ -52,6 +52,8 @@ type Page struct {
 	Public                bool // a public link is on
 	Shared                bool // shared with at least one email
 	LiveKind              string
+	Tags                  []string
+	FolderID              int64
 	// Set only in search results: plain snippet text and the first match's [start, end) byte offsets in it.
 	Snippet      string
 	SnippetMatch []int
@@ -64,11 +66,17 @@ const (
 	TabShared Tab = "shared"
 	TabTeam   Tab = "team"
 	TabTrash  Tab = "trash"
+	TabAll    Tab = "all"
 )
 
 type ListFilter struct {
-	Tab   Tab
-	Query string
+	Tab      Tab
+	Query    string
+	Kind     string
+	Owner    string
+	Tag      string
+	Folder   int64
+	From, To time.Time
 }
 
 type Service struct {
@@ -85,7 +93,10 @@ type Service struct {
 	onIndex       func(pageID string)
 	onComment     func(pageID string, actor auth.User, c Comment)
 	onShare       func(pageID string, actor auth.User, email string)
+	onAudit       func(ctx context.Context, actorID int64, action, pageID string, details map[string]any)
 	index         *search.Index
+
+	onGuestComment func(pageID string, c Comment)
 }
 
 func NewService(db *sql.DB, users *auth.Store, dataDir string, lim Limits, markers map[string]string, now func() time.Time) *Service {
@@ -180,7 +191,15 @@ func (s *Service) authorize(ctx context.Context, u auth.User, id string, min Rol
 }
 
 func (s *Service) Get(ctx context.Context, u auth.User, id string) (Page, error) {
-	return s.authorize(ctx, u, id, RoleView)
+	p, err := s.authorize(ctx, u, id, RoleView)
+	if err != nil {
+		return Page{}, err
+	}
+	ps := []Page{p}
+	if err := s.attachOrganize(ctx, ps); err != nil {
+		return Page{}, err
+	}
+	return ps[0], nil
 }
 
 // Access is Get by user id for token holders; a de-whitelisted user or a trashed page gives ErrNotFound.
@@ -354,6 +373,7 @@ func (s *Service) Create(ctx context.Context, u auth.User, title string, files [
 	}
 	s.versionAdded(id, 1, u.ID, kind)
 	s.indexChanged(id)
+	s.audit(ctx, u.ID, "create", id, map[string]any{"title": title})
 	return s.Get(ctx, u, id)
 }
 
@@ -400,6 +420,7 @@ func (s *Service) NewVersion(ctx context.Context, u auth.User, id string, baseVe
 	s.accessChanged(id)
 	s.versionAdded(id, version, p.OwnerID, kind)
 	s.indexChanged(id)
+	s.audit(ctx, u.ID, "publish", id, map[string]any{"version": version})
 	return s.Get(ctx, u, id)
 }
 
@@ -489,6 +510,7 @@ func (s *Service) Rename(ctx context.Context, u auth.User, id, title string) err
 		return ErrNotFound // trashed or purged since authorize
 	}
 	s.indexChanged(id)
+	s.audit(ctx, u.ID, "rename", id, map[string]any{"title": title})
 	return nil
 }
 
@@ -517,6 +539,7 @@ func (s *Service) Delete(ctx context.Context, u auth.User, id string) error {
 		return err
 	}
 	s.accessChanged(id)
+	s.audit(ctx, u.ID, "delete", id, nil)
 	return nil
 }
 
@@ -524,8 +547,11 @@ func (s *Service) Restore(ctx context.Context, u auth.User, id string) error {
 	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE pages SET deleted_at = NULL WHERE id = ?`, id)
-	return err
+	if _, err := s.db.ExecContext(ctx, `UPDATE pages SET deleted_at = NULL WHERE id = ?`, id); err != nil {
+		return err
+	}
+	s.audit(ctx, u.ID, "restore", id, nil)
+	return nil
 }
 
 var tabWhere = map[Tab]string{
@@ -533,6 +559,7 @@ var tabWhere = map[Tab]string{
 	TabShared: `p.owner_id <> ? AND s.role IS NOT NULL AND p.deleted_at IS NULL`,
 	TabTeam:   `p.owner_id <> ? AND p.team_access IS NOT NULL AND p.deleted_at IS NULL`,
 	TabTrash:  `p.owner_id = ? AND p.deleted_at IS NOT NULL`,
+	TabAll:    `p.deleted_at IS NULL AND (p.owner_id = ? OR s.role IS NOT NULL OR p.team_access IS NOT NULL)`,
 }
 
 // List returns the tab's pages, pinned first then newest; a query keeps title or content matches, title matches first.
@@ -541,8 +568,12 @@ func (s *Service) List(ctx context.Context, u auth.User, f ListFilter) ([]Page, 
 	if !ok {
 		return nil, fmt.Errorf("%w: tab %q", ErrInvalid, f.Tab)
 	}
-	rows, err := s.db.QueryContext(ctx, pageSelect+`WHERE `+where+` ORDER BY pin.user_id IS NULL, p.updated_at DESC, p.id`,
-		auth.NormalizeEmail(u.Email), u.ID, u.ID)
+	more, args, err := f.where()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, pageSelect+`WHERE `+where+more+` ORDER BY pin.user_id IS NULL, p.updated_at DESC, p.id`,
+		append([]any{auth.NormalizeEmail(u.Email), u.ID, u.ID}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -560,6 +591,9 @@ func (s *Service) List(ctx context.Context, u auth.User, f ListFilter) ([]Page, 
 	}
 	// The pool has one connection: the search below needs it back.
 	rows.Close()
+	if err := s.attachOrganize(ctx, out); err != nil {
+		return nil, err
+	}
 	if q := strings.TrimSpace(f.Query); q != "" {
 		return s.match(ctx, out, q)
 	}

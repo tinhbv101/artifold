@@ -10,6 +10,7 @@ import (
 
 	"teampages/internal/live"
 	"teampages/internal/live/design"
+	"teampages/internal/live/doc"
 	"teampages/internal/live/sheet"
 	"teampages/internal/pages"
 )
@@ -38,6 +39,8 @@ var all = func() []Template {
 		{"slide-5-trang", "Bài trình bày 5 trang", "Năm trang chiếu: mở đầu, vấn đề, giải pháp, kế hoạch, kết", design.Kind.Name, Preview{}},
 		{"ngan-sach", "Ngân sách", "Thu chi theo hạng mục, có công thức và dòng tổng", sheet.Kind.Name, Preview{}},
 		{"theo-doi-cong-viec", "Theo dõi công việc", "Việc, người phụ trách, hạn chót và trạng thái", sheet.Kind.Name, Preview{}},
+		{"tai-lieu-trong", "Tài liệu trống", "Một tài liệu để cùng viết: tiêu đề, danh sách, bảng, ảnh", doc.Kind.Name, Preview{}},
+		{"bien-ban-hop", "Biên bản họp", "Thời gian, người tham dự, nội dung, quyết định và việc cần làm", doc.Kind.Name, Preview{}},
 	}
 	for i := range ts {
 		ts[i].Preview = preview(ts[i].Kind, seed(ts[i].Name))
@@ -70,8 +73,9 @@ var shells = map[string]struct {
 	scripts             []string
 }{
 	live.Board.Name:  {live.Board.SeedFile, "whiteboard@1.css", "board", []string{"whiteboard@1.js"}},
-	sheet.Kind.Name:  {sheet.Kind.SeedFile, "sheet@1.css", "sheet", []string{"live@1.js", "sheet-engine@1.js", "sheet-edit@1.js", "sheet@1.js"}},
+	sheet.Kind.Name:  {sheet.Kind.SeedFile, "sheet@1.css", "sheet", []string{"live@1.js", "sheet-engine@1.js", "sheet-edit@1.js", "sheet-extras@1.js", "sheet@1.js"}},
 	design.Kind.Name: {design.Kind.SeedFile, "design@1.css", "design", []string{"live@1.js", "design-edit@1.js", "design-comments@1.js", "design-text@1.js", "design@1.js"}},
+	doc.Kind.Name:    {doc.Kind.SeedFile, "doc@1.css", "doc", []string{"live@1.js", "sheet-engine@1.js", "doc-edit@1.js", "design-comments@1.js", "doc@1.js"}},
 }
 
 // Files returns the file set of a new page made from the named template.

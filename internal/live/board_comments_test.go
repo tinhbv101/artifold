@@ -191,7 +191,7 @@ func TestBoardCommentsPrivate(t *testing.T) {
 		{Op: "set", Coll: "elements", ID: "e1", Data: json.RawMessage(`{"type":"text","x":0,"y":0,"text":"Hi"}`)},
 		commentOp("set", "c1", `{"x":0,"y":0,"text":"bí mật"}`)})
 	must(t, err)
-	pubTok := content.Sign(e.key, content.Token{PageID: e.page.ID, Version: e.page.CurrentVersion, Exp: e.clock.now().Add(time.Minute), Public: true})
+	pubTok := content.Sign(e.key, content.Token{PageID: e.page.ID, Version: e.page.CurrentVersion, Exp: e.clock.now().Add(time.Minute), Public: true, LinkGen: e.linkGen()})
 	for name, tok := range map[string]string{"public": pubTok, "render": e.renderTok(e.page.ID, e.owner.ID)} {
 		_, h := e.stream(t, tok, 0)
 		if h.Snapshot == nil {

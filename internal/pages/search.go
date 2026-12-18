@@ -29,19 +29,24 @@ func (s *Service) SearchIndex() *search.Index { return s.index }
 
 // IndexDoc is what the search index needs from a page; Body is empty for live pages, whose text lives in records.
 type IndexDoc struct {
-	Title, LiveKind, Body string
-	Version               int
+	Title, LiveKind, Body, Comments, Meta string
+	Version                               int
 }
 
 // IndexDoc reads a page's title and current text with no user check; trashed pages count, purged ones are ErrNotFound.
 func (s *Service) IndexDoc(ctx context.Context, id string) (IndexDoc, error) {
 	var d IndexDoc
-	err := s.db.QueryRowContext(ctx, `SELECT title, current_version, live_kind FROM pages WHERE id = ?`, id).
-		Scan(&d.Title, &d.Version, &d.LiveKind)
+	err := s.db.QueryRowContext(ctx, `SELECT p.title, p.current_version, p.live_kind,
+		trim(u.name || ' ' || COALESCE((SELECT group_concat(tag, ' ') FROM (SELECT tag FROM page_tags WHERE page_id = p.id ORDER BY tag)), ''))
+		FROM pages p JOIN users u ON u.id = p.owner_id WHERE p.id = ?`, id).
+		Scan(&d.Title, &d.Version, &d.LiveKind, &d.Meta)
 	if errors.Is(err, sql.ErrNoRows) {
 		return IndexDoc{}, ErrNotFound
 	}
-	if err != nil || d.LiveKind != "" {
+	if err != nil {
+		return IndexDoc{}, err
+	}
+	if d.Comments, err = s.commentText(ctx, id); err != nil || d.LiveKind != "" {
 		return d, err
 	}
 	d.Body, err = versionText(s.versionDir(id, d.Version))
@@ -49,6 +54,12 @@ func (s *Service) IndexDoc(ctx context.Context, id string) (IndexDoc, error) {
 		return IndexDoc{}, ErrNotFound // purged between the query and the walk
 	}
 	return d, err
+}
+
+func (s *Service) commentText(ctx context.Context, id string) (string, error) {
+	var text string
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(group_concat(body, ' '), '') FROM (SELECT body FROM page_comments WHERE page_id = ? ORDER BY id)`, id).Scan(&text)
+	return text, err
 }
 
 // versionText joins the text of a version's HTML, Markdown and text files, index.html first, up to search.MaxBody.
@@ -151,7 +162,7 @@ func (s *Service) match(ctx context.Context, ps []Page, q string) ([]Page, error
 		at, hit := pos[p.ID]
 		// The substring test keeps mid-word title matches and pages the worker has not indexed yet.
 		sub := strings.Contains(strings.ToLower(p.Title), lower)
-		if !hit && !sub {
+		if !hit && !sub && !metaMatch(p, lower) {
 			continue
 		}
 		r := ranked{p: p, title: sub, pos: len(hits) + i}
@@ -175,4 +186,9 @@ func (s *Service) match(ctx context.Context, ps []Page, q string) ([]Page, error
 		out[i] = r.p
 	}
 	return out, nil
+}
+
+func metaMatch(p Page, lower string) bool {
+	return strings.Contains(strings.ToLower(p.OwnerName), lower) ||
+		slices.ContainsFunc(p.Tags, func(t string) bool { return strings.Contains(t, lower) })
 }

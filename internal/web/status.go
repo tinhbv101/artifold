@@ -64,6 +64,7 @@ func (h pageHandlers) status(w http.ResponseWriter, r *http.Request) {
 		{"Ảnh thu nhỏ", rep.Counters[monitor.KindThumbs]},
 		{"Xuất file", rep.Counters[monitor.KindExport]},
 		{"Thông báo đẩy", rep.Counters[monitor.KindPush]},
+		{"Kênh thông báo", rep.Counters[monitor.KindChannels]},
 	}}
 	render(w, "status", "layout", http.StatusOK, v)
 }

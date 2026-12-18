@@ -14,6 +14,7 @@ import (
 
 	"teampages/internal/live"
 	"teampages/internal/live/design"
+	"teampages/internal/live/doc"
 	"teampages/internal/live/sheet"
 	"teampages/internal/pages"
 	"teampages/internal/thumbs"
@@ -101,6 +102,8 @@ func Formats(liveKind string) []string {
 		return []string{"pdf", "png"}
 	case live.Board.Name, sheet.Kind.Name:
 		return []string{"png"}
+	case doc.Kind.Name:
+		return []string{"pdf"}
 	}
 	return nil
 }
@@ -186,7 +189,7 @@ func (s *Service) plan(ctx context.Context, userID int64, p pages.Page, format, 
 	pdf := thumbs.Shot{PDF: true, Timeout: timeout, MaxBytes: pdfMax}
 	png := thumbs.Shot{W: 1600, H: 1000, Scale: retinaScale, Timeout: timeout, MaxBytes: pngMax}
 	switch {
-	case p.LiveKind == "" && format == "pdf":
+	case (p.LiveKind == "" || p.LiveKind == doc.Kind.Name) && format == "pdf":
 		return job{shot: pdf, name: p.Title}, nil
 	case p.LiveKind == "":
 		png.W, png.H = 1280, 800

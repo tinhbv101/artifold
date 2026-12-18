@@ -24,7 +24,8 @@ func (h pageHandlers) shareDialog(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	if v.PublicToken, err = h.d.Pages.PublicLink(r.Context(), v.User, p.ID); err != nil {
+	v.Page = p
+	if err = h.shareLink(r, &v); err != nil {
 		h.fail(w, r, err)
 		return
 	}

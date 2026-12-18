@@ -127,6 +127,46 @@ func (a api) disablePublicLink(r *http.Request, u auth.User) (int, any, error) {
 	return http.StatusNoContent, nil, a.d.Pages.DisablePublicLink(r.Context(), u, r.PathValue("id"))
 }
 
+func (a api) linkOptionsJSON(o pages.LinkOptions) map[string]any {
+	var exp *string
+	if !o.ExpiresAt.IsZero() {
+		d := o.ExpiresAt.In(pages.LinkZone).AddDate(0, 0, -1).Format("2006-01-02")
+		exp = &d
+	}
+	var url *string
+	if o.Token != "" {
+		u := a.publicURL(o.Token)
+		url = &u
+	}
+	return map[string]any{"public_url": url, "expires": exp, "has_password": o.HasPassword, "guest_comments": o.GuestComments}
+}
+
+func (a api) publicLinkOptions(r *http.Request, u auth.User) (int, any, error) {
+	o, err := a.d.Pages.PublicLinkOptions(r.Context(), u, r.PathValue("id"))
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, a.linkOptionsJSON(o), nil
+}
+
+func (a api) patchPublicLink(r *http.Request, u auth.User) (int, any, error) {
+	var in struct {
+		Expires       *string `json:"expires"`
+		Password      string  `json:"password"`
+		ClearPassword bool    `json:"clear_password"`
+		GuestComments *bool   `json:"guest_comments"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return 0, nil, err
+	}
+	o, err := a.d.Pages.PatchPublicLinkOptions(r.Context(), u, r.PathValue("id"), pages.LinkPatch{
+		Expires: in.Expires, Password: in.Password, ClearPassword: in.ClearPassword, GuestComments: in.GuestComments})
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, a.linkOptionsJSON(o), nil
+}
+
 func (a api) emails(r *http.Request, _ auth.User) (int, any, error) {
 	list, err := a.d.Auth.SuggestEmails(r.Context(), r.URL.Query().Get("q"), maxEmailSuggestions)
 	if err != nil {

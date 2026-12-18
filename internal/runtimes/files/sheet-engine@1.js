@@ -1807,6 +1807,7 @@
     update(state, ops, now) {
       const before = this.eng.values, seeds = [];
       const edits = this.cellEdits(state, ops || []);
+      this.scanWork = 0;
       const nowChanged = now !== undefined && now.getTime() !== this.now.getTime();
       if (nowChanged) this.now = this.eng.now = now;
       if (!edits) return this.refull(state, before, new Set());
@@ -1851,7 +1852,8 @@
       };
       while (queue.length) {
         const [sc, r, c] = queue.pop(), here = sc.cells[r]?.[c];
-        if ((work += sc.ranges.size) > RANGE_WORK) return this.refull(state, before, changed);
+        this.scanWork = work += sc.ranges.size;
+        if (work > RANGE_WORK) return this.refull(state, before, changed);
         if (here && here.f) add(here);
         sc.single.get(posKey(r, c))?.forEach(add);
         for (const e of sc.ranges) if (r >= e.rr.r0 && r <= e.rr.r1 && c >= e.rr.c0 && c <= e.rr.c1) add(e.c);

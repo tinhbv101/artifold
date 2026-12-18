@@ -1,5 +1,24 @@
 {{define "content"}}
+{{if .Link.Expired}}
+<div class="mx-auto mt-16 max-w-md text-center">
+  <p class="flex items-center justify-center gap-1.5 font-serif text-sm text-muted">{{template "logo-mark"}}Artifold</p>
+  <h1 class="mt-2 font-serif text-3xl">Liên kết đã hết hạn</h1>
+  <p class="mt-2 text-sm text-muted">Hãy xin người chia sẻ một liên kết mới.</p>
+</div>
+{{else if .Link.Locked}}
+<div class="mx-auto mt-16 max-w-sm">
+  <p class="flex items-center gap-1.5 font-serif text-sm text-muted">{{template "logo-mark"}}Artifold</p>
+  <h1 class="mt-2 font-serif text-2xl">Trang này cần mật khẩu</h1>
+  <form method="post" action="/p/{{.PublicToken}}/unlock" class="mt-5 space-y-3">
+    {{if .Link.Embed}}<input type="hidden" name="embed" value="1">{{end}}
+    <input name="password" type="password" required autocomplete="current-password" autofocus aria-label="Mật khẩu" placeholder="Mật khẩu" class="input w-full"{{with .Link.Error}} aria-invalid="true" aria-describedby="unlock-error"{{end}}>
+    {{with .Link.Error}}<p id="unlock-error" role="alert" class="text-sm text-danger">{{.}}</p>{{end}}
+    <button class="btn btn-primary w-full">Mở trang</button>
+  </form>
+</div>
+{{else}}
 <div x-data="frame" data-endpoint="/p/{{.PublicToken}}/frame-url" data-refresh-ms="{{.RefreshMs}}"{{if .Live}} data-board{{end}} class="space-y-5{{if .Live}} board-full{{end}}">
+  {{if not .Link.Embed}}
   <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
     <div class="min-w-0">
       <p class="flex items-center gap-1.5 font-serif text-sm text-muted">{{template "logo-mark"}}Artifold</p>
@@ -12,9 +31,45 @@
       </button>
     </div>
   </div>
+  {{end}}
   <div class="sheet p-1.5 sm:p-2{{if .Live}} board-frame{{end}}">
     {{if .Live}}<div class="board-bar"><span class="flex items-center gap-1.5 font-serif text-sm text-muted">{{template "logo-mark"}}Artifold</span><span class="truncate text-sm font-medium">{{.Page.Title}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="false" aria-label="Hiện trang đầy đủ" title="Hiện trang đầy đủ">{{template "icon-dots"}}</button></div>{{end}}
-    <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="block h-[80vh] w-full rounded-xl bg-white"></iframe>
+    <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="block {{if .Link.Embed}}h-[92vh]{{else}}h-[80vh]{{end}} w-full rounded-xl bg-white"></iframe>
   </div>
+  {{if .Link.Guests}}
+  <section id="comments" class="mx-auto max-w-3xl pt-2" aria-labelledby="comments-title">
+    <h2 id="comments-title" class="font-serif text-xl">Bình luận{{with .Comments}} <span class="text-muted">· {{len .}}</span>{{end}}</h2>
+    {{if .Comments}}
+    <ul class="mt-4 space-y-4">
+      {{range .Comments}}
+      <li class="flex gap-3">
+        <span class="avatar" aria-hidden="true">{{printf "%.1s" .AuthorName}}</span>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2 text-[13px] text-muted">
+            <span class="truncate font-medium text-ink">{{.AuthorName}}</span>
+            <span class="badge">Khách</span>
+            <time class="whitespace-nowrap" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{ago .CreatedAt}}</time>
+          </div>
+          <p class="mt-1 text-sm break-words whitespace-pre-wrap">{{.Body}}</p>
+        </div>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p class="mt-2 text-sm text-muted">Chưa có bình luận.</p>
+    {{end}}
+    <form method="post" action="/p/{{.PublicToken}}/comments" class="mt-5 space-y-2">
+      <input type="hidden" name="gt" value="{{.Link.GuestToken}}">
+      {{if .Link.Embed}}<input type="hidden" name="embed" value="1">{{end}}
+      <input name="name" required maxlength="50" autocomplete="name" placeholder="Tên của bạn" aria-label="Tên của bạn" class="input w-full sm:w-64">
+      <textarea name="body" required maxlength="1000" rows="3" placeholder="Viết bình luận với tư cách khách" aria-label="Bình luận" class="input h-auto py-2.5"></textarea>
+      <div class="flex items-center justify-between gap-3">
+        <p class="text-xs text-muted">Bình luận của khách hiện công khai với ai có liên kết này.</p>
+        <button class="btn btn-primary btn-sm">Gửi bình luận</button>
+      </div>
+    </form>
+  </section>
+  {{end}}
 </div>
+{{end}}
 {{end}}

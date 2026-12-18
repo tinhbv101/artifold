@@ -1,0 +1,78 @@
+{{define "content"}}
+<div class="mx-auto max-w-3xl space-y-6">
+  <div>
+    <h1 class="page-title">Kênh thông báo</h1>
+    <p class="mt-1 text-sm text-muted">Các kênh này nhận bình luận, nhắc tên, trả lời và chia sẻ trên những trang đã mở cho cả nhóm, gộp lại mỗi phút. Trang riêng tư hoặc chỉ chia sẻ cho từng người không bao giờ được gửi, và nội dung bình luận cũng không.</p>
+  </div>
+  {{with .Msg}}<p class="card text-sm" role="status">{{.}}</p>{{end}}
+  <div class="grid gap-4 sm:grid-cols-2">
+    <form method="post" action="/admin/channels" class="card space-y-3" aria-labelledby="slack-title">
+      <h2 id="slack-title" class="font-medium">Thêm kênh Slack</h2>
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="kind" value="slack">
+      <label class="block">
+        <span class="text-sm font-medium">Tên kênh</span>
+        <input name="name" required maxlength="60" class="input mt-1" autocomplete="off">
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Incoming webhook URL</span>
+        <input name="webhook_url" type="password" required placeholder="https://hooks.slack.com/services/…" class="input mt-1" autocomplete="off">
+      </label>
+      <button class="btn btn-primary">Thêm</button>
+    </form>
+    <form method="post" action="/admin/channels" class="card space-y-3" aria-labelledby="telegram-title">
+      <h2 id="telegram-title" class="font-medium">Thêm kênh Telegram</h2>
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="kind" value="telegram">
+      <label class="block">
+        <span class="text-sm font-medium">Tên kênh</span>
+        <input name="name" required maxlength="60" class="input mt-1" autocomplete="off">
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Bot token</span>
+        <input name="bot_token" type="password" required class="input mt-1" autocomplete="off">
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Chat id</span>
+        <input name="chat_id" required placeholder="-100… hoặc @ten_kenh" class="input mt-1" autocomplete="off">
+      </label>
+      <button class="btn btn-primary">Thêm</button>
+    </form>
+  </div>
+  <section class="space-y-2" aria-labelledby="channels-title">
+    <h2 id="channels-title" class="font-medium">Kênh đang dùng</h2>
+    {{if .Channels}}
+    <ul class="sheet">
+      {{range .Channels}}
+      <li class="sheet-row">
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-sm">{{.Name}}</p>
+          <p class="text-xs text-muted">{{.Hint}} · thêm {{.CreatedAt.Format "2006-01-02"}}</p>
+        </div>
+        <form method="post" action="/admin/channels/{{.ID}}/test">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button class="btn btn-ghost btn-sm" aria-label="Gửi thử tới {{.Name}}">Gửi thử</button>
+        </form>
+        <div x-data="modal">
+          <button type="button" class="btn btn-ghost btn-sm" x-on:click="open" aria-label="Xoá {{.Name}}">Xoá</button>
+          <dialog x-ref="dlg" class="dialog">
+            <form method="post" action="/admin/channels/{{.ID}}/delete" class="space-y-5">
+              <h2 class="dialog-title">Xoá kênh {{.Name}}?</h2>
+              <p class="text-sm text-muted">Kênh sẽ không nhận thông báo nữa. Muốn dùng lại phải nhập lại webhook hoặc bot token.</p>
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <div class="flex justify-end gap-2">
+                <button type="button" class="btn btn-ghost" x-on:click="close">Huỷ</button>
+                <button class="btn btn-danger">Xoá</button>
+              </div>
+            </form>
+          </dialog>
+        </div>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p class="text-sm text-muted">Chưa có kênh nào.</p>
+    {{end}}
+  </section>
+</div>
+{{end}}

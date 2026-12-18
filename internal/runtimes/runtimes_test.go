@@ -42,7 +42,7 @@ func TestWhiteboardRuntimeNames(t *testing.T) {
 	for _, p := range []string{"model", "geometry", "draw", "board", "ui", "gestures", "live"} {
 		names = append(names, "whiteboard-core-"+p+"@1.js")
 	}
-	for _, m := range []string{"shapes", "lines", "images", "props", "layout", "nav", "library", "stencils", "connectors", "records", "sequence", "diagram-parse", "mermaid", "export", "comments"} {
+	for _, m := range []string{"shapes", "lines", "images", "props", "layout", "nav", "library", "stencils", "connectors", "records", "sequence", "diagram-parse", "mermaid", "export", "comments", "follow", "retro"} {
 		names = append(names, "whiteboard-"+m+"@1.js", "whiteboard-"+m+"@1.css")
 	}
 	for _, n := range names {
@@ -53,7 +53,7 @@ func TestWhiteboardRuntimeNames(t *testing.T) {
 }
 
 func TestSheetRuntimeNames(t *testing.T) {
-	for _, n := range []string{"live@1.js", "sheet-engine@1.js", "sheet-edit@1.js", "sheet@1.js", "sheet@1.css"} {
+	for _, n := range []string{"live@1.js", "sheet-engine@1.js", "sheet-edit@1.js", "sheet-extras@1.js", "sheet@1.js", "sheet@1.css"} {
 		if _, ok := byName[n]; !ok {
 			t.Errorf("%s not served", n)
 		}

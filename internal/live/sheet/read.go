@@ -29,12 +29,13 @@ type ReadResult struct {
 	Range     string // area read, such as A1:D20; "" when nothing is there
 	Cells     []CellOut
 	Truncated bool
+	Objects   []ObjectOut
 }
 
 // Read lists a tab's cells with values computed now; the default range is A1 to the last cell with input.
 // A workbook too heavy to compute gives ErrHeavy.
 func Read(ctx context.Context, g *Grid, tabName, rng string, now time.Time) (ReadResult, error) {
-	res := ReadResult{Tabs: []TabInfo{}, Cells: []CellOut{}}
+	res := ReadResult{Tabs: []TabInfo{}, Cells: []CellOut{}, Objects: g.objects()}
 	for _, t := range g.tabs {
 		r, c := g.Extent(t.ID)
 		res.Tabs = append(res.Tabs, TabInfo{t.Name, r, c})
@@ -76,7 +77,7 @@ func Read(ctx context.Context, g *Grid, tabName, rng string, now time.Time) (Rea
 	res.Range = a1(r0, c0) + ":" + a1(r1, c1)
 	vals, err := evalBudget(ctx, g, now)
 	if err != nil {
-		return ReadResult{Tabs: res.Tabs, Cells: []CellOut{}}, err
+		return ReadResult{Tabs: res.Tabs, Cells: []CellOut{}, Objects: res.Objects}, err
 	}
 	for r := r0; r <= r1; r++ {
 		rowID, _ := g.RowID(t.ID, r)

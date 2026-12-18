@@ -33,9 +33,14 @@ var (
 )
 
 type Author struct {
-	ID   int64
-	Name string
+	ID    int64
+	Name  string
+	Guest bool
 }
+
+// System reports whether the writer is the server itself (restores, compaction), which bypasses authorship rules.
+// A guest has ID 0 too but is never the system.
+func (a Author) System() bool { return a.ID == 0 && !a.Guest }
 
 type Op struct {
 	Op     string                     `json:"op"`
@@ -78,9 +83,13 @@ type Kind struct {
 	// System edits pass Author{ID: 0}. nil: no-op.
 	Stamp      func(a Author, op Op, old, merged map[string]json.RawMessage, now time.Time) (map[string]json.RawMessage, error)
 	Private    []string // collections withheld from public-link viewers
+	Withheld   func(Record) bool
 	SoftDelete []string
 	// Text returns the page's searchable plain text from a snapshot. nil: the page is indexed by title only.
 	Text func(recs []Record) string
+	// Import reads an uploaded file once; the returned func turns a snapshot into one batch and names what it added.
+	// nil: the kind takes no uploads.
+	Import func(file []byte) (func(recs []Record, newID func() string) ([]Op, string, error), error)
 }
 
 // public drops records of the kind's private collections.

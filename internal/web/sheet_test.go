@@ -9,7 +9,7 @@ import (
 	"teampages/internal/pages"
 )
 
-const sheetShell = `<!DOCTYPE html><link rel="stylesheet" href="_rt/sheet@1.css"><div id="sheet"></div><script src="_rt/live@1.js" defer></script><script src="_rt/sheet-engine@1.js" defer></script><script src="_rt/sheet-edit@1.js" defer></script><script src="_rt/sheet@1.js" defer></script>`
+const sheetShell = `<!DOCTYPE html><link rel="stylesheet" href="_rt/sheet@1.css"><div id="sheet"></div><script src="_rt/live@1.js" defer></script><script src="_rt/sheet-engine@1.js" defer></script><script src="_rt/sheet-edit@1.js" defer></script><script src="_rt/sheet-extras@1.js" defer></script><script src="_rt/sheet@1.js" defer></script>`
 
 func (c client) createSheet(title string) pages.Page {
 	c.t.Helper()

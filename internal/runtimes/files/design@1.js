@@ -2,7 +2,7 @@
 (() => {
   const KINDS = { web: [1440, 900], mobile: [390, 844], slide: [1920, 1080], doc: [1200, 1600], other: [1440, 900] };
   const MAX_FRAMES = 12, MIN_FRAME_PX = 120, MAX_H = 10000, GROW_STEP = 32, MAX_GROWS = 3, MINZ = 0.1, FIT_MINZ = 0.02, MAXZ = 2, PEER_TTL = 30000;
-  const UNDO_MAX = 100, DRAG_PX = 3, EDIT_MIN_W = 640, TAP_PX = 8, TAP_MS = 500, SWIPE_PX = 50;
+  const MAX_NEST = 8, UNDO_MAX = 100, DRAG_PX = 3, EDIT_MIN_W = 640, TAP_PX = 8, TAP_MS = 500, SWIPE_PX = 50;
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const own = (o, k) => (isObj(o) && Object.hasOwn(o, k) ? o[k] : undefined);
   const fin = (v, d) => (Number.isFinite(v) ? v : d);
@@ -11,9 +11,18 @@
 
   // ---- pure core (node-tested) ----
 
+  const NO_COMPS = Object.freeze({});
+  let memo = { comps: null, by: new Map() };
+  function rendered(html, comps) {
+    if (memo.comps !== comps || memo.by.size > 64) memo = { comps, by: new Map() };
+    if (!memo.by.has(html)) memo.by.set(html, expand(html, comps));
+    return memo.by.get(html);
+  }
+
   // A read view of the live state: non-gone artboards in meta.order, unlisted ones after it by x then id.
   function load(state) {
     const recs = isObj(own(state, 'artboards')) ? state.artboards : {}, html = own(state, 'html');
+    const comps = isObj(own(state, 'components')) ? state.components : NO_COMPS;
     const meta = own(own(state, 'meta'), 'design'), order = Array.isArray(own(meta, 'order')) ? meta.order : [];
     const board = (id) => {
       const a = recs[id];
@@ -41,6 +50,8 @@
         const r = own(html, id);
         return typeof own(r, 'html') === 'string' ? r.html : '';
       },
+      comps: () => comps,
+      view(id) { return rendered(this.html(id), comps); },
     };
   }
 
@@ -102,6 +113,7 @@
     return [...a].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
+  const okPath = (p) => Array.isArray(p) && p.length <= 200 && p.every((i) => Number.isInteger(i) && i >= 0);
   // A bridge message, checked; null for anything without the frame's token or of an unknown shape.
   function readMessage(d, tok) {
     if (!isObj(d) || typeof d.t !== 'string' || d.t !== tok) return null;
@@ -110,9 +122,13 @@
       case 'goto': return typeof d.name === 'string' && d.name.length > 0 && d.name.length <= 200 ? { k: 'goto', name: d.name } : null;
       case 'height': return Number.isFinite(d.px) && d.px > 0 ? { k: 'height', px: Math.min(MAX_H, Math.ceil(d.px)) } : null;
       case 'key': return d.key === 'Escape' ? { k: 'key', key: 'Escape' } : null;
-      case 'edit':
-        return Array.isArray(d.path) && d.path.length <= 200 && d.path.every((i) => Number.isInteger(i) && i >= 0) &&
-          typeof d.old === 'string' && typeof d.text === 'string' ? { k: 'edit', path: [...d.path], old: d.old, text: d.text } : null;
+      case 'edit': {
+        if (!okPath(d.path) || typeof d.old !== 'string' || typeof d.text !== 'string') return null;
+        const m = { k: 'edit', path: [...d.path], old: d.old, text: d.text };
+        if (d.inst === undefined && d.slot === undefined) return m;
+        return Number.isInteger(d.inst) && d.inst >= 0 && typeof d.slot === 'string' && d.slot.length <= 100 ? { ...m, inst: d.inst, slot: d.slot } : null;
+      }
+      case 'pick': return okPath(d.path) && Number.isInteger(d.inst) && d.inst >= -1 ? { k: 'pick', path: [...d.path], inst: d.inst } : null;
       default: return null;
     }
   }
@@ -132,7 +148,7 @@
     let f = over && e.source === over.el.contentWindow ? over : null;
     if (!f) for (const x of canvas) if (e.source === x.el.contentWindow) f = x;
     const m = f && readMessage(e.data, f.tok);
-    if (!m || (m.k !== 'height' && (f !== over || presenting)) || (m.k === 'edit' && !editing)) return null;
+    if (!m || (m.k !== 'height' && (f !== over || presenting)) || ((m.k === 'edit' || m.k === 'pick') && !editing)) return null;
     return { f, m };
   }
 
@@ -192,6 +208,124 @@
     if (!holdsText(n) || textOf(n) !== old) return null;
     setText(n, text);
     return (doc.doctype ? '<!DOCTYPE ' + doc.doctype.name + '>' : '') + doc.documentElement.outerHTML;
+  }
+
+  const ATTRS = `((?:\\s+[^\\s"'>/=]+(?:\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s"'=<>\`]+))?)*)\\s*/?`;
+  const TOKEN = new RegExp(`<!--[\\s\\S]*?(?:-->|$)|<(script|style|textarea|title|xmp)\\b${ATTRS}>[\\s\\S]*?(?:</\\1\\s*>|$)|<(/?)([a-zA-Z][\\w:-]*)${ATTRS}>`, 'gi');
+  const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+  const ENT = { quot: '"', amp: '&', apos: "'", lt: '<', gt: '>', nbsp: '\u00a0' };
+  const decode = (s) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => (e[0] === '#'
+    ? String.fromCodePoint(Number(e[1] === 'x' || e[1] === 'X' ? '0' + e.slice(1) : e.slice(1)) || 0xfffd) : ENT[e.toLowerCase()] ?? m));
+  const escText = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const escAttr = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  function attrsOf(s) {
+    const m = new Map();
+    for (const a of (s || '').matchAll(ATTR)) if (!m.has(a[1].toLowerCase())) m.set(a[1].toLowerCase(), decode(a[2] ?? a[3] ?? a[4] ?? ''));
+    return m;
+  }
+  const openTag = (tag, attrs) => '<' + tag + [...attrs].map(([k, v]) => ` ${k}="${escAttr(v)}"`).join('') + '>';
+
+  function scan(html, want) {
+    const out = [], toks = [...html.matchAll(TOKEN)];
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i];
+      if (!t[4] || t[3]) continue;
+      const attrs = attrsOf(t[5]), tag = t[4].toLowerCase();
+      if (!want(attrs, tag)) continue;
+      const openEnd = t.index + t[0].length;
+      let depth = 1, j = i + 1;
+      if (VOID.has(tag) || t[0].endsWith('/>')) depth = 0;
+      for (; depth && j < toks.length; j++) if (toks[j][4]?.toLowerCase() === tag) depth += toks[j][3] ? -1 : 1;
+      const close = depth ? null : toks[j - 1];
+      out.push({ start: t.index, openEnd, innerEnd: close && close !== t ? close.index : openEnd, end: close && close !== t ? close.index + close[0].length : openEnd, tag, attrs });
+      i = depth ? i : j - 1;
+    }
+    return out;
+  }
+  const isInst = (a) => a.has('data-component');
+  function overridesOf(attrs) {
+    try {
+      const o = JSON.parse(attrs.get('data-overrides') ?? '{}');
+      return isObj(o) ? o : {};
+    } catch (_) {
+      return {};
+    }
+  }
+  const master = (comps, id) => {
+    const c = own(comps, id);
+    return isObj(c) && typeof c.html === 'string' ? c : null;
+  };
+  function fill(html, ov) {
+    let out = '', at = 0;
+    for (const s of scan(html, (a) => a.has('data-slot') && typeof own(ov, a.get('data-slot')) === 'string')) {
+      if (s.end === s.openEnd) continue;
+      out += html.slice(at, s.openEnd) + escText(ov[s.attrs.get('data-slot')]).replace(/\u2028/g, '<br>');
+      at = s.innerEnd;
+    }
+    return out + html.slice(at);
+  }
+  function withStyles(html, css) {
+    if (!css.length) return html;
+    const st = css.map((c) => '<style>' + c.replace(/<\/style/gi, '<\\/style') + '</style>').join('');
+    const at = html.search(/<\/head\s*>/i) >= 0 ? html.search(/<\/head\s*>/i) : html.search(/<body\b/i) >= 0 ? html.search(/<body\b/i)
+      : /^\s*(<!doctype[^>]*>)?\s*(<html\b[^>]*>)?/i.exec(html)[0].length;
+    return html.slice(0, at) + st + html.slice(at);
+  }
+  function expand(html, comps, inline = false, only = -1) {
+    if (typeof html !== 'string' || !/data-component/i.test(html)) return html;
+    const css = new Set(), out = expandInto(html, comps, inline, only, css, 0);
+    return withStyles(out, [...css].filter((c) => !(inline && only >= 0 && html.includes(c))));
+  }
+  function expandInto(html, comps, inline, only, css, depth) {
+    if (!/data-component/i.test(html)) return html;
+    let out = '', at = 0;
+    scan(html, isInst).forEach((el, i) => {
+      const c = master(comps, el.attrs.get('data-component'));
+      if ((only >= 0 && i !== only) || (!c && !inline) || el.end === el.openEnd) return;
+      if (c && typeof c.css === 'string' && c.css) css.add(c.css);
+      const attrs = new Map([...el.attrs].filter(([k]) => k !== 'data-component' && k !== 'data-overrides'));
+      const inner = c ? fill(c.html, overridesOf(el.attrs)) : html.slice(el.openEnd, el.innerEnd);
+      out += html.slice(at, el.start) + (inline ? openTag(el.tag, attrs) : html.slice(el.start, el.openEnd)) +
+        (c && !inline && depth < MAX_NEST ? expandInto(inner, comps, false, -1, css, depth + 1) : inner) + '</' + el.tag + '>';
+      at = el.end;
+    });
+    return out + html.slice(at);
+  }
+  function standalone(html, comps) {
+    let out = html, prev = null;
+    for (let i = 0; i < 8 && out !== prev; i++) prev = out, out = expand(out, comps, true);
+    for (prev = null; out !== prev;) prev = out, out = expand(out, {}, true);
+    return out;
+  }
+
+  const detach = (html, n, comps) => (Number.isInteger(n) && n >= 0 && scan(html, isInst).length > n ? expand(html, comps, true, n) : null);
+  function overrideEdit(html, n, slot, old, text) {
+    const el = scan(html, isInst)[n];
+    if (!el) return null;
+    const ov = overridesOf(el.attrs);
+    if (Object.hasOwn(ov, slot) && ov[slot] !== old) return null;
+    const attrs = new Map(el.attrs).set('data-overrides', JSON.stringify({ ...ov, [slot]: text }));
+    return html.slice(0, el.start) + openTag(el.tag, attrs) + html.slice(el.openEnd);
+  }
+  function fromArtboard(html) {
+    const css = [], body = scan(html, (_, tag) => tag === 'body')[0];
+    const bodyEnd = body && (body.end > body.openEnd || /<\/body\s*>/i.test(html)) ? body.innerEnd : html.length;
+    let src = body ? html.slice(body.openEnd, bodyEnd) : html.replace(/<!doctype[^>]*>|<\/?html\b[^>]*>|<head\b[\s\S]*?<\/head\s*>/gi, (m) => {
+      for (const s of m.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) css.push(s[1]);
+      return '';
+    });
+    if (body) for (const s of html.slice(0, body.start).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) css.push(s[1]);
+    src = src.replace(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi, (_, c) => (css.push(c), ''));
+    return { html: src.trim(), css: css.map((c) => c.trim()).filter(Boolean).join('\n') };
+  }
+  function extract(html, path, id, parse = (s) => new DOMParser().parseFromString(s, 'text/html')) {
+    const doc = path.length ? parse(html) : null, n = doc?.body ? nodeAt(doc.body, path) : null;
+    if (!n || n.closest('[data-component]')) return null;
+    const fragment = n.outerHTML, w = doc.createElement('div');
+    w.setAttribute('data-component', id);
+    n.replaceWith(w);
+    return { html: (doc.doctype ? '<!DOCTYPE ' + doc.doctype.name + '>' : '') + doc.documentElement.outerHTML, fragment };
   }
 
   // View that shows every board centred (zoom 2–100%); null for a canvas not laid out yet.
@@ -353,9 +487,9 @@
 
     // ---- frames ----
     function makeFrame(b, focusable, edit = false) {
-      const html = d.html(b.id), tok = token();
+      const html = d.html(b.id), view = d.view(b.id), tok = token();
       // Stored HTML is a JS string: decode it as UTF-8 even without a meta charset.
-      const url = URL.createObjectURL(new Blob([withBridge(html, tok, edit)], { type: 'text/html;charset=utf-8' }));
+      const url = URL.createObjectURL(new Blob([withBridge(view, tok, edit)], { type: 'text/html;charset=utf-8' }));
       const el = document.createElement('iframe');
       el.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals');
       el.setAttribute('referrerpolicy', 'no-referrer');
@@ -364,8 +498,9 @@
       // Non-interactive frames must not trap keyboard focus.
       if (!focusable) el.tabIndex = -1;
       el.src = url;
-      return { el, url, tok, html, id: b.id, edit };
+      return { el, url, tok, html, view, id: b.id, edit };
     }
+    const stale = (f) => f.html !== d.html(f.id) || f.view !== d.view(f.id);
     // Revoked only once the frame is gone, never while it may still be loading.
     function dropFrame(f) {
       f.el.remove();
@@ -384,7 +519,7 @@
       const r = canvas.getBoundingClientRect(), z = view.z;
       const vp = { x: -view.x / z, y: -view.y / z, w: r.width / z, h: r.height / z };
       const want = new Set(mode || exp ? [] : visibleFrames(d.order().map((b) => ({ ...b, h: heightOf(b) })), vp, z));
-      for (const [id, f] of frames) if (!want.has(id) || f.html !== d.html(id)) dropCanvasFrame(id);
+      for (const [id, f] of frames) if (!want.has(id) || stale(f)) dropCanvasFrame(id);
       for (const id of want) {
         if (frames.has(id)) continue;
         const f = makeFrame(d.byId(id), false), n = nodes.get(id);
@@ -481,6 +616,7 @@
       syncFrames();
       if (mode) showBoard();
       CM?.paint();
+      KP.paint();
     }
 
     function paint() {
@@ -489,6 +625,7 @@
       root.style.setProperty('--dz-z', view.z);
       zPct.textContent = Math.round(view.z * 100) + '%';
       heads();
+      if (me) viewMoved();
     }
     // A title bar taller than the gap above its board would sit under the board above; editors keep it as the drag handle.
     function heads() {
@@ -620,6 +757,7 @@
     const slides = () => d.order().filter((b) => b.kind === 'slide');
     function openMode(k, id) {
       if (!id) return;
+      if (!applying) unfollow();
       closeMenu();
       renaming?.done(false);
       mode = { k, id, path: [], digits: '' };
@@ -642,6 +780,7 @@
     }
     function closeMode() {
       if (!mode) return;
+      if (!applying) unfollow();
       mode = null;
       TX?.leave();
       dropOver();
@@ -651,6 +790,7 @@
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       syncFrames();
       sendPresence();
+      KP.paint();
     }
     function showBoard() {
       let b = d.byId(mode.id);
@@ -674,8 +814,8 @@
       strip.hidden = mode.k !== 'focus';
       pngBtn.hidden = !pngOn();
       const ed = Boolean(TX?.on) && mode.k === 'focus';
-      const stale = overFrame && overFrame.html !== d.html(b.id) && !TX?.hold(overFrame.el);
-      if (!overFrame || overFrame.id !== b.id || stale || overFrame.edit !== ed || overFrame.force) {
+      const old = overFrame && stale(overFrame) && !TX?.hold(overFrame.el);
+      if (!overFrame || overFrame.id !== b.id || old || overFrame.edit !== ed || overFrame.force) {
         const same = overFrame?.id === b.id;
         dropOver();
         overFrame = makeFrame(b, mode.k !== 'present', ed);
@@ -687,6 +827,7 @@
       layoutOver();
       CM?.over(mode.k === 'focus' ? b.id : null);
       TX?.paint();
+      KP.paint();
     }
     function layoutOver() {
       const b = d.byId(mode.id);
@@ -779,22 +920,160 @@
       if (m.k === 'height') grow(f.id, m.px);
       else if (m.k === 'goto') goto(m.name);
       else if (m.k === 'edit') TX?.edit(f.id, m, f.base);
+      else if (m.k === 'pick') KP.pick(f, m);
       else if (m.k === 'key' && !CM?.escape() && !TX?.escape()) closeMode();
     });
     // A frame held stale while typing (text mode) catches up once the person uses the page around it.
-    document.addEventListener('click', () => { if (mode && overFrame && overFrame.html !== d.html(overFrame.id)) showBoard(); });
+    document.addEventListener('click', () => { if (mode && overFrame && stale(overFrame)) showBoard(); });
 
-    // Stored HTML only, without the bridge: it carries nothing the viewer does not already see.
     function download(id) {
       const b = d.byId(id);
       if (!b) return;
-      const a = h('a', '', root), url = URL.createObjectURL(new Blob([d.html(id)], { type: 'text/html;charset=utf-8' }));
+      const a = h('a', '', root), url = URL.createObjectURL(new Blob(['\ufeff' + standalone(d.html(id), d.comps())], { type: 'text/html;charset=utf-8' }));
       a.href = url;
       a.download = fileName(b.name);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
+
+    const KP = (() => {
+      const barBtn = button(editG, 'Thành phần', 'Thành phần (component)'), oBtn = button(obar, 'Thành phần', 'Thành phần (component)');
+      const mkBtn = button(obar, 'Tạo component', 'Tạo component từ khối đã chọn (Alt+bấm để chọn khối)');
+      const unBtn = button(obar, 'Tách khỏi component', 'Tách khỏi component (Alt+bấm một khối trong component)');
+      for (const b of [oBtn, mkBtn, unBtn]) obar.insertBefore(b, dlBtn);
+      const panel = h('div', 'dz-kpanel', root), head = h('div', 'dz-chead', panel), title = h('div', 'dz-ctitle', head);
+      const closeBtn = button(head, '×', 'Đóng'), list = h('div', 'dz-klist', panel);
+      title.textContent = 'Thành phần';
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-label', 'Thành phần');
+      panel.hidden = mkBtn.hidden = unBtn.hidden = oBtn.hidden = true;
+      let picked = null, editing = null;
+      const named = (c) => (typeof c.name === 'string' && c.name) || 'Không tên';
+      function paint() {
+        const on = editable();
+        barBtn.hidden = !on;
+        oBtn.hidden = !on || mode?.k !== 'focus';
+        if (!on) panel.hidden = true;
+        const tx = on && Boolean(TX?.on) && mode?.k === 'focus', p = tx && picked?.f === overFrame ? picked : null;
+        mkBtn.hidden = unBtn.hidden = !tx;
+        mkBtn.disabled = !p || p.inst >= 0;
+        unBtn.disabled = !p || p.inst < 0;
+        if (!panel.hidden && !editing) fillList();
+      }
+      function fillList() {
+        list.replaceChildren();
+        const all = Object.entries(d.comps()).filter(([, c]) => isObj(c));
+        if (!all.length) h('div', 'dz-cnote', list).textContent = 'Chưa có component. Tạo từ menu ⋯ của artboard, hoặc Alt+bấm một khối khi sửa chữ.';
+        for (const [id, c] of all) {
+          const row = h('div', 'dz-krow', list), name = h('span', 'dz-kname', row);
+          name.textContent = named(c);
+          const ins = button(row, 'Chèn', 'Chèn vào artboard đang mở'), ed = button(row, 'Sửa', 'Sửa ' + named(c));
+          ins.disabled = mode?.k !== 'focus';
+          ins.addEventListener('click', () => insert(id));
+          ed.addEventListener('click', () => edit(id));
+          button(row, 'Xoá', 'Xoá ' + named(c)).addEventListener('click', () => {
+            act([{ op: 'delete', coll: 'components', id }]);
+            toast('Đã xoá ' + named(c) + '. Các bản sao của nó sẽ trống hoặc hiện nội dung đã lưu; Ctrl+Z để hoàn tác.');
+          });
+        }
+      }
+      function edit(id) {
+        const c = d.comps()[id];
+        if (!isObj(c)) return;
+        editing = id;
+        list.replaceChildren();
+        const field = (label, v, tag) => {
+          const n = h(tag, 'dz-cinput', list);
+          n.value = typeof v === 'string' ? v : '';
+          n.setAttribute('aria-label', label);
+          n.placeholder = label;
+          if (tag === 'textarea') n.rows = 8;
+          return n;
+        };
+        const nm = field('Tên', c.name, 'input'), ht = field('HTML (data-slot="tên" cho chữ thay được)', c.html, 'textarea'), cs = field('CSS', c.css, 'textarea');
+        const row = h('div', 'dz-crow', list), save = button(row, 'Lưu', 'Lưu component'), cancel = button(row, 'Huỷ', 'Huỷ');
+        const done = () => { editing = null; fillList(); };
+        cancel.addEventListener('click', done);
+        save.addEventListener('click', () => {
+          const name = [...nm.value.trim()].slice(0, 100).join('');
+          if (!name) return toast('Component cần có tên');
+          if (!d.comps()[id]) return done();
+          act([{ op: 'patch', coll: 'components', id, fields: { name, html: ht.value, css: cs.value } }]);
+          done();
+        });
+        nm.focus();
+      }
+      async function writeHtml(id, html, extra = []) {
+        if (TX?.writer.busy) return toast('Đang lưu, thử lại sau giây lát');
+        const base = overFrame?.id === id && overFrame.html === d.html(id) ? overFrame.base : null;
+        const op = { op: 'patch', coll: 'html', id, fields: { html } };
+        if (base?.seq) op.if_seq = base.seq;
+        const ops = [...extra, op], entry = E.record(state, ops);
+        undoSt.push(entry);
+        if (undoSt.length > UNDO_MAX) undoSt.shift();
+        redoSt.length = 0;
+        const r = await live.send(ops);
+        if (r.ok && r.seq) TX?.writer.batch([op], r.seq);
+        changed(live.state);
+        if (r.refused?.length || r.skipped?.length) {
+          entry.changes = E.forget(entry, [...r.refused, ...r.skipped]).changes;
+          toast('Artboard vừa được sửa ở nơi khác, thử lại nhé');
+        }
+      }
+      function insert(cid) {
+        if (mode?.k !== 'focus' || !editable()) return;
+        const html = d.html(mode.id), tag = `<div data-component="${escAttr(cid)}"></div>`;
+        let at = -1;
+        for (const m of html.matchAll(/<\/body\s*>/gi)) at = m.index;
+        writeHtml(mode.id, at < 0 ? html + tag : html.slice(0, at) + tag + html.slice(at));
+      }
+      const newId = () => {
+        let id;
+        [id, idN] = E.freshId(state, me.client, idN);
+        return id;
+      };
+      const nextName = () => 'Component ' + (Object.keys(d.comps()).length + 1);
+      function make() {
+        const p = picked;
+        if (!p || p.f !== overFrame || p.inst >= 0 || !editable()) return;
+        const cid = newId(), r = extract(overFrame.html, p.path, cid);
+        if (!r) return toast('Không tạo được component từ khối này');
+        picked = null;
+        const m = fromArtboard(standalone(r.fragment, d.comps()));
+        writeHtml(overFrame.id, r.html, [{ op: 'set', coll: 'components', id: cid, data: { name: nextName(), html: m.html, css: m.css } }]);
+        toast('Đã tạo component · sửa và chèn ở bảng Thành phần');
+      }
+      function split() {
+        const p = picked;
+        if (!p || p.f !== overFrame || p.inst < 0 || !editable()) return;
+        const html = detach(overFrame.html, p.inst, d.comps());
+        if (html === null) return toast('Không tìm thấy component này nữa');
+        picked = null;
+        writeHtml(overFrame.id, html);
+      }
+      barBtn.addEventListener('click', () => { panel.hidden = !panel.hidden; paint(); });
+      oBtn.addEventListener('click', () => { panel.hidden = !panel.hidden; paint(); });
+      closeBtn.addEventListener('click', () => { panel.hidden = true; editing = null; });
+      mkBtn.addEventListener('click', make);
+      unBtn.addEventListener('click', split);
+      return {
+        paint,
+        pick(f, m) {
+          picked = { f, path: m.path, inst: m.inst };
+          paint();
+        },
+        fromBoard(id) {
+          const b = d.byId(id);
+          if (!b || !editable()) return;
+          const m = fromArtboard(standalone(d.html(id), d.comps()));
+          act([{ op: 'set', coll: 'components', id: newId(), data: { name: [...(b.name || nextName())].slice(0, 100).join(''), html: m.html, css: m.css } }]);
+          toast('Đã tạo component · chèn vào artboard khác ở bảng Thành phần');
+          panel.hidden = false;
+          paint();
+        },
+      };
+    })();
 
     // ---- editing ----
     // Phones and viewers keep view, pan and zoom; moving and menus need a mouse and room.
@@ -803,6 +1082,7 @@
       const on = editable();
       root.classList.toggle('dz-edit', on);
       editG.hidden = !on;
+      KP.paint();
       if (on) return;
       if (drag) cancelAnimationFrame(drag.raf), drag = null;
       if (sel.size) select([]);
@@ -937,6 +1217,8 @@
         ['Đưa lên trước', () => act(E.stepOps(state, id, -1)), !E.stepOps(state, id, -1).length],
         ['Đưa ra sau', () => act(E.stepOps(state, id, 1)), !E.stepOps(state, id, 1).length],
         ['Đặt làm màn hình bắt đầu', () => act(E.startOps(state, id)), !E.startOps(state, id).length],
+        ['Tạo component', () => KP.fromBoard(id), many],
+        ['Tải .html', () => download(id), many],
         [many ? `Xoá ${sel.size} artboard` : 'Xoá', () => remove([...sel]), false, 'dz-danger'],
       ];
       for (const [label, fn, off, cls] of items) {
@@ -984,9 +1266,75 @@
     addEventListener('blur', spaceUp);
 
     // ---- presence ----
-    function sendPresence() {
-      if (me?.canEdit) live.presence({ selection: mode ? [mode.id] : [...sel] });
+    const views = new Map(), followers = new Set();
+    let lead = null, idleTimer = 0, applying = false, lastView = '';
+    const followBar = h('div', 'dz-follow-bar', root), followText = h('span', '', followBar);
+    const stopFollow = button(followBar, 'Dừng', 'Dừng theo dõi');
+    const followedEl = h('div', 'dz-followed', root);
+    followBar.setAttribute('role', 'status');
+    followedEl.setAttribute('role', 'status');
+    followBar.hidden = followedEl.hidden = true;
+    function viewNow() {
+      const r = canvas.getBoundingClientRect(), v = {
+        x: clamp(Math.round((r.width / 2 - view.x) / view.z), -1e6, 1e6),
+        y: clamp(Math.round((r.height / 2 - view.y) / view.z), -1e6, 1e6),
+        z: Math.round(view.z * 1000) / 1000,
+      };
+      if (mode) v.artboard = mode.id;
+      if (lead) v.follow = lead;
+      return v;
     }
+    function sendPresence() {
+      clearTimeout(idleTimer);
+      idleTimer = 0;
+      if (me && !final) live.presence({ selection: me.canEdit ? (mode ? [mode.id] : [...sel]) : [], view: viewNow() });
+    }
+    function viewMoved() {
+      const key = JSON.stringify(viewNow());
+      if (key === lastView) return;
+      lastView = key;
+      if (lead || followers.size) return sendPresence();
+      if (!idleTimer) idleTimer = setTimeout(sendPresence, 500);
+    }
+    function applyLead(v) {
+      const r = canvas.getBoundingClientRect(), z = clamp(Number(v.z) || 1, FIT_MINZ, MAXZ);
+      Object.assign(view, { x: r.width / 2 - (Number(v.x) || 0) * z, y: r.height / 2 - (Number(v.y) || 0) * z, z });
+      schedule();
+      const b = typeof v.artboard === 'string' ? d.byId(v.artboard) : null;
+      applying = true;
+      try {
+        if (b && (mode?.k !== 'focus' || mode.id !== b.id)) openMode('focus', b.id);
+        else if (!b && mode) closeMode();
+      } finally {
+        applying = false;
+      }
+    }
+    function follow(client) {
+      if (final || client === lead) return unfollow();
+      lead = client;
+      moved = true;
+      if (views.has(client)) applyLead(views.get(client));
+      paintFollow();
+      sendPresence();
+    }
+    function unfollow() {
+      if (!lead) return;
+      lead = null;
+      paintFollow();
+      sendPresence();
+    }
+    function paintFollow() {
+      for (const c of followers) if (!peers.has(c)) followers.delete(c);
+      followBar.hidden = final || !lead;
+      if (lead) followText.textContent = `Đang theo dõi ${peerName(peers.get(lead) || {})} · Esc để dừng`;
+      followedEl.hidden = final || !followers.size;
+      followedEl.textContent = followers.size > 1 ? `Bạn đang được theo dõi · ${followers.size}` : 'Bạn đang được theo dõi';
+    }
+    stopFollow.addEventListener('click', unfollow);
+    for (const b of [zOut, zPct, zIn, zFit]) b.addEventListener('click', unfollow);
+    canvas.addEventListener('pointerdown', unfollow);
+    canvas.addEventListener('wheel', unfollow);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') unfollow(); });
     function paintPeers() {
       const by = new Map();
       for (const p of peers.values()) for (const id of p.sel) if (!by.has(id)) by.set(id, p);
@@ -1004,21 +1352,41 @@
         const key = p.by?.id ? 'u' + p.by.id : client;
         if (seen.has(key) || (me && p.by?.id && p.by.id === me.id)) continue;
         seen.add(key);
-        list.push(p);
+        list.push({ ...p, client });
       }
       for (const p of list.slice(0, 6)) {
         const a = h('div', 'dz-avatar', people), name = peerName(p);
         a.style.background = peerColor(p);
         a.textContent = ([...name.trim()][0] || '?').toUpperCase();
         a.title = p.self ? name + ' (bạn)' : name;
+        if (p.self) continue;
+        a.dataset.client = p.client;
+        a.setAttribute('role', 'button');
+        a.setAttribute('aria-label', 'Theo dõi ' + name);
+        a.tabIndex = 0;
+        a.addEventListener('click', () => follow(p.client));
+        a.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          e.stopPropagation();
+          follow(p.client);
+        });
       }
       if (list.length > 6) h('div', 'dz-avatar dz-more', people).textContent = '+' + (list.length - 6);
     }
     function onPresence(p) {
       if (p.gone) peers.delete(p.client);
       else peers.set(p.client, { by: p.by, sel: Array.isArray(p.selection) ? p.selection.filter((s) => typeof s === 'string') : [], t: Date.now() });
+      const v = !p.gone && isObj(p.view) ? p.view : null;
+      if (v) views.set(p.client, v);
+      else views.delete(p.client);
+      if (v && v.follow === me?.client) followers.add(p.client);
+      else followers.delete(p.client);
+      if (p.client === lead && p.gone) unfollow();
+      else if (p.client === lead && v) applyLead(v);
       paintPeers();
       paintPeople();
+      paintFollow();
     }
     // A presence may arrive after its client's gone, so silent peers expire.
     setInterval(() => {
@@ -1059,7 +1427,7 @@
       },
       refresh: () => { if (mode) showBoard(); },
       // Only the frame that made the edit already shows it; a newer frame must reload.
-      shown: (id, html, base) => { if (overFrame?.id === id && overFrame.base === base) overFrame.html = html; },
+      shown: (id, html, base) => { if (overFrame?.id === id && overFrame.base === base) overFrame.html = html, overFrame.view = rendered(html, d.comps()); },
       send(ops) {
         const sent = live.send(ops);
         changed(live.state);
@@ -1073,6 +1441,10 @@
         exp = exportMode(location.hash, final);
         TX?.hello(h0);
         peers.clear();
+        views.clear();
+        followers.clear();
+        lead = null;
+        paintFollow();
         roEl.hidden = Boolean(me?.canEdit);
         gate();
         changed(st);
@@ -1102,12 +1474,12 @@
     // Test and debug handle.
     window.__design = {
       get state() { return state; }, get d() { return d; }, get mode() { return mode; }, get overFrame() { return overFrame; },
-      view, frames, nodes, live, fit, zoomAt, schedule, openMode, closeMode, goto, sel, select, act, undoRedo, openMenu, startRename,
+      view, frames, xframes, nodes, live, fit, zoomAt, schedule, openMode, closeMode, goto, sel, select, act, undoRedo, openMenu, startRename,
       get undo() { return undoSt.length; }, get redo() { return redoSt.length; }, comments: CM, text: TX,
     };
   }
 
-  window.DesignCore = { load, visibleFrames, fitView, headRoom, gesture, zoomTo, growDoc, route, withBridge, token, readMessage, editPath, nodeAt, isEditable, textOf, setText, applyTextEdit, hear, fitScale, presentKey, fileName, exportMode, printCSS };
+  window.DesignCore = { expand, standalone, detach, overrideEdit, fromArtboard, extract, load, visibleFrames, fitView, headRoom, gesture, zoomTo, growDoc, route, withBridge, token, readMessage, editPath, nodeAt, isEditable, textOf, setText, applyTextEdit, hear, fitScale, presentKey, fileName, exportMode, printCSS };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();

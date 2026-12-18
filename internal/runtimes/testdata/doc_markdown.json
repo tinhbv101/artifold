@@ -1,0 +1,64 @@
+[
+  {
+    "name": "heading and inline marks",
+    "blocks": [
+      {"type": "heading", "level": 1, "runs": [{"t": "Biên bản họp"}]},
+      {"type": "paragraph", "runs": [{"t": "Xin "}, {"t": "chào", "b": 1}, {"t": " và "}, {"t": "nghiêng", "i": 1}, {"t": " "}, {"t": "cả hai", "b": 1, "i": 1}, {"t": " "}, {"t": "mã", "c": 1}, {"t": " "}, {"t": "liên kết", "a": "https://example.test/a"}]}
+    ],
+    "markdown": "# Biên bản họp\n\nXin **chào** và *nghiêng* ***cả hai*** `mã` [liên kết](https://example.test/a)\n"
+  },
+  {
+    "name": "lists",
+    "blocks": [
+      {"type": "bullet", "runs": [{"t": "một"}]},
+      {"type": "bullet", "runs": [{"t": "hai"}]},
+      {"type": "number", "runs": [{"t": "đầu"}]},
+      {"type": "number", "runs": [{"t": "sau"}]},
+      {"type": "check", "runs": [{"t": "việc"}]},
+      {"type": "check", "checked": 1, "runs": [{"t": "xong"}]}
+    ],
+    "markdown": "- một\n- hai\n\n1. đầu\n2. sau\n\n- [ ] việc\n- [x] xong\n"
+  },
+  {
+    "name": "quote code divider",
+    "blocks": [
+      {"type": "quote", "runs": [{"t": "dòng 1\ndòng 2"}]},
+      {"type": "code", "runs": [{"t": "a := 1\nfmt.Println(a)"}]},
+      {"type": "divider"}
+    ],
+    "markdown": "> dòng 1\n> dòng 2\n\n```\na := 1\nfmt.Println(a)\n```\n\n---\n"
+  },
+  {
+    "name": "table",
+    "blocks": [
+      {"type": "table", "rows": [[[{"t": "A"}], [{"t": "B"}]], [[{"t": "1", "b": 1}], [{"t": "x|y"}]]]}
+    ],
+    "markdown": "| A | B |\n| --- | --- |\n| **1** | x\\|y |\n"
+  },
+  {
+    "name": "image",
+    "blocks": [
+      {"type": "image", "src": "data:image/png;base64,iVBORw0KGgo=", "alt": "Sơ đồ"}
+    ],
+    "markdown": "![Sơ đồ](data:image/png;base64,iVBORw0KGgo=)\n"
+  },
+  {
+    "name": "escapes",
+    "blocks": [
+      {"type": "paragraph", "runs": [{"t": "# không phải tiêu đề * sao [ngoặc] a_b"}]},
+      {"type": "paragraph", "runs": [{"t": "1. không phải số"}]},
+      {"type": "paragraph", "runs": [{"t": "dùng "}, {"t": "a`b", "c": 1}]}
+    ],
+    "markdown": "\\# không phải tiêu đề \\* sao \\[ngoặc\\] a\\_b\n\n1\\. không phải số\n\ndùng `` a`b ``\n"
+  },
+  {
+    "name": "nested marks and headings",
+    "blocks": [
+      {"type": "heading", "level": 2, "runs": [{"t": "Hai"}]},
+      {"type": "heading", "level": 3, "runs": [{"t": "Ba"}]},
+      {"type": "paragraph", "runs": [{"t": "a", "b": 1}, {"t": "b", "b": 1, "i": 1}]},
+      {"type": "paragraph", "runs": [{"t": "Đọc "}, {"t": "tại đây", "b": 1, "a": "https://example.test/x"}]}
+    ],
+    "markdown": "## Hai\n\n### Ba\n\n**a*b***\n\nĐọc **[tại đây](https://example.test/x)**\n"
+  }
+]

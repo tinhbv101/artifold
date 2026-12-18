@@ -38,7 +38,7 @@ func TestThumbRoute(t *testing.T) {
 	}
 	key := []byte("k")
 	now := time.Unix(1_800_000_000, 0)
-	h := NewHandler(key, fileOnDisk, thumbPath, nil, nil, func() time.Time { return now })
+	h := NewHandler(key, fileOnDisk, thumbPath, nil, nil, nil, func() time.Time { return now })
 	tok := func(id string, v int, public bool) string {
 		return Sign(key, Token{PageID: id, Version: v, Exp: now.Add(time.Minute), Public: public})
 	}

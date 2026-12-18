@@ -371,12 +371,17 @@
     // ---- presence ----
     // Only after this stream's hello, so the server knows me.client.
     const canSend = () => Boolean(me?.canEdit && liveTok && live && !closed);
+    const viewing = () => Boolean(me && !me.canEdit && liveTok && live && !closed && isObj(presBody?.view));
     function post(path, body, signal) {
       // A string body goes as text/plain, so the opaque-origin fetch needs no CORS preflight.
       return fetch(`/t/${liveTok}/_live/${path}`, { method: 'POST', body: JSON.stringify(body), signal });
     }
     function flushPresence() {
       presTimer = 0;
+      if (viewing()) {
+        lastSent = Date.now();
+        return post('presence', { client: me.client, view: presBody.view }).catch(() => {});
+      }
       if (!canSend()) return;
       lastSent = Date.now();
       // Presence is best-effort; a lost update is replaced by the next one or the heartbeat.
@@ -384,10 +389,10 @@
     }
     function presence(body) {
       if (isObj(body)) presBody = body;
-      if (!canSend() || presTimer) return;
+      if (!(canSend() || viewing()) || presTimer) return;
       presTimer = setTimeout(flushPresence, Math.max(0, PRESENCE_MS - (Date.now() - lastSent)));
     }
-    const heartbeat = setInterval(() => { if (canSend() && Date.now() - lastSent > HEARTBEAT_MS - 500) flushPresence(); }, HEARTBEAT_MS);
+    const heartbeat = setInterval(() => { if ((canSend() || viewing()) && Date.now() - lastSent > HEARTBEAT_MS - 500) flushPresence(); }, HEARTBEAT_MS);
 
     // ---- connection ----
     // A stream batch lands on the server copy; own pending edits are re-applied on top.
@@ -508,4 +513,12 @@
   }
 
   window.Live = { connect, applyOps, invert, Outbox, netSkipped, recordsToOps };
+
+  if (typeof parent !== 'undefined' && parent !== self && typeof addEventListener === 'function') {
+    addEventListener('keydown', (e) => {
+      if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || String(e.key).toLowerCase() !== 'k') return;
+      e.preventDefault();
+      parent.postMessage({ k: 'quick-open' }, '*');
+    });
+  }
 })();

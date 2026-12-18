@@ -1,0 +1,123 @@
+{{define "list-filters"}}{{with .Organize}}
+<form action="/" method="get" class="mb-3 flex flex-wrap items-end gap-2" aria-label="Lọc trang">
+  <input type="hidden" name="tab" value="{{$.Tab}}">
+  {{with $.Query}}<input type="hidden" name="q" value="{{.}}">{{end}}
+  <select name="kind" class="select h-9" aria-label="Loại trang" data-autosubmit>
+    <option value="">Mọi loại</option>
+    {{range .Kinds}}<option value="{{.Key}}"{{if eq .Key $.Organize.Filter.Kind}} selected{{end}}>{{.Label}}</option>{{end}}
+  </select>
+  <select name="owner" class="select h-9 max-w-48" aria-label="Người tạo" data-autosubmit>
+    <option value="">Mọi người tạo</option>
+    {{range .Owners}}<option value="{{.Email}}"{{if eq .Email $.Organize.Filter.Owner}} selected{{end}}>{{or .Name .Email}}</option>{{end}}
+  </select>
+  <select name="tag" class="select h-9 max-w-48" aria-label="Thẻ" data-autosubmit>
+    <option value="">Mọi thẻ</option>
+    {{range .Tags}}<option value="{{.Name}}"{{if eq .Name $.Organize.Filter.Tag}} selected{{end}}>#{{.Name}} ({{.Count}})</option>{{end}}
+  </select>
+  <select name="folder" class="select h-9 max-w-56" aria-label="Thư mục" data-autosubmit>
+    <option value="">Mọi thư mục</option>
+    {{range .Folders}}<option value="{{.ID}}"{{if eq .ID $.Organize.Filter.Folder}} selected{{end}}>{{if .ParentID}}— {{end}}{{.Name}}</option>{{end}}
+  </select>
+  <label class="flex items-center gap-1 text-xs text-muted">Từ
+    <input type="date" name="updated_from" class="input h-9 w-auto" value="{{if not .Filter.From.IsZero}}{{.Filter.From.Format "2006-01-02"}}{{end}}" aria-label="Cập nhật từ ngày (UTC)">
+  </label>
+  <label class="flex items-center gap-1 text-xs text-muted">đến
+    <input type="date" name="updated_to" class="input h-9 w-auto" value="{{if not .Filter.To.IsZero}}{{.Filter.To.Format "2006-01-02"}}{{end}}" aria-label="Cập nhật đến ngày (UTC)">
+  </label>
+  <button class="btn btn-ghost btn-sm">Lọc</button>
+  {{if .Filter.Narrowed}}<a href="/?tab={{$.Tab}}" class="btn btn-ghost btn-sm">Bỏ lọc</a>{{end}}
+</form>
+<div class="mb-6 flex flex-wrap items-center gap-2" role="group" aria-label="Góc nhìn và thư mục">
+  {{if .Views}}<span class="text-xs text-muted">Góc nhìn:</span>{{end}}
+  {{range .Views}}
+  <span class="badge gap-0.5 pr-1">
+    <a href="{{$.Organize.ViewURL .Query}}" class="hover:text-ink">{{.Name}}</a>
+    <form method="post" action="/views/{{.ID}}/delete" class="inline-flex">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <button class="grid size-5 cursor-pointer place-items-center rounded-full hover:bg-line" aria-label="Xoá góc nhìn {{.Name}}" title="Xoá góc nhìn">{{template "icon-x"}}</button>
+    </form>
+  </span>
+  {{end}}
+  <details class="relative">
+    <summary class="badge badge-button">Lưu góc nhìn</summary>
+    <form method="post" action="/views" class="menu left-0 w-64 space-y-2 p-3">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="query" value="{{.FilterQuery}}">
+      <input name="name" class="input h-9" required maxlength="60" placeholder="Tên góc nhìn" aria-label="Tên góc nhìn">
+      <button class="btn btn-primary btn-sm">Lưu</button>
+    </form>
+  </details>
+  <details class="relative">
+    <summary class="badge badge-button">Thư mục mới</summary>
+    <form method="post" action="/folders" class="menu left-0 w-64 space-y-2 p-3">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input name="name" class="input h-9" required maxlength="60" placeholder="Tên thư mục" aria-label="Tên thư mục">
+      <select name="parent" class="select h-9 w-full" aria-label="Nằm trong thư mục">
+        <option value="">Ở cấp ngoài cùng</option>
+        {{range .Folders}}{{if not .ParentID}}<option value="{{.ID}}">Trong {{.Name}}</option>{{end}}{{end}}
+      </select>
+      <button class="btn btn-primary btn-sm">Tạo</button>
+    </form>
+  </details>
+  {{with .ManagedFolder}}
+  <details class="relative">
+    <summary class="badge badge-button">Đổi tên thư mục</summary>
+    <form method="post" action="/folders/{{.ID}}/rename" class="menu left-0 w-64 space-y-2 p-3">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input name="name" value="{{.Name}}" required maxlength="60" class="input h-9" aria-label="Tên mới của thư mục">
+      <button class="btn btn-primary btn-sm">Lưu</button>
+    </form>
+  </details>
+  <form method="post" action="/folders/{{.ID}}/delete">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <button class="badge badge-button" title="Các trang trong thư mục sẽ ra ngoài; thư mục con bị xoá">Xoá thư mục {{.Name}}</button>
+  </form>
+  {{end}}
+</div>
+{{end}}{{end}}
+
+{{define "page-organize"}}{{with .Organize}}
+<section class="mx-auto max-w-3xl pt-6" aria-label="Thẻ và thư mục">
+  <div class="flex flex-wrap items-center gap-2 text-sm">
+    {{range $.Page.Tags}}<a href="/?tab=all&amp;tag={{.}}" class="badge badge-button">#{{.}}</a>{{end}}
+    {{with .FolderName $.Page.FolderID}}<a href="/?tab=all&amp;folder={{$.Page.FolderID}}" class="badge badge-button">Thư mục: {{.}}</a>{{end}}
+  </div>
+  {{if $.CanEdit}}
+  <form method="post" action="/a/{{$.Page.ID}}/tags" class="mt-3 flex flex-wrap items-center gap-2">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input name="tags" value="{{.TagsText}}" class="input h-9 max-w-md flex-1" placeholder="Thẻ, cách nhau bằng dấu phẩy" aria-label="Thẻ của trang, cách nhau bằng dấu phẩy">
+    <button class="btn btn-ghost btn-sm">Lưu thẻ</button>
+  </form>
+  {{end}}
+  {{if and $.IsOwner (not $.Page.DeletedAt)}}
+  <form method="post" action="/a/{{$.Page.ID}}/folder" class="mt-2 flex flex-wrap items-center gap-2">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <select name="folder" class="select h-9" aria-label="Thư mục của trang">
+      <option value="">Không thuộc thư mục</option>
+      {{range .Folders}}<option value="{{.ID}}"{{if eq .ID $.Page.FolderID}} selected{{end}}>{{if .ParentID}}— {{end}}{{.Name}}</option>{{end}}
+    </select>
+    <button class="btn btn-ghost btn-sm">Chuyển</button>
+  </form>
+  {{end}}
+</section>
+{{end}}{{end}}
+
+{{define "quick-switcher"}}
+<dialog id="quick" class="dialog quick max-w-lg p-0" aria-label="Mở nhanh">
+  <div class="border-b border-line p-3">
+    <input id="quick-input" type="text" class="input" role="combobox" aria-expanded="true" aria-controls="quick-list" aria-autocomplete="list"
+      autocomplete="off" spellcheck="false" placeholder="Tìm trang, bình luận, thẻ, người tạo…" aria-label="Mở nhanh trang">
+  </div>
+  <ul id="quick-list" role="listbox" aria-label="Trang" class="max-h-80 overflow-auto p-1"></ul>
+  <p class="border-t border-line px-4 py-2 text-xs text-muted">↑ ↓ để chọn · Enter để mở · Esc để đóng</p>
+</dialog>
+{{end}}
+
+{{define "filter-hidden"}}{{with .Organize}}{{with .Filter}}
+{{with .Kind}}<input type="hidden" name="kind" value="{{.}}">{{end}}
+{{with .Owner}}<input type="hidden" name="owner" value="{{.}}">{{end}}
+{{with .Tag}}<input type="hidden" name="tag" value="{{.}}">{{end}}
+{{with .Folder}}<input type="hidden" name="folder" value="{{.}}">{{end}}
+{{if not .From.IsZero}}<input type="hidden" name="updated_from" value="{{.From.Format "2006-01-02"}}">{{end}}
+{{if not .To.IsZero}}<input type="hidden" name="updated_to" value="{{.To.Format "2006-01-02"}}">{{end}}
+{{end}}{{end}}{{end}}

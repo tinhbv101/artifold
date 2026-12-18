@@ -1,5 +1,5 @@
 {{define "content"}}
-<h1 class="page-title">{{if eq .Tab "shared"}}Shared with you{{else if eq .Tab "team"}}Team pages{{else if eq .Tab "trash"}}Trash{{else}}Your pages{{end}}</h1>
+<h1 class="page-title">{{if eq .Tab "shared"}}Shared with you{{else if eq .Tab "team"}}Team pages{{else if eq .Tab "trash"}}Trash{{else if eq .Tab "all"}}Tất cả trang{{else}}Your pages{{end}}</h1>
 <div class="mt-6 mb-7 flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-line">
   <nav class="-mb-px flex gap-7 overflow-x-auto" aria-label="Page lists">
     {{range .Tabs}}
@@ -10,7 +10,8 @@
     <form action="/" method="get" class="relative mr-2 w-48 sm:w-60" role="search">
       <span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted">{{template "icon-search"}}</span>
       <input type="hidden" name="tab" value="{{.Tab}}">
-      <input type="search" name="q" value="{{.Query}}" placeholder="Search" aria-label="Search by name" class="input search h-9"
+      {{template "filter-hidden" .}}
+      <input type="search" name="q" value="{{.Query}}" placeholder="Tìm tên, nội dung, bình luận, thẻ…" aria-label="Tìm trang" class="input search h-9"
         hx-get="/" hx-trigger="input changed delay:300ms, search" hx-target="#rows" hx-include="closest form" hx-indicator="#rows">
     </form>
     <div x-data="viewMode" class="flex items-center gap-1" role="group" aria-label="Layout">
@@ -19,5 +20,6 @@
     </div>
   </div>
 </div>
-<div id="rows" class="loading-fade" hx-get="/?tab={{.Tab}}&amp;q={{.Query}}" hx-trigger="refresh" data-refresh-ms="{{.RefreshMs}}">{{template "rows" .}}</div>
+{{template "list-filters" .}}
+<div id="rows" class="loading-fade" hx-get="/?{{with .Organize}}{{.FilterQuery}}{{end}}" hx-trigger="refresh" data-refresh-ms="{{.RefreshMs}}">{{template "rows" .}}</div>
 {{end}}

@@ -12,7 +12,7 @@ func TestPublishFromTemplate(t *testing.T) {
 
 	var list TemplatesOut
 	mustCall(t, cs, "templates", map[string]any{}, &list)
-	if len(list.Templates) != 10 || list.Templates[0].Name != "retro" || list.Templates[0].Kind != "board" {
+	if len(list.Templates) != 12 || list.Templates[0].Name != "retro" || list.Templates[0].Kind != "board" {
 		t.Fatalf("templates = %+v", list.Templates)
 	}
 
@@ -35,6 +35,14 @@ func TestPublishFromTemplate(t *testing.T) {
 	mustCall(t, cs, "sheet_read", SheetReadIn{ID: s.ID}, &sr)
 	if sr.Title != "Ngân sách tháng 3" || sr.Tab != "Ngân sách" {
 		t.Fatalf("sheet = %q %q", sr.Title, sr.Tab)
+	}
+
+	var d PublishOut
+	mustCall(t, cs, "publish", map[string]any{"template": "bien-ban-hop"}, &d)
+	var dr DocReadOut
+	mustCall(t, cs, "doc_read", DocReadIn{ID: d.ID}, &dr)
+	if dr.Title != "Biên bản họp" || !strings.HasPrefix(dr.Markdown, "# Biên bản họp\n") {
+		t.Fatalf("doc = %q %q", dr.Title, dr.Markdown)
 	}
 
 	for _, args := range []map[string]any{

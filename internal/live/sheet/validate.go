@@ -35,7 +35,7 @@ var (
 	aligns     = map[string]bool{"left": true, "center": true, "right": true}
 )
 
-// Validate checks sheet records (meta/sheet, tabs, cols, rows); other collections are refused.
+// Validate checks sheet records (meta/sheet, tabs, cols, rows, charts, validations, condfmts); other collections are refused.
 // A patch's null fields are removed by the store before this runs, so any null seen here came in a set.
 func Validate(coll, id string, d map[string]json.RawMessage) error {
 	for k, v := range d {
@@ -58,6 +58,8 @@ func Validate(coll, id string, d map[string]json.RawMessage) error {
 		return validSize(d, "w")
 	case "rows":
 		return validRow(d)
+	case "charts", "validations", "condfmts":
+		return validObject(coll, d)
 	}
 	return errors.New("nhóm không thuộc bảng tính")
 }

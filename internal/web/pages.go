@@ -17,6 +17,7 @@ import (
 
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
+	"teampages/internal/channels"
 	"teampages/internal/content"
 	"teampages/internal/export"
 	"teampages/internal/live"
@@ -62,14 +63,14 @@ var assetVersion = func() string {
 // tmpl maps a page template to a set holding the layout and partials.
 var tmpl = func() map[string]*template.Template {
 	funcs := template.FuncMap{"ago": func(t time.Time) string { return ago(time.Now(), t) }, "size": size}
-	base := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/_page_rows.html"))
+	base := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/_page_rows.html", "templates/_organize.html"))
 	out := map[string]*template.Template{}
 	sets := map[string][]string{
 		"login": {"login.html"}, "list": {"list.html"}, "view": {"view.html"}, "new": {"new.html"},
 		"error": {"error.html"}, "admin": {"admin.html"}, "keys": {"keys.html", "_key_created.html"},
 		"share": {"_share_dialog.html"}, "versions": {"_versions_dialog.html"},
 		"public": {"public.html"}, "data-sources": {"_data_sources_dialog.html"}, "activity": {"activity.html"},
-		"status": {"status.html"},
+		"status": {"status.html"}, "channels": {"channels.html"}, "audit": {"audit.html"},
 	}
 	for name, files := range sets {
 		set := template.Must(base.Clone())
@@ -107,6 +108,7 @@ type viewData struct {
 	AppOrigin                     string
 	Shares                        []pages.Share
 	PublicToken                   string
+	Link                          linkView
 	Emails                        []string
 	Keys                          []apikey.Key
 	NewKey, NewKeyName, Command   string
@@ -124,7 +126,10 @@ type viewData struct {
 	Unread                        func() int // header badge; call only when rendering the header
 	Activity                      []activityItem
 	Health                        *statusView
+	Audit                         *auditView
+	Channels                      []channels.Channel
 	Templates                     []templates.Template
+	Organize                      *organizeView
 }
 
 type pageHandlers struct{ d Deps }
@@ -181,14 +186,22 @@ func (h pageHandlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 
 func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 	v := h.data(r, "Pages")
-	v.Tabs, v.Tab, v.Query = tabs, r.URL.Query().Get("tab"), r.URL.Query().Get("q")
-	if v.Tab == "" {
-		v.Tab = string(pages.TabMine)
-	}
-	list, err := h.d.Pages.List(r.Context(), v.User, pages.ListFilter{Tab: pages.Tab(v.Tab), Query: v.Query})
+	f, err := pages.ParseFilter(r.URL.Query())
 	if err != nil {
 		h.fail(w, r, err)
 		return
+	}
+	v.Tabs, v.Tab, v.Query = tabs, string(f.Tab), f.Query
+	list, err := h.d.Pages.List(r.Context(), v.User, f)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if r.Header.Get("HX-Request") != "true" {
+		if v.Organize, err = h.listFacets(r, v.User, f); err != nil {
+			h.fail(w, r, err)
+			return
+		}
 	}
 	v.Pages = list
 	v.RefreshMs = refreshMs(h.d.Cfg.ContentTokenTTL)
@@ -224,11 +237,6 @@ func (h pageHandlers) frameURL(id string, version int, uid int64) string {
 	return h.signURL(id, version, uid, false, "index.html")
 }
 
-// publicFrameURL signs a token for a public-link visitor.
-func (h pageHandlers) publicFrameURL(id string, version int) string {
-	return h.signURL(id, version, 0, true, "index.html")
-}
-
 func (h pageHandlers) signURL(id string, version int, uid int64, public bool, path string) string {
 	tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: id, Version: version,
 		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), Public: public, UserID: uid})
@@ -244,6 +252,15 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	}
 	v.Title, v.Page, v.FrameURL = p.Title, p, h.frameURL(p.ID, version, v.User.ID)
 	h.markPageRead(r, v.User.ID, p.ID)
+	if ownSite(r) {
+		if err := h.d.Pages.Visit(r.Context(), v.User, p.ID); err != nil {
+			log.Printf("visit %s: %v", p.ID, err)
+		}
+	}
+	if v.Organize, err = h.pageFacets(r, v.User, p); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	if version != p.CurrentVersion {
 		v.Version = version
 	}

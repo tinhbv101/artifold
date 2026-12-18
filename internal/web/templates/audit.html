@@ -1,0 +1,63 @@
+{{define "content"}}
+{{with .Audit}}
+<div class="mx-auto max-w-5xl space-y-6">
+  <div>
+    <h1 class="page-title">{{if .Owner}}Hoạt động của trang{{else}}Nhật ký{{end}}</h1>
+    <p class="mt-1 text-sm text-muted">{{if .Owner}}Ai đã làm gì với “{{.PageTitle}}”. {{end}}Lưu 365 ngày, mới nhất trước, tối đa 500 dòng.</p>
+  </div>
+  {{if not .Owner}}
+  <form method="get" action="/admin/audit" class="card grid grid-cols-2 gap-3 sm:grid-cols-6 sm:items-end" aria-label="Lọc nhật ký">
+    <label class="col-span-2 block">
+      <span class="text-sm font-medium">Người dùng (email)</span>
+      <input name="user" type="email" value="{{.User}}" class="input mt-1" autocomplete="off">
+    </label>
+    <label class="block">
+      <span class="text-sm font-medium">Hành động</span>
+      <select name="action" class="input mt-1">
+        <option value="">Tất cả</option>
+        {{$sel := .Action}}{{range .Actions}}<option value="{{.Action}}"{{if eq .Action $sel}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+    </label>
+    <label class="block">
+      <span class="text-sm font-medium">Mã trang</span>
+      <input name="page" value="{{.PageID}}" class="input mt-1" autocomplete="off">
+    </label>
+    <label class="block">
+      <span class="text-sm font-medium">Từ ngày</span>
+      <input name="from" type="date" value="{{.From}}" class="input mt-1">
+    </label>
+    <label class="block">
+      <span class="text-sm font-medium">Đến ngày</span>
+      <input name="to" type="date" value="{{.To}}" class="input mt-1">
+    </label>
+    <div class="col-span-2 flex gap-2 sm:col-span-6">
+      <button class="btn btn-primary">Lọc</button>
+      <a href="/admin/audit" class="btn btn-ghost">Xoá bộ lọc</a>
+    </div>
+  </form>
+  {{end}}
+  {{if .Entries}}
+  <div class="card overflow-x-auto p-0">
+    <table class="w-full text-left text-sm">
+      <thead class="text-xs text-muted">
+        <tr><th scope="col" class="p-3">Thời gian</th><th scope="col" class="p-3">Người làm</th><th scope="col" class="p-3">Hành động</th>{{if not $.Audit.Owner}}<th scope="col" class="p-3">Trang</th>{{end}}<th scope="col" class="p-3">Chi tiết</th></tr>
+      </thead>
+      <tbody>
+        {{range .Entries}}
+        <tr class="border-t border-line">
+          <td class="p-3 whitespace-nowrap" title="{{.At.Format "2006-01-02 15:04:05 UTC"}}">{{.At.Local.Format "02/01/2006 15:04"}}</td>
+          <td class="p-3">{{if .ActorEmail}}{{.ActorEmail}}{{else}}<span class="text-muted">không rõ</span>{{end}}</td>
+          <td class="p-3">{{.Label}}</td>
+          {{if not $.Audit.Owner}}<td class="p-3">{{if .PageID}}<a href="/admin/audit?page={{.PageID}}" class="underline">{{printf "%.8s" .PageID}}</a>{{end}}</td>{{end}}
+          <td class="p-3 break-all font-mono text-xs">{{if ne .Details "{}"}}{{.Details}}{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="text-sm text-muted">Chưa có hoạt động nào.</p>
+  {{end}}
+</div>
+{{end}}
+{{end}}

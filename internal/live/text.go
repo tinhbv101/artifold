@@ -20,7 +20,7 @@ func BoardText(recs []Record) string {
 		}
 	}
 	for _, r := range recs {
-		if r.Deleted || r.Coll != "elements" {
+		if r.Deleted || r.Coll != "elements" || hiddenElement(r) {
 			continue
 		}
 		var el map[string]json.RawMessage

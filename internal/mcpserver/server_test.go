@@ -20,6 +20,7 @@ import (
 	"teampages/internal/export"
 	"teampages/internal/live"
 	"teampages/internal/live/design"
+	"teampages/internal/live/doc"
 	"teampages/internal/live/sheet"
 	"teampages/internal/livedata"
 	"teampages/internal/notify"
@@ -65,7 +66,7 @@ func newEnv(t *testing.T) *env {
 	store := auth.NewStore(d, "admin@example.com", time.Hour, time.Now)
 	keys := apikey.NewService(d, store, time.Now)
 	ps := pages.NewService(d, store, t.TempDir(),
-		pages.Limits{MaxFileBytes: 6 << 20, MaxVersionBytes: 6 << 20, MaxFiles: 50}, live.Markers([]live.Kind{live.Board, sheet.Kind, design.Kind}), time.Now)
+		pages.Limits{MaxFileBytes: 6 << 20, MaxVersionBytes: 6 << 20, MaxFiles: 50}, live.Markers([]live.Kind{live.Board, sheet.Kind, design.Kind, doc.Kind}), time.Now)
 	sealer, err := notion.NewSealer([]byte("test signing key"))
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +75,7 @@ func newEnv(t *testing.T) *env {
 	hub := live.NewHub()
 	ls := live.NewStore(d, time.Now)
 	boards := live.NewServer(ls, hub, liveAccess{ps, store}, []byte("test signing key"),
-		[]live.Kind{live.Board, sheet.Kind, design.Kind}, time.Now)
+		[]live.Kind{live.Board, sheet.Kind, design.Kind, doc.Kind}, time.Now)
 	fc := &fakeCapture{}
 	exp := export.New(fc, export.Deps{
 		Access: ps.Access,

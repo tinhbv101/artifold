@@ -51,6 +51,14 @@ type Comment struct {
 	gone     bool
 }
 
+// Component is a master: an HTML fragment and CSS that instances in artboards render from.
+type Component struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	HTML string `json:"html"`
+	CSS  string `json:"css"`
+}
+
 type htmlBody struct {
 	text string
 	seq  int64
@@ -63,6 +71,7 @@ type Design struct {
 	artboards map[string]Artboard // gone ones included, for Check-like lookups
 	html      map[string]htmlBody
 	comments  []Comment
+	comps     []Component
 }
 
 // Load builds a view from a snapshot; deleted records are ignored.
@@ -89,6 +98,8 @@ func Load(recs []live.Record) *Design {
 			d.artboards[r.ID] = a
 		case "html":
 			d.html[r.ID] = htmlBody{str(m["html"]), r.Seq}
+		case "components":
+			d.comps = append(d.comps, Component{ID: r.ID, Name: str(m["name"]), HTML: str(m["html"]), CSS: str(m["css"])})
 		case "comments":
 			c := Comment{ID: r.ID, Board: str(m["board"]), Text: str(m["text"]), By: str(m["by"]),
 				Resolved: isOne(m["resolved"]), parent: str(m["parent"]), gone: isOne(m["gone"])}
@@ -142,6 +153,11 @@ func (d *Design) ByName(name string) []Artboard {
 func (d *Design) HTML(id string) (string, int64) {
 	h := d.html[id]
 	return h.text, h.seq
+}
+
+// Components returns the masters by id.
+func (d *Design) Components() []Component {
+	return slices.SortedFunc(slices.Values(d.comps), func(a, b Component) int { return strings.Compare(a.ID, b.ID) })
 }
 
 // Threads returns non-gone threads with their non-gone replies, open first, then by time; open limits to unresolved.

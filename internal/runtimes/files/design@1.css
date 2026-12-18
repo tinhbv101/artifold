@@ -34,6 +34,13 @@ cursor:pointer;white-space:nowrap}
 .dz-avatar{display:grid;place-items:center;width:26px;height:26px;margin-left:-5px;border:2px solid var(--dz-card);border-radius:50%;
 color:#fff;font-size:11px;font-weight:650;box-sizing:border-box}
 .dz-avatar.dz-more{background:var(--dz-muted)}
+.dz-avatar[role=button]{cursor:pointer}
+.dz-avatar[role=button]:focus-visible{outline:2px solid var(--dz-ink);outline-offset:2px}
+.dz-follow-bar,.dz-followed{position:absolute;z-index:15;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:4px 10px;
+border:1px solid var(--dz-line);border-radius:999px;background:var(--dz-card);color:var(--dz-ink);font:500 13px/1.4 var(--dz-sans);box-shadow:0 2px 10px rgb(0 0 0/.08)}
+.dz-follow-bar{bottom:calc(64px + env(safe-area-inset-bottom))}
+.dz-followed{bottom:calc(104px + env(safe-area-inset-bottom));color:var(--dz-muted);font-size:12px}
+.dz-follow-bar[hidden],.dz-followed[hidden]{display:none}
 
 /* Canvas: one transformed world; artboards at their own size, frames scaled with it */
 .dz-canvas{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;
@@ -113,9 +120,15 @@ cursor:pointer;pointer-events:auto;box-shadow:0 2px 6px rgb(0 0 0/.3)}
 .dz-pin.dz-fx{transform:translate(-100%,-100%);border-radius:50% 50% 0 50%}
 .dz-pin.dz-fx.dz-fy{transform:translateX(-100%);border-radius:50% 0 50% 50%}
 .dz-pin:focus-visible{outline:2px solid var(--dz-sel);outline-offset:2px}
-.dz-cpanel{position:absolute;z-index:12;top:calc(45px + env(safe-area-inset-top));right:0;bottom:0;display:flex;flex-direction:column;
+.dz-cpanel,.dz-kpanel{position:absolute;z-index:12;top:calc(45px + env(safe-area-inset-top));right:0;bottom:0;display:flex;flex-direction:column;
 width:min(360px,100%);border-left:1px solid var(--dz-line);background:var(--dz-card);box-shadow:-6px 0 20px rgb(0 0 0/.08)}
 .dz-over:not([hidden])[data-mode=present]~.dz-cpanel,.dz-over:not([hidden])[data-mode=proto]~.dz-cpanel{display:none}
+.dz-kpanel{z-index:13}
+.dz-over:not([hidden])[data-mode=present]~.dz-kpanel,.dz-over:not([hidden])[data-mode=proto]~.dz-kpanel{display:none}
+.dz-klist{flex:1;min-height:0;overflow:auto;padding:8px}
+.dz-krow{display:flex;align-items:center;gap:4px;padding:4px 0;border-bottom:1px solid var(--dz-line)}
+.dz-kname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dz-klist textarea.dz-cinput{font:12px/1.4 ui-monospace,monospace;resize:vertical}
 .dz-chead{flex:none;display:flex;align-items:center;gap:4px;padding:6px 8px;border-bottom:1px solid var(--dz-line)}
 .dz-ctitle{flex:none;font-weight:650;padding:0 4px}
 .dz-cfilter{flex:1;min-width:0;height:30px;border:1px solid var(--dz-line);border-radius:8px;background:var(--dz-card);color:var(--dz-ink);font:inherit}
@@ -140,9 +153,9 @@ width:min(360px,100%);border-left:1px solid var(--dz-line);background:var(--dz-c
 .dz-danger{color:var(--dz-lost)}
 .dz-cmain{background:var(--dz-sel);color:#fff}
 .dz-btn.dz-cmain:hover:not(:disabled){background:var(--dz-sel);filter:brightness(1.1)}
-.dz-cinput{display:block;box-sizing:border-box;width:100%;margin:4px 0;padding:6px 8px;border:1px solid var(--dz-line);border-radius:8px;
+.dz-cinput,.dz-cname{display:block;box-sizing:border-box;width:100%;margin:4px 0;padding:6px 8px;border:1px solid var(--dz-line);border-radius:8px;
 background:var(--dz-paper);color:var(--dz-ink);font:inherit;resize:vertical}
-.dz-cinput:focus{outline:2px solid var(--dz-sel);outline-offset:-1px}
+.dz-cinput:focus,.dz-cname:focus{outline:2px solid var(--dz-sel);outline-offset:-1px}
 
 /* Text editing: the box that keeps a refused edit's text, above the focus view */
 .dz-tbox{position:absolute;z-index:16;left:16px;bottom:calc(60px + env(safe-area-inset-bottom));width:min(420px,calc(100% - 32px));

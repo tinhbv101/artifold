@@ -46,6 +46,22 @@ prototypes, one-off tools. One Go binary, one SQLite file.
   (`TP_ALERT_WEBHOOK`). See [deploy](docs/deploy.md).
 - **Claude Code over MCP**: page, sharing, comment, version and notification tools with per-user API keys (see [Publish from Claude Code (MCP)](#publish-from-claude-code-mcp)).
 - **Live Notion data**: attach a Notion database to a page and read it from page code.
+- **Organize and find**: tags, folders (one level deep) and saved filter views ("Góc nhìn") on the page list;
+  search also covers comments, tags and owner names; ⌘K / Ctrl+K opens a quick switcher, also from inside a
+  live page.
+- **Live documents** ("Tài liệu"): collaborative rich text with headings, lists, tables, images, per-block
+  comments with @mentions, Markdown in and out, and PDF export.
+- **Retro tools on whiteboards**: follow a presenter's view, dot voting (totals hidden until revealed), a shared
+  timer on the server clock, hidden writing and "Gom nhóm". Design pages can follow a presenter too.
+- **Sheets**: charts, dropdown lists, colour rules, per-user filter and sort views (read-only while on), sorting
+  in Vietnamese order, and CSV/XLSX import into a new tab.
+- **Design components**: masters with text overrides, nested instances, detach, and "Tải .html" standalone export.
+- **Share links**: an expiry day, an optional password (at least 8 characters; changing it or the expiry signs
+  out open viewers), embed code, and guest comments under a display name.
+- **Audit log and backups**: `/admin/audit`, per-page activity for owners, storage per user, "Tải tất cả trang"
+  zip export, daily local backups with optional S3 upload. See [deploy](docs/deploy.md).
+- **Team channels**: admins post mentions, comments and shares of team pages to Slack or Telegram
+  ("Kênh thông báo", `/admin/channels`).
 - **Google sign-in** with an email whitelist managed by the admin.
 - **Native apps** for [iOS](https://github.com/tinhbv101/artifold-ios) and
   [Android](https://github.com/tinhbv101/artifold-android) on a JSON API with PKCE sign-in.
@@ -209,7 +225,8 @@ file; nested files use `${base}/_rt/` (`base` as in Notion data).
     [`deploy/Caddyfile`](deploy/Caddyfile).
 - **Sheets**: `<link rel="stylesheet" href="_rt/sheet@1.css">`, `<div id="sheet"></div>`,
   `<script src="_rt/live@1.js" defer></script>`, `<script src="_rt/sheet-engine@1.js" defer></script>`,
-  `<script src="_rt/sheet-edit@1.js" defer></script>` and `<script src="_rt/sheet@1.js" defer></script>`, in that order.
+  `<script src="_rt/sheet-edit@1.js" defer></script>`, `<script src="_rt/sheet-extras@1.js" defer></script>` and
+  `<script src="_rt/sheet@1.js" defer></script>`, in that order (a page without `sheet-extras@1.js` loads it itself).
   A page whose root `index.html` loads `sheet@1.js` is a live spreadsheet (marked "Bảng tính"):
   editors change cells together, viewers and public links see it live, read-only.
   - Like a board, the sheet lives in the database. Claude reads it with
@@ -282,6 +299,10 @@ The mobile apps use `/api/v1` on the app origin. The full contract is in the
 - Nothing extra is needed on the proxy or in Google: `/auth/mobile/start` reuses `/auth/callback`.
 - **Templates and history**: `GET /api/v1/templates`; `GET /api/v1/pages/{id}/history` and
   `POST /api/v1/pages/{id}/history/{sid}/restore` for live pages.
+- **Organize**: `GET /api/v1/pages` takes `tab=all`, `kind`, `owner`, `tag`, `folder`, `updated_from`,
+  `updated_to`; `GET /api/v1/pages/recent`, `/tags`, `/owners`, `/folders`, `/views` and the matching writes.
+- **Public link options**: `GET` and `PATCH /api/v1/pages/{id}/public-link` with `{expires: "YYYY-MM-DD" | "",
+  password, clear_password, guest_comments}`; omitted fields keep their value, also across off and on.
 - **Notifications**: `POST /api/v1/notifications/read` takes `{"ids": [...]}`, `{"all": true}` or
   `{"page_id": "…"}`; the apps send `page_id` once a page has loaded.
 

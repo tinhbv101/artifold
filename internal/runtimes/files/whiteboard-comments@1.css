@@ -29,8 +29,8 @@ background:var(--wb-card);box-shadow:0 6px 20px rgb(0 0 0/.18)}
 .wb-cb.wb-clink{min-height:24px;padding:0 4px;border:0;color:var(--wb-muted)}
 .wb-ccard .wb-clink{color:var(--wb-ink);font-weight:600}
 .wb-cb.wb-cdanger{color:var(--wb-lost)}
-.wb-cb:focus-visible,.wb-cfilter:focus-visible,.wb-cinput:focus-visible{outline:2px solid var(--wb-clay);outline-offset:1px}
-.wb-cinput{box-sizing:border-box;width:100%;margin-top:6px;padding:6px 8px;border:1px solid var(--wb-line-strong);border-radius:8px;background:var(--wb-paper);
+.wb-cb:focus-visible,.wb-cfilter:focus-visible,.wb-cinput:focus-visible,.wb-cname:focus-visible{outline:2px solid var(--wb-clay);outline-offset:1px}
+.wb-cinput,.wb-cname{box-sizing:border-box;width:100%;margin-top:6px;padding:6px 8px;border:1px solid var(--wb-line-strong);border-radius:8px;background:var(--wb-paper);
 color:var(--wb-ink);font:inherit;resize:vertical}
 .wb-mpick{z-index:5;min-width:200px;margin:0;padding:4px;list-style:none;border:1px solid var(--wb-line);border-radius:8px;background:var(--wb-card);
 box-shadow:0 4px 16px rgb(0 0 0/.14)}

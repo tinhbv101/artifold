@@ -1,5 +1,5 @@
 {{define "content"}}
-<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live{{end}}{{if and .Live (or (eq .Page.LiveKind "design") (eq .Page.LiveKind "board"))}} data-people="/a/{{.Page.ID}}/people"{{end}} class="space-y-5{{if .Live}} board-full{{end}}">
+<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live{{end}}{{if and .Live (or (eq .Page.LiveKind "design") (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc"))}} data-people="/a/{{.Page.ID}}/people"{{end}} class="space-y-5{{if .Live}} board-full{{end}}">
   {{if .Page.DeletedAt}}
   <div class="flex items-center justify-between gap-4 rounded-2xl border border-line bg-clay-soft px-5 py-3 text-sm text-clay-ink">
     <span>This page is in the trash.</span>
@@ -126,6 +126,7 @@
               <div id="data-sources-body">{{template "dialog-skeleton"}}</div>
             </dialog>
           </div>
+          <a href="/a/{{.Page.ID}}/audit" class="menu-item">Hoạt động của trang</a>
           <div x-data="modal">
             <button type="button" class="menu-item text-danger" x-on:click="open">Move to trash</button>
             <dialog x-ref="dlg" class="dialog">
@@ -150,6 +151,7 @@
     {{if .Live}}<div class="board-bar"><a href="/" class="btn-icon size-11" aria-label="Về danh sách trang">{{template "icon-arrow-left"}}</a><span class="truncate text-sm font-medium">{{.Page.Title}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="false" aria-label="Hiện trang đầy đủ" title="Hiện trang đầy đủ">{{template "icon-dots"}}</button></div>{{end}}
     <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="block h-[78vh] w-full rounded-xl bg-white"></iframe>
   </div>
+  {{template "page-organize" .}}
   <section id="comments" class="mx-auto max-w-3xl pt-6" aria-labelledby="comments-title">
     {{template "comments" .}}
   </section>
@@ -161,6 +163,30 @@
 {{if .Comments}}
 <ul class="mt-4 space-y-4">
   {{range .Comments}}
+  {{if .Guest}}
+  <li class="flex gap-3{{if .Hidden}} opacity-60{{end}}">
+    <span class="avatar" aria-hidden="true">{{printf "%.1s" .AuthorName}}</span>
+    <div class="min-w-0 flex-1">
+      <div class="flex items-center gap-2 text-[13px] text-muted">
+        <span class="truncate font-medium text-ink">{{.AuthorName}}</span>
+        <span class="badge">Khách</span>{{if .Hidden}}<span class="badge">Đã ẩn với khách</span>{{end}}
+        <time class="whitespace-nowrap" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{.CreatedAt.Format "Jan 2, 2006 · 15:04"}} UTC">{{ago .CreatedAt}}</time>
+        {{if .CanDelete}}
+        <form method="post" action="/a/{{$.Page.ID}}/guest-comments/{{.ID}}/hide" hx-post="/a/{{$.Page.ID}}/guest-comments/{{.ID}}/hide" hx-target="#comments" class="ml-auto">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="hidden" value="{{if .Hidden}}0{{else}}1{{end}}">
+          <button class="text-xs text-muted hover:text-ink">{{if .Hidden}}Hiện lại{{else}}Ẩn{{end}}</button>
+        </form>
+        <form method="post" action="/a/{{$.Page.ID}}/guest-comments/{{.ID}}/delete" hx-post="/a/{{$.Page.ID}}/guest-comments/{{.ID}}/delete" hx-target="#comments" hx-confirm="Xoá bình luận của khách?">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button class="text-xs text-muted hover:text-danger" aria-label="Xoá bình luận của khách">Xoá</button>
+        </form>
+        {{end}}
+      </div>
+      <p class="mt-1 text-sm break-words whitespace-pre-wrap">{{.Body}}</p>
+    </div>
+  </li>
+  {{else}}
   <li class="flex gap-3">
     <span class="avatar" aria-hidden="true">{{printf "%.1s" .AuthorEmail}}</span>
     <div class="min-w-0 flex-1">
@@ -177,7 +203,7 @@
       <p class="mt-1 text-sm break-words whitespace-pre-wrap" data-mentions="/a/{{$.Page.ID}}/people">{{.Body}}</p>
     </div>
   </li>
-  {{end}}
+  {{end}}{{end}}
 </ul>
 {{else}}
 <p class="mt-2 text-sm text-muted">No comments yet.</p>

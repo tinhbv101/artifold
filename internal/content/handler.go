@@ -1,6 +1,7 @@
 package content
 
 import (
+	"context"
 	"encoding/json"
 	"mime"
 	"net/http"
@@ -29,7 +30,9 @@ type LiveServer interface {
 // NewHandler serves GET /t/{token}/{path...} from the version directory the token names.
 // Routing is done by hand rather than ServeMux so traversal paths are never cleaned into a redirect.
 // thumbPath locates the stored thumbnail for /t/{token}/_thumb.jpg, and whether it is replaced in place; nil or "" means none.
-func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, thumbPath func(pageID string, version int) (string, bool), data DataServer, live LiveServer, now func() time.Time) http.Handler {
+// linkGen returns the current generation of a page's public link, or an error when the link is off;
+// a public token of another generation is refused. nil skips the check.
+func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, thumbPath func(pageID string, version int) (string, bool), data DataServer, live LiveServer, linkGen func(ctx context.Context, pageID string) (int64, error), now func() time.Time) http.Handler {
 	// No frame-ancestors: sandboxed pages have opaque origins, which no source matches, so it would block nested iframes.
 	// Clickjacking gains nothing here: the content host has no cookies and every URL carries a short-lived token.
 	csp := "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads"
@@ -64,6 +67,11 @@ func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, 
 		p, perr := url.PathUnescape(rawPath)
 		name, isData := strings.CutPrefix(p, "_data/")
 		tok, err := Verify(key, rawTok, now())
+		if err == nil && tok.Public && linkGen != nil {
+			if g, gerr := linkGen(r.Context(), tok.PageID); gerr != nil || g != tok.LinkGen {
+				err = ErrBadToken
+			}
+		}
 		if err != nil {
 			if isData {
 				writeJSONError(w, http.StatusForbidden, "forbidden")

@@ -1,6 +1,6 @@
 // Artifold Design comments: pins on artboards and a thread panel (reply, resolve, edit, delete). Loaded before design@1.js.
 (() => {
-  const MAX_TEXT = 4000, NARROW = 640, ARM_MS = 3000, PIN_PX = 28;
+  const MAX_TEXT = 4000, GUEST_TEXT = 1000, GUEST_NAME = 50, GUEST_POLL_MS = 30000, NARROW = 640, ARM_MS = 3000, PIN_PX = 28;
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const own = (o, k) => (isObj(o) && Object.hasOwn(o, k) ? o[k] : undefined);
   const frac = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
@@ -21,7 +21,7 @@
     const recs = isObj(own(st, 'comments')) ? st.comments : {}, roots = [], replies = new Map(), hidden = new Set();
     for (const [id, c] of Object.entries(recs)) {
       if (!isObj(c) || typeof c.text !== 'string') continue;
-      const item = { id, board: c.board, text: c.text, by: typeof c.by === 'string' ? c.by : '', uid: Number.isInteger(c.uid) ? c.uid : null, at: Number.isFinite(c.at) ? c.at : null };
+      const item = { id, board: c.board, text: c.text, by: typeof c.by === 'string' ? c.by : '', uid: Number.isInteger(c.uid) ? c.uid : null, at: Number.isFinite(c.at) ? c.at : null, guest: c.guest === 1 };
       if (typeof c.parent === 'string') {
         if (c.gone === 1) continue;
         if (!replies.has(c.parent)) replies.set(c.parent, []);
@@ -43,9 +43,9 @@
   const isOwn = (c, me) => Boolean(me?.id > 0 && (c.uid == null || c.uid === me.id));
 
   // Code points, as the server counts them.
-  function cleanText(s) {
+  function cleanText(s, max = MAX_TEXT) {
     const t = String(s).trim(), n = [...t].length;
-    return n >= 1 && n <= MAX_TEXT ? t : null;
+    return n >= 1 && n <= max ? t : null;
   }
 
   // The server stamps by, uid and at; a set must not carry them.
@@ -108,6 +108,9 @@
     let open = false, cmode = false, draft = null, pick = null, filter = '', key = '', ed = null, armed = null, idN = 0, last = [];
     let people = [], mp = null, want = hashThread(location.hash);
     const me = () => api.me(), member = () => me()?.id > 0, can = () => Boolean(member() && me().canEdit);
+    const guestURL = location.pathname.split('/').slice(0, 3).join('/') + '/_live/guest-comments';
+    let guestOn = false, guestTried = false, guestRecs = {}, guestPoll = null;
+    const guest = () => guestOn && me()?.id === 0, shown = () => member() || guest(), canWrite = () => can() || guest();
 
     // One picker for every comment box; under root so a panel repaint cannot drop it.
     const mlist = h('ul', 'dz-mpick', root);
@@ -130,6 +133,12 @@
     const addBtn = button(head, '+ Ghim', 'Ghim bình luận mới (C)'), xBtn = button(head, '×', 'Đóng');
     const note = h('div', 'dz-cnote', panel), hint = h('div', 'dz-cnote', panel);
     note.textContent = 'Chỉ xem: cần quyền sửa để bình luận';
+    const nameIn = h('input', 'dz-cname', panel);
+    nameIn.maxLength = GUEST_NAME;
+    nameIn.placeholder = 'Tên của bạn (khách)';
+    nameIn.autocomplete = 'name';
+    nameIn.setAttribute('aria-label', 'Tên của bạn');
+    nameIn.addEventListener('keydown', (e) => e.stopPropagation());
     hint.textContent = 'Bấm vào một điểm trên artboard để ghim bình luận';
     const compose = h('div', 'dz-compose', panel), cLabel = h('div', 'dz-cmeta', compose);
     const cText = textBox(compose, () => submitNew(), () => { draft = null; paint(true); });
@@ -234,7 +243,37 @@
       if (!t) api.toast(`Bình luận dài 1–${MAX_TEXT.toLocaleString('vi-VN')} ký tự`);
       return t;
     };
-    function submitNew() {
+    async function loadGuests() {
+      try {
+        const r = await fetch(guestURL);
+        const j = r.ok ? await r.json() : null;
+        guestOn = Array.isArray(j?.comments);
+        guestRecs = guestOn ? Object.fromEntries(j.comments.filter((c) => isObj(c) && typeof c.id === 'string' && isObj(c.data)).map((c) => [c.id, c.data])) : {};
+      } catch (_) {
+        guestOn = false;
+      }
+      if (guestOn && guestPoll === null) guestPoll = setInterval(loadGuests, GUEST_POLL_MS);
+      paint(true);
+    }
+    async function postGuest(body, ta) {
+      const name = cleanText(nameIn.value, GUEST_NAME), text = cleanText(ta.value, GUEST_TEXT);
+      if (!name) return api.toast(`Hãy nhập tên (tối đa ${GUEST_NAME} ký tự)`), false;
+      if (!text) return api.toast(`Bình luận dài 1–${GUEST_TEXT.toLocaleString('vi-VN')} ký tự`), false;
+      try {
+        const r = await fetch(guestURL, { method: 'POST', body: JSON.stringify({ name, text, ...body }) });
+        if (!r.ok) return api.toast((await r.json().catch(() => null))?.error || 'Không gửi được bình luận'), false;
+      } catch (_) {
+        return api.toast('Không gửi được bình luận'), false;
+      }
+      ta.value = '';
+      await loadGuests();
+      return true;
+    }
+    async function submitNew() {
+      if (guest()) {
+        if (draft && await postGuest({ board: draft.board, x: draft.x, y: draft.y }, cText)) draft = null, paint(true);
+        return;
+      }
       const text = draft && take(cText);
       if (!text) return;
       const id = nextId();
@@ -254,8 +293,12 @@
       cText.value = cText.value.trim() ? cText.value + '\n' + typed : typed;
       api.toast('Bình luận này không còn — nội dung bạn gõ đã được giữ ở ô soạn mới');
     }
-    function submitEd() {
+    async function submitEd() {
       if (!target(ed)) return strand(), paint(true);
+      if (guest()) {
+        if (ed.kind === 'reply' && await postGuest({ parent: ed.root }, ed.ta)) ed = null, paint(true);
+        return;
+      }
       const text = take(ed.ta), t = last.find((x) => x.id === ed.root);
       if (!text) return;
       send(ed.kind === 'reply' ? replyOps(nextId(), t, text) : editOps(ed.id, text));
@@ -287,7 +330,7 @@
       paint(true);
     }
     function setMode(on) {
-      cmode = on && can();
+      cmode = on && canWrite();
       // On a phone the panel would cover the artboards to pin on.
       if (cmode) open = innerWidth >= NARROW;
       paint(true);
@@ -309,7 +352,7 @@
     }
     // One click from closed starts commenting; viewers and phones (where comment mode hides the panel) just toggle it.
     function toggle() {
-      if (!can() || innerWidth < NARROW) return show(!open);
+      if (!canWrite() || innerWidth < NARROW) return show(!open);
       if (open && cmode) return (cmode = false), show(false);
       open = true;
       setMode(true);
@@ -326,7 +369,7 @@
     // Escape order: draft, comment mode, then (after design@1.js's menu and selection) the panel; true when used.
     function escape() {
       const m = api.mode();
-      if (!member() || (m && m.k !== 'focus')) return false;
+      if (!shown() || (m && m.k !== 'focus')) return false;
       if (draft) draft = null;
       else if (cmode) cmode = false;
       else if (open && !api.busy()) open = false;
@@ -337,10 +380,10 @@
     // Capture phase: runs before design@1.js would close the focus view.
     document.addEventListener('keydown', (e) => {
       const m = api.mode();
-      if (!member() || (m && m.k !== 'focus') || e.target.closest?.('input,textarea,select,[contenteditable]')) return;
+      if (!shown() || (m && m.k !== 'focus') || e.target.closest?.('input,textarea,select,[contenteditable]')) return;
       if (e.key === 'Escape') {
         if (escape()) e.stopPropagation();
-      } else if ((e.key === 'c' || e.key === 'C') && !e.ctrlKey && !e.metaKey && !e.altKey && can()) {
+      } else if ((e.key === 'c' || e.key === 'C') && !e.ctrlKey && !e.metaKey && !e.altKey && canWrite()) {
         e.preventDefault();
         setMode(!cmode);
       }
@@ -352,7 +395,7 @@
       l.addEventListener('click', (e) => {
         const pin = e.target.closest('.dz-pin');
         if (pin) return choose(pin.dataset.id);
-        if (!cmode || !can()) return;
+        if (!cmode || !canWrite()) return;
         const r = l.getBoundingClientRect(), f = toFrac(e.clientX - r.left, e.clientY - r.top, r.width, r.height);
         if (!f) return;
         draft = { board: l.dataset.id, ...f };
@@ -366,7 +409,7 @@
     // flip: the focus view clips at the artboard, so pins near its top or right edge open inward.
     function pinsInto(l, flip) {
       l.replaceChildren();
-      if (!member()) return;
+      if (!shown()) return;
       const W = flip ? l.clientWidth : 0, H = flip ? l.clientHeight : 0;
       const put = (t, label, id) => {
         const p = button(l, label, 'Bình luận ' + label, 'dz-pin');
@@ -381,7 +424,7 @@
     }
 
     const boardName = (id) => api.d().byId(id)?.name || 'Không tên';
-    const author = (c) => c.by || (isOwn(c, me()) ? me().name : 'Thành viên');
+    const author = (c) => (c.by || (isOwn(c, me()) ? me().name : 'Thành viên')) + (c.guest ? ' · Khách' : '');
     const when = (c) => (c.at === null ? 'Đang gửi…'
       : new Date(c.at * 1000).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }));
 
@@ -392,9 +435,10 @@
       if (root && c.resolved) h('span', 'dz-cdone', meta).textContent = 'Đã xong';
       if (ed?.kind === 'edit' && ed.id === c.id) return editor(el);
       h('div', 'dz-ctext', el).append(...mentionParts(c.text, people).map((p) => (p.m ? Object.assign(h('span', 'mention'), { textContent: p.t }) : document.createTextNode(p.t))));
-      if (!can() || !isOwn(c, me())) return;
+      const mine = isOwn(c, me());
+      if (!can() || !(mine || c.guest)) return;
       const row = h('div', 'dz-crow', el);
-      button(row, 'Sửa', '', 'dz-btn dz-clink').addEventListener('click', () => startEd('edit', c.id, root ? c.id : null, c.text));
+      if (mine) button(row, 'Sửa', '', 'dz-btn dz-clink').addEventListener('click', () => startEd('edit', c.id, root ? c.id : null, c.text));
       button(row, armed === c.id ? 'Xoá thật?' : 'Xoá', '', 'dz-btn dz-clink dz-danger').addEventListener('click', () => remove(c.id));
     }
     function editor(parent) {
@@ -413,10 +457,10 @@
       entry(top, t, true);
       for (const r of t.replies) entry(c, r, false);
       if (ed?.kind === 'reply' && ed.root === t.id) return editor(c);
-      if (!can()) return;
+      if (!can() && !(guest() && t.guest)) return;
       const row = h('div', 'dz-crow', c);
       button(row, 'Trả lời', '', 'dz-btn dz-clink').addEventListener('click', () => startEd('reply', null, t.id, ''));
-      button(row, t.resolved ? 'Mở lại' : 'Xong', '', 'dz-btn dz-clink').addEventListener('click', () => send(resolveOps(t.id, !t.resolved)));
+      if (can()) button(row, t.resolved ? 'Mở lại' : 'Xong', '', 'dz-btn dz-clink').addEventListener('click', () => send(resolveOps(t.id, !t.resolved)));
     }
 
     function renderPanel() {
@@ -426,9 +470,10 @@
       opt('', 'Tất cả artboard');
       for (const b of boards) opt(b.id, `${b.name || 'Không tên'} (${last.filter((t) => t.board === b.id && !t.resolved).length})`);
       pick1.value = filter;
-      addBtn.hidden = !can();
+      addBtn.hidden = !canWrite();
       addBtn.setAttribute('aria-pressed', String(cmode));
-      note.hidden = can();
+      note.hidden = canWrite();
+      nameIn.hidden = !guest();
       hint.hidden = !cmode || Boolean(draft);
       compose.hidden = !draft;
       if (draft) cLabel.textContent = 'Bình luận mới · ' + boardName(draft.board);
@@ -443,10 +488,11 @@
     // Cheap when nothing comment-related changed: design@1.js calls this on every batch.
     function paint(force) {
       const m = me(), d = api.d();
-      grp.hidden = oBtn.hidden = !member();
-      if (!member()) open = cmode = false, draft = ed = null;
-      if (!can()) cmode = false, draft = ed = null;
-      last = member() ? threads(api.state(), (id) => Boolean(d.byId(id))) : [];
+      if (!guestTried && m?.id === 0) guestTried = true, loadGuests();
+      grp.hidden = oBtn.hidden = !shown();
+      if (!shown()) open = cmode = false, draft = ed = null;
+      if (!canWrite()) cmode = false, draft = ed = null;
+      last = member() ? threads(api.state(), (id) => Boolean(d.byId(id))) : guest() ? threads({ comments: guestRecs }, (id) => Boolean(d.byId(id))) : [];
       if (draft && !d.byId(draft.board)) draft = null;
       if (filter && !d.byId(filter)) filter = '';
       if (mp && mp.ta.isConnected === false) mClose();
@@ -460,7 +506,7 @@
         if (!n.pins) n.pins = layer(h('div', 'dz-pins', n.el)), fresh = true;
         n.pins.dataset.id = id;
       }
-      const k = JSON.stringify([last, draft, pick, filter, open, cmode, armed, m?.canEdit, d.order().map((b) => [b.id, b.name])]);
+      const k = JSON.stringify([last, draft, pick, filter, open, cmode, armed, m?.canEdit, guest(), d.order().map((b) => [b.id, b.name])]);
       if (k === key && !force && !fresh) return;
       key = k;
       const nOpen = last.filter((t) => !t.resolved).length;

@@ -22,13 +22,18 @@ const maxDesignOps = 50
 const (
 	designReadDesc = "Read a design page's live canvas: artboards in order (size, position, prototype start, an outline of headings," +
 		" buttons and links, HTML size), comment threads (open first) with replies, who is editing, and seq." +
-		" Pass artboard (id or exact name) to also get its full html and html_seq, which an html update needs. Any member who can view the page may read."
+		" Pass artboard (id or exact name) to also get its full html and html_seq, which an html update needs." +
+		" Also lists the page's components (masters: id, name, html, css). Any member who can view the page may read."
 	designWriteDesc = "Change a design page's live canvas (edit access needed); people watching see it at once under your name." +
 		" Ops, at most 50, applied in order and atomically, each with exactly one action:" +
 		" {add:{name, kind?, w?, h?, x?, y?, html}} (placed 80 px right of the rightmost artboard when x/y are omitted; size from kind)," +
 		" {update:{artboard, name?, kind?, w?, h?, x?, y?, html?, html_seq?, start?}}, {delete:artboard} (soft, people can undo)," +
 		" {comment:{artboard, x, y, text}} (x, y = pin as fractions 0-1 of the artboard), {reply:{thread, text}}, {resolve:thread}, {reopen:thread}," +
-		" {order:[artboards]} (canvas and presentation order). Artboards are named by id or exact name." +
+		" {order:[artboards]} (canvas and presentation order), {component:{id?, name?, html?, css?}} (no id creates a master and needs name and html;" +
+		" with id it changes the given fields), {delete_component:id}. Artboards are named by id or exact name." +
+		" Components: a master is an HTML fragment plus CSS stored once on the page; an artboard shows an instance with" +
+		" <div data-component=\"ID\" data-overrides='{\"slot\":\"text\"}'></div>, rendered from the master with its CSS, so changing the master" +
+		" changes every instance. Text elements in the master marked data-slot=\"name\" take the instance's override text for that name." +
 		" An update that changes html must carry html_seq from design_read with that artboard; if a person edited it since, the call is refused:" +
 		" read again, merge their change, and retry, never overwrite it." +
 		" Each artboard is one complete HTML document with inline CSS and scripts, no required external fonts, small data-URL images," +
@@ -75,13 +80,28 @@ type DesignThreadOut struct {
 }
 
 type DesignReadOut struct {
-	Title         string              `json:"title"`
-	Seq           int64               `json:"seq" jsonschema:"design version; pass as if_seq to design_write to refuse writing over newer changes"`
-	EditorsOnline []string            `json:"editors_online" jsonschema:"names of editors with the design open"`
-	Artboards     []DesignArtboardOut `json:"artboards" jsonschema:"artboards in canvas and presentation order"`
-	Threads       []DesignThreadOut   `json:"threads" jsonschema:"comment threads, open first"`
-	HTML          string              `json:"html,omitempty" jsonschema:"the requested artboard's full HTML"`
-	HTMLSeq       int64               `json:"html_seq,omitempty" jsonschema:"pass as html_seq when updating that artboard's html"`
+	Title         string               `json:"title"`
+	Seq           int64                `json:"seq" jsonschema:"design version; pass as if_seq to design_write to refuse writing over newer changes"`
+	EditorsOnline []string             `json:"editors_online" jsonschema:"names of editors with the design open"`
+	Artboards     []DesignArtboardOut  `json:"artboards" jsonschema:"artboards in canvas and presentation order"`
+	Threads       []DesignThreadOut    `json:"threads" jsonschema:"comment threads, open first"`
+	Components    []DesignComponentOut `json:"components" jsonschema:"component masters by id"`
+	HTML          string               `json:"html,omitempty" jsonschema:"the requested artboard's full HTML"`
+	HTMLSeq       int64                `json:"html_seq,omitempty" jsonschema:"pass as html_seq when updating that artboard's html"`
+}
+
+type DesignComponentOut struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	HTML string `json:"html" jsonschema:"the master's HTML fragment"`
+	CSS  string `json:"css" jsonschema:"CSS rendered with every instance"`
+}
+
+type DesignComponentIn struct {
+	ID   string  `json:"id,omitempty" jsonschema:"component id to change; omit to create a master"`
+	Name *string `json:"name,omitempty"`
+	HTML *string `json:"html,omitempty" jsonschema:"HTML fragment; mark text elements with data-slot=\"name\" to allow overrides"`
+	CSS  *string `json:"css,omitempty"`
 }
 
 type DesignAdd struct {
@@ -121,14 +141,16 @@ type DesignCommentIn struct {
 
 // DesignOp is one design_write op; exactly one field is set.
 type DesignOp struct {
-	Add     *DesignAdd       `json:"add,omitempty"`
-	Update  *DesignUpdate    `json:"update,omitempty"`
-	Delete  string           `json:"delete,omitempty" jsonschema:"artboard id or exact name; soft delete, people can undo"`
-	Reply   *DesignReplyIn   `json:"reply,omitempty"`
-	Resolve string           `json:"resolve,omitempty" jsonschema:"thread id to close"`
-	Reopen  string           `json:"reopen,omitempty" jsonschema:"thread id to reopen"`
-	Comment *DesignCommentIn `json:"comment,omitempty" jsonschema:"a new comment thread pinned on an artboard"`
-	Order   []string         `json:"order,omitempty" jsonschema:"artboard ids or names in the new order; unlisted ones keep their order after them"`
+	Add             *DesignAdd         `json:"add,omitempty"`
+	Update          *DesignUpdate      `json:"update,omitempty"`
+	Delete          string             `json:"delete,omitempty" jsonschema:"artboard id or exact name; soft delete, people can undo"`
+	Reply           *DesignReplyIn     `json:"reply,omitempty"`
+	Resolve         string             `json:"resolve,omitempty" jsonschema:"thread id to close"`
+	Reopen          string             `json:"reopen,omitempty" jsonschema:"thread id to reopen"`
+	Comment         *DesignCommentIn   `json:"comment,omitempty" jsonschema:"a new comment thread pinned on an artboard"`
+	Order           []string           `json:"order,omitempty" jsonschema:"artboard ids or names in the new order; unlisted ones keep their order after them"`
+	Component       *DesignComponentIn `json:"component,omitempty" jsonschema:"create (no id) or change a component master"`
+	DeleteComponent string             `json:"delete_component,omitempty" jsonschema:"component id to delete; its instances render their own content"`
 }
 
 type DesignWriteIn struct {
@@ -139,7 +161,7 @@ type DesignWriteIn struct {
 
 type DesignWriteOut struct {
 	Seq int64    `json:"seq" jsonschema:"design version after the write"`
-	IDs []string `json:"ids" jsonschema:"ids of the artboards and comments this call created, in op order"`
+	IDs []string `json:"ids" jsonschema:"ids of the artboards, comments and components this call created, in op order"`
 }
 
 func (h *handler) designRead(ctx context.Context, req *mcp.CallToolRequest, in DesignReadIn) (*mcp.CallToolResult, DesignReadOut, error) {
@@ -154,7 +176,10 @@ func (h *handler) designRead(ctx context.Context, req *mcp.CallToolRequest, in D
 	d := design.Load(v.Records)
 	boards := d.Artboards()
 	out := DesignReadOut{Title: cmp.Or(d.Title(), v.Page.Title), Seq: v.Seq, EditorsOnline: make([]string, 0, len(v.Online)),
-		Artboards: make([]DesignArtboardOut, 0, len(boards)), Threads: []DesignThreadOut{}}
+		Artboards: make([]DesignArtboardOut, 0, len(boards)), Threads: []DesignThreadOut{}, Components: []DesignComponentOut{}}
+	for _, c := range d.Components() {
+		out.Components = append(out.Components, DesignComponentOut(c))
+	}
 	for _, a := range v.Online {
 		out.EditorsOnline = append(out.EditorsOnline, a.Name)
 	}
@@ -248,13 +273,17 @@ type designEdit struct {
 	order        []string          // meta.order, gone ids kept so a restore keeps its place
 	orderTouched bool
 	threads      map[string]design.Comment
+	comps        map[string]bool
 	ids          func() string
 	ops          []live.Op
 	made         []string
 }
 
 func newDesignEdit(d *design.Design, ids func() string) *designEdit {
-	e := &designEdit{d: d, boards: d.Artboards(), order: d.Order(), threads: map[string]design.Comment{}, ids: ids}
+	e := &designEdit{d: d, boards: d.Artboards(), order: d.Order(), threads: map[string]design.Comment{}, comps: map[string]bool{}, ids: ids}
+	for _, c := range d.Components() {
+		e.comps[c.ID] = true
+	}
 	for _, a := range e.boards {
 		if !slices.Contains(e.order, a.ID) {
 			e.order = append(e.order, a.ID)
@@ -280,13 +309,13 @@ func (e *designEdit) apply(ops []DesignOp) error {
 
 func (e *designEdit) one(o DesignOp) error {
 	set := 0
-	for _, b := range []bool{o.Add != nil, o.Update != nil, o.Delete != "", o.Reply != nil, o.Resolve != "", o.Reopen != "", o.Comment != nil, len(o.Order) > 0} {
+	for _, b := range []bool{o.Add != nil, o.Update != nil, o.Delete != "", o.Reply != nil, o.Resolve != "", o.Reopen != "", o.Comment != nil, len(o.Order) > 0, o.Component != nil, o.DeleteComponent != ""} {
 		if b {
 			set++
 		}
 	}
 	if set != 1 {
-		return errors.New("mỗi op cần đúng một hành động: add, update, delete, comment, reply, resolve, reopen hoặc order")
+		return errors.New("mỗi op cần đúng một hành động: add, update, delete, comment, reply, resolve, reopen, order, component hoặc delete_component")
 	}
 	switch {
 	case o.Add != nil:
@@ -328,9 +357,43 @@ func (e *designEdit) one(o DesignOp) error {
 			return err
 		}
 		e.patch("comments", th.ID, map[string]any{"resolved": nil})
+	case o.Component != nil:
+		return e.component(o.Component)
+	case o.DeleteComponent != "":
+		if !e.comps[o.DeleteComponent] {
+			return fmt.Errorf("không tìm thấy component %q", o.DeleteComponent)
+		}
+		delete(e.comps, o.DeleteComponent)
+		e.ops = append(e.ops, live.Op{Op: "delete", Coll: "components", ID: o.DeleteComponent})
 	default:
 		return e.reorder(o.Order)
 	}
+	return nil
+}
+
+func (e *designEdit) component(c *DesignComponentIn) error {
+	f := map[string]any{}
+	for k, v := range map[string]*string{"name": c.Name, "html": c.HTML, "css": c.CSS} {
+		if v != nil {
+			f[k] = *v
+		}
+	}
+	if c.ID != "" {
+		if !e.comps[c.ID] {
+			return fmt.Errorf("không tìm thấy component %q", c.ID)
+		}
+		if len(f) > 0 {
+			e.patch("components", c.ID, f)
+		}
+		return nil
+	}
+	if c.Name == nil || c.HTML == nil {
+		return errors.New("tạo component cần name và html")
+	}
+	id := e.ids()
+	e.set("components", id, f)
+	e.comps[id] = true
+	e.made = append(e.made, id)
 	return nil
 }
 

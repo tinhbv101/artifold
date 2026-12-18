@@ -15,6 +15,7 @@ import (
 // Token grants read access to one page version until Exp. Public marks tokens issued through a public link.
 // UserID is the member viewer, 0 for public tokens and for old 4-part payloads.
 // Render tokens let the thumbnail renderer read a live page as RenderFor while carrying no user.
+// LinkGen is the public link generation a public token was issued under; 0 for every other token.
 type Token struct {
 	PageID    string
 	Version   int
@@ -24,6 +25,7 @@ type Token struct {
 	Render    bool
 	RenderFor int64
 	Snapshot  int64
+	LinkGen   int64
 }
 
 // LiveToken lets one user write to a page's live data until Exp, outliving the content token.
@@ -47,6 +49,9 @@ func Sign(key []byte, t Token) string {
 		kind, uid = "r", t.RenderFor
 	} else if t.Public {
 		kind = "p"
+		if t.LinkGen != 0 {
+			return signPayload(key, fmt.Sprintf("%s|%d|%d|p|%d|%d", t.PageID, t.Version, t.Exp.Unix(), uid, t.LinkGen))
+		}
 	}
 	return signPayload(key, fmt.Sprintf("%s|%d|%d|%s|%d", t.PageID, t.Version, t.Exp.Unix(), kind, uid))
 }
@@ -55,6 +60,14 @@ func Verify(key []byte, s string, now time.Time) (Token, error) {
 	parts, ok := verifyParts(key, s)
 	if ok && len(parts) == 6 && parts[3] == "s" {
 		return verifySnapshot(parts, now)
+	}
+	var gen int64
+	if ok && len(parts) == 6 && parts[3] == "p" {
+		g, err := strconv.ParseInt(parts[5], 10, 64)
+		if err != nil || g == 0 {
+			return Token{}, ErrBadToken
+		}
+		gen, parts = g, parts[:5]
 	}
 	// 4 parts: payloads signed before tokens carried the user; they expire within the content TTL.
 	if !ok || (len(parts) != 4 && len(parts) != 5) || (parts[3] != "m" && parts[3] != "p" && parts[3] != "r") {
@@ -65,7 +78,7 @@ func Verify(key []byte, s string, now time.Time) (Token, error) {
 	if err1 != nil || err2 != nil {
 		return Token{}, ErrBadToken
 	}
-	t := Token{PageID: parts[0], Version: v, Exp: time.Unix(exp, 0), Public: parts[3] == "p", Render: parts[3] == "r"}
+	t := Token{PageID: parts[0], Version: v, Exp: time.Unix(exp, 0), Public: parts[3] == "p", Render: parts[3] == "r", LinkGen: gen}
 	if len(parts) == 5 {
 		uid, err := strconv.ParseInt(parts[4], 10, 64)
 		if err != nil || uid < 0 || (t.Public && uid != 0) || (t.Render && uid == 0) {

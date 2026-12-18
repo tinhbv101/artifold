@@ -16,6 +16,8 @@ import (
 
 	"teampages/internal/api"
 	"teampages/internal/apikey"
+	"teampages/internal/archive"
+	"teampages/internal/audit"
 	"teampages/internal/auth"
 	"teampages/internal/config"
 	"teampages/internal/content"
@@ -86,7 +88,7 @@ func newTestEnvWith(t *testing.T, fc *fakeCapture) testEnv {
 	dataDir := filepath.Join(dir, "data")
 	ps := pages.NewService(d, store, dataDir,
 		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, live.Markers(testKinds), time.Now)
-	ch := content.NewHandler(cfg.SigningKey, ps.FileOnDisk, nil, nil, nil, time.Now)
+	ch := content.NewHandler(cfg.SigningKey, ps.FileOnDisk, nil, nil, nil, ps.PublicLinkGen, time.Now)
 	keys := apikey.NewService(d, store, time.Now)
 	sealer, err := notion.NewSealer(cfg.SigningKey)
 	if err != nil {
@@ -114,7 +116,10 @@ func newTestEnvWith(t *testing.T, fc *fakeCapture) testEnv {
 	apiH := api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes})
 	mon := monitor.New(monitor.Options{DB: d, DataDir: dir, Chrome: monitor.ChromeOK, Version: "test",
 		Statfs: func(string) (uint64, uint64, error) { return 50, 100, nil }})
-	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data, Hub: hub, Live: liveSrv, LiveLabels: live.Labels(testKinds), Thumbs: th, Export: exp, Notify: notes, Monitor: mon}), store, ps, keys, dataDir, d, hub, th, notes, mon}
+	al, zx := audit.New(d, time.Now), archive.NewExporter(d, archive.PageSource(ps, liveSrv), archive.MaxExportBytes, time.Now)
+	ps.OnAudit(al.Record)
+	store.OnAudit(al.Record)
+	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data, Hub: hub, Live: liveSrv, LiveLabels: live.Labels(testKinds), Thumbs: th, Export: exp, Notify: notes, Monitor: mon, Audit: al, ZipExport: zx}), store, ps, keys, dataDir, d, hub, th, notes, mon}
 }
 
 // liveAccess names users by email, as the app does for users without a name.

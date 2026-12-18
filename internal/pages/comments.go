@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -19,6 +20,8 @@ type Comment struct {
 	Body        string
 	CreatedAt   time.Time
 	CanDelete   bool // for the viewing user: their own comment, or any comment on their page
+	Guest       bool
+	Hidden      bool
 }
 
 // ListComments returns the page's comments, oldest first.
@@ -44,7 +47,23 @@ func (s *Service) ListComments(ctx context.Context, u auth.User, id string) ([]C
 		c.CanDelete = author == u.ID || p.MyRole == RoleOwner
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	guests, err := s.guestComments(ctx, id, true)
+	if err != nil {
+		return nil, err
+	}
+	for i := range guests {
+		guests[i].CanDelete = p.MyRole >= RoleEdit
+	}
+	return mergeComments(out, guests), nil
+}
+
+func mergeComments(members, guests []Comment) []Comment {
+	out := append(members, guests...)
+	slices.SortStableFunc(out, func(a, b Comment) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	return out
 }
 
 // AddComment lets anyone who can view the page comment on it.
@@ -66,6 +85,7 @@ func (s *Service) AddComment(ctx context.Context, u auth.User, id, body string) 
 	if err != nil {
 		return Comment{}, err
 	}
+	s.indexChanged(id)
 	if s.onComment != nil {
 		s.onComment(id, u, c)
 	}
@@ -91,5 +111,6 @@ func (s *Service) DeleteComment(ctx context.Context, u auth.User, id string, com
 	if n == 0 {
 		return ErrNotFound
 	}
+	s.indexChanged(id)
 	return nil
 }

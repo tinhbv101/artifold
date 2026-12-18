@@ -34,7 +34,7 @@ var null = json.RawMessage("null")
 
 // compactOps drops gone records older than cut whose id is not in refs; refs gains every live formula's references.
 func compactOps(recs []live.Record, cut int64, rekey bool, refs map[string]bool) []live.Op {
-	byColl := map[string]map[string]crec{"meta": {}, "tabs": {}, "rows": {}, "cols": {}}
+	byColl := map[string]map[string]crec{"meta": {}, "tabs": {}, "rows": {}, "cols": {}, "charts": {}, "validations": {}, "condfmts": {}}
 	for _, r := range recs {
 		if m := byColl[r.Coll]; m != nil && !r.Deleted {
 			d := map[string]json.RawMessage{}
@@ -58,10 +58,25 @@ func compactOps(recs []live.Record, cut int64, rekey bool, refs map[string]bool)
 		}
 	}
 
+	for coll := range objectCaps {
+		for _, x := range byColl[coll] {
+			if !x.p.gone && liveTab(x.p.tab) {
+				objectRefs(x.d, refs)
+			}
+		}
+	}
+
 	dels := map[rkey]bool{}
 	for id, t := range tabs {
 		if old(t) && !refs[id] {
 			dels[rkey{"tabs", id}] = true
+		}
+	}
+	for coll := range objectCaps {
+		for id, x := range byColl[coll] {
+			if old(x) || dels[rkey{"tabs", x.p.tab}] || !liveTab(x.p.tab) && x.updated < cut {
+				dels[rkey{coll, id}] = true
+			}
 		}
 	}
 	for _, coll := range []string{"rows", "cols"} {

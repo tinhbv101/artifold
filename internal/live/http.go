@@ -60,7 +60,8 @@ func colorForClient(id string) string {
 type Access interface {
 	Access(ctx context.Context, userID int64, pageID string) (pages.Page, error)
 	UserName(ctx context.Context, id int64) (string, error)
-	PublicLiveKind(ctx context.Context, pageID string) (string, error)
+	PublicLiveKind(ctx context.Context, pageID string, linkGen int64) (string, error)
+	PublicGuestLive(ctx context.Context, pageID string, linkGen int64) (pages.PublicPage, error)
 	OwnerVersion(ctx context.Context, pageID string) (owner int64, version int, err error)
 	FileOnDisk(id string, version int, path string) string
 }
@@ -91,8 +92,11 @@ type Server struct {
 	streams  map[string]*pageStreams
 
 	onCommit func(pageID, kind string, a Author, res Result) // set once before serving
+	onAudit  func(ctx context.Context, actorID int64, action, pageID string, details map[string]any)
 
 	hist history
+
+	guest guestState
 }
 
 type seedKey struct {
@@ -137,6 +141,10 @@ func (s *Server) ServeLive(w http.ResponseWriter, r *http.Request, rawTok, rest 
 	switch {
 	case rest == "library" || rest == "library/item" || rest == "library/delete":
 		s.library(w, r, rawTok, rest)
+	case rest == "guest-comments":
+		s.guestComments(w, r, rawTok)
+	case rest == "import":
+		s.importFile(w, r, rawTok)
 	case method == "":
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	case r.Method == http.MethodOptions:
@@ -158,14 +166,14 @@ func (s *Server) ServeLive(w http.ResponseWriter, r *http.Request, rawTok, rest 
 
 // authorize re-reads the viewer's access; status is 0 when the page is live and readable.
 func (s *Server) authorize(ctx context.Context, pageID string, uid int64, public bool) (kind string, canEdit bool, status int) {
-	kind, canEdit, _, status = s.authorizeTitled(ctx, pageID, uid, public)
+	kind, canEdit, _, status = s.authorizeTitled(ctx, pageID, uid, public, 0)
 	return kind, canEdit, status
 }
 
-func (s *Server) authorizeTitled(ctx context.Context, pageID string, uid int64, public bool) (kind string, canEdit bool, title string, status int) {
+func (s *Server) authorizeTitled(ctx context.Context, pageID string, uid int64, public bool, linkGen int64) (kind string, canEdit bool, title string, status int) {
 	var err error
 	if public {
-		kind, err = s.pages.PublicLiveKind(ctx, pageID)
+		kind, err = s.pages.PublicLiveKind(ctx, pageID, linkGen)
 	} else {
 		var p pages.Page
 		p, err = s.pages.Access(ctx, uid, pageID)
@@ -210,6 +218,7 @@ type hello struct {
 	Snapshot  *[]Record `json:"snapshot,omitempty"`
 	Changes   *[]Record `json:"changes,omitempty"`
 	Final     bool      `json:"final,omitempty"` // no events follow; the client must not reconnect
+	Now       int64     `json:"now"`
 }
 
 type by struct {
@@ -266,6 +275,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 	var pageID string
 	var uid int64
 	var exp time.Time
+	var linkGen int64
 	public := false
 	if lt, err := content.VerifyLive(s.key, rawTok, now); err == nil {
 		pageID, uid = lt.PageID, lt.UserID
@@ -276,12 +286,12 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 		s.snapshotStream(w, r, ct.PageID, ct.UserID, ct.Snapshot)
 		return
 	} else if err == nil && (ct.Public || ct.UserID > 0) {
-		pageID, uid, public, exp = ct.PageID, ct.UserID, ct.Public, ct.Exp
+		pageID, uid, public, exp, linkGen = ct.PageID, ct.UserID, ct.Public, ct.Exp, ct.LinkGen
 	} else {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": statusText[http.StatusForbidden]})
 		return
 	}
-	kind, canEdit, title, status := s.authorizeTitled(ctx, pageID, uid, public)
+	kind, canEdit, title, status := s.authorizeTitled(ctx, pageID, uid, public, linkGen)
 	if status != 0 {
 		writeJSON(w, status, map[string]string{"error": statusText[status]})
 		return
@@ -327,6 +337,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
 		return
 	}
+	h.Now = s.now().UnixMilli()
 	data, err := json.Marshal(h)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
@@ -358,7 +369,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 				return
 			}
 			// Also catches access lost without an OnAccessChange, such as whitelist removal.
-			if _, ce, st := s.authorize(ctx, pageID, uid, public); st != 0 || ce != canEdit {
+			if _, ce, _, st := s.authorizeTitled(ctx, pageID, uid, public, linkGen); st != 0 || ce != canEdit {
 				return
 			}
 			if s.send(w, rc, []byte(": ping\n\n")) != nil {
@@ -387,6 +398,7 @@ func (s *Server) renderStream(w http.ResponseWriter, r *http.Request, pageID str
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
 		return
 	}
+	h.Now = s.now().UnixMilli()
 	data, err := json.Marshal(h)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
@@ -414,7 +426,7 @@ func startSSE(w http.ResponseWriter) *http.ResponseController {
 func (s *Server) fillHello(ctx context.Context, pageID, sinceRaw string, k Kind, public bool, h *hello) error {
 	filter := func(recs []Record) []Record {
 		if public {
-			return k.public(recs)
+			return k.publicView(recs)
 		}
 		return recs
 	}
@@ -481,15 +493,16 @@ func (s *Server) commit(ctx context.Context, pageID string, a Author, ops []Op, 
 		Seq int64 `json:"seq"`
 		By  by    `json:"by"`
 		Ops []Op  `json:"ops"`
+		Now int64 `json:"now"`
 	}
 	// Merged records, not the request's ops, so skipped ops never reach clients.
-	b := batch{Seq: res.Seq, By: by{a.ID, a.Name, colorFor(a.ID)}, Ops: batchOps(res.Applied)}
+	b := batch{Seq: res.Seq, By: by{a.ID, a.Name, colorFor(a.ID)}, Ops: batchOps(res.Applied), Now: s.now().UnixMilli()}
 	data, err := json.Marshal(b)
 	if err != nil {
 		return res, err
 	}
 	// Public viewers still get the seq when every op is private, so their seq tracking stays in step.
-	b.By, b.Ops = by{Name: publicName}, batchOps(k.public(res.Applied))
+	b.By, b.Ops = by{Name: publicName}, batchOps(k.publicBatch(res.Applied))
 	pub, err := json.Marshal(b)
 	if err != nil {
 		return res, err
@@ -662,10 +675,11 @@ func (s *Server) presence(w http.ResponseWriter, r *http.Request, rawTok string)
 		return
 	}
 	var body struct {
-		Client    string   `json:"client"`
-		Cursor    *cursor  `json:"cursor"`
-		Selection []string `json:"selection"`
-		Laser     []cursor `json:"laser"`
+		Client    string    `json:"client"`
+		Cursor    *cursor   `json:"cursor"`
+		Selection []string  `json:"selection"`
+		Laser     []cursor  `json:"laser"`
+		View      *viewport `json:"view"`
 	}
 	if !decodeBody(w, r, maxPresenceBody, &body) {
 		return
@@ -678,7 +692,7 @@ func (s *Server) presence(w http.ResponseWriter, r *http.Request, rawTok string)
 	case !s.allow(rateKey{lt.UserID, lt.PageID, true}, presencePerSecond):
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "thao tác quá nhanh, hãy thử lại"})
 		return
-	case !canEdit && len(body.Laser) == 0:
+	case !canEdit && len(body.Laser) == 0 && body.View == nil:
 		w.WriteHeader(http.StatusNoContent)
 		return
 	case !canEdit:
@@ -694,18 +708,22 @@ func (s *Server) presence(w http.ResponseWriter, r *http.Request, rawTok string)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("laser tối đa %d điểm", maxLaserPoints)})
 		return
 	}
+	if err := body.View.valid(); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
 	if body.Selection == nil {
 		body.Selection = []string{}
 	}
 	type presence struct {
-		Client    string   `json:"client"`
-		By        by       `json:"by"`
-		Cursor    *cursor  `json:"cursor"`
-		Selection []string `json:"selection"`
-		Laser     []cursor `json:"laser,omitempty"`
+		Client    string    `json:"client"`
+		By        by        `json:"by"`
+		Cursor    *cursor   `json:"cursor"`
+		Selection []string  `json:"selection"`
+		Laser     []cursor  `json:"laser,omitempty"`
+		View      *viewport `json:"view,omitempty"`
 	}
-	// Re-encoded from typed fields so only cursor points and ids ever reach other viewers.
-	p := presence{c.ID, by{c.Author.ID, c.Author.Name, colorFor(c.Author.ID)}, body.Cursor, body.Selection, body.Laser}
+	p := presence{c.ID, by{c.Author.ID, c.Author.Name, colorFor(c.Author.ID)}, body.Cursor, body.Selection, body.Laser, body.View}
 	data, err1 := json.Marshal(p)
 	p.By = by{Name: publicName, Color: colorForClient(c.ID)}
 	pub, err2 := json.Marshal(p)

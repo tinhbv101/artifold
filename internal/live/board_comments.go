@@ -23,7 +23,7 @@ const (
 )
 
 var boardCommentKeys = map[string]bool{"x": true, "y": true, "el": true, "text": true, "by": true, "uid": true, "at": true,
-	"parent": true, "resolved": true, "gone": true}
+	"parent": true, "resolved": true, "gone": true, "guest": true}
 
 func validBoardComment(id string, d map[string]json.RawMessage) error {
 	for k, v := range d {
@@ -52,7 +52,7 @@ func validBoardComment(id string, d map[string]json.RawMessage) error {
 		if d["x"] != nil || d["y"] != nil || d["el"] != nil || d["resolved"] != nil {
 			return errors.New("trả lời không có ghim và không đóng riêng được")
 		}
-		return oneFlags(d, "gone")
+		return oneFlags(d, "gone", "guest")
 	}
 	limit := maxStyleNumber
 	if raw, ok := d["el"]; ok {
@@ -68,7 +68,7 @@ func validBoardComment(id string, d map[string]json.RawMessage) error {
 			return fmt.Errorf("%s của ghim không hợp lệ", f)
 		}
 	}
-	return oneFlags(d, "resolved", "gone")
+	return oneFlags(d, "resolved", "gone", "guest")
 }
 
 func oneFlags(d map[string]json.RawMessage, fs ...string) error {
@@ -82,7 +82,7 @@ func oneFlags(d map[string]json.RawMessage, fs ...string) error {
 
 func boardStamp(a Author, op Op, old, merged map[string]json.RawMessage, now time.Time) (map[string]json.RawMessage, error) {
 	if op.Coll != "comments" {
-		return merged, nil
+		return retroStamp(a, op, old, merged, now)
 	}
 	out, err := StampComment(a, old, merged, now, "parent", "el")
 	if err != nil || out == nil || string(bytes.TrimSpace(out["gone"])) != "1" {
@@ -92,19 +92,27 @@ func boardStamp(a Author, op Op, old, merged map[string]json.RawMessage, now tim
 	return out, nil
 }
 
-var commentAuthorFields = []string{"by", "uid", "at"}
+var commentAuthorFields = []string{"by", "uid", "at", "guest"}
 
 // StampComment sets comment authorship from the writer and keeps it and the fixed fields unchanged; only the
 // author (or the system) changes anything but resolved, and only the system hard-deletes.
 func StampComment(a Author, old, merged map[string]json.RawMessage, now time.Time, fixed ...string) (map[string]json.RawMessage, error) {
 	if merged == nil {
-		if a.ID != 0 {
+		if !a.System() {
 			return nil, errors.New("bình luận chỉ được xoá bằng cách đánh dấu gone")
 		}
 		return nil, nil
 	}
+	if a.Guest && old != nil {
+		return nil, errors.New("khách không sửa được bình luận đã có")
+	}
 	out := maps.Clone(merged)
 	if old == nil {
+		if a.Guest {
+			out["guest"] = json.RawMessage(`1`)
+		} else if a.ID != 0 {
+			delete(out, "guest")
+		}
 		name, _ := json.Marshal(a.Name)
 		out["by"], out["uid"], out["at"] = name, json.RawMessage(strconv.FormatInt(a.ID, 10)), json.RawMessage(strconv.FormatInt(now.Unix(), 10))
 		return out, nil
@@ -123,16 +131,17 @@ func StampComment(a Author, old, merged map[string]json.RawMessage, now time.Tim
 	}
 	var uid int64
 	_ = json.Unmarshal(old["uid"], &uid)
-	if a.ID == 0 || a.ID == uid {
+	if a.System() || a.ID == uid {
 		return out, nil
 	}
+	free := func(k string) bool { return k == "resolved" || (k == "gone" && string(old["guest"]) == "1") }
 	for k := range old {
-		if k != "resolved" && !sameJSON(old[k], out[k]) {
+		if !free(k) && !sameJSON(old[k], out[k]) {
 			return nil, errors.New("chỉ người viết được sửa hoặc xoá bình luận này")
 		}
 	}
 	for k := range out {
-		if _, ok := old[k]; !ok && k != "resolved" {
+		if _, ok := old[k]; !ok && !free(k) {
 			return nil, errors.New("chỉ người viết được sửa hoặc xoá bình luận này")
 		}
 	}

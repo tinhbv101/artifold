@@ -26,22 +26,27 @@ var ErrTooMany = errors.New("Quá nhiều thay đổi trong một lần — hãy
 
 // A1Op is one sheet_write op in A1 form; exactly one action field is set.
 type A1Op struct {
-	Tab        string         `json:"tab,omitempty" jsonschema:"tab name for set, clear, format and row/column ops; default the first tab"`
-	Set        string         `json:"set,omitempty" jsonschema:"a cell such as B2 with input; with inputs, the block's top-left cell or its exact range such as A1:C2"`
-	Input      any            `json:"input,omitempty" jsonschema:"cell content as typed: a number, true/false, text, or a formula starting with = in A1 form; text starting with ' stays text"`
-	Inputs     [][]any        `json:"inputs,omitempty" jsonschema:"rows of inputs for a block; null clears that cell's value"`
-	Fmt        map[string]any `json:"fmt,omitempty" jsonschema:"number format {k: num|cur|pct|date|text, d?: decimals 0-10, cur?: VND|USD|EUR}; {} removes it; omitted keeps the current one"`
-	Clear      string         `json:"clear,omitempty" jsonschema:"range whose values are removed (formats stay), such as A1:C9, C:C or 2:4"`
-	Format     string         `json:"format,omitempty" jsonschema:"range to give fmt"`
-	InsertRows *Span          `json:"insert_rows,omitempty" jsonschema:"insert count rows so the first new one is row at"`
-	DeleteRows *Span          `json:"delete_rows,omitempty" jsonschema:"delete count rows starting at row at"`
-	InsertCols *Span          `json:"insert_cols,omitempty" jsonschema:"insert count columns so the first new one is column at (A = 1)"`
-	DeleteCols *Span          `json:"delete_cols,omitempty" jsonschema:"delete count columns starting at column at (A = 1)"`
-	AddTab     string         `json:"add_tab,omitempty" jsonschema:"name of a new tab (added last, 50 rows × 26 columns)"`
-	RenameTab  []string       `json:"rename_tab,omitempty" jsonschema:"[old name, new name]"`
-	DeleteTab  string         `json:"delete_tab,omitempty" jsonschema:"name of the tab to delete; the last tab cannot be deleted"`
-	Width      string         `json:"width,omitempty" jsonschema:"whole columns to resize, such as A:A or B:D; needs px"`
-	Px         int            `json:"px,omitempty" jsonschema:"column width in px for width, 1-2000"`
+	Tab          string         `json:"tab,omitempty" jsonschema:"tab name for set, clear, format and row/column ops; default the first tab"`
+	Set          string         `json:"set,omitempty" jsonschema:"a cell such as B2 with input; with inputs, the block's top-left cell or its exact range such as A1:C2"`
+	Input        any            `json:"input,omitempty" jsonschema:"cell content as typed: a number, true/false, text, or a formula starting with = in A1 form; text starting with ' stays text"`
+	Inputs       [][]any        `json:"inputs,omitempty" jsonschema:"rows of inputs for a block; null clears that cell's value"`
+	Fmt          map[string]any `json:"fmt,omitempty" jsonschema:"number format {k: num|cur|pct|date|text, d?: decimals 0-10, cur?: VND|USD|EUR}; {} removes it; omitted keeps the current one"`
+	Clear        string         `json:"clear,omitempty" jsonschema:"range whose values are removed (formats stay), such as A1:C9, C:C or 2:4"`
+	Format       string         `json:"format,omitempty" jsonschema:"range to give fmt"`
+	InsertRows   *Span          `json:"insert_rows,omitempty" jsonschema:"insert count rows so the first new one is row at"`
+	DeleteRows   *Span          `json:"delete_rows,omitempty" jsonschema:"delete count rows starting at row at"`
+	InsertCols   *Span          `json:"insert_cols,omitempty" jsonschema:"insert count columns so the first new one is column at (A = 1)"`
+	DeleteCols   *Span          `json:"delete_cols,omitempty" jsonschema:"delete count columns starting at column at (A = 1)"`
+	AddTab       string         `json:"add_tab,omitempty" jsonschema:"name of a new tab (added last, 50 rows × 26 columns)"`
+	RenameTab    []string       `json:"rename_tab,omitempty" jsonschema:"[old name, new name]"`
+	DeleteTab    string         `json:"delete_tab,omitempty" jsonschema:"name of the tab to delete; the last tab cannot be deleted"`
+	Width        string         `json:"width,omitempty" jsonschema:"whole columns to resize, such as A:A or B:D; needs px"`
+	Px           int            `json:"px,omitempty" jsonschema:"column width in px for width, 1-2000"`
+	Chart        *ChartSpec     `json:"chart,omitempty" jsonschema:"add a chart drawn from a range: first column labels, other columns series, first row series names when it holds text"`
+	Validation   *ListSpec      `json:"validation,omitempty" jsonschema:"add a dropdown list to the cells of a range"`
+	CondFormat   *CondSpec      `json:"cond_format,omitempty" jsonschema:"add a conditional colour rule to a range"`
+	DeleteObject string         `json:"delete_object,omitempty" jsonschema:"id of a chart, dropdown list or colour rule to remove, from sheet_read objects"`
+	Sort         *SortSpec      `json:"sort,omitempty" jsonschema:"sort whole rows of a range by one column, rewriting the data for everyone"`
 }
 
 // Span is a run of rows or columns by 1-based position.
@@ -79,6 +84,10 @@ func expand(g *Grid, ops []A1Op, idGen func() string, maxOps int) ([]live.Op, er
 			return nil, fmt.Errorf("thao tác %d: %w", i+1, err)
 		}
 	}
+	return e.ops()
+}
+
+func (e *expander) ops() ([]live.Op, error) {
 	out := make([]live.Op, 0, len(e.order))
 	for _, k := range e.order {
 		if k.coll == "rows" && rowTooBig(e.data[k]) {
@@ -155,7 +164,7 @@ func (e *expander) id() (string, error) {
 			continue
 		}
 		taken := false
-		for _, coll := range []string{"tabs", "rows", "cols"} {
+		for _, coll := range []string{"tabs", "rows", "cols", "charts", "validations", "condfmts"} {
 			_, inGrid := e.g.raw[rkey{coll, id}]
 			_, inBatch := e.data[rkey{coll, id}]
 			taken = taken || inGrid || inBatch
@@ -192,15 +201,18 @@ func (e *expander) addTabID(id, name string) error {
 func (e *expander) apply(op A1Op) error {
 	n := 0
 	for _, has := range []bool{op.Set != "", op.Clear != "", op.Format != "", op.InsertRows != nil, op.DeleteRows != nil,
-		op.InsertCols != nil, op.DeleteCols != nil, op.AddTab != "", op.RenameTab != nil, op.DeleteTab != "", op.Width != ""} {
+		op.InsertCols != nil, op.DeleteCols != nil, op.AddTab != "", op.RenameTab != nil, op.DeleteTab != "", op.Width != "",
+		op.Chart != nil, op.Validation != nil, op.CondFormat != nil, op.DeleteObject != "", op.Sort != nil} {
 		if has {
 			n++
 		}
 	}
 	if n != 1 {
-		return errors.New("mỗi thao tác cần đúng một lệnh: set, clear, format, width, insert_rows, delete_rows, insert_cols, delete_cols, add_tab, rename_tab hoặc delete_tab")
+		return errors.New("mỗi thao tác cần đúng một lệnh: set, clear, format, width, insert_rows, delete_rows, insert_cols, delete_cols, add_tab, rename_tab, delete_tab, chart, validation, cond_format, delete_object hoặc sort")
 	}
 	switch {
+	case op.DeleteObject != "":
+		return e.deleteObject(op.DeleteObject)
 	case op.AddTab != "":
 		return e.addTab(op.AddTab)
 	case op.RenameTab != nil:
@@ -221,6 +233,14 @@ func (e *expander) apply(op A1Op) error {
 		return e.format(t.ID, op.Format, op.Fmt)
 	case op.Width != "":
 		return e.width(t.ID, op.Width, op.Px)
+	case op.Chart != nil:
+		return e.addChart(t.ID, *op.Chart)
+	case op.Validation != nil:
+		return e.addList(t.ID, *op.Validation)
+	case op.CondFormat != nil:
+		return e.addCondFmt(t.ID, *op.CondFormat)
+	case op.Sort != nil:
+		return e.sortRows(t.ID, *op.Sort)
 	case op.InsertRows != nil:
 		return e.insertSpan(t.ID, "rows", *op.InsertRows)
 	case op.DeleteRows != nil:

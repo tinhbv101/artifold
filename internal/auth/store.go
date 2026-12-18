@@ -34,6 +34,7 @@ type Store struct {
 	adminEmail string
 	sessionTTL time.Duration
 	now        func() time.Time
+	onAudit    func(ctx context.Context, actorID int64, action, pageID string, details map[string]any)
 }
 
 // NormalizeEmail is the only form in which emails are stored or compared.
@@ -62,8 +63,11 @@ func (s *Store) AddAllowed(ctx context.Context, email string) error {
 	if email == "" {
 		return errors.New("empty email")
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO allowed_emails(email, added_at) VALUES (?, ?)`, email, s.now().Unix())
-	return err
+	if _, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO allowed_emails(email, added_at) VALUES (?, ?)`, email, s.now().Unix()); err != nil {
+		return err
+	}
+	s.auditWhitelist(ctx, "whitelist_add", email)
+	return nil
 }
 
 // RemoveAllowed drops the email and revokes its sessions and API keys; re-adding does not restore keys.
@@ -97,7 +101,11 @@ func (s *Store) RemoveAllowed(ctx context.Context, email string) error {
 		(SELECT p.id FROM pages p JOIN users u ON u.id = p.owner_id WHERE u.email = ?)`, email); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.auditWhitelist(ctx, "whitelist_remove", email)
+	return nil
 }
 
 func (s *Store) ListAllowed(ctx context.Context) ([]AllowedEmail, error) {

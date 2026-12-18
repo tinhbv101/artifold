@@ -147,7 +147,7 @@ window.Whiteboard.register((api) => {
     if (!mine) return;
     mine = null;
     clearInterval(keepTimer);
-    api.setPresence(null);
+    api.setPresence({ laser: null });
     fadeTrail('');
   }
   pad.addEventListener('pointerdown', (e) => {

@@ -15,9 +15,17 @@
   function editBridge(T, textOf, setText, editKey, isEditable, holdsText) {
     const post = (m) => { m.t = T; parent.postMessage(m, '*'); };
     const st = document.createElement('style');
-    st.textContent = '[data-dz-tx]{outline:2px dashed #3a6ea5;outline-offset:2px;cursor:text}[data-dz-tx][contenteditable]{outline-style:solid}';
+    st.textContent = '[data-dz-tx]{outline:2px dashed #3a6ea5;outline-offset:2px;cursor:text}[data-dz-tx][contenteditable]{outline-style:solid}' +
+      '[data-dz-pick]{outline:2px solid #d9822b!important;outline-offset:2px}';
     document.head.append(st);
-    let cur = null, old = '', path = null, hover = null;
+    let cur = null, old = '', path = null, hover = null, picked = null;
+    const instOf = (n) => {
+      let w = n.closest('[data-component]');
+      for (let p = w; p; p = w.parentElement?.closest('[data-component]')) w = p;
+      return w;
+    };
+    const instIndex = (w) => (w ? [...document.querySelectorAll('[data-component]')].filter((e) => !e.parentElement?.closest('[data-component]')).indexOf(w) : -1);
+    const canEdit = (n) => isEditable(n, holdsText) && (!instOf(n) || (n.hasAttribute('data-slot') && n.closest('[data-component]') === instOf(n)));
     const pathOf = (n) => {
       const p = [];
       for (; n !== document.body; n = n.parentElement) p.unshift(Array.prototype.indexOf.call(n.parentElement.children, n));
@@ -33,7 +41,8 @@
       if (!old.includes('\u00a0')) text = text.replace(/\u00a0/g, ' ');
       // Leave the DOM exactly as the stored HTML will be: no stray markup from the editor.
       setText(n, save ? text : old);
-      if (save && text !== old) post({ k: 'edit', path, old, text });
+      const w = instOf(n);
+      if (save && text !== old) post(w ? { k: 'edit', path, old, text, inst: instIndex(w), slot: n.getAttribute('data-slot') } : { k: 'edit', path, old, text });
     }
     // The artboard's own handlers must not run while editing: no navigation, submits or scripted clicks.
     const stop = (e) => e.stopImmediatePropagation();
@@ -48,7 +57,8 @@
     addEventListener('pointerdown', (e) => {
       stop(e);
       const n = e.target;
-      if (n === cur || !isEditable(n, holdsText) || !document.body.contains(n)) return;
+      if (e.altKey && n instanceof Element) return pick(n === picked && picked.parentElement !== document.body ? picked.parentElement : n);
+      if (n === cur || !canEdit(n) || !document.body.contains(n)) return;
       finish(true);
       cur = n;
       old = textOf(n);
@@ -56,12 +66,19 @@
       n.contentEditable = 'true';
     }, true);
     addEventListener('pointerover', (e) => {
-      const n = isEditable(e.target, holdsText) ? e.target : null;
+      const n = canEdit(e.target) ? e.target : null;
       if (n === hover) return;
       hover?.removeAttribute('data-dz-tx');
       hover = n;
       n?.setAttribute('data-dz-tx', '');
     }, true);
+    function pick(n) {
+      if (n === document.body || !document.body.contains(n)) return;
+      picked?.removeAttribute('data-dz-pick');
+      picked = n;
+      n.setAttribute('data-dz-pick', '');
+      post({ k: 'pick', path: pathOf(n), inst: instIndex(instOf(n)) });
+    }
     addEventListener('focusout', (e) => { if (e.target === cur) finish(true); }, true);
     addEventListener('keydown', (e) => {
       if (!cur) return;
@@ -90,7 +107,8 @@
   // After a write the base takes the HTML sent and the seq send() returned. Nothing depends on echoes.
   function writer(o) {
     const later = o.later || setTimeout, cancel = o.cancel || clearTimeout, max = o.max ?? MAX_HTML;
-    const apply = o.apply || ((...a) => window.DesignCore.applyTextEdit(...a));
+    const apply = o.apply || ((html, path, old, text, m) => (m?.slot === undefined
+      ? window.DesignCore.applyTextEdit(html, path, old, text) : window.DesignCore.overrideEdit(html, m.inst, m.slot, old, text)));
     const seqs = new Map(), inflight = new Map(), waits = new Map(), undos = [];
     let cur = null;
     const show = (t) => t.split(LB).join('\n');
@@ -114,10 +132,10 @@
     };
     // edits: [{path, old, text}] applied in order; undo applies them reversed.
     function commit(b, edits, undo) {
-      const id = b.id, steps = undo ? [...edits].reverse().map((m) => ({ path: m.path, old: m.text, text: m.old })) : edits;
+      const id = b.id, steps = undo ? [...edits].reverse().map((m) => ({ ...m, old: m.text, text: m.old })) : edits;
       const text = steps.map((m) => show(m.text)).join('\n\n');
       let html = b.html;
-      for (const m of steps) if (html !== null) html = apply(html, m.path, m.old, m.text);
+      for (const m of steps) if (html !== null) html = apply(html, m.path, m.old, m.text, m);
       if (html === null) return void o.onRefused(id, text, CHANGED);
       if (bytes(html) > max) return void o.onRefused(id, text, `HTML của artboard tối đa ${MAX_HTML >> 10} KB`);
       const entry = { id, edits };
@@ -166,7 +184,7 @@
         if (b?.id !== id) return;
         let w = waits.get(b);
         if (!w) waits.set(b, w = { edits: [], timer: 0 });
-        w.edits.push({ path: m.path, old: m.old, text: m.text });
+        w.edits.push(m.slot === undefined ? { path: m.path, old: m.old, text: m.text } : { path: m.path, old: m.old, text: m.text, inst: m.inst, slot: m.slot });
         w.timer ||= later(() => { w.timer = 0; flushId(id); }, WAIT);
       },
       flush,
@@ -233,7 +251,7 @@
       paint();
       // Not forced: the dropped edit frame stays heard briefly for a blur commit.
       api.refresh();
-      if (v) api.toast('Bấm vào chữ để sửa · Enter lưu · Shift+Enter xuống dòng · Esc thôi', 3000);
+      if (v) api.toast('Bấm vào chữ để sửa · Enter lưu · Shift+Enter xuống dòng · Esc thôi · Alt+bấm để chọn khối', 3000);
     }
     function undo() {
       if (w.undo()) return paint();

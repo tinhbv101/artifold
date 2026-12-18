@@ -15,11 +15,12 @@ import (
 	"teampages/internal/db"
 	"teampages/internal/live"
 	"teampages/internal/live/design"
+	"teampages/internal/live/doc"
 	"teampages/internal/live/sheet"
 	"teampages/internal/pages"
 )
 
-var kinds = []live.Kind{live.Board, sheet.Kind, design.Kind}
+var kinds = []live.Kind{live.Board, sheet.Kind, design.Kind, doc.Kind}
 
 type access struct {
 	*pages.Service
@@ -60,7 +61,7 @@ func newEnv(t *testing.T) env {
 }
 
 var wantNames = []string{"retro", "kien-truc", "luu-do-phe-duyet", "so-do-er", "mind-map",
-	"landing-page", "app-3-man-hinh", "slide-5-trang", "ngan-sach", "theo-doi-cong-viec"}
+	"landing-page", "app-3-man-hinh", "slide-5-trang", "ngan-sach", "theo-doi-cong-viec", "tai-lieu-trong", "bien-ban-hop"}
 
 func TestListHasEveryTemplate(t *testing.T) {
 	var got []string
@@ -107,6 +108,10 @@ func TestEverySeedLoads(t *testing.T) {
 				checkSheet(t, tp.Name, v.Records)
 			case design.Kind.Name:
 				checkDesign(t, tp.Name, seed, v.Records)
+			case doc.Kind.Name:
+				if n := len(records(v.Records, "blocks")); n == 0 || (tp.Name == "bien-ban-hop" && n < 8) {
+					t.Fatalf("doc has %d blocks", n)
+				}
 			}
 		})
 	}
