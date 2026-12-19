@@ -1,0 +1,16 @@
+{
+  "title": "Khảo sát ý kiến",
+  "description": "Cảm ơn bạn dành vài phút trả lời. Câu trả lời giúp nhóm làm việc tốt hơn.",
+  "confirm": "Cảm ơn bạn! Câu trả lời đã được ghi nhận.",
+  "fields": [
+    {"type": "heading", "label": "Về bạn"},
+    {"type": "text", "label": "Họ và tên", "required": true},
+    {"type": "choice", "label": "Bạn làm ở bộ phận nào?", "options": ["Kỹ thuật", "Kinh doanh", "Vận hành", "Khác"], "required": true},
+    {"type": "heading", "label": "Ý kiến của bạn"},
+    {"type": "rating", "label": "Mức độ hài lòng chung", "help": "1 là rất không hài lòng, 5 là rất hài lòng"},
+    {"type": "multi", "label": "Điều bạn thấy tốt", "options": ["Đồng nghiệp", "Công việc", "Môi trường", "Chế độ"]},
+    {"type": "date", "label": "Ngày bắt đầu làm việc"},
+    {"type": "number", "label": "Số năm kinh nghiệm"},
+    {"type": "longtext", "label": "Góp ý thêm", "help": "Không bắt buộc"}
+  ]
+}

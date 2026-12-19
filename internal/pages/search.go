@@ -31,6 +31,7 @@ func (s *Service) SearchIndex() *search.Index { return s.index }
 type IndexDoc struct {
 	Title, LiveKind, Body, Comments, Meta string
 	Version                               int
+	Refs                                  []string
 }
 
 // IndexDoc reads a page's title and current text with no user check; trashed pages count, purged ones are ErrNotFound.
@@ -46,10 +47,19 @@ func (s *Service) IndexDoc(ctx context.Context, id string) (IndexDoc, error) {
 	if err != nil {
 		return IndexDoc{}, err
 	}
-	if d.Comments, err = s.commentText(ctx, id); err != nil || d.LiveKind != "" {
+	if d.Comments, err = s.commentText(ctx, id); err != nil {
 		return d, err
 	}
+	d.Refs = RefIDs(d.Comments)
+	if d.LiveKind != "" {
+		return d, nil
+	}
 	d.Body, err = versionText(s.versionDir(id, d.Version))
+	if err == nil {
+		var files []string
+		files, err = versionRefs(s.versionDir(id, d.Version))
+		d.Refs = slices.Compact(slices.Sorted(slices.Values(append(files, d.Refs...))))
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return IndexDoc{}, ErrNotFound // purged between the query and the walk
 	}

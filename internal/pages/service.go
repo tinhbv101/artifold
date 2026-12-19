@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -54,6 +55,8 @@ type Page struct {
 	LiveKind              string
 	Tags                  []string
 	FolderID              int64
+	WorkspaceID           int64
+	Review                string
 	// Set only in search results: plain snippet text and the first match's [start, end) byte offsets in it.
 	Snippet      string
 	SnippetMatch []int
@@ -70,13 +73,15 @@ const (
 )
 
 type ListFilter struct {
-	Tab      Tab
-	Query    string
-	Kind     string
-	Owner    string
-	Tag      string
-	Folder   int64
-	From, To time.Time
+	Tab       Tab
+	Query     string
+	Kind      string
+	Owner     string
+	Tag       string
+	Folder    int64
+	Workspace int64
+	From, To  time.Time
+	Review    string
 }
 
 type Service struct {
@@ -97,6 +102,11 @@ type Service struct {
 	index         *search.Index
 
 	onGuestComment func(pageID string, c Comment)
+	onReview       func(ReviewEvent)
+
+	hostsMu     sync.Mutex
+	mappedSlugs map[string]int64
+	mappedHosts map[string]int64
 }
 
 func NewService(db *sql.DB, users *auth.Store, dataDir string, lim Limits, markers map[string]string, now func() time.Time) *Service {
@@ -135,27 +145,34 @@ func (s *Service) accessChanged(id string) {
 	}
 }
 
-// The share and pin joins take the viewer's email and ID as the first two bind parameters.
+// pageSelect binds the viewer's ID twice: for page_access, the one place roles are decided, and for the pin.
 const pageSelect = `SELECT p.id, p.title, u.email, u.name, p.owner_id, p.team_access, p.current_version,
-	p.created_at, p.updated_at, p.deleted_at, s.role, pin.user_id IS NOT NULL,
+	p.created_at, p.updated_at, p.deleted_at, acc.share_rank, acc.team_rank, pin.user_id IS NOT NULL,
 	EXISTS (SELECT 1 FROM page_links l WHERE l.page_id = p.id),
-	EXISTS (SELECT 1 FROM page_shares sh WHERE sh.page_id = p.id), p.live_kind
+	EXISTS (SELECT 1 FROM page_shares sh WHERE sh.page_id = p.id) OR EXISTS (SELECT 1 FROM page_group_shares gs WHERE gs.page_id = p.id),
+	p.live_kind, COALESCE(p.workspace_id, 0)
 	FROM pages p JOIN users u ON u.id = p.owner_id
-	LEFT JOIN page_shares s ON s.page_id = p.id AND s.email = ?
+	LEFT JOIN (SELECT page_id, max(rank) AS rank, max(CASE via WHEN 'share' THEN rank END) AS share_rank,
+		max(CASE via WHEN 'team' THEN rank END) AS team_rank FROM page_access WHERE user_id = ? GROUP BY page_id) acc ON acc.page_id = p.id
 	LEFT JOIN page_pins pin ON pin.page_id = p.id AND pin.user_id = ? `
+
+// onePageSelect is pageSelect narrowed to one page inside page_access, so a single check never builds the viewer's
+// access over every page; it binds the viewer, the page, the viewer and the page.
+var onePageSelect = strings.Replace(pageSelect, "FROM page_access WHERE user_id = ? GROUP BY", "FROM page_access WHERE user_id = ? AND page_id = ? GROUP BY", 1) + `WHERE p.id = ?`
 
 func scanPage(row interface{ Scan(...any) error }, u auth.User) (Page, error) {
 	var p Page
-	var team, share sql.NullString
+	var team sql.NullString
+	var shareRank, teamRank sql.NullInt64
 	var created, updated int64
 	var deleted sql.NullInt64
 	if err := row.Scan(&p.ID, &p.Title, &p.OwnerEmail, &p.OwnerName, &p.OwnerID, &team, &p.CurrentVersion,
-		&created, &updated, &deleted, &share, &p.Pinned, &p.Public, &p.Shared, &p.LiveKind); err != nil {
+		&created, &updated, &deleted, &shareRank, &teamRank, &p.Pinned, &p.Public, &p.Shared, &p.LiveKind, &p.WorkspaceID); err != nil {
 		return Page{}, err
 	}
 	p.CreatedAt, p.UpdatedAt = time.Unix(created, 0).UTC(), time.Unix(updated, 0).UTC()
 	p.TeamAccess = roleOrNone(team)
-	p.MyRole = EffectiveRole(p.OwnerID, u.ID, roleOrNone(share), p.TeamAccess)
+	p.MyRole = EffectiveRole(p.OwnerID, u.ID, Role(shareRank.Int64), Role(teamRank.Int64))
 	if deleted.Valid {
 		t := time.Unix(deleted.Int64, 0).UTC()
 		p.DeletedAt = &t
@@ -176,7 +193,7 @@ func roleOrNone(s sql.NullString) Role {
 
 // authorize loads the page and requires at least min; RoleNone is reported as ErrNotFound.
 func (s *Service) authorize(ctx context.Context, u auth.User, id string, min Role) (Page, error) {
-	row := s.db.QueryRowContext(ctx, pageSelect+`WHERE p.id = ?`, auth.NormalizeEmail(u.Email), u.ID, id)
+	row := s.db.QueryRowContext(ctx, onePageSelect, u.ID, id, u.ID, id)
 	p, err := scanPage(row, u)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && p.MyRole == RoleNone) {
 		return Page{}, ErrNotFound
@@ -229,11 +246,10 @@ func (s *Service) Access(ctx context.Context, userID int64, pageID string) (Page
 	return p, nil
 }
 
-// Viewers lists whitelisted users who can view an untrashed page: owner, shares, and everyone with team access.
+// Viewers lists whitelisted users who can view an untrashed page, as page_access decides.
 func (s *Service) Viewers(ctx context.Context, pageID string) ([]auth.User, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT u.id FROM pages p JOIN users u ON u.id = p.owner_id OR p.team_access IS NOT NULL
-		OR u.email IN (SELECT email FROM page_shares WHERE page_id = p.id)
-		WHERE p.id = ? AND p.deleted_at IS NULL ORDER BY u.id`, pageID)
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT a.user_id FROM page_access a JOIN pages p ON p.id = a.page_id
+		WHERE a.page_id = ? AND p.deleted_at IS NULL ORDER BY a.user_id`, pageID)
 	if err != nil {
 		return nil, err
 	}
@@ -556,10 +572,10 @@ func (s *Service) Restore(ctx context.Context, u auth.User, id string) error {
 
 var tabWhere = map[Tab]string{
 	TabMine:   `p.owner_id = ? AND p.deleted_at IS NULL`,
-	TabShared: `p.owner_id <> ? AND s.role IS NOT NULL AND p.deleted_at IS NULL`,
-	TabTeam:   `p.owner_id <> ? AND p.team_access IS NOT NULL AND p.deleted_at IS NULL`,
+	TabShared: `p.owner_id <> ? AND acc.share_rank IS NOT NULL AND p.deleted_at IS NULL`,
+	TabTeam:   `p.owner_id <> ? AND acc.team_rank IS NOT NULL AND p.deleted_at IS NULL`,
 	TabTrash:  `p.owner_id = ? AND p.deleted_at IS NOT NULL`,
-	TabAll:    `p.deleted_at IS NULL AND (p.owner_id = ? OR s.role IS NOT NULL OR p.team_access IS NOT NULL)`,
+	TabAll:    `p.deleted_at IS NULL AND (p.owner_id = ? OR acc.rank IS NOT NULL)`,
 }
 
 // List returns the tab's pages, pinned first then newest; a query keeps title or content matches, title matches first.
@@ -573,7 +589,7 @@ func (s *Service) List(ctx context.Context, u auth.User, f ListFilter) ([]Page, 
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, pageSelect+`WHERE `+where+more+` ORDER BY pin.user_id IS NULL, p.updated_at DESC, p.id`,
-		append([]any{auth.NormalizeEmail(u.Email), u.ID, u.ID}, args...)...)
+		append([]any{u.ID, u.ID, u.ID}, args...)...)
 	if err != nil {
 		return nil, err
 	}

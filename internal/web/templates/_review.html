@@ -1,0 +1,78 @@
+{{define "review-badge"}}{{with .Review}}<a href="#review" class="badge{{if eq .Status "approved"}} badge-ok{{else if eq .Status "changes"}} badge-clay{{else if eq .Status "pending"}} badge-clay{{end}}" aria-label="Trạng thái duyệt: {{.Label}}">{{.Label}}</a>{{end}}{{end}}
+
+{{define "review-button"}}{{with .Review}}{{if or .CanRequest .CanDecide}}
+<div x-data="modal">
+  <button type="button" class="btn btn-ghost btn-sm" x-on:click="open">Duyệt</button>
+  <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="Duyệt trang">
+    <div class="space-y-6">
+      {{if .CanDecide}}
+      <form method="post" action="/a/{{$.Page.ID}}/review/decide" class="space-y-4">
+        <h2 class="dialog-title">Ý kiến của bạn</h2>
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <fieldset class="flex flex-wrap gap-4 text-sm">
+          <legend class="sr-only">Quyết định</legend>
+          <label class="flex items-center gap-2"><input type="radio" name="decision" value="approved" required> Duyệt</label>
+          <label class="flex items-center gap-2"><input type="radio" name="decision" value="changes"> Cần sửa</label>
+        </fieldset>
+        <textarea name="note" rows="3" maxlength="2000" class="input h-auto py-2.5" placeholder="Ghi chú (bắt buộc khi cần sửa)" aria-label="Ghi chú cho người gửi"></textarea>
+        <div class="flex justify-end gap-2">
+          <button type="button" class="btn btn-ghost" x-on:click="close">Huỷ</button>
+          <button class="btn btn-primary">Gửi ý kiến</button>
+        </div>
+      </form>
+      {{end}}
+      {{if .CanRequest}}
+      <form method="post" action="/a/{{$.Page.ID}}/review" class="space-y-4">
+        <h2 class="dialog-title">Gửi yêu cầu duyệt</h2>
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        {{if $.Reviewers}}
+        <fieldset class="max-h-56 space-y-1 overflow-auto text-sm">
+          <legend class="mb-2 text-xs text-muted">Chọn 1–5 người duyệt (chỉ những người xem được trang)</legend>
+          {{range $.Reviewers}}<label class="flex items-center gap-2"><input type="checkbox" name="reviewers" value="{{.Email}}"> {{or .Name .Email}}{{if .Name}} <span class="text-muted">{{.Email}}</span>{{end}}</label>{{end}}
+        </fieldset>
+        <textarea name="note" rows="2" maxlength="2000" class="input h-auto py-2.5" placeholder="Lời nhắn cho người duyệt" aria-label="Lời nhắn cho người duyệt"></textarea>
+        <div class="flex justify-end gap-2">
+          <button type="button" class="btn btn-ghost" x-on:click="close">Huỷ</button>
+          <button class="btn btn-primary">Gửi yêu cầu</button>
+        </div>
+        {{else}}
+        <p class="text-sm text-muted">Chưa có ai khác xem được trang này. Hãy chia sẻ trang trước khi gửi yêu cầu duyệt.</p>
+        {{end}}
+      </form>
+      {{end}}
+    </div>
+  </dialog>
+</div>
+{{end}}{{end}}{{end}}
+
+{{define "review-panel"}}{{with .Review}}
+<section id="review" class="mx-auto max-w-3xl pt-6" aria-labelledby="review-title">
+  <h2 id="review-title" class="font-serif text-xl">Duyệt <span class="text-muted">· {{.Label}}</span></h2>
+  {{if .Rounds}}
+  <ol class="mt-3 space-y-4">
+    {{range .Rounds}}
+    <li class="sheet p-4">
+      <div class="flex flex-wrap items-center gap-2 text-[13px] text-muted">
+        <span class="font-medium text-ink">Lượt {{.Round}}</span>
+        <span>{{or .RequesterName .RequesterEmail}} gửi yêu cầu</span>
+        <time datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{.CreatedAt.Format "Jan 2, 2006 · 15:04"}} UTC">{{ago .CreatedAt}}</time>
+        <span class="badge">{{reviewLabel .Status}}</span>
+      </div>
+      {{with .Note}}<p class="mt-2 text-sm break-words whitespace-pre-wrap">{{.}}</p>{{end}}
+      <ul class="mt-3 space-y-2">
+        {{range .Reviewers}}
+        <li class="text-sm">
+          <span class="font-medium">{{or .Name .Email}}</span>
+          <span class="text-muted">· {{if eq .Decision "approved"}}Đã duyệt{{else if eq .Decision "changes"}}Cần sửa{{else}}Chưa phản hồi{{end}}{{with .DecidedAt}} · {{ago .}}{{end}}</span>
+          {{with .Note}}<p class="mt-1 break-words whitespace-pre-wrap text-muted">{{.}}</p>{{end}}
+        </li>
+        {{end}}
+      </ul>
+    </li>
+    {{end}}
+  </ol>
+  {{else}}
+  <p class="mt-2 text-sm text-muted">Trang chưa được gửi duyệt.</p>
+  {{end}}
+</section>
+{{end}}{{end}}

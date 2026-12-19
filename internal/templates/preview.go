@@ -9,6 +9,8 @@ import (
 	"teampages/internal/live"
 	"teampages/internal/live/design"
 	"teampages/internal/live/doc"
+	"teampages/internal/live/form"
+	"teampages/internal/live/tasks"
 )
 
 // Preview is a thumbnail drawn as boxes in seed coordinates.
@@ -46,6 +48,10 @@ func preview(kind string, seed []byte) Preview {
 		boxes = designBoxes(seed)
 	case doc.Kind.Name:
 		boxes = docBoxes(seed)
+	case tasks.Kind.Name:
+		boxes = taskBoxes(seed)
+	case form.Kind.Name:
+		boxes = formBoxes(seed)
 	default:
 		boxes = sheetBoxes()
 	}
@@ -133,6 +139,50 @@ func docBoxes(seed []byte) []Box {
 		}
 		out = append(out, Box{40, y, w, h, f})
 		y += h + 14
+	}
+	return out
+}
+
+func taskBoxes(seed []byte) []Box {
+	ops, err := tasks.ParseSeed(seed)
+	if err != nil {
+		panic(err)
+	}
+	var recs []live.Record
+	for _, o := range ops {
+		recs = append(recs, live.Record{Coll: o.Coll, ID: o.ID, Data: o.Data})
+	}
+	b := tasks.Load(recs)
+	var out []Box
+	for i, col := range b.Columns() {
+		x := float64(i) * 130
+		out = append(out, Box{x, 0, 120, 320, fill(col.Color, "#f5f5f4")})
+		for j := range b.Cards(col.ID) {
+			out = append(out, Box{x + 8, 30 + float64(j)*54, 104, 46, "#ffffff"})
+		}
+	}
+	return out
+}
+
+func formBoxes(seed []byte) []Box {
+	ops, err := form.ParseSeed(seed)
+	if err != nil {
+		panic(err)
+	}
+	var recs []live.Record
+	for _, o := range ops {
+		recs = append(recs, live.Record{Coll: o.Coll, ID: o.ID, Data: o.Data})
+	}
+	out := []Box{{0, 0, 320, 40, "#bfdbfe"}}
+	y := 52.0
+	for _, f := range form.Load(recs).Fields {
+		if f.Type == "heading" {
+			out = append(out, Box{0, y, 200, 18, "#d6d3d1"})
+			y += 28
+			continue
+		}
+		out = append(out, Box{0, y, 160, 10, "#d6d3d1"}, Box{0, y + 14, 320, 24, "#ffffff"})
+		y += 48
 	}
 	return out
 }

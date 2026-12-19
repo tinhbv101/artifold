@@ -62,15 +62,16 @@ var assetVersion = func() string {
 
 // tmpl maps a page template to a set holding the layout and partials.
 var tmpl = func() map[string]*template.Template {
-	funcs := template.FuncMap{"ago": func(t time.Time) string { return ago(time.Now(), t) }, "size": size}
+	funcs := template.FuncMap{"ago": func(t time.Time) string { return ago(time.Now(), t) }, "size": size, "reviewLabel": pages.ReviewLabel}
 	base := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/_page_rows.html", "templates/_organize.html"))
 	out := map[string]*template.Template{}
 	sets := map[string][]string{
-		"login": {"login.html"}, "list": {"list.html"}, "view": {"view.html"}, "new": {"new.html"},
+		"login": {"login.html"}, "list": {"list.html"}, "view": {"view.html", "_review.html"}, "new": {"new.html"},
 		"error": {"error.html"}, "admin": {"admin.html"}, "keys": {"keys.html", "_key_created.html"},
 		"share": {"_share_dialog.html"}, "versions": {"_versions_dialog.html"},
 		"public": {"public.html"}, "data-sources": {"_data_sources_dialog.html"}, "activity": {"activity.html"},
-		"status": {"status.html"}, "channels": {"channels.html"}, "audit": {"audit.html"},
+		"status": {"status.html"}, "channels": {"channels.html"}, "audit": {"audit.html"}, "stats": {"stats.html"},
+		"ai": {"ai.html"}, "unsubscribe": {"unsubscribe.html"}, "groups": {"groups.html"}, "workspaces": {"workspaces.html"},
 	}
 	for name, files := range sets {
 		set := template.Must(base.Clone())
@@ -100,6 +101,7 @@ type viewData struct {
 	Version          int // previewed old version; 0 when showing the current one
 	Versions         []pages.Version
 	Comments         []pages.Comment
+	Backlinks        []pages.Page
 	RefreshMs        int64
 	CanEdit, IsOwner bool
 	// Upload limits for the client-side pre-check.
@@ -118,7 +120,8 @@ type viewData struct {
 	Notion                        livedata.Connection
 	Sources, Unreadable           []livedata.Source
 	Online                        []live.Author
-	Live                          bool   // full-screen live frame on phones
+	Live                          bool // full-screen live frame on phones
+	TrustedRuntime                bool
 	ExportURL                     string // .xlsx download for sheet pages
 	Exports                       []exportLink
 	ExportPNG                     string // design artboard PNG base URL, set only when the frame may request it
@@ -130,6 +133,16 @@ type viewData struct {
 	Channels                      []channels.Channel
 	Templates                     []templates.Template
 	Organize                      *organizeView
+	Review                        *pages.Review
+	Reviewers                     []auth.User
+	Stats                         *statsView
+	AI                            *aiView
+	Digest                        *digestView
+	ImportMax                     int64 // largest import upload; 0 when import is off
+	Groups                        []pages.Group
+	GroupShares                   []pages.GroupShare
+	Workspaces                    []pages.Workspace
+	WorkspaceName                 string
 }
 
 type pageHandlers struct{ d Deps }
@@ -204,6 +217,9 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	v.Pages = list
+	if h.d.Import != nil {
+		v.ImportMax = h.d.Import.MaxUpload()
+	}
 	v.RefreshMs = refreshMs(h.d.Cfg.ContentTokenTTL)
 	v.Thumbs = make(map[string]string, len(list))
 	for _, p := range list {
@@ -252,6 +268,7 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	}
 	v.Title, v.Page, v.FrameURL = p.Title, p, h.frameURL(p.ID, version, v.User.ID)
 	h.markPageRead(r, v.User.ID, p.ID)
+	h.recordView(r, p, v.User.ID)
 	if ownSite(r) {
 		if err := h.d.Pages.Visit(r.Context(), v.User, p.ID); err != nil {
 			log.Printf("visit %s: %v", p.ID, err)
@@ -264,7 +281,15 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	if version != p.CurrentVersion {
 		v.Version = version
 	}
+	if err = h.loadReview(r, &v); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	if v.Comments, err = h.d.Pages.ListComments(r.Context(), v.User, p.ID); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if v.Backlinks, err = h.d.Pages.Backlinks(r.Context(), v.User, p.ID); err != nil {
 		h.fail(w, r, err)
 		return
 	}
@@ -276,6 +301,7 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	}
 	// Old versions and trashed live pages keep the normal layout so their banners stay reachable.
 	v.Live = p.LiveKind != "" && p.DeletedAt == nil && v.Version == 0
+	v.TrustedRuntime = v.Live && h.d.Pages.TrustedRuntime(p)
 	if p.LiveKind == sheet.Kind.Name && p.DeletedAt == nil {
 		v.ExportURL = "/a/" + p.ID + "/export.xlsx"
 	}
@@ -359,6 +385,10 @@ func (h pageHandlers) frameURLJSON(w http.ResponseWriter, r *http.Request) {
 	p, version, err := h.pageAt(r, u)
 	if err != nil {
 		h.fail(w, r, err)
+		return
+	}
+	if r.URL.Query().Get("embed") != "" {
+		h.embedFrameURL(w, r, p, u.ID)
 		return
 	}
 	writeFrameURL(w, h.frameURL(p.ID, version, u.ID))

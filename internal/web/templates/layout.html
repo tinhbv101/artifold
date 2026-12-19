@@ -11,6 +11,8 @@
 <link rel="stylesheet" href="/static/app.css?v={{.AssetVersion}}">
 <script src="/static/htmx.min.js?v={{.AssetVersion}}"></script>
 <script src="/static/app.js?v={{.AssetVersion}}"></script>
+<script src="/static/ai.js?v={{.AssetVersion}}"></script>
+<script src="/static/embeds.js?v={{.AssetVersion}}"></script>
 <script defer src="/static/alpine-csp.min.js?v={{.AssetVersion}}"></script>
 </head>
 <body class="min-h-screen bg-paper font-sans text-ink antialiased"{{with .CSRF}} hx-headers='{"X-CSRF-Token": "{{.}}"}'{{end}}>
@@ -21,6 +23,7 @@
     <nav class="hidden items-center gap-6 sm:flex" aria-label="Main">
       <a href="/" class="nav-link{{if eq .Title "Pages"}} nav-link-active{{end}}"{{if eq .Title "Pages"}} aria-current="page"{{end}}>Pages</a>
       <a href="/keys" class="nav-link{{if eq .Title "Settings"}} nav-link-active{{end}}"{{if eq .Title "Settings"}} aria-current="page"{{end}}>Settings</a>
+      <a href="/sites" class="nav-link{{if eq .Title "Trang web"}} nav-link-active{{end}}"{{if eq .Title "Trang web"}} aria-current="page"{{end}}>Trang web</a>
       {{if .User.IsAdmin}}<a href="/admin/whitelist" class="nav-link{{if eq .Title "Whitelist"}} nav-link-active{{end}}"{{if eq .Title "Whitelist"}} aria-current="page"{{end}}>Members</a>
       <a href="/admin/status" class="nav-link{{if eq .Title "Tình trạng"}} nav-link-active{{end}}"{{if eq .Title "Tình trạng"}} aria-current="page"{{end}}>Tình trạng</a>
       <a href="/admin/channels" class="nav-link{{if eq .Title "Kênh thông báo"}} nav-link-active{{end}}"{{if eq .Title "Kênh thông báo"}} aria-current="page"{{end}}>Kênh thông báo</a>{{end}}
@@ -39,8 +42,11 @@
         <div class="menu w-60">
           <p class="truncate px-3 pt-2 pb-1 text-xs text-muted" title="{{.User.Email}}">{{.User.Email}}</p>
           <a href="/keys" class="menu-item sm:hidden">Settings</a>
+          <a href="/sites" class="menu-item sm:hidden">Trang web</a>
           <a href="/export/pages.zip" class="menu-item" data-export data-method="post" download>Tải tất cả trang</a>
           {{if .User.IsAdmin}}<a href="/admin/audit" class="menu-item">Nhật ký</a>{{end}}
+          {{if .User.IsAdmin}}<a href="/admin/groups" class="menu-item">Nhóm</a>
+          <a href="/admin/workspaces" class="menu-item">Không gian làm việc</a>{{end}}
           {{if .User.IsAdmin}}<a href="/admin/whitelist" class="menu-item sm:hidden">Members</a>
           <a href="/admin/status" class="menu-item sm:hidden">Tình trạng</a>
           <a href="/admin/channels" class="menu-item sm:hidden">Kênh thông báo</a>{{end}}

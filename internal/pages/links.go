@@ -140,14 +140,14 @@ func (s *Service) PublicPage(ctx context.Context, token string) (PublicPage, err
 	return p, nil
 }
 
-// PublicLiveKind returns a page's live kind for a public-link viewer holding a token of generation gen:
+// PublicLiveKind returns a page's live kind for a public viewer holding a token of generation gen:
 // ErrNotFound unless the page is untrashed and its link is still on, unexpired and of that generation,
-// so disabling, expiry, or a password or expiry change also stops streams.
+// or a published site of its owner with that generation lists it; so disabling, expiry, a password or
+// expiry change, unpublishing or removing the page from the site also stops streams.
 func (s *Service) PublicLiveKind(ctx context.Context, id string, gen int64) (string, error) {
 	var kind string
 	err := s.db.QueryRowContext(ctx, `SELECT p.live_kind FROM pages p
-		WHERE p.id = ? AND p.deleted_at IS NULL
-		AND EXISTS (SELECT 1 FROM page_links l WHERE l.page_id = p.id AND l.gen = ? AND (l.expires_at IS NULL OR l.expires_at > ?))`, id, gen, s.now().Unix()).Scan(&kind)
+		WHERE p.id = ?1 AND p.deleted_at IS NULL AND `+publicGrant, id, gen, s.now().Unix()).Scan(&kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound
 	}

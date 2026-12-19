@@ -21,6 +21,10 @@ func (h pageHandlers) keys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.Keys = list
+	if err := h.digestSettings(&v, r); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	render(w, "keys", "layout", http.StatusOK, v)
 }

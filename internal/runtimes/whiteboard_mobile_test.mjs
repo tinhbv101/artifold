@@ -6,7 +6,7 @@ const AREAS = ['shapes', 'lines', 'images', 'props', 'layout', 'nav', 'library',
 const GRAB = 'window.Whiteboard.register((api) => { window.api = api; });';
 const PHONE = (q) => !/fine/.test(q);
 const PRIMARY = ['Chọn', 'Hình', 'Chữ', 'Mũi tên', 'Bút', 'Thư viện', 'Hoàn tác', 'Thêm'];
-const MORE = ['Ghi chú', 'Khung', 'Đường thẳng', 'Mũi tên tự do', 'Bút dạ quang', 'Tẩy', 'Ảnh', 'Tin nhắn', 'Dán Mermaid', 'Sắp xếp', 'Làm lại',
+const MORE = ['Ghi chú', 'Khung', 'Đường thẳng', 'Mũi tên tự do', 'Bút dạ quang', 'Tẩy', 'Ảnh', 'Tin nhắn', 'Dán Mermaid', 'Sắp xếp', 'Vẽ bằng AI', 'Làm lại',
   'Lưới', 'Bản đồ thu nhỏ', 'Bút laser', 'Xuất bảng'];
 
 function board({ media, areas = AREAS, extra = [], elements = {} } = {}) {

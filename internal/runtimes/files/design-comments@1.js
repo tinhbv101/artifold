@@ -21,7 +21,7 @@
     const recs = isObj(own(st, 'comments')) ? st.comments : {}, roots = [], replies = new Map(), hidden = new Set();
     for (const [id, c] of Object.entries(recs)) {
       if (!isObj(c) || typeof c.text !== 'string') continue;
-      const item = { id, board: c.board, text: c.text, by: typeof c.by === 'string' ? c.by : '', uid: Number.isInteger(c.uid) ? c.uid : null, at: Number.isFinite(c.at) ? c.at : null, guest: c.guest === 1 };
+      const item = { id, board: c.board, text: c.text, by: typeof c.by === 'string' ? c.by : '', uid: Number.isInteger(c.uid) ? c.uid : null, at: Number.isFinite(c.at) ? c.at : null, guest: c.guest === 1, bot: c.uid === 0 && c.guest !== 1 };
       if (typeof c.parent === 'string') {
         if (c.gone === 1) continue;
         if (!replies.has(c.parent)) replies.set(c.parent, []);
@@ -241,6 +241,8 @@
     const take = (ta) => {
       const t = cleanText(ta.value);
       if (!t) api.toast(`Bình luận dài 1–${MAX_TEXT.toLocaleString('vi-VN')} ký tự`);
+      const AI = window.AIBridge;
+      if (t && AI?.isAsk(t) && !AI.on) api.toast(AI.NO_KEY);
       return t;
     };
     async function loadGuests() {
@@ -278,6 +280,7 @@
       if (!text) return;
       const id = nextId();
       send(newOps(id, draft.board, draft, text));
+      window.AIBridge?.thread?.(text);
       draft = null;
       pick = id;
       cText.value = '';
@@ -302,6 +305,7 @@
       const text = take(ed.ta), t = last.find((x) => x.id === ed.root);
       if (!text) return;
       send(ed.kind === 'reply' ? replyOps(nextId(), t, text) : editOps(ed.id, text));
+      if (ed.kind === 'reply') window.AIBridge?.thread?.(text);
       ed = null;
       paint(true);
     }
@@ -436,7 +440,7 @@
       if (ed?.kind === 'edit' && ed.id === c.id) return editor(el);
       h('div', 'dz-ctext', el).append(...mentionParts(c.text, people).map((p) => (p.m ? Object.assign(h('span', 'mention'), { textContent: p.t }) : document.createTextNode(p.t))));
       const mine = isOwn(c, me());
-      if (!can() || !(mine || c.guest)) return;
+      if (!can() || !(mine || c.guest || c.bot)) return;
       const row = h('div', 'dz-crow', el);
       if (mine) button(row, 'Sửa', '', 'dz-btn dz-clink').addEventListener('click', () => startEd('edit', c.id, root ? c.id : null, c.text));
       button(row, armed === c.id ? 'Xoá thật?' : 'Xoá', '', 'dz-btn dz-clink dz-danger').addEventListener('click', () => remove(c.id));

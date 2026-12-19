@@ -189,6 +189,9 @@ func (h linkHandlers) publicView(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if h.d.Views != nil && r.Method == http.MethodGet {
+		h.d.Views.Public(p.ID)
+	}
 	token := r.PathValue("token")
 	v := viewData{Title: p.Title, Page: pages.Page{Title: p.Title, LiveKind: p.LiveKind}, FrameURL: h.linkFrameURL(p),
 		RefreshMs: refreshMs(h.d.Cfg.ContentTokenTTL), PublicToken: token, Live: p.LiveKind != "", Link: linkView{Embed: isEmbed(r)}}

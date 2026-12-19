@@ -82,7 +82,12 @@ func (a api) sharing(r *http.Request, u auth.User) (int, any, error) {
 		u := a.publicURL(tok)
 		public = &u
 	}
-	return http.StatusOK, map[string]any{"shares": out, "team_role": wireRoles[p.TeamAccess], "public_url": public}, nil
+	gs, err := a.d.Pages.ListGroupShares(r.Context(), u, id)
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, map[string]any{"shares": out, "team_role": wireRoles[p.TeamAccess], "public_url": public,
+		"group_shares": groupSharesJSON(gs), "workspace_id": optID(p.WorkspaceID)}, nil
 }
 
 func (a api) publicURL(tok string) string { return a.d.Cfg.AppOrigin + "/p/" + tok }

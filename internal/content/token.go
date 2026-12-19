@@ -16,6 +16,7 @@ import (
 // UserID is the member viewer, 0 for public tokens and for old 4-part payloads.
 // Render tokens let the thumbnail renderer read a live page as RenderFor while carrying no user.
 // LinkGen is the public link generation a public token was issued under; 0 for every other token.
+// View marks a member token for an embedded page: the live stream gives it no edit rights and no live token.
 type Token struct {
 	PageID    string
 	Version   int
@@ -26,6 +27,7 @@ type Token struct {
 	RenderFor int64
 	Snapshot  int64
 	LinkGen   int64
+	View      bool
 }
 
 // LiveToken lets one user write to a page's live data until Exp, outliving the content token.
@@ -47,6 +49,8 @@ func Sign(key []byte, t Token) string {
 	}
 	if t.Render {
 		kind, uid = "r", t.RenderFor
+	} else if t.View {
+		kind = "v"
 	} else if t.Public {
 		kind = "p"
 		if t.LinkGen != 0 {
@@ -70,7 +74,7 @@ func Verify(key []byte, s string, now time.Time) (Token, error) {
 		gen, parts = g, parts[:5]
 	}
 	// 4 parts: payloads signed before tokens carried the user; they expire within the content TTL.
-	if !ok || (len(parts) != 4 && len(parts) != 5) || (parts[3] != "m" && parts[3] != "p" && parts[3] != "r") {
+	if !ok || (len(parts) != 4 && len(parts) != 5) || (parts[3] != "m" && parts[3] != "p" && parts[3] != "r" && parts[3] != "v") {
 		return Token{}, ErrBadToken
 	}
 	v, err1 := strconv.Atoi(parts[1])
@@ -78,10 +82,10 @@ func Verify(key []byte, s string, now time.Time) (Token, error) {
 	if err1 != nil || err2 != nil {
 		return Token{}, ErrBadToken
 	}
-	t := Token{PageID: parts[0], Version: v, Exp: time.Unix(exp, 0), Public: parts[3] == "p", Render: parts[3] == "r", LinkGen: gen}
+	t := Token{PageID: parts[0], Version: v, Exp: time.Unix(exp, 0), Public: parts[3] == "p", Render: parts[3] == "r", View: parts[3] == "v", LinkGen: gen}
 	if len(parts) == 5 {
 		uid, err := strconv.ParseInt(parts[4], 10, 64)
-		if err != nil || uid < 0 || (t.Public && uid != 0) || (t.Render && uid == 0) {
+		if err != nil || uid < 0 || (t.Public && uid != 0) || ((t.Render || t.View) && uid == 0) {
 			return Token{}, ErrBadToken
 		}
 		// The owner goes in RenderFor, never UserID, so no user check ever accepts a render token.
@@ -90,7 +94,7 @@ func Verify(key []byte, s string, now time.Time) (Token, error) {
 		} else {
 			t.UserID = uid
 		}
-	} else if t.Render {
+	} else if t.Render || t.View {
 		return Token{}, ErrBadToken
 	}
 	if !now.Before(t.Exp) {

@@ -17,7 +17,7 @@
   </form>
 </div>
 {{else}}
-<div x-data="frame" data-endpoint="/p/{{.PublicToken}}/frame-url" data-refresh-ms="{{.RefreshMs}}"{{if .Live}} data-board{{end}} class="space-y-5{{if .Live}} board-full{{end}}">
+<div x-data="frame" data-endpoint="/p/{{.PublicToken}}/frame-url" data-refresh-ms="{{.RefreshMs}}"{{if .Live}} data-board{{end}}{{if eq .Page.LiveKind "form"}} data-form{{end}} class="space-y-5{{if .Live}} board-full{{end}}">
   {{if not .Link.Embed}}
   <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
     <div class="min-w-0">

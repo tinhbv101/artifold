@@ -20,6 +20,10 @@ func (h pageHandlers) channels(w http.ResponseWriter, r *http.Request) {
 	}
 	v := h.data(r, "Kênh thông báo")
 	v.Channels = list
+	if v.Workspaces, err = h.d.Pages.Workspaces(r.Context(), v.User); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	switch r.URL.Query().Get("test") {
 	case "ok":
 		v.Msg = "Đã gửi tin nhắn thử."
@@ -30,13 +34,18 @@ func (h pageHandlers) channels(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h pageHandlers) addChannel(w http.ResponseWriter, r *http.Request) {
+	ws, err := optionalID(r, "workspace")
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	in := channels.Input{Kind: r.PostFormValue("kind"), Name: r.PostFormValue("name"), WebhookURL: r.PostFormValue("webhook_url"),
-		BotToken: r.PostFormValue("bot_token"), ChatID: r.PostFormValue("chat_id")}
+		BotToken: r.PostFormValue("bot_token"), ChatID: r.PostFormValue("chat_id"), WorkspaceID: ws}
 	if err := h.d.Channels.Add(r.Context(), in); err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	h.auditAdmin(r, audit.ActionChannelAdd, map[string]any{"kind": in.Kind, "name": in.Name})
+	h.auditAdmin(r, audit.ActionChannelAdd, map[string]any{"kind": in.Kind, "name": in.Name, "workspace": in.WorkspaceID})
 	http.Redirect(w, r, "/admin/channels", http.StatusSeeOther)
 }
 

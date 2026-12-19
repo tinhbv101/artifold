@@ -70,6 +70,8 @@ func blockMarkdown(b Block, n int) string {
 		return "![" + escapeText(b.Alt) + "](" + b.Src + ")"
 	case "divider":
 		return "---"
+	case "embed":
+		return "[Trang nhúng](/a/" + b.Page + ")"
 	}
 	if strings.ContainsAny(text[:min(1, len(text))], "#>-+|") {
 		return `\` + text

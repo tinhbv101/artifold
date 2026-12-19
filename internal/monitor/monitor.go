@@ -15,6 +15,8 @@ const (
 	KindExport   = "export"
 	KindPush     = "push"
 	KindChannels = "channels"
+	KindViews    = "views"
+	KindDigest   = "digest"
 
 	ChromeOK      = "ok"
 	ChromeOff     = "off"
@@ -74,7 +76,7 @@ func New(o Options) *Monitor {
 		o.Chrome = ChromeOff
 	}
 	return &Monitor{o: o, started: o.Now(), counters: map[string]*Counter{
-		KindThumbs: {}, KindExport: {}, KindPush: {}, KindChannels: {},
+		KindThumbs: {}, KindExport: {}, KindPush: {}, KindChannels: {}, KindViews: {}, KindDigest: {},
 	}}
 }
 
@@ -116,9 +118,15 @@ func (m *Monitor) Record(kind string, err error) {
 // ErrConfig marks a failure caused by the server's own settings, such as a push provider key.
 var ErrConfig = errors.New("lỗi cấu hình")
 
+// ErrDropped marks work skipped because its in-memory queue was full.
+var ErrDropped = errors.New("bỏ qua vì hàng đợi đầy")
+
 func label(err error) string {
 	if errors.Is(err, ErrConfig) {
 		return ErrConfig.Error()
+	}
+	if errors.Is(err, ErrDropped) {
+		return ErrDropped.Error()
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "quá thời gian"

@@ -23,6 +23,37 @@
     </div>
     <div id="notion-section">{{template "notion-section" .}}</div>
   </section>
+  <section class="space-y-4" aria-labelledby="ai-title">
+    <div>
+      <h2 id="ai-title" class="font-serif text-xl">Trợ lý AI</h2>
+      <p class="mt-1 text-sm text-muted">Dùng Claude, GPT, Gemini, OpenRouter hoặc máy chủ tương thích OpenAI bằng khoá API của chính bạn.</p>
+    </div>
+    <a href="/settings/ai" class="btn btn-ghost">Quản lý khoá AI</a>
+  </section>
+  {{with .Digest}}
+  <section class="space-y-4" aria-labelledby="digest-title">
+    <div>
+      <h2 id="digest-title" class="font-serif text-xl">Email tóm tắt</h2>
+      <p class="mt-1 text-sm text-muted">Nhận email lúc 8 giờ sáng liệt kê thông báo chưa đọc, việc sắp đến hạn, trang chờ bạn duyệt và trang mới được chia sẻ. Hằng tuần gửi vào thứ Hai.</p>
+    </div>
+    {{if .Enabled}}
+    <form method="post" action="/settings/digest" class="card flex flex-col gap-3 sm:flex-row sm:items-end">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <label class="block flex-1">
+        <span class="text-sm font-medium">Tần suất</span>
+        <select name="freq" class="input mt-1">
+          <option value="off"{{if eq .Freq "off"}} selected{{end}}>Tắt</option>
+          <option value="daily"{{if eq .Freq "daily"}} selected{{end}}>Hằng ngày</option>
+          <option value="weekly"{{if eq .Freq "weekly"}} selected{{end}}>Hằng tuần</option>
+        </select>
+      </label>
+      <button class="btn btn-primary">Lưu</button>
+    </form>
+    {{else}}
+    <p class="text-sm text-muted" role="status">Máy chủ chưa được cấu hình gửi email, nên chưa bật được email tóm tắt.</p>
+    {{end}}
+  </section>
+  {{end}}
 </div>
 {{end}}
 

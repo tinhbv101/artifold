@@ -85,6 +85,7 @@ func (s *Store) Feed(ctx context.Context, pv Viewer, users Namer, userID, before
 
 // Person is someone who can view a page and the token that mentions them.
 type Person struct {
+	ID    int64  `json:"id"`
 	Name  string `json:"name"`
 	Email string `json:"email"`
 	Token string `json:"token"`
@@ -108,7 +109,7 @@ func People(ctx context.Context, ps PageViewers, userID int64, pageID string) ([
 	out := make([]Person, 0, len(viewers))
 	for _, v := range viewers {
 		if tok := mentionToken(v, viewers); tok != "" {
-			out = append(out, Person{v.Name, v.Email, tok})
+			out = append(out, Person{v.ID, v.Name, v.Email, tok})
 		}
 	}
 	return out, nil

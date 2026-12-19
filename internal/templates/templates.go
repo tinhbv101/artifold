@@ -11,7 +11,9 @@ import (
 	"teampages/internal/live"
 	"teampages/internal/live/design"
 	"teampages/internal/live/doc"
+	"teampages/internal/live/form"
 	"teampages/internal/live/sheet"
+	"teampages/internal/live/tasks"
 	"teampages/internal/pages"
 )
 
@@ -41,6 +43,8 @@ var all = func() []Template {
 		{"theo-doi-cong-viec", "Theo dõi công việc", "Việc, người phụ trách, hạn chót và trạng thái", sheet.Kind.Name, Preview{}},
 		{"tai-lieu-trong", "Tài liệu trống", "Một tài liệu để cùng viết: tiêu đề, danh sách, bảng, ảnh", doc.Kind.Name, Preview{}},
 		{"bien-ban-hop", "Biên bản họp", "Thời gian, người tham dự, nội dung, quyết định và việc cần làm", doc.Kind.Name, Preview{}},
+		{"bang-viec", "Bảng việc", "Các cột trạng thái, thẻ việc có người phụ trách, hạn chót, nhãn và danh sách kiểm", tasks.Kind.Name, Preview{}},
+		{"bieu-mau-khao-sat", "Biểu mẫu khảo sát", "Câu hỏi chữ, lựa chọn, ngày, số và chấm điểm; câu trả lời vào một bảng tính", form.Kind.Name, Preview{}},
 	}
 	for i := range ts {
 		ts[i].Preview = preview(ts[i].Kind, seed(ts[i].Name))
@@ -76,6 +80,8 @@ var shells = map[string]struct {
 	sheet.Kind.Name:  {sheet.Kind.SeedFile, "sheet@1.css", "sheet", []string{"live@1.js", "sheet-engine@1.js", "sheet-edit@1.js", "sheet-extras@1.js", "sheet@1.js"}},
 	design.Kind.Name: {design.Kind.SeedFile, "design@1.css", "design", []string{"live@1.js", "design-edit@1.js", "design-comments@1.js", "design-text@1.js", "design@1.js"}},
 	doc.Kind.Name:    {doc.Kind.SeedFile, "doc@1.css", "doc", []string{"live@1.js", "sheet-engine@1.js", "doc-edit@1.js", "design-comments@1.js", "doc@1.js"}},
+	tasks.Kind.Name:  {tasks.Kind.SeedFile, "tasks@1.css", "tasks", []string{"live@1.js", "sheet-engine@1.js", "design-comments@1.js", "tasks-edit@1.js", "tasks@1.js"}},
+	form.Kind.Name:   {form.Kind.SeedFile, "form@1.css", "form", []string{"live@1.js", "sheet-engine@1.js", "form-edit@1.js", "form@1.js"}},
 }
 
 // Files returns the file set of a new page made from the named template.
@@ -84,14 +90,23 @@ func Files(name string) ([]pages.File, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: không có mẫu %q", pages.ErrInvalid, name)
 	}
-	s := shells[t.Kind]
+	return Shell(t.Kind, t.Title, seed(name)), nil
+}
+
+// Shell returns the files of a new live page of kind; a nil seed leaves the seed file out.
+func Shell(kind, title string, seed []byte) []pages.File {
+	s := shells[kind]
 	var b strings.Builder
-	fmt.Fprintf(&b, "<!DOCTYPE html>\n<html lang=\"vi\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>%s</title>\n<link rel=\"stylesheet\" href=\"_rt/%s\">\n", html.EscapeString(t.Title), s.css)
+	fmt.Fprintf(&b, "<!DOCTYPE html>\n<html lang=\"vi\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>%s</title>\n<link rel=\"stylesheet\" href=\"_rt/%s\">\n", html.EscapeString(title), s.css)
 	for _, js := range s.scripts {
 		fmt.Fprintf(&b, "<script src=\"_rt/%s\" defer></script>\n", js)
 	}
 	fmt.Fprintf(&b, "</head>\n<body>\n<div id=\"%s\"></div>\n</body>\n</html>\n", s.root)
-	return []pages.File{{Path: "index.html", Data: []byte(b.String())}, {Path: s.seedFile, Data: seed(name)}}, nil
+	files := []pages.File{{Path: "index.html", Data: []byte(b.String())}}
+	if seed != nil {
+		files = append(files, pages.File{Path: s.seedFile, Data: seed})
+	}
+	return files
 }
 
 // Apply swaps in the named template's files and default title; an empty name leaves the upload as it is.

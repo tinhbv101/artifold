@@ -64,6 +64,7 @@ type Access interface {
 	PublicGuestLive(ctx context.Context, pageID string, linkGen int64) (pages.PublicPage, error)
 	OwnerVersion(ctx context.Context, pageID string) (owner int64, version int, err error)
 	FileOnDisk(id string, version int, path string) string
+	PublicEmbedTitles(ctx context.Context, fromPage string) (map[string]string, error)
 }
 
 type Server struct {
@@ -97,6 +98,8 @@ type Server struct {
 	hist history
 
 	guest guestState
+
+	form formState
 }
 
 type seedKey struct {
@@ -143,8 +146,12 @@ func (s *Server) ServeLive(w http.ResponseWriter, r *http.Request, rawTok, rest 
 		s.library(w, r, rawTok, rest)
 	case rest == "guest-comments":
 		s.guestComments(w, r, rawTok)
+	case rest == "form-submit":
+		s.formSubmit(w, r, rawTok)
 	case rest == "import":
 		s.importFile(w, r, rawTok)
+	case rest == "embeds":
+		s.embeds(w, r, rawTok)
 	case method == "":
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	case r.Method == http.MethodOptions:
@@ -207,6 +214,7 @@ type self struct {
 	Name    string `json:"name"`
 	Color   string `json:"color"`
 	CanEdit bool   `json:"canEdit"`
+	Owner   bool   `json:"owner,omitempty"`
 	Client  string `json:"client"`
 }
 
@@ -276,7 +284,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 	var uid int64
 	var exp time.Time
 	var linkGen int64
-	public := false
+	public, view := false, false
 	if lt, err := content.VerifyLive(s.key, rawTok, now); err == nil {
 		pageID, uid = lt.PageID, lt.UserID
 	} else if ct, err := content.Verify(s.key, rawTok, now); err == nil && ct.Render {
@@ -286,12 +294,13 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 		s.snapshotStream(w, r, ct.PageID, ct.UserID, ct.Snapshot)
 		return
 	} else if err == nil && (ct.Public || ct.UserID > 0) {
-		pageID, uid, public, exp, linkGen = ct.PageID, ct.UserID, ct.Public, ct.Exp, ct.LinkGen
+		pageID, uid, public, exp, linkGen, view = ct.PageID, ct.UserID, ct.Public, ct.Exp, ct.LinkGen, ct.View
 	} else {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": statusText[http.StatusForbidden]})
 		return
 	}
 	kind, canEdit, title, status := s.authorizeTitled(ctx, pageID, uid, public, linkGen)
+	canEdit = canEdit && !view
 	if status != 0 {
 		writeJSON(w, status, map[string]string{"error": statusText[status]})
 		return
@@ -305,7 +314,9 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
 			return
 		}
-		h.LiveToken = content.SignLive(s.key, content.LiveToken{PageID: pageID, UserID: uid, Exp: now.Add(LiveTokenTTL)})
+		if !view {
+			h.LiveToken = content.SignLive(s.key, content.LiveToken{PageID: pageID, UserID: uid, Exp: now.Add(LiveTokenTTL)})
+		}
 	}
 	release, ok := s.acquireStream(pageID, uid, public)
 	if !ok {
@@ -318,6 +329,11 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 	}
 	c := NewClient(a, canEdit, public)
 	h.Me = self{ID: a.ID, Name: a.Name, Color: colorFor(a.ID), CanEdit: canEdit, Client: c.ID}
+	if !public && a.ID != 0 {
+		if owner, _, err := s.pages.OwnerVersion(r.Context(), pageID); err == nil {
+			h.Me.Owner = owner == a.ID
+		}
+	}
 	if public {
 		h.Me.Color = colorForClient(c.ID)
 	}
@@ -369,7 +385,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 				return
 			}
 			// Also catches access lost without an OnAccessChange, such as whitelist removal.
-			if _, ce, _, st := s.authorizeTitled(ctx, pageID, uid, public, linkGen); st != 0 || ce != canEdit {
+			if _, ce, _, st := s.authorizeTitled(ctx, pageID, uid, public, linkGen); st != 0 || (ce && !view) != canEdit {
 				return
 			}
 			if s.send(w, rc, []byte(": ping\n\n")) != nil {
@@ -468,6 +484,9 @@ func (s *Server) write(ctx context.Context, pageID, kind string, a Author, ops [
 	k, ok := s.kinds[kind]
 	if !ok {
 		return Result{}, ErrNotLive
+	}
+	if err := s.guard(ctx, pageID, k, a, ops); err != nil {
+		return Result{}, err
 	}
 	s.beforeCommit(ctx, pageID, k, a, len(ops))
 	res, err := s.lockedCommit(ctx, pageID, a, ops, k, MaxOps)

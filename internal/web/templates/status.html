@@ -49,6 +49,22 @@
     <p class="text-sm text-muted">Chưa có trang nào.</p>
     {{end}}
   </section>
+  <section class="space-y-2" aria-labelledby="top-title">
+    <h2 id="top-title" class="font-medium">Trang được xem nhiều</h2>
+    <p class="text-xs text-muted">30 ngày gần nhất: số người-ngày của thành viên và số lượt mở liên kết công khai.</p>
+    {{if .Top}}
+    <ol class="sheet">
+      {{range .Top}}
+      <li class="sheet-row">
+        <a href="/a/{{.ID}}" class="min-w-0 flex-1 truncate text-sm hover:underline">{{.Title}}</a>
+        <span class="text-xs text-muted">{{.Members}} thành viên · {{.Public}} công khai</span>
+      </li>
+      {{end}}
+    </ol>
+    {{else}}
+    <p class="text-sm text-muted">Chưa có lượt xem nào.</p>
+    {{end}}
+  </section>
   <section class="space-y-2" aria-labelledby="errors-title">
     <h2 id="errors-title" class="font-medium">Lỗi máy chủ gần đây</h2>
     {{if .Errors}}

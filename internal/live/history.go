@@ -387,8 +387,24 @@ func (s *Server) restoreTo(ctx context.Context, pageID string, k Kind, a Author,
 		return 0, err
 	}
 	return s.edit(ctx, pageID, k, a, 2*k.MaxRecords+1, func(_ int64, recs []Record) ([]Op, error) {
-		return restoreOps(k, recs, target), nil
+		ops, err := s.ownerOnlyKept(ctx, pageID, k, a, restoreOps(k, recs, target))
+		if err != nil {
+			return nil, err
+		}
+		return ops, s.guard(ctx, pageID, k, a, ops)
 	})
+}
+
+// ownerOnlyKept drops the ops only the owner may make when someone else restores, so those records stay as they are.
+func (s *Server) ownerOnlyKept(ctx context.Context, pageID string, k Kind, a Author, ops []Op) ([]Op, error) {
+	if a.System() || k.OwnerOnly == nil || k.OwnerOnly(ops) == nil {
+		return ops, nil
+	}
+	owner, _, err := s.pages.OwnerVersion(ctx, pageID)
+	if err != nil || owner == a.ID {
+		return ops, err
+	}
+	return slices.DeleteFunc(ops, func(o Op) bool { return k.OwnerOnly([]Op{o}) != nil }), nil
 }
 
 func restoreOps(k Kind, cur, target []Record) []Op {

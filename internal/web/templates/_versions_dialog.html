@@ -29,5 +29,17 @@
     </li>
     {{end}}
   </ul>
+  {{if gt (len .Versions) 1}}
+  <form class="flex flex-wrap items-end gap-2 border-t border-line pt-4" hx-get="/a/{{.Page.ID}}/diff" hx-target="#diff-result" aria-label="So sánh hai phiên bản">
+    <label class="text-sm">Từ
+      <select name="from" class="select">{{range $i, $v := .Versions}}<option value="{{$v.Number}}"{{if eq $i 1}} selected{{end}}>v{{$v.Number}}</option>{{end}}</select>
+    </label>
+    <label class="text-sm">Đến
+      <select name="to" class="select">{{range $i, $v := .Versions}}<option value="{{$v.Number}}"{{if eq $i 0}} selected{{end}}>v{{$v.Number}}</option>{{end}}</select>
+    </label>
+    <button class="btn btn-ghost btn-sm">So sánh</button>
+  </form>
+  <div id="diff-result" aria-live="polite"></div>
+  {{end}}
 </div>
 {{end}}

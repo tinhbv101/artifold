@@ -9,7 +9,7 @@
     const recs = isObj(st?.comments) ? st.comments : {}, roots = [], replies = new Map();
     for (const [id, c] of Object.entries(recs)) {
       if (!isObj(c) || typeof c.text !== 'string') continue;
-      const item = { id, text: c.text, by: typeof c.by === 'string' ? c.by : '', uid: Number.isInteger(c.uid) ? c.uid : null, at: Number.isFinite(c.at) ? c.at : null, guest: c.guest === 1 };
+      const item = { id, text: c.text, by: typeof c.by === 'string' ? c.by : '', uid: Number.isInteger(c.uid) ? c.uid : null, at: Number.isFinite(c.at) ? c.at : null, guest: c.guest === 1, bot: c.uid === 0 && c.guest !== 1 };
       if (typeof c.parent === 'string') {
         if (c.gone === 1) continue;
         if (!replies.has(c.parent)) replies.set(c.parent, []);
@@ -249,6 +249,8 @@
       if (guest()) return submitGuest();
       const text = cleanText(ta.value);
       if (!text) return api.toast(`Bình luận dài 1–${MAX_TEXT.toLocaleString('vi-VN')} ký tự`);
+      const AI = window.AIBridge, asEdit = Boolean(ed);
+      if (!ed && AI?.isAsk(text) && !AI.on) api.toast(AI.NO_KEY);
       if (cur?.draft) {
         const id = freshId(), data = cur.el ? { el: cur.el, x: cur.x, y: cur.y, text } : { x: cur.x, y: cur.y, text };
         send([{ op: 'set', coll: 'comments', id, data }]);
@@ -257,6 +259,7 @@
         patch(ed, { text });
         ed = null;
       } else if (cur) send([{ op: 'set', coll: 'comments', id: freshId(), data: { parent: cur.id, text } }]);
+      if (!asEdit) AI?.thread?.(text);
       ta.value = '';
       paint(true);
     }
@@ -296,7 +299,7 @@
       if (ed === c.id) return el.append(ta);
       textInto(h('div', 'wb-ctext', el), c.text);
       const own = isOwn(c, me());
-      if (!can() || !(own || c.guest)) return;
+      if (!can() || !(own || c.guest || c.bot)) return;
       const row = h('div', 'wb-crow', el);
       if (own) on(button(row, 'Sửa', '', 'wb-cb wb-clink'), () => { ed = c.id; ta.value = c.text; paint(true); ta.focus(); });
       on(button(row, armed === c.id ? 'Xoá thật?' : 'Xoá', '', 'wb-cb wb-clink wb-cdanger'), () => remove(c.id));

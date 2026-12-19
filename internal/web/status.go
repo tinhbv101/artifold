@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"teampages/internal/monitor"
+	"teampages/internal/pageviews"
 )
 
 type errorRecorder struct {
@@ -51,6 +52,7 @@ type statusView struct {
 	monitor.Report
 	Uptime   string
 	Counters []counterRow
+	Top      []pageviews.TopPage
 }
 
 func (h pageHandlers) status(w http.ResponseWriter, r *http.Request) {
@@ -65,6 +67,14 @@ func (h pageHandlers) status(w http.ResponseWriter, r *http.Request) {
 		{"Xuất file", rep.Counters[monitor.KindExport]},
 		{"Thông báo đẩy", rep.Counters[monitor.KindPush]},
 		{"Kênh thông báo", rep.Counters[monitor.KindChannels]},
+		{"Lượt xem", rep.Counters[monitor.KindViews]},
+		{"Email tóm tắt", rep.Counters[monitor.KindDigest]},
 	}}
+	if h.d.Views != nil {
+		if v.Health.Top, err = h.d.Views.Top(r.Context(), topPagesShown); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+	}
 	render(w, "status", "layout", http.StatusOK, v)
 }

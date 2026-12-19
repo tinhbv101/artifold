@@ -25,10 +25,13 @@ import (
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
 	"teampages/internal/export"
+	"teampages/internal/importer"
 	"teampages/internal/live"
 	"teampages/internal/live/design"
 	"teampages/internal/live/doc"
+	"teampages/internal/live/form"
 	"teampages/internal/live/sheet"
+	"teampages/internal/live/tasks"
 	"teampages/internal/livedata"
 	"teampages/internal/notify"
 	"teampages/internal/pages"
@@ -67,6 +70,7 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" Page code can fetch attached Notion data as JSON from `${base}/_data/<name>`, where" +
 	" base = location.pathname.split(\"/\").slice(0, 3).join(\"/\"); attach sources first with set_data_sources (owner only)." +
 	" Public links get no data." +
+	" live@1.js and whiteboard@1.js load ai-bridge@1.js (the in-app AI assistant bridge) themselves, so pages never include it." +
 	" Shared runtimes are served at _rt/ (from root files; `${base}/_rt/` from nested files)." +
 	" Docs: _rt/docs@1.css + <script src=\"_rt/docs@1.js\" defer>; content in <article>; adds heading anchors, fills an empty <nav data-toc></nav>, callouts <aside class=\"note|tip|warn\">." +
 	" Slides: _rt/slides@1.css + _rt/slides@1.js (defer); <main class=\"deck\"> with one <section> per 1920x1080 slide, <aside class=\"notes\"> hidden; keys ←/→, F, #n." +
@@ -74,8 +78,8 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" before _rt/dash@1.js, which provides the claude.ai dashboard API `dash` (dash.data, dash.loader, dash.calc, dash.draw, dash.params)." +
 	" Wrap content in <div id=\"dash-root\">; dash.draw(\"name\", fn) renders into each <div data-draw=\"name\">; dash.data(id) returns {status, data, columns, message}." +
 	" Whiteboard: _rt/whiteboard@1.css + <div id=\"board\"></div> + <script src=\"_rt/whiteboard@1.js\" defer>; the board is live and shared, so its content goes through board_read/board_write, not files;" +
-	" it loads its own core parts (whiteboard-core-model@1.js, whiteboard-core-geometry@1.js, whiteboard-core-draw@1.js, whiteboard-core-board@1.js, whiteboard-core-ui@1.js, whiteboard-core-gestures@1.js, whiteboard-core-live@1.js), modules (whiteboard-shapes@1.js, whiteboard-lines@1.js, whiteboard-images@1.js, whiteboard-props@1.js, whiteboard-layout@1.js, whiteboard-nav@1.js, whiteboard-library@1.js, whiteboard-stencils@1.js, whiteboard-connectors@1.js, whiteboard-records@1.js, whiteboard-sequence@1.js, whiteboard-diagram-parse@1.js, whiteboard-mermaid@1.js, whiteboard-export@1.js, whiteboard-comments@1.js, whiteboard-follow@1.js, whiteboard-retro@1.js" +
-	" and whiteboard-shapes@1.css, whiteboard-lines@1.css, whiteboard-images@1.css, whiteboard-props@1.css, whiteboard-layout@1.css, whiteboard-nav@1.css, whiteboard-library@1.css, whiteboard-stencils@1.css, whiteboard-connectors@1.css, whiteboard-records@1.css, whiteboard-sequence@1.css, whiteboard-diagram-parse@1.css, whiteboard-mermaid@1.css, whiteboard-export@1.css, whiteboard-comments@1.css, whiteboard-follow@1.css, whiteboard-retro@1.css), so pages never include them" +
+	" it loads its own core parts (whiteboard-core-model@1.js, whiteboard-core-geometry@1.js, whiteboard-core-draw@1.js, whiteboard-core-board@1.js, whiteboard-core-ui@1.js, whiteboard-core-gestures@1.js, whiteboard-core-live@1.js), modules (whiteboard-shapes@1.js, whiteboard-lines@1.js, whiteboard-images@1.js, whiteboard-props@1.js, whiteboard-layout@1.js, whiteboard-nav@1.js, whiteboard-library@1.js, whiteboard-stencils@1.js, whiteboard-connectors@1.js, whiteboard-records@1.js, whiteboard-sequence@1.js, whiteboard-diagram-parse@1.js, whiteboard-mermaid@1.js, whiteboard-export@1.js, whiteboard-comments@1.js, whiteboard-follow@1.js, whiteboard-retro@1.js, whiteboard-links@1.js" +
+	" and whiteboard-shapes@1.css, whiteboard-lines@1.css, whiteboard-images@1.css, whiteboard-props@1.css, whiteboard-layout@1.css, whiteboard-nav@1.css, whiteboard-library@1.css, whiteboard-stencils@1.css, whiteboard-connectors@1.css, whiteboard-records@1.css, whiteboard-sequence@1.css, whiteboard-diagram-parse@1.css, whiteboard-mermaid@1.css, whiteboard-export@1.css, whiteboard-comments@1.css, whiteboard-follow@1.css, whiteboard-retro@1.css, whiteboard-links@1.css), so pages never include them" +
 	" (a root board.json {meta, elements:{id:{...}}} seeds an empty board once)." +
 	boardElements + boardDiagrams +
 	" Lead with a title and short summary, one block per thing people move, at most 4 colours each meaning one thing, about 1500x750 with 24 px gaps (64 where arrows run)." +
@@ -101,7 +105,15 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" prototype links <a href=\"#artboard:Name\"> or data-goto=\"Name\"; start:1 marks the prototype start." +
 	" Read open comments with design_read, apply them, then reply and resolve with design_write." +
 	" Documents: _rt/doc@1.css + <div id=\"doc\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/doc-edit@1.js\" defer> + <script src=\"_rt/design-comments@1.js\" defer> + <script src=\"_rt/doc@1.js\" defer>, in that order;" +
-	" rich text people edit together block by block, so its content goes through doc_read/doc_write, not files (a root doc.json {\"markdown\":\"…\"} seeds it once)."
+	" rich text people edit together block by block, so its content goes through doc_read/doc_write, not files (a root doc.json {\"markdown\":\"…\"} seeds it once)." +
+	" Docs and boards load _rt/page-embed@1.js themselves for page embeds (doc block {type:\"embed\", page, chart?}, board element {type:\"embed\", x, y, w, h, page}) and [[ page links; pages never include it." +
+	" Keep a live page's index.html to the runtime tags only (doctype, html/head/body, meta, title, the _rt/ stylesheet, _rt/ scripts and the root div): a shell with any other tag or script still works but gets no page embeds, [[ page search or AI actions." +
+	" Task boards: _rt/tasks@1.css + <div id=\"tasks\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/design-comments@1.js\" defer> + <script src=\"_rt/tasks-edit@1.js\" defer> + <script src=\"_rt/tasks@1.js\" defer>, in that order;" +
+	" a kanban of columns and cards people edit together, so its content goes through tasks_read/tasks_write, not files" +
+	" (a root tasks.json {\"columns\":[{title, color?}], \"labels\":[{name, color}], \"cards\":[{column: index, title, desc?, labels?: [names], checklist?: [texts], due?}]} seeds it once)." +
+	" Forms: _rt/form@1.css + <div id=\"form\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/form-edit@1.js\" defer> + <script src=\"_rt/form@1.js\" defer>, in that order;" +
+	" questions people answer, edited through form_read/form_write, not files (a root form.json {\"title\", \"description\"?, \"confirm\"?, \"public\"?: bool," +
+	" \"fields\":[{type, label, help?, required?, options?}]} seeds it once); each form gets a linked sheet page with one row per response (read it with sheet_read)."
 
 // Clients that never send DELETE would otherwise leak sessions.
 const sessionIdleTimeout = 30 * time.Minute
@@ -148,24 +160,27 @@ type DeleteOut struct {
 type ListIn struct {
 	Query       string `json:"query,omitempty" jsonschema:"search words: matches titles, page text, comments, tags and owner names"`
 	Trash       bool   `json:"trash,omitempty" jsonschema:"list your trashed pages instead"`
-	Kind        string `json:"kind,omitempty" jsonschema:"only this kind: board, sheet, design, doc or plain"`
+	Kind        string `json:"kind,omitempty" jsonschema:"only this kind: board, sheet, design, doc, tasks, form or plain"`
 	Owner       string `json:"owner,omitempty" jsonschema:"only pages owned by this email"`
 	Tag         string `json:"tag,omitempty" jsonschema:"only pages with this tag"`
 	Folder      int64  `json:"folder,omitempty" jsonschema:"only pages in this folder or its subfolders (ids from folders)"`
 	UpdatedFrom string `json:"updated_from,omitempty" jsonschema:"only pages updated on or after this UTC day, YYYY-MM-DD"`
 	UpdatedTo   string `json:"updated_to,omitempty" jsonschema:"only pages updated on or before this UTC day, YYYY-MM-DD"`
+	Review      string `json:"review,omitempty" jsonschema:"only pages with this review status: draft, pending, changes or approved"`
+	Workspace   int64  `json:"workspace,omitempty" jsonschema:"only pages in this workspace (ids from workspaces)"`
 }
 
 type PageOut struct {
-	ID        string   `json:"id"`
-	Title     string   `json:"title"`
-	Owner     string   `json:"owner" jsonschema:"owner email"`
-	Role      string   `json:"role" jsonschema:"your role: owner, edit or view"`
-	Version   int      `json:"version" jsonschema:"current version"`
-	UpdatedAt string   `json:"updated_at" jsonschema:"RFC 3339 time"`
-	Kind      string   `json:"kind,omitempty" jsonschema:"live kind; omitted for a plain page"`
-	Tags      []string `json:"tags,omitempty"`
-	FolderID  int64    `json:"folder_id,omitempty"`
+	ID          string   `json:"id"`
+	Title       string   `json:"title"`
+	Owner       string   `json:"owner" jsonschema:"owner email"`
+	Role        string   `json:"role" jsonschema:"your role: owner, edit or view"`
+	Version     int      `json:"version" jsonschema:"current version"`
+	UpdatedAt   string   `json:"updated_at" jsonschema:"RFC 3339 time"`
+	Kind        string   `json:"kind,omitempty" jsonschema:"live kind; omitted for a plain page"`
+	Tags        []string `json:"tags,omitempty"`
+	FolderID    int64    `json:"folder_id,omitempty"`
+	WorkspaceID int64    `json:"workspace_id,omitempty"`
 }
 
 type ListOut struct {
@@ -280,11 +295,21 @@ type handler struct {
 	notes     *notify.Store
 	users     notify.Namer
 	appOrigin string
+	importer  *importer.Service
 }
 
+// Option adds an optional service to the /mcp handler.
+type Option func(*handler)
+
+// WithImporter adds the import tool.
+func WithImporter(s *importer.Service) Option { return func(h *handler) { h.importer = s } }
+
 // New returns the /mcp handler; every request must carry a valid API key.
-func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, boards *live.Server, exp *export.Service, notes *notify.Store, users notify.Namer, appOrigin string) http.Handler {
+func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, boards *live.Server, exp *export.Service, notes *notify.Store, users notify.Namer, appOrigin string, opts ...Option) http.Handler {
 	h := &handler{svc: svc, data: data, boards: boards, exp: exp, notes: notes, users: users, appOrigin: appOrigin}
+	for _, o := range opts {
+		o(h)
+	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "artifold", Version: "1"}, nil)
 	mcp.AddTool(srv, &mcp.Tool{Name: "publish", Description: "Publish a new HTML page from a set of files, or from a starter template by name (list them with templates)." + pageNotes}, h.publish)
 	mcp.AddTool(srv, &mcp.Tool{Name: "templates", Description: templatesDesc}, h.templates)
@@ -293,7 +318,13 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 	mcp.AddTool(srv, &mcp.Tool{Name: "list", Description: "List the pages you can view (owned, shared with you, or open to the team), newest first, or best match first with a query. Filter by kind, owner, tag, folder and updated days. trash:true lists your trashed pages instead."}, h.list)
 	h.addManageTools(srv)
 	h.addOrganizeTools(srv)
+	h.addTaskTools(srv)
+	h.addFormTools(srv)
+	h.addReviewTools(srv)
 	h.addHistoryTools(srv)
+	h.addSiteTools(srv)
+	h.addDiffTools(srv)
+	h.addGroupTools(srv)
 	mcp.AddTool(srv, &mcp.Tool{Name: "read", Description: "Read the files of a page version. Text files include their content; binary files only their size. data_sources lists the attached Notion sources."}, h.read)
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_data_sources", Description: "Attach Notion databases to a page you own, replacing its whole list. Connect Notion in Settings first and share each database with the integration. Page code reads each source at <base>/_data/<name>."}, h.setDataSources)
 	mcp.AddTool(srv, &mcp.Tool{Name: "board_read", Description: "Read a whiteboard page's live board: meta, elements, open comment threads with replies, and who is editing now. Any member who can view the page may read. Element and comment formats are listed in board_write."}, h.boardRead)
@@ -310,9 +341,14 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 	mcp.AddTool(srv, &mcp.Tool{Name: "doc_read", Description: docReadDesc}, h.docRead)
 	mcp.AddTool(srv, &mcp.Tool{Name: "doc_write", Description: docWriteDesc}, h.docWrite)
 	mcp.AddTool(srv, &mcp.Tool{Name: "export", Description: exportDesc}, h.export)
+	bodyCap := maxBodyBytes(svc.Limits())
+	if h.importer != nil {
+		mcp.AddTool(srv, &mcp.Tool{Name: "import", Description: importDesc}, h.importFile)
+		bodyCap = max(bodyCap, importBodyBytes)
+	}
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
 		&mcp.StreamableHTTPOptions{
-			MaxRequestBodyBytes: maxBodyBytes(svc.Limits()),
+			MaxRequestBodyBytes: bodyCap,
 			SessionTimeout:      sessionIdleTimeout,
 			// Safe: every request needs a bearer key, and web.NewServer pins Host to APP_ORIGIN.
 			DisableLocalhostProtection: true,
@@ -457,7 +493,7 @@ func (h *handler) list(ctx context.Context, req *mcp.CallToolRequest, in ListIn)
 	out := ListOut{Pages: make([]PageOut, 0, len(ps))}
 	for _, p := range ps {
 		out.Pages = append(out.Pages, PageOut{ID: p.ID, Title: p.Title, Owner: p.OwnerEmail, Role: p.MyRole.String(),
-			Version: p.CurrentVersion, UpdatedAt: p.UpdatedAt.UTC().Format(time.RFC3339), Kind: p.LiveKind, Tags: p.Tags, FolderID: p.FolderID})
+			Version: p.CurrentVersion, UpdatedAt: p.UpdatedAt.UTC().Format(time.RFC3339), Kind: p.LiveKind, Tags: p.Tags, FolderID: p.FolderID, WorkspaceID: p.WorkspaceID})
 	}
 	return nil, out, nil
 }
@@ -546,6 +582,8 @@ var liveTools = map[string]struct{ noun, read, write, marker string }{
 	sheet.Kind.Name:  {"sheet", "sheet_read", "sheet_write", sheet.Kind.Marker},
 	design.Kind.Name: {"design", "design_read", "design_write", design.Kind.Marker},
 	doc.Kind.Name:    {"document", "doc_read", "doc_write", doc.Kind.Marker},
+	tasks.Kind.Name:  {"task board", "tasks_read", "tasks_write", tasks.Kind.Marker},
+	form.Kind.Name:   {"form", "form_read", "form_write", form.Kind.Marker},
 }
 
 // liveErr names the refused ids so Claude can fix just those ops; want is the kind the tool works on.

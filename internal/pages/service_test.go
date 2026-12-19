@@ -29,7 +29,7 @@ type env struct {
 	clock   *clock
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t testing.TB) *env {
 	t.Helper()
 	d, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
 	if err != nil {
@@ -43,7 +43,7 @@ func newEnv(t *testing.T) *env {
 }
 
 // user whitelists and creates a user.
-func (e *env) user(t *testing.T, email string) auth.User {
+func (e *env) user(t testing.TB, email string) auth.User {
 	t.Helper()
 	ctx := context.Background()
 	if err := e.users.AddAllowed(ctx, email); err != nil {
@@ -60,7 +60,7 @@ func site(body string) []File {
 	return []File{{Path: "index.html", Data: []byte(body)}, {Path: "css/main style.css", Data: []byte("body{}")}}
 }
 
-func (e *env) create(t *testing.T, u auth.User, title string) Page {
+func (e *env) create(t testing.TB, u auth.User, title string) Page {
 	t.Helper()
 	p, err := e.svc.Create(context.Background(), u, title, site("v1"))
 	if err != nil {

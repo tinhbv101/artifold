@@ -13,6 +13,7 @@
       <a href="/a/{{.ID}}" title="{{.Title}}" class="card-title after:absolute after:inset-0">{{.Title}}</a>
       <p class="card-meta">
         {{with index $.LiveLabels .LiveKind}}<span class="badge badge-ok">{{.}}</span>{{end}}
+        {{if and .Review (ne .Review "draft")}}<span class="badge{{if eq .Review "approved"}} badge-ok{{else}} badge-clay{{end}}">{{reviewLabel .Review}}</span>{{end}}
         {{if .DeletedAt}}In trash
         {{else if eq .MyRole.String "owner"}}{{if .Public}}<span class="text-clay-ink">Public link</span>{{else if eq .TeamAccess.String "none"}}Private{{else}}<span class="text-clay-ink">Team</span>{{end}}
         {{else}}<span class="truncate" title="{{.OwnerEmail}}">{{.OwnerEmail}}</span>{{end}}

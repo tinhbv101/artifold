@@ -130,3 +130,20 @@ func TestStoreMarkPageRead(t *testing.T) {
 		t.Fatalf("List = %+v", list)
 	}
 }
+
+func TestStoreRefusesUnknownKinds(t *testing.T) {
+	s, d, _ := newTestStore(t)
+	ctx := context.Background()
+	for _, k := range []string{"comment", "mention", "reply", "share", KindReviewRequest, KindReviewDecision, KindAssign, KindDue} {
+		if _, err := s.Insert(ctx, []Note{{UserID: 1, ActorID: 3, Kind: k, PageID: "p1"}}); err != nil {
+			t.Errorf("%s: %v", k, err)
+		}
+	}
+	if _, err := s.Insert(ctx, []Note{{UserID: 1, ActorID: 3, Kind: "comment", PageID: "p1"}, {UserID: 1, ActorID: 3, Kind: "bogus", PageID: "p1"}}); err == nil {
+		t.Fatal("an unknown kind was stored")
+	}
+	var n int
+	if err := d.QueryRow(`SELECT count(*) FROM notifications`).Scan(&n); err != nil || n != 8 {
+		t.Fatalf("rows = %d, %v; a refused batch must store nothing", n, err)
+	}
+}

@@ -670,3 +670,29 @@ test('connect: a final hello closes the stream even when the UI hello throws', a
   await tick(120000);
   assert.equal(net.streams.length, 1);
 });
+
+test('connect: readOnly keeps an editor read-only, as embedded pages are', async () => {
+  const { c, stream } = connected({ readOnly: true });
+  stream().emit('hello', HELLO);
+  assert.equal(c.me.canEdit, false);
+  assert.equal((await c.send([set('r9', { tab: 't', at: 'z' }, 'rows')])).ok, false);
+});
+
+test('connect: Live.connections lists open connections; outbox.unsentOps holds queued and in-flight ops until acked', async () => {
+  const { Live, c, net, tick, stream } = connected();
+  assert.equal(Live.connections.length, 1);
+  assert.equal(Live.connections[0], c);
+  stream().emit('hello', HELLO);
+  net.hold = [];
+  c.send([set('r9', { tab: 't', at: 'z' }, 'rows')]);
+  await tick(200);
+  c.send([patch('r1', { at: 'a1' }, 'rows')]);
+  assert.deepEqual(plain(c.outbox.unsentOps()), [set('r9', { tab: 't', at: 'z' }, 'rows'), patch('r1', { at: 'a1' }, 'rows')]);
+  const held = net.hold;
+  net.hold = null;
+  held.forEach((r) => r());
+  await tick(500);
+  assert.deepEqual(plain(c.outbox.unsentOps()), []);
+  c.close();
+  assert.equal(Live.connections.length, 0);
+});

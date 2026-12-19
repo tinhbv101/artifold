@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -78,14 +79,17 @@ type ShareOut struct {
 }
 
 type SharingOut struct {
-	Shares    []ShareOut `json:"shares"`
-	TeamRole  string     `json:"team_role" jsonschema:"view, edit or none"`
-	PublicURL string     `json:"public_url,omitempty" jsonschema:"set when the public link is on"`
+	Shares      []ShareOut      `json:"shares"`
+	GroupShares []GroupShareOut `json:"group_shares"`
+	TeamRole    string          `json:"team_role" jsonschema:"view, edit or none"`
+	Workspace   int64           `json:"workspace,omitempty" jsonschema:"workspace id; team access then reaches only its members"`
+	PublicURL   string          `json:"public_url,omitempty" jsonschema:"set when the public link is on"`
 }
 
 type ShareIn struct {
 	ID    string `json:"id" jsonschema:"page id"`
-	Email string `json:"email" jsonschema:"a whitelisted member's email"`
+	Email string `json:"email,omitempty" jsonschema:"a whitelisted member's email; leave empty when sharing with a group"`
+	Group int64  `json:"group,omitempty" jsonschema:"a group id from groups, instead of email"`
 	Role  string `json:"role" jsonschema:"view, edit, or none to remove the share"`
 }
 
@@ -151,8 +155,8 @@ func (h *handler) addManageTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{Name: "comment", Description: "Add a comment to a page you can view, under your name."}, h.comment)
 	mcp.AddTool(srv, &mcp.Tool{Name: "delete_comment", Description: "Delete your own comment, or any comment on a page you own."}, h.deleteComment)
 	mcp.AddTool(srv, &mcp.Tool{Name: "sharing", Description: "Show who a page you own is shared with, its team access and its public link."}, h.sharing)
-	mcp.AddTool(srv, &mcp.Tool{Name: "share", Description: "Share a page you own with a whitelisted member as view or edit, or remove their share with role none."}, h.share)
-	mcp.AddTool(srv, &mcp.Tool{Name: "team_access", Description: "Give every whitelisted member view or edit access to a page you own, or turn it off with none."}, h.teamAccess)
+	mcp.AddTool(srv, &mcp.Tool{Name: "share", Description: "Share a page you own with a whitelisted member (email) or a group (group id from groups) as view or edit, or remove the share with role none."}, h.share)
+	mcp.AddTool(srv, &mcp.Tool{Name: "team_access", Description: "Give every whitelisted member view or edit access to a page you own, or turn it off with none. For a page in a workspace this reaches only that workspace's members."}, h.teamAccess)
 	mcp.AddTool(srv, &mcp.Tool{Name: "public_link", Description: "Turn a page's public link on or off (owner only). Anyone with the link can read the page without signing in; ask the user before turning it on. While turning it on you may also set an expiry day, a password and guest comments; options you omit are kept, also across off and on. Changing the password or expiry signs out visitors already viewing."}, h.publicLink)
 	mcp.AddTool(srv, &mcp.Tool{Name: "notifications", Description: "Your notifications (mentions, replies, comments, shares), newest first, with the unread count."}, h.notifications)
 	mcp.AddTool(srv, &mcp.Tool{Name: "mark_read", Description: "Mark notifications read by id, all of one page with page_id, or all with all:true."}, h.markRead)
@@ -288,7 +292,12 @@ func (h *handler) sharing(ctx context.Context, req *mcp.CallToolRequest, in IDIn
 	if err != nil {
 		return nil, SharingOut{}, toolErr("sharing", err)
 	}
-	out := SharingOut{Shares: make([]ShareOut, 0, len(shares)), TeamRole: p.TeamAccess.String(), PublicURL: h.publicURL(tok)}
+	gs, err := h.svc.ListGroupShares(ctx, u, in.ID)
+	if err != nil {
+		return nil, SharingOut{}, toolErr("sharing", err)
+	}
+	out := SharingOut{Shares: make([]ShareOut, 0, len(shares)), GroupShares: groupSharesOut(gs), TeamRole: p.TeamAccess.String(),
+		Workspace: p.WorkspaceID, PublicURL: h.publicURL(tok)}
 	for _, s := range shares {
 		out.Shares = append(out.Shares, ShareOut{s.Email, s.Role.String()})
 	}
@@ -318,9 +327,14 @@ func (h *handler) share(ctx context.Context, req *mcp.CallToolRequest, in ShareI
 	if err != nil {
 		return nil, OKOut{}, toolErr("share", err)
 	}
-	if r == pages.RoleNone {
+	switch {
+	case (in.Group != 0) == (in.Email != ""):
+		return nil, OKOut{}, toolErr("share", fmt.Errorf("%w: give either email or group", pages.ErrInvalid))
+	case in.Group != 0:
+		err = h.svc.SetGroupShare(ctx, u, in.ID, in.Group, r)
+	case r == pages.RoleNone:
 		err = h.svc.RemoveShare(ctx, u, in.ID, in.Email)
-	} else {
+	default:
 		err = h.svc.SetShare(ctx, u, in.ID, in.Email, r)
 	}
 	if err != nil {

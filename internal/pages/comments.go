@@ -22,6 +22,7 @@ type Comment struct {
 	CanDelete   bool // for the viewing user: their own comment, or any comment on their page
 	Guest       bool
 	Hidden      bool
+	Bot         string
 }
 
 // ListComments returns the page's comments, oldest first.
@@ -30,7 +31,7 @@ func (s *Service) ListComments(ctx context.Context, u auth.User, id string) ([]C
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT c.id, u.email, u.name, c.user_id, c.body, c.created_at
+	rows, err := s.db.QueryContext(ctx, `SELECT c.id, u.email, u.name, c.user_id, c.body, c.created_at, c.bot_name
 		FROM page_comments c JOIN users u ON u.id = c.user_id WHERE c.page_id = ? ORDER BY c.id`, id)
 	if err != nil {
 		return nil, err
@@ -40,7 +41,7 @@ func (s *Service) ListComments(ctx context.Context, u auth.User, id string) ([]C
 	for rows.Next() {
 		var c Comment
 		var author, created int64
-		if err := rows.Scan(&c.ID, &c.AuthorEmail, &c.AuthorName, &author, &c.Body, &created); err != nil {
+		if err := rows.Scan(&c.ID, &c.AuthorEmail, &c.AuthorName, &author, &c.Body, &created, &c.Bot); err != nil {
 			return nil, err
 		}
 		c.CreatedAt = time.Unix(created, 0).UTC()

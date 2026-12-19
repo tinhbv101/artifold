@@ -34,11 +34,6 @@ func (h pageHandlers) commentAction(do func(r *http.Request, u auth.User, id str
 	}
 }
 
-func (h pageHandlers) addComment(r *http.Request, u auth.User, id string) error {
-	_, err := h.d.Pages.AddComment(r.Context(), u, id, r.PostFormValue("body"))
-	return err
-}
-
 func (h pageHandlers) deleteComment(r *http.Request, u auth.User, id string) error {
 	cid, err := strconv.ParseInt(r.PathValue("cid"), 10, 64)
 	if err != nil {

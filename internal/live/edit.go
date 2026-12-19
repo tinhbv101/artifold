@@ -48,7 +48,14 @@ func (s *Server) Update(ctx context.Context, userID int64, pageID, kind string, 
 	if err != nil {
 		return 0, err
 	}
-	return s.edit(apiWrite(ctx), pageID, k, a, maxOps, fn)
+	guarded := func(seq int64, recs []Record) ([]Op, error) {
+		ops, err := fn(seq, recs)
+		if err == nil {
+			err = s.guard(ctx, pageID, k, a, ops)
+		}
+		return ops, err
+	}
+	return s.edit(apiWrite(ctx), pageID, k, a, maxOps, guarded)
 }
 
 // EditAsSystem is Update for server maintenance: no access check, attributed to no user (id 0).

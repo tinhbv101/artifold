@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"net/http"
+	"slices"
 
 	"teampages/internal/auth"
 	"teampages/internal/pages"
@@ -34,6 +35,24 @@ func (h pageHandlers) shareDialog(w http.ResponseWriter, r *http.Request) {
 		if v.Sources, err = h.d.Data.Sources(r.Context(), v.User, p.ID); err != nil {
 			h.fail(w, r, err)
 			return
+		}
+	}
+	if v.GroupShares, err = h.d.Pages.ListGroupShares(r.Context(), v.User, p.ID); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if v.Groups, err = h.d.Pages.Groups(r.Context()); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if v.Workspaces, err = h.d.Pages.Workspaces(r.Context(), v.User); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if p.WorkspaceID != 0 {
+		v.WorkspaceName = "(bạn không thuộc không gian này)"
+		if i := slices.IndexFunc(v.Workspaces, func(ws pages.Workspace) bool { return ws.ID == p.WorkspaceID }); i >= 0 {
+			v.WorkspaceName = v.Workspaces[i].Name
 		}
 	}
 	v.Page, v.Shares = p, shares

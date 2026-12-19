@@ -1,0 +1,20 @@
+{
+  "columns": [
+    {"title": "Cần làm"},
+    {"title": "Đang làm", "color": "yellow"},
+    {"title": "Chờ duyệt", "color": "purple"},
+    {"title": "Xong", "color": "green"}
+  ],
+  "labels": [
+    {"name": "Gấp", "color": "pink"},
+    {"name": "Thiết kế", "color": "blue"},
+    {"name": "Nội dung", "color": "peach"}
+  ],
+  "cards": [
+    {"column": 0, "title": "Lên kế hoạch tuần", "desc": "Chọn **3 việc quan trọng** nhất và giao người phụ trách.", "labels": ["Gấp"], "checklist": ["Xem lại việc tuần trước", "Chọn việc ưu tiên", "Giao người phụ trách"]},
+    {"column": 0, "title": "Viết nội dung trang giới thiệu", "labels": ["Nội dung"]},
+    {"column": 1, "title": "Vẽ bản phác giao diện", "desc": "Bắt đầu từ màn hình chính, rồi tới *trang chi tiết*.", "labels": ["Thiết kế"], "checklist": ["Màn hình chính", "Trang chi tiết"]},
+    {"column": 2, "title": "Duyệt bảng giá mới"},
+    {"column": 3, "title": "Tạo bảng việc cho nhóm", "desc": "Kéo thẻ giữa các cột để đổi trạng thái; bấm vào thẻ để xem chi tiết."}
+  ]
+}

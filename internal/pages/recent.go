@@ -28,7 +28,7 @@ func (s *Service) Visit(ctx context.Context, u auth.User, id string) error {
 func (s *Service) Recent(ctx context.Context, u auth.User, limit int) ([]Page, error) {
 	rows, err := s.db.QueryContext(ctx, pageSelect+`JOIN page_visits v ON v.page_id = p.id AND v.user_id = ?
 		WHERE `+tabWhere[TabAll]+` ORDER BY v.at DESC, p.id LIMIT ?`,
-		auth.NormalizeEmail(u.Email), u.ID, u.ID, u.ID, limit)
+		u.ID, u.ID, u.ID, u.ID, limit)
 	if err != nil {
 		return nil, err
 	}

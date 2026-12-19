@@ -18,6 +18,7 @@
         <span class="text-sm font-medium">Incoming webhook URL</span>
         <input name="webhook_url" type="password" required placeholder="https://hooks.slack.com/services/…" class="input mt-1" autocomplete="off">
       </label>
+      {{template "channel-workspace" $}}
       <button class="btn btn-primary">Thêm</button>
     </form>
     <form method="post" action="/admin/channels" class="card space-y-3" aria-labelledby="telegram-title">
@@ -36,6 +37,7 @@
         <span class="text-sm font-medium">Chat id</span>
         <input name="chat_id" required placeholder="-100… hoặc @ten_kenh" class="input mt-1" autocomplete="off">
       </label>
+      {{template "channel-workspace" $}}
       <button class="btn btn-primary">Thêm</button>
     </form>
   </div>
@@ -47,7 +49,7 @@
       <li class="sheet-row">
         <div class="min-w-0 flex-1">
           <p class="truncate text-sm">{{.Name}}</p>
-          <p class="text-xs text-muted">{{.Hint}} · thêm {{.CreatedAt.Format "2006-01-02"}}</p>
+          <p class="text-xs text-muted">{{.Hint}} · thêm {{.CreatedAt.Format "2006-01-02"}}{{$ws := .WorkspaceID}}{{if $ws}}{{range $.Workspaces}}{{if eq .ID $ws}} · không gian {{.Name}}{{end}}{{end}}{{else}} · cả nhóm{{end}}</p>
         </div>
         <form method="post" action="/admin/channels/{{.ID}}/test">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -76,3 +78,13 @@
   </section>
 </div>
 {{end}}
+
+{{define "channel-workspace"}}{{if .Workspaces}}
+      <label class="block">
+        <span class="text-sm font-medium">Nhận hoạt động của</span>
+        <select name="workspace" class="select mt-1 w-full">
+          <option value="">Trang của cả nhóm (ngoài các không gian)</option>
+          {{range .Workspaces}}<option value="{{.ID}}">Không gian {{.Name}}</option>{{end}}
+        </select>
+      </label>
+{{end}}{{end}}

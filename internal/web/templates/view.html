@@ -1,5 +1,5 @@
 {{define "content"}}
-<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live{{end}}{{if and .Live (or (eq .Page.LiveKind "design") (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc"))}} data-people="/a/{{.Page.ID}}/people"{{end}} class="space-y-5{{if .Live}} board-full{{end}}">
+<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{if not (or .Version .Page.DeletedAt)}} data-ai="/a/{{.Page.ID}}/ai"{{end}}{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live{{end}}{{if and .Live (or (eq .Page.LiveKind "design") (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc") (eq .Page.LiveKind "tasks"))}} data-people="/a/{{.Page.ID}}/people"{{end}}{{if and .Live (eq .Page.LiveKind "form")}} data-form{{end}}{{if .TrustedRuntime}} data-ai-frame{{if .CanEdit}} data-page-search{{end}}{{if or (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc")}} data-embeds{{end}}{{end}} class="space-y-5{{if .Live}} board-full{{end}}">
   {{if .Page.DeletedAt}}
   <div class="flex items-center justify-between gap-4 rounded-2xl border border-line bg-clay-soft px-5 py-3 text-sm text-clay-ink">
     <span>This page is in the trash.</span>
@@ -43,6 +43,7 @@
         </span>
         {{end}}
         {{with index .LiveLabels .Page.LiveKind}}<span class="badge badge-ok">{{.}}</span>{{end}}
+        {{template "review-badge" .}}
         {{if .Page.Public}}<span class="badge badge-clay" title="Anyone with the link can view the current version">{{template "icon-globe"}} Public link on</span>{{end}}
         {{if .IsOwner}}<span>Owned by you</span>{{else}}<span>{{.Page.OwnerEmail}}</span><span aria-hidden="true">·</span><span>Can {{.Page.MyRole.String}}</span>{{end}}
         <span aria-hidden="true">·</span>
@@ -58,6 +59,7 @@
       </form>
       {{end}}
       <button type="button" class="btn btn-ghost btn-sm" x-on:click="openFull">{{template "icon-external"}} Open in new tab</button>
+      {{if not (or .Version .Page.DeletedAt)}}<button type="button" class="btn btn-ghost btn-sm" data-ai-summary aria-controls="ai-panel" aria-expanded="false">Tóm tắt AI</button>{{end}}
       {{with .ExportURL}}<a href="{{.}}" class="btn btn-ghost btn-sm" download>Tải .xlsx</a>{{end}}
       {{with .Exports}}
       <details class="relative">
@@ -85,6 +87,7 @@
         </dialog>
       </div>
       {{end}}
+      {{template "review-button" .}}
       {{with .Online}}
       <span class="mr-1 flex items-center gap-2" title="Đang xem: {{range $i, $a := .}}{{if $i}}, {{end}}{{$a.Name}}{{end}}">
         <span class="flex -space-x-2" aria-hidden="true">{{range $i, $a := .}}{{if lt $i 4}}<span class="avatar avatar-on size-7 ring-2 ring-paper">{{printf "%.1s" $a.Name}}</span>{{end}}{{end}}</span>
@@ -127,6 +130,7 @@
             </dialog>
           </div>
           <a href="/a/{{.Page.ID}}/audit" class="menu-item">Hoạt động của trang</a>
+          <a href="/a/{{.Page.ID}}/stats" class="menu-item">Lượt xem</a>
           <div x-data="modal">
             <button type="button" class="menu-item text-danger" x-on:click="open">Move to trash</button>
             <dialog x-ref="dlg" class="dialog">
@@ -151,7 +155,40 @@
     {{if .Live}}<div class="board-bar"><a href="/" class="btn-icon size-11" aria-label="Về danh sách trang">{{template "icon-arrow-left"}}</a><span class="truncate text-sm font-medium">{{.Page.Title}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="false" aria-label="Hiện trang đầy đủ" title="Hiện trang đầy đủ">{{template "icon-dots"}}</button></div>{{end}}
     <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="block h-[78vh] w-full rounded-xl bg-white"></iframe>
   </div>
+  {{if not (or .Version .Page.DeletedAt)}}
+  <aside id="ai-panel" class="ai-panel" aria-label="Tóm tắt AI" hidden>
+    <div class="flex items-center justify-between gap-2">
+      <h2 class="font-serif text-lg">Tóm tắt AI</h2>
+      <button type="button" class="btn-icon" data-ai-close aria-label="Đóng tóm tắt AI">{{template "icon-x"}}</button>
+    </div>
+    <div class="ai-panel-out" data-ai-out aria-live="polite"></div>
+    <div class="flex justify-end gap-2"><button type="button" class="btn btn-ghost btn-sm" data-ai-again>Tóm tắt lại</button></div>
+  </aside>
+  {{if .TrustedRuntime}}
+  <dialog id="ai-ask" class="dialog max-w-lg" aria-labelledby="ai-ask-title">
+    <div class="space-y-4">
+      <h2 id="ai-ask-title" class="dialog-title">Gửi yêu cầu tới trợ lý AI?</h2>
+      <p class="text-sm" data-ai-ask-task></p>
+      <div class="ai-panel-out overflow-auto" data-ai-ask-input></div>
+      <p class="text-xs text-muted">Nội dung trên do trang này đưa lên và sẽ được gửi tới nhà cung cấp AI bằng khoá của bạn. Chỉ bấm Gửi nếu bạn vừa yêu cầu việc này.</p>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn btn-ghost btn-sm" data-ai-ask-cancel autofocus>Huỷ</button>
+        <button type="button" class="btn btn-primary btn-sm" data-ai-ask-send>Gửi</button>
+      </div>
+    </div>
+  </dialog>
+  {{end}}
+  {{end}}
   {{template "page-organize" .}}
+  {{with .Backlinks}}
+  <section class="mx-auto max-w-3xl pt-6" aria-labelledby="backlinks-title">
+    <h2 id="backlinks-title" class="font-serif text-xl">Được nhắc đến ở <span class="text-muted">· {{len .}}</span></h2>
+    <ul class="mt-3 space-y-1">
+      {{range .}}<li><a href="/a/{{.ID}}" class="underline-offset-2 hover:underline">{{.Title}}</a></li>{{end}}
+    </ul>
+  </section>
+  {{end}}
+  {{template "review-panel" .}}
   <section id="comments" class="mx-auto max-w-3xl pt-6" aria-labelledby="comments-title">
     {{template "comments" .}}
   </section>
@@ -191,7 +228,7 @@
     <span class="avatar" aria-hidden="true">{{printf "%.1s" .AuthorEmail}}</span>
     <div class="min-w-0 flex-1">
       <div class="flex items-center gap-2 text-[13px] text-muted">
-        <span class="truncate font-medium text-ink" title="{{.AuthorEmail}}">{{.AuthorEmail}}</span>
+        {{if .Bot}}<span class="truncate font-medium text-ink" title="Trả lời bằng khoá AI của {{.AuthorEmail}}">{{.Bot}}</span><span class="badge">AI</span>{{else}}<span class="truncate font-medium text-ink" title="{{.AuthorEmail}}">{{.AuthorEmail}}</span>{{end}}
         <time class="whitespace-nowrap" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{.CreatedAt.Format "Jan 2, 2006 · 15:04"}} UTC">{{ago .CreatedAt}}</time>
         {{if .CanDelete}}
         <form method="post" action="/a/{{$.Page.ID}}/comments/{{.ID}}/delete" hx-post="/a/{{$.Page.ID}}/comments/{{.ID}}/delete" hx-target="#comments" hx-confirm="Delete this comment?" class="ml-auto">

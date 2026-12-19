@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"log"
@@ -43,6 +44,8 @@ type pageJSON struct {
 	SnippetMatch []int    `json:"snippet_match,omitempty"`
 	Tags         []string `json:"tags"`
 	FolderID     *int64   `json:"folder_id"`
+	WorkspaceID  *int64   `json:"workspace_id"`
+	Review       string   `json:"review"`
 }
 
 type pageDetailJSON struct {
@@ -80,10 +83,11 @@ func visibility(p pages.Page) string {
 func (a api) pageJSON(p pages.Page, uid int64) pageJSON {
 	out := pageJSON{ID: p.ID, Title: p.Title, Version: p.CurrentVersion, Owner: personJSON{p.OwnerEmail, p.OwnerName},
 		Role: wireRoles[p.MyRole], Visibility: visibility(p), Pinned: p.Pinned, DeletedAt: optTS(p.DeletedAt), UpdatedAt: ts(p.UpdatedAt), Kind: p.LiveKind,
-		Snippet: p.Snippet, SnippetMatch: p.SnippetMatch, Exports: []string{}, Tags: append([]string{}, p.Tags...)}
+		Snippet: p.Snippet, SnippetMatch: p.SnippetMatch, Exports: []string{}, Tags: append([]string{}, p.Tags...), Review: cmp.Or(p.Review, pages.ReviewDraft)}
 	if p.FolderID != 0 {
 		out.FolderID = &p.FolderID
 	}
+	out.WorkspaceID = optID(p.WorkspaceID)
 	// Null until the JPEG exists so clients never cache an error response as the thumbnail.
 	if p.DeletedAt == nil && a.d.Thumbs != nil {
 		if rev := a.d.Thumbs.Rev(p.ID, p.CurrentVersion, p.LiveKind != ""); rev != 0 {

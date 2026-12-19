@@ -59,9 +59,12 @@ func (h *handler) addOrganizeTools(srv *mcp.Server) {
 
 func listFilter(in ListIn, tab pages.Tab) (pages.ListFilter, error) {
 	q := url.Values{"tab": {string(tab)}, "q": {in.Query}, "kind": {in.Kind}, "owner": {in.Owner}, "tag": {in.Tag},
-		"updated_from": {in.UpdatedFrom}, "updated_to": {in.UpdatedTo}}
+		"updated_from": {in.UpdatedFrom}, "updated_to": {in.UpdatedTo}, "review": {in.Review}}
 	if in.Folder != 0 {
 		q.Set("folder", strconv.FormatInt(in.Folder, 10))
+	}
+	if in.Workspace != 0 {
+		q.Set("workspace", strconv.FormatInt(in.Workspace, 10))
 	}
 	return pages.ParseFilter(q)
 }

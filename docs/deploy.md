@@ -142,6 +142,46 @@ TP_TRUSTED_PROXIES=127.0.0.1/32,172.16.0.0/12,10.0.0.5
 
 IPv6 clients are counted per /64.
 
+### Published websites on their own domain (`TP_SITE_HOSTS`)
+
+A published website ("Trang web") is always served at `https://app.example.com/s/<slug>/`. To serve
+one at the root of its own domain, say `docs.example.org`:
+
+1. Point the domain's DNS at the server, like the other two hosts.
+2. Add a third proxy host for `docs.example.org` with the same upstream as the app host, request a
+   certificate and enable **Force SSL** (the app does no TLS itself and gets no certificate on its own).
+   Pass the original `Host` header, as for the other hosts. No `/mcp` block and no large body limit are
+   needed: the domain answers only GET requests for the site.
+3. Map the host to the site's slug and restart:
+
+   ```sh
+   TP_SITE_HOSTS=docs.example.org=handbook,wiki.example.org=team-wiki
+   ```
+
+   Hosts are compared without case and include the port if the proxy forwards one. The app and content
+   hosts cannot be listed.
+
+   At startup each slug is resolved once to its site, and the host stays pinned to that site: renaming
+   the site keeps it on the domain, and nobody else can take a mapped slug. Create and publish the site
+   before adding its mapping. A slug that names no site at startup is logged; that host answers 404 and
+   nobody may create a site with that slug until the mapping is fixed and the app restarted. A host
+   whose site is unpublished or deleted answers 404.
+
+   Old slugs stay with their owner: after a rename, `/s/<old-slug>/…` redirects to the new address, and
+   after a delete no other member can reuse the slug.
+
+On a mapped host the app serves only that site (`/`, `/<page>`, `/_search`) and `/static/`; sign-in,
+the API and MCP stay on the app host. Page content still loads from the content host in a sandboxed
+frame, exactly as on public links.
+
+With Caddy, add a block per domain:
+
+```
+docs.example.org {
+	reverse_proxy 127.0.0.1:18640
+}
+```
+
 ### Caddy (alternative)
 
 Add the two site blocks from `deploy/Caddyfile` to `/etc/caddy/Caddyfile`, then
@@ -263,6 +303,59 @@ sudo journalctl -u teampages -b | grep -E 'push (fcm|apns) (enabled|disabled:)'
 server never logs key contents or device tokens. A wrong topic or Firebase project shows up as
 `push: config error: <platform>: ...` (`DeviceTokenNotForTopic`, `SENDER_ID_MISMATCH`); devices are
 kept, so fix the config and restart.
+
+## AI assistant (`TP_AI_ALLOW_PRIVATE`)
+
+Each member adds their own provider keys under Cài đặt › Trợ lý AI (Anthropic, OpenAI, Google
+Gemini, OpenRouter, or one custom OpenAI-compatible endpoint). There is no team key. Keys are sealed
+with `TP_SIGNING_KEY`, never sent back to the browser, and used only for that member's requests.
+Changing a custom endpoint's address requires entering the key again.
+
+Requests start only from buttons in the app itself (summary panel, the "Gửi" button of the AI dialog);
+a page can only ask the app to open that dialog. Each member gets 20 requests a minute and at most two
+at a time. Prompts and replies are not logged.
+
+Provider calls leave the server over HTTPS only. Custom endpoints on private, loopback, link-local or
+other reserved addresses are refused at save time and again at every call, unless you set:
+
+```sh
+TP_AI_ALLOW_PRIVATE=1   # allow custom AI endpoints on private networks (https is still required)
+```
+
+Allow outbound HTTPS from the server to the providers your members use.
+
+## Email digest
+
+Members can choose in Settings → "Email tóm tắt" to get an email at 08:00 server time, daily or
+weekly (Monday). It lists unread notifications (titles and who acted, never comment text), task
+cards assigned to them that are due in the next 7 days, pages waiting for their review and pages
+newly shared with them. Access is checked again when the email is built, so a page they can no
+longer view is left out. Nothing is sent when every list is empty, and at most one email goes out
+per member per day (or week). The setting is off by default.
+
+The digest is optional and needs an SMTP relay. Without `TP_SMTP_HOST` the setting shows as not
+configured and nothing is sent. In `/etc/teampages.env` set:
+
+```sh
+TP_SMTP_HOST=smtp.example.test
+TP_SMTP_PORT=587                      # default; 465 uses implicit TLS
+TP_SMTP_USER=digest@example.test      # leave empty for a relay without login
+TP_SMTP_PASS=...
+TP_SMTP_FROM="Artifold <digest@example.test>"
+```
+
+The connection must use TLS: implicit TLS on port 465, otherwise STARTTLS, which is required
+unless the host is `localhost` or a loopback address. The certificate is checked against the
+system roots. The password is never logged. Mail goes out from the hourly maintenance run, with a
+short pause between messages; the server's time zone decides when 08:00 is, so set it on the VPS
+(`timedatectl set-timezone Asia/Ho_Chi_Minh`) and restart.
+
+Each email has a signed unsubscribe link (valid 60 days) and `List-Unsubscribe` /
+`List-Unsubscribe-Post` headers, so mail clients offer one-click unsubscribe. Configure SPF and DKIM
+for the `From` domain at your mail provider, or the emails will likely land in spam.
+
+Failed sends are counted on the status page as "Email tóm tắt", and three failures in a row raise
+an alert to `TP_ALERT_WEBHOOK` (see "Alerts"). A failed email is retried at the next hourly run.
 
 ## Monitoring
 

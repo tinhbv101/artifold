@@ -16,11 +16,13 @@ import (
 	"teampages/internal/live"
 	"teampages/internal/live/design"
 	"teampages/internal/live/doc"
+	"teampages/internal/live/form"
 	"teampages/internal/live/sheet"
+	"teampages/internal/live/tasks"
 	"teampages/internal/pages"
 )
 
-var kinds = []live.Kind{live.Board, sheet.Kind, design.Kind, doc.Kind}
+var kinds = []live.Kind{live.Board, sheet.Kind, design.Kind, doc.Kind, tasks.Kind, form.Kind}
 
 type access struct {
 	*pages.Service
@@ -61,7 +63,7 @@ func newEnv(t *testing.T) env {
 }
 
 var wantNames = []string{"retro", "kien-truc", "luu-do-phe-duyet", "so-do-er", "mind-map",
-	"landing-page", "app-3-man-hinh", "slide-5-trang", "ngan-sach", "theo-doi-cong-viec", "tai-lieu-trong", "bien-ban-hop"}
+	"landing-page", "app-3-man-hinh", "slide-5-trang", "ngan-sach", "theo-doi-cong-viec", "tai-lieu-trong", "bien-ban-hop", "bang-viec", "bieu-mau-khao-sat"}
 
 func TestListHasEveryTemplate(t *testing.T) {
 	var got []string
@@ -111,6 +113,14 @@ func TestEverySeedLoads(t *testing.T) {
 			case doc.Kind.Name:
 				if n := len(records(v.Records, "blocks")); n == 0 || (tp.Name == "bien-ban-hop" && n < 8) {
 					t.Fatalf("doc has %d blocks", n)
+				}
+			case form.Kind.Name:
+				if f := form.Load(v.Records); len(f.Fields) < 6 || f.Settings.Title == "" {
+					t.Fatalf("form has %d fields, title %q", len(f.Fields), f.Settings.Title)
+				}
+			case tasks.Kind.Name:
+				if cols, cards := len(records(v.Records, "columns")), len(records(v.Records, "cards")); cols < 3 || cards < 4 || len(records(v.Records, "labels")) == 0 {
+					t.Fatalf("task board has %d columns, %d cards", cols, cards)
 				}
 			}
 		})

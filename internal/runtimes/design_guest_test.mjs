@@ -57,3 +57,14 @@ test('design guest comments: members see Khách and editors delete but never edi
   assert.equal(buttons(t, 'Xoá').length, 1);
   assert.equal(t.posts.some((p) => p.url.endsWith('/guest-comments')), false);
 });
+
+test('design AI replies: editors may delete an AI reply but not edit it', () => {
+  const t = boot(files, 'design');
+  const AI = { board: 'a', parent: 'm1', text: 'Trả lời của AI', by: 'AI (Bình)', uid: 0, at: 60 };
+  t.streams[0].emit('hello', { seq: 3, me: ED, liveToken: 'tok', snapshot: [AB, HT,
+    { coll: 'comments', id: 'm1', seq: 3, data: M1 }, { coll: 'comments', id: 'ai1', seq: 3, data: AI }] });
+  buttons(t, 'Bình luận · 1')[0].fire('click', {});
+  assert.match(textOf(t.find('dz-cpanel')), /AI \(Bình\)/);
+  assert.equal(buttons(t, 'Sửa').length, 0);
+  assert.equal(buttons(t, 'Xoá').length, 1);
+});

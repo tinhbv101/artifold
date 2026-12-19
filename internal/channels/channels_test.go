@@ -320,3 +320,19 @@ func TestSendTestAndDelete(t *testing.T) {
 		t.Errorf("after delete = %d channels", len(after))
 	}
 }
+
+func TestFlushPostsOneLinePerGroupShare(t *testing.T) {
+	f := newFixture(t)
+	f.addBoth(t)
+	for _, to := range []int64{f.bob.ID, 41, 42} {
+		f.svc.Enqueue([]notify.Note{note(f.alice.ID, "share", f.teamPage.ID, "", to)})
+	}
+	f.svc.flush(context.Background())
+	sh := f.slack.got()
+	if len(sh) != 1 {
+		t.Fatalf("slack hits = %d", len(sh))
+	}
+	if n := strings.Count(sh[0].body["text"].(string), "chia sẻ trang"); n != 1 {
+		t.Fatalf("one share to a group posted %d lines: %q", n, sh[0].body["text"])
+	}
+}

@@ -1,0 +1,95 @@
+{{define "diff-result"}}
+<section class="space-y-3" aria-label="Kết quả so sánh {{.From}} với {{.To}}">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <p class="text-sm font-medium">{{.From}} → {{.To}}</p>
+    {{if .Visual}}<a href="/a/{{.PageID}}/diff/visual?from={{.Res.From}}&to={{.Res.To}}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">So sánh hình ảnh</a>{{end}}
+  </div>
+  {{if .Empty}}<p class="text-sm text-muted">Không có thay đổi.</p>{{end}}
+  <div class="max-h-[50vh] space-y-3 overflow-y-auto">
+    {{range .Res.Files}}
+    <details class="rounded-lg border border-line" open>
+      <summary class="cursor-pointer px-3 py-2 text-sm"><span class="font-mono break-all">{{.Path}}</span> · {{index $.Status .Status}}</summary>
+      {{if .Binary}}<p class="px-3 pb-2 text-xs text-muted">Tệp nhị phân: {{size .OldSize}} → {{size .NewSize}}</p>
+      {{else if .TooLarge}}<p class="px-3 pb-2 text-xs text-muted">Tệp quá lớn để so sánh từng dòng.</p>
+      {{else if .EOLOnly}}<p class="px-3 pb-2 text-xs text-muted">Chỉ khác ký tự xuống dòng.</p>
+      {{else}}
+      <div class="overflow-x-auto">
+        <table class="w-full font-mono text-xs">
+          <caption class="sr-only">Thay đổi trong {{.Path}}</caption>
+          <tbody>
+            {{range .Hunks}}
+            <tr><td colspan="4" class="bg-sunk px-2 text-muted">@@ -{{.OldStart}},{{.OldLines}} +{{.NewStart}},{{.NewLines}} @@</td></tr>
+            {{range .Lines}}
+            <tr class="{{if eq .Op "-"}}bg-clay-soft text-danger{{else if eq .Op "+"}}bg-ok-soft text-ok-ink{{end}}">
+              <td class="w-10 select-none px-1 text-right text-muted">{{if .Old}}{{.Old}}{{end}}</td>
+              <td class="w-10 select-none px-1 text-right text-muted">{{if .New}}{{.New}}{{end}}</td>
+              <td class="w-4 select-none px-1">{{if eq .Op "-"}}<span aria-label="Xoá">-</span>{{else if eq .Op "+"}}<span aria-label="Thêm">+</span>{{end}}</td>
+              <td class="whitespace-pre-wrap break-all pr-2">{{.Text}}</td>
+            </tr>
+            {{end}}
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{end}}
+    </details>
+    {{end}}
+
+    {{with .Res.Blocks}}
+    <ul class="divide-y divide-line rounded-lg border border-line" aria-label="Các khối thay đổi">
+      {{range .}}
+      <li class="space-y-1 px-3 py-2">
+        <p class="text-xs text-muted">{{index $.Status .Status}} · {{.Type}}</p>
+        {{if .Spans}}
+        <p class="whitespace-pre-wrap text-sm">{{range .Spans}}{{if eq .Op "-"}}<del class="bg-clay-soft text-danger line-through">{{.Text}}</del>{{else if eq .Op "+"}}<ins class="bg-ok-soft text-ok-ink no-underline">{{.Text}}</ins>{{else}}{{.Text}}{{end}}{{end}}</p>
+        {{else}}
+        <p class="whitespace-pre-wrap text-sm{{if eq .Status "removed"}} text-danger line-through{{end}}">{{.Text}}</p>
+        {{end}}
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+
+    {{with .Res.Sheet}}
+    {{range .Tabs}}<p class="text-sm">Trang tính <strong>{{.Name}}</strong>: {{index $.Status .Status}}{{if .Before}} (trước là “{{.Before}}”){{end}}</p>{{end}}
+    {{if .Cells}}
+    <div class="overflow-x-auto rounded-lg border border-line">
+      <table class="w-full text-left text-sm">
+        <caption class="sr-only">Các ô thay đổi</caption>
+        <thead class="text-xs text-muted"><tr><th scope="col" class="px-2 py-1">Trang tính</th><th scope="col" class="px-2 py-1">Ô</th><th scope="col" class="px-2 py-1">Trước</th><th scope="col" class="px-2 py-1">Sau</th></tr></thead>
+        <tbody class="divide-y divide-line">
+          {{range .Cells}}
+          <tr>
+            <td class="px-2 py-1">{{.Tab}}</td>
+            <td class="px-2 py-1 font-mono">{{.A1}}</td>
+            <td class="px-2 py-1 text-danger break-all">{{cell .Before}}</td>
+            <td class="px-2 py-1 text-ok-ink break-all">{{cell .After}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{end}}
+    {{if .Truncated}}<p class="text-xs text-muted">Chỉ hiện 2.000 ô đầu tiên.</p>{{end}}
+    {{end}}
+
+    {{with .Res.Records}}
+    <div class="overflow-x-auto rounded-lg border border-line">
+      <table class="w-full text-left text-sm">
+        <caption class="sr-only">Các phần thay đổi</caption>
+        <thead class="text-xs text-muted"><tr><th scope="col" class="px-2 py-1">Loại</th><th scope="col" class="px-2 py-1">Nội dung</th><th scope="col" class="px-2 py-1">Thay đổi</th></tr></thead>
+        <tbody class="divide-y divide-line">
+          {{range .}}
+          <tr>
+            <td class="px-2 py-1">{{with index $.Colls .Coll}}{{.}}{{else}}{{.Coll}}{{end}}</td>
+            <td class="px-2 py-1 break-all">{{if .Summary}}{{.Summary}}{{else}}<span class="font-mono text-muted">{{.ID}}</span>{{end}}</td>
+            <td class="px-2 py-1">{{index $.Status .Status}}{{if .Fields}}<span class="text-xs text-muted">: {{range $i, $f := .Fields}}{{if $i}}, {{end}}{{$f}}{{end}}</span>{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{end}}
+  </div>
+</section>
+{{end}}

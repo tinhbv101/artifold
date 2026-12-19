@@ -2,6 +2,7 @@ package live
 
 import (
 	"encoding/json"
+	"maps"
 	"testing"
 	"time"
 )
@@ -34,5 +35,28 @@ func TestGuestAuthorIsNotTheSystem(t *testing.T) {
 	}
 	if _, err := boardStamp(guest, Op{Op: "set", Coll: "votes", ID: "u0"}, nil, map[string]json.RawMessage{"round": json.RawMessage(`1`)}, now); err == nil {
 		t.Error("a guest wrote a vote")
+	}
+}
+
+func TestEditorsMayHideAIReplies(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	bot := map[string]json.RawMessage{"text": json.RawMessage(`"Trả lời"`), "by": json.RawMessage(`"AI (Lan)"`), "uid": json.RawMessage(`0`), "at": json.RawMessage(`1`)}
+	editor := Author{ID: 7, Name: "Minh"}
+	gone := maps.Clone(bot)
+	gone["gone"] = json.RawMessage(`1`)
+	if _, err := StampComment(editor, bot, gone, now); err != nil {
+		t.Fatalf("editor hides an AI reply: %v", err)
+	}
+	edit := maps.Clone(bot)
+	edit["text"] = json.RawMessage(`"khác"`)
+	if _, err := StampComment(editor, bot, edit, now); err == nil {
+		t.Fatal("an editor rewrote an AI reply")
+	}
+	member := maps.Clone(bot)
+	member["uid"] = json.RawMessage(`3`)
+	hide := maps.Clone(member)
+	hide["gone"] = json.RawMessage(`1`)
+	if _, err := StampComment(editor, member, hide, now); err == nil {
+		t.Fatal("an editor hid another member's comment")
 	}
 }

@@ -47,16 +47,74 @@
     </ul>
   </section>
 
+  {{if or .Groups .GroupShares}}
+  <section aria-labelledby="share-groups-title">
+    <h3 id="share-groups-title" class="text-xs font-medium tracking-wide text-muted uppercase">Nhóm</h3>
+    {{if .Groups}}
+    <form hx-post="/a/{{.Page.ID}}/group-shares" hx-target="#share-body" class="mt-2 flex gap-2">
+      <select name="group" class="select min-w-0 flex-1" aria-label="Chọn nhóm" required>
+        {{range .Groups}}<option value="{{.ID}}">{{.Name}} ({{len .Members}} người)</option>{{end}}
+      </select>
+      <select name="role" class="select" aria-label="Quyền của nhóm">
+        <option value="view">Xem</option>
+        <option value="edit">Sửa</option>
+      </select>
+      <button class="btn btn-primary h-10 rounded-xl">Thêm nhóm</button>
+    </form>
+    {{end}}
+    <ul class="mt-2 space-y-1">
+      {{range .GroupShares}}
+      <li class="flex items-center gap-3 py-1.5">
+        <span class="avatar" aria-hidden="true">{{template "icon-team"}}</span>
+        <span class="min-w-0 flex-1 truncate text-sm" title="{{.Name}}">{{.Name}}</span>
+        <form hx-post="/a/{{$.Page.ID}}/group-shares" hx-trigger="change" hx-target="#share-body">
+          <input type="hidden" name="group" value="{{.GroupID}}">
+          <select name="role" class="select select-quiet" aria-label="Quyền của nhóm {{.Name}}">
+            <option value="view"{{if eq .Role.String "view"}} selected{{end}}>Xem</option>
+            <option value="edit"{{if eq .Role.String "edit"}} selected{{end}}>Sửa</option>
+          </select>
+        </form>
+        <form hx-post="/a/{{$.Page.ID}}/group-shares" hx-target="#share-body">
+          <input type="hidden" name="group" value="{{.GroupID}}">
+          <input type="hidden" name="role" value="off">
+          <button class="btn-icon" aria-label="Bỏ chia sẻ với nhóm {{.Name}}" title="Bỏ quyền">{{template "icon-x"}}</button>
+        </form>
+      </li>
+      {{end}}
+    </ul>
+  </section>
+  {{end}}
+
+  {{if or .Workspaces .Page.WorkspaceID}}
+  <section aria-labelledby="share-ws-title">
+    <h3 id="share-ws-title" class="text-xs font-medium tracking-wide text-muted uppercase">Không gian làm việc</h3>
+    <form hx-post="/a/{{.Page.ID}}/workspace" hx-trigger="change" hx-target="#share-body" class="mt-2">
+      <select name="workspace" class="select w-full" aria-label="Không gian làm việc của trang">
+        <option value=""{{if not .Page.WorkspaceID}} selected{{end}}>Không thuộc không gian nào (cả nhóm)</option>
+        {{range .Workspaces}}<option value="{{.ID}}"{{if eq .ID $.Page.WorkspaceID}} selected{{end}}>{{.Name}}</option>{{end}}
+      </select>
+    </form>
+    {{if .Page.WorkspaceID}}<p class="mt-1.5 text-xs text-muted">Chuyển trang ra khỏi không gian sẽ mở quyền "cả nhóm" cho mọi thành viên.</p>{{end}}
+  </section>
+  {{end}}
+
   <section>
     <h3 class="text-xs font-medium tracking-wide text-muted uppercase">General access</h3>
     {{$team := .Page.TeamAccess.String}}
     <form hx-post="/a/{{.Page.ID}}/team-access" hx-trigger="change" hx-target="#share-body" class="mt-2 flex items-center gap-3 rounded-xl bg-paper px-3 py-2.5">
       <span class="avatar{{if ne $team "none"}} avatar-on{{end}}" aria-hidden="true">{{template "icon-team"}}</span>
       <div class="min-w-0 flex-1">
+        {{if .WorkspaceName}}
+        <p class="text-sm font-medium">Không gian {{.WorkspaceName}}</p>
+        <p class="text-xs text-muted">
+          {{if eq $team "view"}}Mọi thành viên của không gian có thể xem{{else if eq $team "edit"}}Mọi thành viên của không gian có thể sửa{{else}}Only people added above{{end}}
+        </p>
+        {{else}}
         <p class="text-sm font-medium">Whole team</p>
         <p class="text-xs text-muted">
           {{if eq $team "view"}}Everyone on the whitelist can view{{else if eq $team "edit"}}Everyone on the whitelist can edit{{else}}Only people added above{{end}}
         </p>
+        {{end}}
       </div>
       <select name="role" class="select select-quiet" aria-label="Team access">
         <option value="off"{{if eq $team "none"}} selected{{end}}>Off</option>

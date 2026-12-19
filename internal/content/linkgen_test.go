@@ -42,11 +42,11 @@ func TestHandlerChecksPublicLinkGen(t *testing.T) {
 	key := []byte("k")
 	now := time.Unix(1_800_000_000, 0)
 	current := int64(5)
-	gen := func(_ context.Context, id string) (int64, error) {
-		if id != testPageID || current == 0 {
-			return 0, errors.New("link off")
+	gen := func(_ context.Context, id string, g int64) error {
+		if id != testPageID || current == 0 || g != current {
+			return errors.New("link off")
 		}
-		return current, nil
+		return nil
 	}
 	fileOnDisk := func(_ string, v int, p string) string { return filepath.Join(dir, "1", p) }
 	h := NewHandler(key, fileOnDisk, nil, nil, nil, gen, func() time.Time { return now })

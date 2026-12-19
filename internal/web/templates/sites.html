@@ -1,0 +1,122 @@
+{{define "content"}}
+<link rel="stylesheet" href="/static/site.css?v={{.AssetVersion}}">
+{{with .Edit}}
+<div class="mx-auto max-w-3xl space-y-6">
+  <div>
+    <a href="/sites" class="btn btn-ghost btn-sm">{{template "icon-arrow-left"}} Trang web</a>
+    <div class="mt-2 flex flex-wrap items-center gap-3">
+      <h1 class="page-title">{{.Title}}</h1>
+      {{if .Published}}<span class="badge">Đã xuất bản</span>{{else}}<span class="badge">Bản nháp</span>{{end}}
+    </div>
+    <p class="mt-1 text-sm text-muted">Địa chỉ công khai: <a href="{{$.PublicURL}}" class="underline">{{$.PublicURL}}</a>{{range $.Hosts}} · tên miền riêng: {{.}}{{end}}</p>
+  </div>
+  {{with $.Error}}<p class="card text-sm text-danger" role="alert">{{.}}</p>{{end}}
+  <p class="card text-sm" role="note">Khi xuất bản, mọi trang trong danh sách dưới đây sẽ công khai cho bất kỳ ai có địa chỉ, kể cả trang chưa bật liên kết công khai. Bình luận và dữ liệu riêng tư (phiếu bầu, thẻ đang ẩn) không bao giờ hiện ra. Gỡ một trang hoặc ngừng xuất bản sẽ chặn truy cập ngay.</p>
+  {{with $.Warn}}<p class="card text-sm text-danger" role="alert">Các trang sau có liên kết công khai đặt mật khẩu hoặc ngày hết hạn; trang web không áp dụng các giới hạn đó: {{range $i, $t := .}}{{if $i}}, {{end}}{{$t}}{{end}}.</p>{{end}}
+  <div class="flex flex-wrap gap-2">
+    <form method="post" action="/sites/{{.ID}}/publish">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      {{if .Published}}<input type="hidden" name="on" value="0"><button class="btn btn-ghost">Ngừng xuất bản</button>
+      {{else}}<input type="hidden" name="on" value="1"><button class="btn btn-primary">Xuất bản</button>{{end}}
+    </form>
+    <a href="/sites/{{.ID}}/preview/" class="btn btn-ghost" target="_blank" rel="noopener">{{template "icon-external"}} Xem trước</a>
+  </div>
+  <form method="post" action="/sites/{{.ID}}" class="card space-y-4" data-site-form>
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="nav" value="" data-site-nav-json>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <label class="block">
+        <span class="text-sm font-medium">Tên trang web</span>
+        <input name="title" required maxlength="100" value="{{.Title}}" class="input mt-1" autocomplete="off">
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Địa chỉ (a-z, 0-9, -)</span>
+        <input name="slug" required minlength="3" maxlength="40" pattern="[a-z0-9\-]{3,40}" value="{{.Slug}}" class="input mt-1" autocomplete="off">
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Giao diện</span>
+        <select name="theme" class="input mt-1">
+          {{$theme := .Theme}}{{range $.Themes}}<option value="{{.}}"{{if eq . $theme}} selected{{end}}>{{if eq . "dark"}}Tối{{else}}Sáng{{end}}</option>{{end}}
+        </select>
+      </label>
+      <fieldset>
+        <legend class="text-sm font-medium">Màu nhấn</legend>
+        <div class="mt-2 flex flex-wrap gap-2">
+          {{$accent := .Accent}}{{range $.Accents}}
+          <label class="site-swatch site-{{.ID}}" title="{{.Label}}"><input type="radio" name="accent" value="{{.ID}}"{{if eq .ID $accent}} checked{{end}} aria-label="Màu {{.Label}}"><span aria-hidden="true"></span></label>
+          {{end}}
+        </div>
+      </fieldset>
+      <label class="block sm:col-span-2">
+        <span class="text-sm font-medium">Trang chủ</span>
+        <select name="home" class="input mt-1">
+          {{$home := .Home}}{{range .Entries}}<option value="{{.PageID}}"{{if eq .PageID $home}} selected{{end}}>{{.Name}}</option>{{end}}
+        </select>
+      </label>
+    </div>
+    <section class="space-y-2" aria-labelledby="nav-title">
+      <h2 id="nav-title" class="font-medium">Menu</h2>
+      <p class="text-xs text-muted">Kéo biểu tượng ⋮⋮ để đổi thứ tự; kéo sang phải hoặc bấm "Lồng vào" để đặt dưới trang phía trên (một cấp). Chỉ thêm được trang của chính bạn.</p>
+      <ol class="site-nav-editor" data-site-nav aria-label="Menu trang web">
+        {{range .Nav}}{{template "site-row" .}}{{range .Children}}{{template "site-row-child" .}}{{end}}{{end}}
+      </ol>
+      <template data-site-row>{{template "site-row" $.Blank}}</template>
+      <div class="flex flex-wrap gap-2">
+        <select class="input w-auto" data-site-add aria-label="Chọn trang để thêm">
+          {{range $.MyPages}}<option value="{{.ID}}">{{.Title}}</option>{{end}}
+        </select>
+        <button type="button" class="btn btn-ghost" data-site-add-btn>{{template "icon-plus"}} Thêm trang</button>
+      </div>
+    </section>
+    <button class="btn btn-primary">Lưu</button>
+  </form>
+  <form method="post" action="/sites/{{.ID}}/delete">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <button class="btn btn-ghost text-danger">Xoá trang web</button>
+  </form>
+</div>
+<script src="/static/sites.js?v={{$.AssetVersion}}"></script>
+{{else}}
+<div class="mx-auto max-w-3xl space-y-6">
+  <div>
+    <h1 class="page-title">Trang web</h1>
+    <p class="mt-1 text-sm text-muted">Gom các trang của bạn thành một trang web công khai có menu, tìm kiếm và giao diện riêng.</p>
+  </div>
+  {{with .Error}}<p class="card text-sm text-danger" role="alert">{{.}}</p>{{end}}
+  <form method="post" action="/sites" class="card flex flex-wrap gap-3" aria-label="Tạo trang web">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input name="title" required maxlength="100" placeholder="Tên trang web" aria-label="Tên trang web" class="input" autocomplete="off">
+    <input name="slug" required minlength="3" maxlength="40" pattern="[a-z0-9\-]{3,40}" placeholder="dia-chi" aria-label="Địa chỉ" class="input" autocomplete="off">
+    <button class="btn btn-primary">Tạo trang web</button>
+  </form>
+  {{if .Sites}}
+  <ul class="sheet">
+    {{range .Sites}}
+    <li class="sheet-row">
+      <div class="min-w-0 flex-1">
+        <a href="/sites/{{.ID}}" class="truncate text-sm font-medium">{{.Title}}</a>
+        <p class="text-xs text-muted">/s/{{.Slug}}/ · {{len .Entries}} trang · {{if .Published}}đã xuất bản{{else}}bản nháp{{end}}</p>
+      </div>
+      {{if .Published}}<a href="/s/{{.Slug}}/" class="btn btn-ghost btn-sm" target="_blank" rel="noopener">Mở</a>{{end}}
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="text-sm text-muted">Bạn chưa có trang web nào.</p>
+  {{end}}
+</div>
+{{end}}
+{{end}}
+
+{{define "site-row"}}<li class="site-row" data-page="{{.PageID}}" data-depth="0">{{template "site-row-body" .}}</li>{{end}}
+{{define "site-row-child"}}<li class="site-row" data-page="{{.PageID}}" data-depth="1">{{template "site-row-body" .}}</li>{{end}}
+{{define "site-row-body"}}
+<button type="button" class="site-handle" data-drag aria-label="Kéo để sắp xếp" title="Kéo để sắp xếp">⋮⋮</button>
+<span class="site-row-title" data-title>{{.Title}}</span>
+<input class="input site-row-input" data-field="label" value="{{.Label}}" maxlength="100" placeholder="Nhãn trong menu" aria-label="Nhãn trong menu">
+<input class="input site-row-input" data-field="slug" value="{{.Slug}}" maxlength="40" pattern="[a-z0-9\-]{1,40}" placeholder="duong-dan" aria-label="Đường dẫn trang">
+<button type="button" class="btn btn-ghost btn-sm" data-indent aria-label="Lồng vào hoặc đưa ra">Lồng vào</button>
+<button type="button" class="btn btn-ghost btn-sm" data-up aria-label="Lên trên">↑</button>
+<button type="button" class="btn btn-ghost btn-sm" data-down aria-label="Xuống dưới">↓</button>
+<button type="button" class="btn btn-ghost btn-sm" data-remove aria-label="Gỡ khỏi menu">Gỡ</button>
+{{end}}

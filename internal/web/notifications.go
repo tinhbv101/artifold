@@ -22,6 +22,10 @@ type activityItem struct {
 func activityHref(n notify.Item) string {
 	href := "/a/" + n.PageID
 	switch {
+	case n.Kind == notify.KindReviewRequest || n.Kind == notify.KindReviewDecision:
+		return href + "#review"
+	case (n.Kind == notify.KindAssign || n.Kind == notify.KindDue) && strings.HasPrefix(n.Ref, "k"):
+		return href + "#card=" + n.Ref[1:]
 	case strings.HasPrefix(n.Ref, "t"):
 		return href + "#thread=" + n.Ref[1:]
 	case strings.HasPrefix(n.Ref, "c"):

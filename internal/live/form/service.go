@@ -1,0 +1,297 @@
+package form
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"maps"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"teampages/internal/auth"
+	"teampages/internal/live"
+	"teampages/internal/live/sheet"
+	"teampages/internal/pages"
+)
+
+const (
+	guestName      = "Khách"
+	defaultConfirm = "Cảm ơn bạn! Câu trả lời đã được ghi nhận."
+	sheetSuffix    = " — Câu trả lời"
+)
+
+// Service links each form to its response sheet and writes responses there as the server.
+type Service struct {
+	db         *sql.DB
+	pages      *pages.Service
+	users      *auth.Store
+	srv        *live.Server
+	store      *live.Store
+	sheetFiles func(title string) []pages.File
+	now        func() time.Time
+	locks      sync.Map
+}
+
+func (s *Service) lock(formID string) func() {
+	m, _ := s.locks.LoadOrStore(formID, new(sync.Mutex))
+	mu := m.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
+func NewService(d *sql.DB, ps *pages.Service, users *auth.Store, srv *live.Server, store *live.Store, sheetFiles func(title string) []pages.File, now func() time.Time) *Service {
+	return &Service{db: d, pages: ps, users: users, srv: srv, store: store, sheetFiles: sheetFiles, now: now}
+}
+
+// PageChanged syncs a form after a new version, which is how every form page comes to exist.
+func (s *Service) PageChanged(ctx context.Context, pageID string) {
+	var kind string
+	if err := s.db.QueryRowContext(ctx, `SELECT live_kind FROM pages WHERE id = ?`, pageID).Scan(&kind); err != nil || kind != Kind.Name {
+		return
+	}
+	if err := s.Sync(ctx, pageID); err != nil {
+		log.Printf("form %s: %v", pageID, err)
+	}
+}
+
+// Committed brings the response header up to date after a member changed the questions.
+func (s *Service) Committed(ctx context.Context, pageID string, a live.Author, res live.Result) {
+	defer func() {
+		if p := recover(); p != nil {
+			log.Printf("form %s: panic: %v", pageID, p)
+		}
+	}()
+	for _, r := range res.Applied {
+		if r.Coll == "fields" && !a.System() {
+			if err := s.Sync(ctx, pageID); err != nil {
+				log.Printf("form %s: %v", pageID, err)
+			}
+			return
+		}
+	}
+}
+
+// Sync makes sure the form has its response sheet and that the sheet's header matches the questions.
+func (s *Service) Sync(ctx context.Context, formID string) error {
+	defer s.lock(formID)()
+	_, _, err := s.sync(ctx, formID)
+	return err
+}
+
+func (s *Service) sync(ctx context.Context, formID string) (*Form, string, error) {
+	owner, version, err := s.pages.OwnerVersion(ctx, formID)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := s.srv.SeedIfEmpty(ctx, Kind, formID, version); err != nil {
+		return nil, "", err
+	}
+	_, recs, err := s.store.Snapshot(ctx, formID)
+	if err != nil {
+		return nil, "", err
+	}
+	f := Load(recs)
+	sheetID, err := s.ensureSheet(ctx, formID, owner, f)
+	if err != nil {
+		return nil, "", err
+	}
+	if f.Sys.Sheet != sheetID {
+		f.Sys.Layout = Layout{}
+	}
+	lay, err := s.appendRow(ctx, sheetID, f, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	if f.Sys.Sheet != sheetID || !sameLayout(f.Sys.Layout, lay) {
+		f.Sys.Sheet, f.Sys.Layout = sheetID, lay
+		if err := s.writeSys(ctx, formID, func(sys *Sys) { sys.Sheet, sys.Layout = sheetID, lay }, keepOpen); err != nil {
+			return nil, "", err
+		}
+	}
+	return f, sheetID, nil
+}
+
+func (s *Service) ensureSheet(ctx context.Context, formID string, owner int64, f *Form) (string, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, `SELECT sheet_id FROM form_sheets WHERE form_id = ?`, formID).Scan(&id)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return id, err
+	}
+	u, err := s.users.UserByID(ctx, owner)
+	if err != nil {
+		return "", err
+	}
+	title := f.Settings.Title
+	if title == "" {
+		p, err := s.pages.Get(ctx, u, formID)
+		if err != nil {
+			return "", err
+		}
+		title = p.Title
+	}
+	if n := 200 - utf8.RuneCountInString(sheetSuffix); utf8.RuneCountInString(title) > n {
+		title = string([]rune(title)[:n])
+	}
+	title += sheetSuffix
+	p, err := s.pages.Create(ctx, u, title, s.sheetFiles(title))
+	if err != nil {
+		return "", err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO form_sheets(form_id, sheet_id) VALUES (?, ?)`, formID, p.ID)
+	return p.ID, err
+}
+
+func newIDs() (func() string, error) {
+	b := make([]byte, 4)
+	if _, err := rand.Read(b); err != nil {
+		return nil, err
+	}
+	prefix, n := "f"+hex.EncodeToString(b)+":", 0
+	return func() string { n++; return prefix + strconv.Itoa(n) }, nil
+}
+
+func sameLayout(a, b Layout) bool {
+	return a.Tab == b.Tab && a.Head == b.Head && maps.Equal(a.Cols, b.Cols) && maps.Equal(a.Labels, b.Labels)
+}
+
+// appendRow writes the header and, unless row is nil, one response; it returns the layout to keep.
+func (s *Service) appendRow(ctx context.Context, sheetID string, f *Form, row map[string]any) (Layout, error) {
+	ids, err := newIDs()
+	if err != nil {
+		return Layout{}, err
+	}
+	lay := f.Sys.Layout
+	_, err = s.srv.EditAsSystem(ctx, sheetID, sheet.Kind.Name, sheet.MaxWriteOps, func(_ int64, recs []live.Record) ([]live.Op, error) {
+		ops, l, err := Append(recs, f.Sys.Layout, f.Heads(), row, ids)
+		lay = l
+		return ops, err
+	})
+	return lay, err
+}
+
+type stop int
+
+const (
+	keepOpen stop = iota
+	closeForm
+	stopPublic
+)
+
+func (s *Service) writeSys(ctx context.Context, formID string, change func(*Sys), how stop) error {
+	_, err := s.srv.EditAsSystem(ctx, formID, Kind.Name, 2, func(_ int64, recs []live.Record) ([]live.Op, error) {
+		f := Load(recs)
+		change(&f.Sys)
+		data, err := json.Marshal(f.Sys)
+		if err != nil {
+			return nil, err
+		}
+		ops := []live.Op{{Op: "set", Coll: "sys", ID: "form", Data: data}}
+		if how != keepOpen {
+			if how == closeForm {
+				f.Settings.Closed = 1
+			} else {
+				f.Settings.Public = 0
+			}
+			set, err := json.Marshal(f.Settings)
+			if err != nil {
+				return nil, err
+			}
+			ops = append(ops, live.Op{Op: "set", Coll: "settings", ID: "form", Data: set})
+		}
+		return ops, nil
+	})
+	return err
+}
+
+func msg(text string) map[string]any { return map[string]any{"error": text} }
+
+// Submit validates one response and appends it to the form's sheet.
+func (s *Service) Submit(ctx context.Context, formID string, by live.Submitter, answers map[string]json.RawMessage) (int, any) {
+	defer s.lock(formID)()
+	f, sheetID, err := s.sync(ctx, formID)
+	if err != nil {
+		log.Printf("form submit %s: %v", formID, err)
+		return http.StatusInternalServerError, msg("lỗi máy chủ")
+	}
+	switch {
+	case f.Settings.Closed == 1:
+		return http.StatusForbidden, msg("Biểu mẫu đã đóng, không nhận thêm câu trả lời")
+	case by.Public && f.Settings.Public != 1:
+		return http.StatusForbidden, msg("Biểu mẫu này chỉ nhận câu trả lời của thành viên")
+	case f.Sys.Count >= MaxResponses:
+		return s.full(ctx, formID, by, fmt.Sprintf("Biểu mẫu đã nhận đủ %d câu trả lời", MaxResponses))
+	}
+	cells, err := Answers(f.Fields, answers)
+	var bad *AnswerError
+	if errors.As(err, &bad) {
+		fields := bad.Fields
+		if fields == nil {
+			fields = map[string]string{}
+		}
+		return http.StatusBadRequest, map[string]any{"error": bad.Error(), "fields": fields}
+	}
+	who := guestName
+	if !by.Public {
+		u, err := s.users.UserByID(ctx, by.UserID)
+		if err != nil {
+			log.Printf("form submit %s: %v", formID, err)
+			return http.StatusInternalServerError, msg("lỗi máy chủ")
+		}
+		who = cmp.Or(u.Name, u.Email)
+	}
+	cells[TimeKey] = "'" + s.now().In(zone).Format("2006-01-02 15:04:05")
+	cells[WhoKey] = "'" + who
+	lay, err := s.appendRow(ctx, sheetID, f, cells)
+	var refused *live.RefusedError
+	switch {
+	case errors.Is(err, live.ErrLimit) || errors.Is(err, sheet.ErrTooMany):
+		return s.full(ctx, formID, by, "Bảng câu trả lời đã đầy")
+	case errors.As(err, &refused):
+		return http.StatusBadRequest, msg("Không ghi được câu trả lời: " + refused.Reason)
+	}
+	if err != nil {
+		log.Printf("form submit %s: %v", formID, err)
+		return http.StatusInternalServerError, msg("lỗi máy chủ")
+	}
+	count := f.Sys.Count + 1
+	how := keepOpen
+	if count >= MaxResponses {
+		how = stopFor(by)
+	}
+	if err := s.writeSys(ctx, formID, func(sys *Sys) { sys.Count, sys.Layout = count, lay }, how); err != nil {
+		log.Printf("form count %s: %v", formID, err)
+	}
+	return http.StatusCreated, map[string]any{"ok": true, "confirm": cmp.Or(f.Settings.Confirm, defaultConfirm)}
+}
+
+// stopFor closes a form a member filled up; a public visitor only turns public answers off, so strangers cannot close it for good.
+func stopFor(by live.Submitter) stop {
+	if by.Public {
+		return stopPublic
+	}
+	return closeForm
+}
+
+func (s *Service) full(ctx context.Context, formID string, by live.Submitter, text string) (int, any) {
+	if err := s.writeSys(ctx, formID, func(*Sys) {}, stopFor(by)); err != nil {
+		log.Printf("form close %s: %v", formID, err)
+	}
+	return http.StatusForbidden, msg(text)
+}
+
+var zone = func() *time.Location {
+	loc, err := time.LoadLocation(sheet.DefaultTZ)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}()

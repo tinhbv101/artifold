@@ -33,7 +33,7 @@ var ErrRate = errors.New("thao tác quá nhanh, hãy thử lại")
 var imageSrcRe = regexp.MustCompile(`^data:image/(svg\+xml|png|jpeg|webp)[;,]`)
 
 // placed types are drawn at x,y; arrows hang off other elements instead.
-var placed = map[string]bool{"shape": true, "container": true, "text": true, "stroke": true, "line": true, "table": true, "image": true, "lifeline": true, "frame": true, "record": true, "lanes": true}
+var placed = map[string]bool{"shape": true, "container": true, "text": true, "stroke": true, "line": true, "table": true, "image": true, "lifeline": true, "frame": true, "record": true, "lanes": true, "embed": true}
 
 // BoardValidator checks the board fields the runtime relies on; unknown types and fields pass.
 func BoardValidator(coll, id string, d map[string]json.RawMessage) error {
@@ -84,6 +84,9 @@ func validElement(d map[string]json.RawMessage) error {
 	if err := validHidden(d); err != nil {
 		return err
 	}
+	if err := validLink(d); err != nil {
+		return err
+	}
 	if typ == "arrow" {
 		if err := validConnector(d); err != nil {
 			return err
@@ -117,6 +120,8 @@ func validElement(d map[string]json.RawMessage) error {
 		return validRecord(d)
 	case "lanes":
 		return validLanes(d)
+	case "embed":
+		return validEmbed(d)
 	}
 	return nil
 }

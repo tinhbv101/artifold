@@ -26,6 +26,16 @@
     {{end}}
   </ul>
   <div id="history-preview" aria-live="polite"></div>
+  <form class="flex flex-wrap items-end gap-2 border-t border-line pt-4" hx-get="/a/{{.Page.ID}}/diff" hx-target="#diff-result" aria-label="So sánh hai bản lưu">
+    <label class="text-sm">Từ
+      <select name="from" class="select">{{range $i, $s := .Snapshots}}<option value="{{$s.ID}}"{{if eq $i 0}} selected{{end}}>{{$s.At.Format "15:04 02/01/2006"}}</option>{{end}}</select>
+    </label>
+    <label class="text-sm">Đến
+      <select name="to" class="select"><option value="current" selected>Hiện tại</option>{{range .Snapshots}}<option value="{{.ID}}">{{.At.Format "15:04 02/01/2006"}}</option>{{end}}</select>
+    </label>
+    <button class="btn btn-ghost btn-sm">So sánh</button>
+  </form>
+  <div id="diff-result" aria-live="polite"></div>
   {{else}}
   <p class="text-sm text-muted">Chưa có bản lưu nào. Trang được lưu tự động tối đa 10 phút một lần khi có người sửa.</p>
   {{end}}

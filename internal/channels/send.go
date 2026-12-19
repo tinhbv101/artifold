@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,7 +25,7 @@ const (
 	testText      = "Artifold: tin nhắn thử. Kênh này sẽ nhận bình luận, nhắc tên và chia sẻ trên các trang của nhóm."
 )
 
-var rank = map[string]int{"comment": 1, "reply": 2, "mention": 3, "share": 4}
+var rank = map[string]int{"comment": 1, "reply": 2, "mention": 3, "share": 4, notify.KindReviewRequest: 5, notify.KindReviewDecision: 5, notify.KindAssign: 6}
 
 type event struct {
 	actor      int64
@@ -86,15 +87,28 @@ func (s *Service) flush(ctx context.Context) {
 		return
 	}
 	for _, t := range targets {
-		s.deliver(ctx, t, lines)
+		mine := slices.DeleteFunc(slices.Clone(lines), func(l line) bool { return l.workspace != t.WorkspaceID })
+		if len(mine) > 0 {
+			s.deliver(ctx, t, mine)
+		}
 	}
 }
 
-type line struct{ actor, action, title, link string }
+type line struct {
+	actor, action, title, link string
+	workspace                  int64
+}
 
 func (s *Service) lines(ctx context.Context, evs []event) []line {
 	var out []line
+	shared := map[event]bool{}
 	for _, ev := range evs {
+		if ev.kind == "share" {
+			if shared[ev] {
+				continue
+			}
+			shared[ev] = true
+		}
 		p, err := s.pages.Access(ctx, ev.actor, ev.page)
 		if err != nil {
 			if !errors.Is(err, pages.ErrNotFound) {
@@ -114,7 +128,7 @@ func (s *Service) lines(ctx context.Context, evs []event) []line {
 		if name == "" {
 			name = u.Email
 		}
-		out = append(out, line{actor: name, action: action(ev.kind), title: clip(p.Title), link: s.appOrigin + "/a/" + p.ID})
+		out = append(out, line{actor: name, action: action(ev.kind), title: clip(p.Title), link: s.appOrigin + "/a/" + p.ID, workspace: p.WorkspaceID})
 	}
 	return out
 }
@@ -127,6 +141,12 @@ func action(kind string) string {
 		return "trả lời bình luận trong"
 	case "share":
 		return "chia sẻ trang"
+	case notify.KindReviewRequest:
+		return "gửi yêu cầu duyệt"
+	case notify.KindReviewDecision:
+		return "phản hồi yêu cầu duyệt"
+	case notify.KindAssign:
+		return "giao việc trong"
 	}
 	return "bình luận trong"
 }

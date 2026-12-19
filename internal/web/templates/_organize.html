@@ -2,6 +2,12 @@
 <form action="/" method="get" class="mb-3 flex flex-wrap items-end gap-2" aria-label="Lọc trang">
   <input type="hidden" name="tab" value="{{$.Tab}}">
   {{with $.Query}}<input type="hidden" name="q" value="{{.}}">{{end}}
+  {{if .Workspaces}}
+  <select name="workspace" class="select h-9 max-w-56" aria-label="Không gian làm việc" data-autosubmit>
+    <option value="">Tất cả không gian</option>
+    {{range .Workspaces}}<option value="{{.ID}}"{{if eq .ID $.Organize.Filter.Workspace}} selected{{end}}>{{.Name}}</option>{{end}}
+  </select>
+  {{end}}
   <select name="kind" class="select h-9" aria-label="Loại trang" data-autosubmit>
     <option value="">Mọi loại</option>
     {{range .Kinds}}<option value="{{.Key}}"{{if eq .Key $.Organize.Filter.Kind}} selected{{end}}>{{.Label}}</option>{{end}}
@@ -17,6 +23,10 @@
   <select name="folder" class="select h-9 max-w-56" aria-label="Thư mục" data-autosubmit>
     <option value="">Mọi thư mục</option>
     {{range .Folders}}<option value="{{.ID}}"{{if eq .ID $.Organize.Filter.Folder}} selected{{end}}>{{if .ParentID}}— {{end}}{{.Name}}</option>{{end}}
+  </select>
+  <select name="review" class="select h-9" aria-label="Trạng thái duyệt" data-autosubmit>
+    <option value="">Mọi trạng thái duyệt</option>
+    {{range .Reviews}}<option value="{{.Key}}"{{if eq .Key $.Organize.Filter.Review}} selected{{end}}>{{.Label}}</option>{{end}}
   </select>
   <label class="flex items-center gap-1 text-xs text-muted">Từ
     <input type="date" name="updated_from" class="input h-9 w-auto" value="{{if not .Filter.From.IsZero}}{{.Filter.From.Format "2006-01-02"}}{{end}}" aria-label="Cập nhật từ ngày (UTC)">
@@ -56,6 +66,12 @@
         <option value="">Ở cấp ngoài cùng</option>
         {{range .Folders}}{{if not .ParentID}}<option value="{{.ID}}">Trong {{.Name}}</option>{{end}}{{end}}
       </select>
+      {{if .Workspaces}}
+      <select name="workspace" class="select h-9 w-full" aria-label="Không gian của thư mục mới">
+        <option value="">Cả nhóm</option>
+        {{range .Workspaces}}<option value="{{.ID}}"{{if eq .ID $.Organize.Filter.Workspace}} selected{{end}}>Không gian {{.Name}}</option>{{end}}
+      </select>
+      {{end}}
       <button class="btn btn-primary btn-sm">Tạo</button>
     </form>
   </details>
@@ -118,6 +134,7 @@
 {{with .Owner}}<input type="hidden" name="owner" value="{{.}}">{{end}}
 {{with .Tag}}<input type="hidden" name="tag" value="{{.}}">{{end}}
 {{with .Folder}}<input type="hidden" name="folder" value="{{.}}">{{end}}
+{{with .Review}}<input type="hidden" name="review" value="{{.}}">{{end}}
 {{if not .From.IsZero}}<input type="hidden" name="updated_from" value="{{.From.Format "2006-01-02"}}">{{end}}
 {{if not .To.IsZero}}<input type="hidden" name="updated_to" value="{{.To.Format "2006-01-02"}}">{{end}}
 {{end}}{{end}}{{end}}

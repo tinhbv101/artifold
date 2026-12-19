@@ -2,9 +2,19 @@
 // _rt/sheet-engine@1.js (formulas) and _rt/sheet-edit@1.js (edit ops).
 (() => {
   const SELF = document.currentScript?.src || '';
+  const EMBEDDED = /^#embed(&|$)/.test(globalThis.location?.hash || '');
   const ROW_H = 24, COL_W = 100, HEAD_H = 24, ROWHEAD_W = 48, OVER = 4, MAX_SIZE = 2000, ADD_ROWS = 50, ADD_H = 52;
   const PEER_TTL = 30000, TAG_MS = 3000, PAD = 12, UNDO_MAX = 100, HOLD_MS = 500;
   const HEX = /^#[0-9a-fA-F]{6}$/, ALIGNS = new Set(['left', 'center', 'right']), ID = /^[A-Za-z0-9_.~:@+-]{1,40}$/;
+  const chartParam = (hash) => {
+    try {
+      const v = decodeURIComponent(/&chart=([^&]*)/.exec(hash)?.[1] || '');
+      return ID.test(v) ? v : null;
+    } catch {
+      return null;
+    }
+  };
+  const CHART_ONLY = EMBEDDED ? chartParam(globalThis.location.hash) : null;
   // Characters after which a click in the grid inserts a reference into the formula being typed.
   const REF_AFTER = new Set(['=', '+', '-', '*', '/', '^', '&', '(', ',', ';', '<', '>', ':']);
   const E = window.SheetEngine, X = window.SheetEdit;
@@ -178,6 +188,7 @@
   function init() {
     const root = document.getElementById('sheet');
     if (!root) return;
+    if (CHART_ONLY) root.classList.add('sh-chart-only');
     // Defer scripts run in order, so a missing global means the shell left a script out.
     if (!window.Live || !E || !X) {
       root.textContent = 'Thiếu _rt/live@1.js, _rt/sheet-engine@1.js hoặc _rt/sheet-edit@1.js';
@@ -665,7 +676,7 @@
 
     function onHello(h0, st) {
       thumb = Boolean(h0.final);
-      me = h0.me;
+      me = live.me;
       liveTok = h0.liveToken || liveTok;
       state = st;
       recalc = new E.Recalc(state);
@@ -690,6 +701,7 @@
     }
 
     const live = window.Live.connect({
+      readOnly: EMBEDDED,
       onHello,
       onBatch: (ops, st, refs) => (ready ? changed(st, refs) : null),
       onSettle: (refs, st) => (ready ? changed(st, refs) : null),
@@ -1426,7 +1438,7 @@
       get thumb() { return thumb; },
       get editing() { return Boolean(edit); },
       live, peers, perf, cellNodes, render, select, setSel, switchTab, toast, ed, barEl, act, newId, undoRedo,
-      root, tools, side, cells, ctx, run, openMenu, rebuild, focusGrid, box: () => curBox(),
+      root, tools, side, cells, ctx, run, openMenu, chartOnly: CHART_ONLY, rebuild, focusGrid, box: () => curBox(),
       use(x) {
         ext = x;
         rebuild();

@@ -134,7 +134,8 @@ func StampComment(a Author, old, merged map[string]json.RawMessage, now time.Tim
 	if a.System() || a.ID == uid {
 		return out, nil
 	}
-	free := func(k string) bool { return k == "resolved" || (k == "gone" && string(old["guest"]) == "1") }
+	hideable := string(old["guest"]) == "1" || (uid == 0 && old["uid"] != nil)
+	free := func(k string) bool { return k == "resolved" || (k == "gone" && hideable) }
 	for k := range old {
 		if !free(k) && !sameJSON(old[k], out[k]) {
 			return nil, errors.New("chỉ người viết được sửa hoặc xoá bình luận này")

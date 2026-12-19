@@ -31,6 +31,11 @@ type Config struct {
 	BackupDir      string
 	BackupS3       S3
 	TrustedProxies []netip.Prefix
+	// AIAllowPrivate (TP_AI_ALLOW_PRIVATE=1) lets custom AI endpoints resolve to private, loopback or link-local addresses.
+	AIAllowPrivate bool
+	// SiteHosts maps a lower-case custom host (TP_SITE_HOSTS) to the slug of the published site it serves at "/".
+	SiteHosts map[string]string
+	SMTP      SMTP
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -108,6 +113,13 @@ func Load(getenv func(string) string) (Config, error) {
 		if c.TrustedProxies, err = ratelimit.ParsePrefixes(v); err != nil {
 			return Config{}, fmt.Errorf("TP_TRUSTED_PROXIES: %w", err)
 		}
+	}
+	c.AIAllowPrivate = getenv("TP_AI_ALLOW_PRIVATE") == "1"
+	if c.SiteHosts, err = parseSiteHosts(getenv("TP_SITE_HOSTS"), c.AppOrigin, c.ContentOrigin); err != nil {
+		return Config{}, err
+	}
+	if c.SMTP, err = loadSMTP(getenv); err != nil {
+		return Config{}, err
 	}
 	return c, nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -28,6 +29,10 @@ func NewStore(db *sql.DB, now func() time.Time) *Store {
 	return &Store{db: db, now: now}
 }
 
+// knownKinds replaces the CHECK constraint migrate_15 dropped from notifications.
+var knownKinds = map[string]bool{"comment": true, "mention": true, "reply": true, "share": true,
+	KindReviewRequest: true, KindReviewDecision: true, KindAssign: true, KindDue: true}
+
 // Insert stores the notes in one transaction and returns them with ID and CreatedAt set.
 func (s *Store) Insert(ctx context.Context, n []Note) ([]Note, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -38,6 +43,9 @@ func (s *Store) Insert(ctx context.Context, n []Note) ([]Note, error) {
 	now := s.now().Unix()
 	out := make([]Note, 0, len(n))
 	for _, note := range n {
+		if !knownKinds[note.Kind] {
+			return nil, fmt.Errorf("notify: unknown kind %q", note.Kind)
+		}
 		err := tx.QueryRowContext(ctx, `INSERT INTO notifications(user_id, kind, page_id, actor_id, ref, created_at)
 			VALUES (?, ?, ?, ?, ?, ?) RETURNING id`, note.UserID, note.Kind, note.PageID, note.ActorID, note.Ref, now).Scan(&note.ID)
 		if err != nil {
@@ -94,7 +102,7 @@ func (s *Store) MarkPageRead(ctx context.Context, userID int64, pageID string) e
 
 func (s *Store) unreadGuestNote(ctx context.Context, userID int64, pageID string) (bool, error) {
 	var found bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM notifications WHERE user_id = ? AND page_id = ? AND actor_id = 0 AND read_at IS NULL)`,
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM notifications WHERE user_id = ? AND page_id = ? AND actor_id = 0 AND kind = 'comment' AND read_at IS NULL)`,
 		userID, pageID).Scan(&found)
 	return found, err
 }

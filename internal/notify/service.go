@@ -46,7 +46,7 @@ func (s *Service) ReadLive(fn ReadLiveFunc) { s.readLive = fn }
 func (s *Service) OnNew(fn func([]Note)) { s.onNew = fn }
 
 // Higher rank wins when one event reaches a user more than one way.
-var rank = map[string]int{"comment": 1, "reply": 2, "mention": 3, "share": 4}
+var rank = map[string]int{"comment": 1, "reply": 2, "mention": 3, "share": 4, KindReviewRequest: 5, KindReviewDecision: 5, KindAssign: 6, KindDue: 6}
 
 type recipients map[int64]string
 

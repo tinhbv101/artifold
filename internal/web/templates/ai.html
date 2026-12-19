@@ -1,0 +1,52 @@
+{{define "content"}}
+<div class="mx-auto max-w-3xl space-y-8">
+  <a href="/keys" class="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-ink">{{template "icon-arrow-left"}} Settings</a>
+  <div>
+    <h1 class="page-title">Trợ lý AI</h1>
+    <p class="mt-2 text-sm text-muted">Thêm khoá API của chính bạn. Khoá được mã hoá trên máy chủ, không bao giờ gửi lại trình duyệt và chỉ dùng cho yêu cầu của bạn. Nội dung chỉ được gửi tới nhà cung cấp khi bạn bấm một nút AI hoặc viết <code class="font-mono">@ai câu hỏi</code> trong bình luận.</p>
+  </div>
+  <div id="ai-keys">{{template "ai-keys" .}}</div>
+</div>
+{{end}}
+
+{{define "ai-keys"}}
+<ul class="space-y-4">
+  {{range .AI.Rows}}
+  <li class="card space-y-3">
+    <div class="flex flex-wrap items-center gap-2">
+      <h2 class="font-serif text-lg">{{.Name}}</h2>
+      {{with .Key}}
+      <span class="badge" title="Khoá đã lưu">Khoá <code class="font-mono text-[12px]">{{.Hint}}</code></span>
+      {{if .Default}}<span class="badge badge-ok">Mặc định</span>{{end}}
+      {{else}}<span class="text-sm text-muted">Chưa có khoá</span>{{end}}
+    </div>
+    <form hx-post="/settings/ai" hx-target="#ai-keys" class="grid gap-3 sm:grid-cols-2">
+      <input type="hidden" name="provider" value="{{.ID}}">
+      <label class="block">
+        <span class="text-sm font-medium">{{if .Key}}Thay khoá{{else}}Khoá API{{end}}</span>
+        <input name="key" type="password" {{if not .Key}}required{{end}} maxlength="500" autocomplete="off" placeholder="{{if .Key}}Để trống để giữ khoá cũ{{else}}Dán khoá API{{end}}" class="input mt-1">
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Mô hình mặc định</span>
+        <input name="model" maxlength="100" autocomplete="off" list="ai-models-{{.ID}}" value="{{with .Key}}{{.Model}}{{end}}" {{if .Custom}}required{{end}} placeholder="{{with .Models}}{{index . 0}}{{else}}Tên mô hình{{end}}" class="input mt-1">
+        <datalist id="ai-models-{{.ID}}">{{range .Models}}<option value="{{.}}"></option>{{end}}</datalist>
+      </label>
+      {{if .Custom}}
+      <label class="block sm:col-span-2">
+        <span class="text-sm font-medium">Địa chỉ máy chủ (https, kết thúc bằng /v1)</span>
+        <input name="base_url" type="url" required maxlength="300" autocomplete="off" pattern="https://.*" placeholder="https://llm.example.test/v1" value="{{with .Key}}{{.BaseURL}}{{end}}" class="input mt-1">
+      </label>
+      {{end}}
+      <div class="flex flex-wrap items-center gap-2 sm:col-span-2">
+        <button class="btn btn-primary btn-sm">Lưu</button>
+        {{if .Key}}
+        <button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/ai/{{.ID}}/test" hx-swap="none" aria-label="Kiểm tra khoá {{.Name}}">Kiểm tra</button>
+        {{if not .Key.Default}}<button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/ai/{{.ID}}/default" hx-target="#ai-keys">Đặt mặc định</button>{{end}}
+        <button type="button" class="btn btn-ghost btn-sm text-danger" hx-post="/settings/ai/{{.ID}}/delete" hx-target="#ai-keys" hx-confirm="Xoá khoá {{.Name}}?" aria-label="Xoá khoá {{.Name}}">Xoá khoá</button>
+        {{end}}
+      </div>
+    </form>
+  </li>
+  {{end}}
+</ul>
+{{end}}

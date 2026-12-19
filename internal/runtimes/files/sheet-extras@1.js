@@ -363,6 +363,7 @@
       const box = el('div', 'sx-chart', S.cells), head = el('div', 'sx-chead', box), title = el('span', 'sx-ctitle', head);
       const del = btn(head, '✕', 'Xoá biểu đồ', 'sx-x'), svg = document.createElementNS(NS, 'svg');
       box.setAttribute('role', 'figure');
+      box.title = 'Mã biểu đồ để nhúng: ' + id;
       box.append(svg);
       stop(box);
       del.addEventListener('click', () => removeObject('charts', id));
@@ -408,7 +409,14 @@
         n.svg.append(node);
       }
     }
+    const missing = S.chartOnly ? el('div', 'sx-missing', S.root, 'Không tìm thấy biểu đồ') : null;
+    function chartOnlyTab() {
+      const c = own(S.state.charts, S.chartOnly), ok = isObj(c) && own(c, 'gone') !== 1;
+      missing.hidden = ok;
+      if (ok && own(c, 'tab') !== S.tab) Promise.resolve().then(() => S.switchTab(own(c, 'tab')));
+    }
     function paintCharts() {
+      if (S.chartOnly) chartOnlyTab();
       const tab = S.tab, seen = new Set();
       for (const [id, c] of tab ? live(S.state, 'charts', tab) : []) {
         const at = anchorIds(own(c, 'at')), ri = (S.grid.rows.get(tab)?.rank.get(at?.row) || 0) - 1, ci = (S.grid.cols.get(tab)?.rank.get(at?.col) || 0) - 1;
@@ -416,6 +424,7 @@
         seen.add(id);
         let n = charts.get(id);
         if (!n) charts.set(id, n = makeChart(id));
+        n.box.classList.toggle('sx-only', id === S.chartOnly);
         n.del.hidden = !editable();
         if (!n.drag) Object.assign(n.box.style, { left: px(S.colOff[ci]), top: px(S.rowOff[ri]), width: px(own(c, 'w')), height: px(own(c, 'h')) });
         if (n.st === S.state && n.c === c) continue;
@@ -622,6 +631,39 @@
     btn(grp, 'Tô màu', 'Tô màu theo điều kiện').addEventListener('click', cfPanel);
     btn(grp, 'Sắp xếp', 'Sắp xếp dữ liệu cho mọi người').addEventListener('click', (e) => sortData(e.clientX, e.clientY));
     btn(grp, 'Nhập tệp', 'Nhập CSV hoặc XLSX thành trang tính mới').addEventListener('click', () => picker.click());
+    btn(grp, 'Công thức AI', 'Tạo công thức bằng AI từ mô tả').addEventListener('click', formulaPanel);
+    function formulaPanel() {
+      const B = window.AIBridge;
+      if (!B?.on) return S.toast(B?.NO_KEY || 'Bạn chưa thêm khoá AI. Vào Cài đặt › Trợ lý AI để thêm khoá của bạn.', 6000);
+      if (!editable()) return S.toast('Bạn chỉ xem được trang tính này');
+      const tab = S.tab, ri = Math.max(0, S.sel?.r1 ?? 0), ci = Math.max(0, S.sel?.c1 ?? 0);
+      const { body, close } = panel('Công thức AI');
+      el('p', 'sx-note', body, `Ô ${E.colName(ci + 1)}${ri + 1} sẽ nhận công thức. Nội dung mô tả và tiêu đề cột được gửi tới nhà cung cấp AI của bạn.`);
+      const desc = field(body, 'Mô tả công thức cần tính', el('textarea', 'sx-in'));
+      desc.rows = 3;
+      desc.maxLength = 1000;
+      const out = el('p', 'sx-note', body);
+      out.setAttribute('aria-live', 'polite');
+      const go = btn(body, 'Tạo công thức', '', 'sx-ok');
+      go.addEventListener('click', async () => {
+        if (!desc.value.trim()) return S.toast('Hãy mô tả công thức cần tính');
+        const colIds = S.data.cols.get(tab)?.ids || [], rowId = S.data.rows.get(tab)?.ids[0];
+        const prompt = aiFormulaPrompt(S.data, tab, ri, ci, (j) => (rowId ? cellText(tab, rowId, colIds[j]) : ''), desc.value.trim());
+        go.disabled = true;
+        out.textContent = 'Đang hỏi AI…';
+        try {
+          const reply = await B.ask('formula', prompt);
+          const r = aiFormulaOps(S.ctx(), tab, ri, ci, reply);
+          if (await S.act(r.ops)) close(), S.toast('Đã chèn ' + r.formula);
+          else out.textContent = r.formula;
+        } catch (err) {
+          out.textContent = String(err?.message || err);
+        } finally {
+          go.disabled = false;
+        }
+      });
+      desc.focus();
+    }
     btn(S.side, 'Lọc', 'Lọc và sắp xếp riêng cho bạn', 'sh-tb sx-viewbtn').addEventListener('click', viewPanel);
     const badge = btn(S.side, 'Đang lọc', 'Chế độ xem riêng đang bật — bấm để đổi hoặc tắt', 'sx-badge');
     badge.addEventListener('click', viewPanel);
@@ -635,7 +677,30 @@
     S.use(ext);
   }
 
-  const pure = { PALETTE, toIdRange, boxOf, anchorIds, chartData, chartShapes, cfMatch, cfStyles, listFor, listOk, viewIds, viewActive, viewGrid, sortOps, parseCSV, csvImportOps, compare };
+  function aiFormulaOps(ctx, tab, ri, ci, reply) {
+    const lines = String(reply).replace(/```[A-Za-z]*/g, '\n').split('\n').map((l) => l.trim().replace(/^`+|`+$/g, '').trim());
+    const formula = lines.find((l) => l.startsWith('=') && l.length > 1);
+    if (!formula) throw new Error('AI không trả về công thức, hãy mô tả lại rõ hơn.');
+    let ops;
+    try {
+      ops = X.inputOps(ctx, tab, ri, ci, formula);
+    } catch (e) {
+      throw new Error('Công thức AI không hợp lệ: ' + e.message);
+    }
+    const bad = X.check(ctx.state, ops);
+    if (bad) throw new Error(bad);
+    const row = ctx.grid.rows.get(tab)?.ids[ri], col = ctx.grid.cols.get(tab)?.ids[ci];
+    const v = new E.Recalc(L.applyOps(ctx.state, ops).state).values.get(E.cellKey(tab, row, col));
+    if (v?.k === 'err' && v.v === '#NAME?') throw new Error('Công thức AI dùng hàm chưa hỗ trợ: ' + formula);
+    return { ops, formula };
+  }
+  function aiFormulaPrompt(g, tab, ri, ci, header, description) {
+    const heads = (g.cols.get(tab)?.ids || []).slice(0, 26).map((_, j) => [E.colName(j + 1), String(header(j) ?? '').slice(0, 60)])
+      .filter(([, t]) => t).map(([c, t]) => `${c}: ${t}`);
+    return `Ô cần điền: ${E.colName(ci + 1)}${ri + 1}\nDòng tiêu đề (dòng 1): ${heads.join('; ') || 'không có'}\nYêu cầu: ${description}`;
+  }
+
+  const pure = { aiFormulaOps, aiFormulaPrompt, PALETTE, toIdRange, boxOf, anchorIds, chartData, chartShapes, cfMatch, cfStyles, listFor, listOk, viewIds, viewActive, viewGrid, sortOps, parseCSV, csvImportOps, compare };
   window.SheetExtras = { ...pure, attach: attachUI };
   if (window.SheetUI?.sheet) attachUI(window.SheetUI.sheet);
 })();

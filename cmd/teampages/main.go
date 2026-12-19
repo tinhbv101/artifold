@@ -23,20 +23,26 @@ import (
 	"teampages/internal/config"
 	"teampages/internal/content"
 	"teampages/internal/db"
+	"teampages/internal/digest"
 	"teampages/internal/export"
+	"teampages/internal/importer"
 	"teampages/internal/live"
 	"teampages/internal/live/design"
 	"teampages/internal/live/doc"
+	"teampages/internal/live/form"
 	"teampages/internal/live/sheet"
+	"teampages/internal/live/tasks"
 	"teampages/internal/livedata"
 	"teampages/internal/mcpserver"
 	"teampages/internal/monitor"
 	"teampages/internal/notify"
 	"teampages/internal/notion"
 	"teampages/internal/pages"
+	"teampages/internal/pageviews"
 	"teampages/internal/push"
 	"teampages/internal/ratelimit"
 	"teampages/internal/search"
+	"teampages/internal/templates"
 	"teampages/internal/thumbs"
 	"teampages/internal/web"
 )
@@ -75,6 +81,9 @@ type app struct {
 	channels   *channels.Service
 	audit      *audit.Log
 	backup     archive.Runner
+	views      *pageviews.Recorder
+	notifier   *notify.Service
+	digest     *digest.Service
 }
 
 // liveAccess gives the live routes page access and display names.
@@ -103,7 +112,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	if err != nil {
 		return app{}, err
 	}
-	kinds := []live.Kind{live.Board, sheet.Kind, design.Kind, doc.Kind}
+	kinds := []live.Kind{live.Board, sheet.Kind, design.Kind, doc.Kind, tasks.Kind, form.Kind}
 	ps := pages.NewService(d, store, cfg.DataDir,
 		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, live.Markers(kinds), time.Now)
 	keys := apikey.NewService(d, store, time.Now)
@@ -125,10 +134,16 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		}
 		th.Enqueue(id, v, owner)
 	})
-	ps.OnNewLiveVersion(th.EnqueueLiveNow)
 	liveSrv := live.NewServer(liveStore, hub, liveAccess{ps, store}, cfg.SigningKey,
 		kinds, time.Now)
+	forms := form.NewService(d, ps, store, liveSrv, liveStore, func(title string) []pages.File { return templates.Shell(sheet.Kind.Name, title, nil) }, time.Now)
+	ps.OnNewLiveVersion(func(id string) {
+		th.EnqueueLiveNow(id)
+		forms.PageChanged(context.Background(), id)
+	})
+	liveSrv.OnFormSubmit(forms.Submit)
 	idx := search.NewIndexer(ps.SearchIndex(), searchRender(ps, liveStore, liveSrv.Kind), time.Now)
+	assistant := newAI(cfg, d, sealer, searchRender(ps, liveStore, liveSrv.Kind))
 	ps.OnIndex(idx.Enqueue)
 	notes := notify.NewStore(d, time.Now)
 	nt := notify.New(notes, ps, store)
@@ -137,6 +152,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		nt.PageComment(context.Background(), id, u, c.ID, c.Body)
 	})
 	ps.OnShare(func(id string, u auth.User, email string) { nt.Share(context.Background(), id, u, email) })
+	ps.OnReview(func(ev pages.ReviewEvent) { nt.Review(context.Background(), ev) })
 	ps.OnGuestComment(func(id string, c pages.Comment) {
 		nt.GuestComment(context.Background(), id, "g"+strconv.FormatInt(c.ID, 10))
 	})
@@ -160,8 +176,14 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		idx.EnqueueLive(id)
 		th.EnqueueLive(id)
 		// Off the write lock: reading viewers and the thread must not stall every live writer.
-		if (kind == design.Kind.Name || kind == live.Board.Name || kind == doc.Kind.Name) && len(res.Created) > 0 {
+		if (kind == design.Kind.Name || kind == live.Board.Name || kind == doc.Kind.Name || kind == tasks.Kind.Name) && len(res.Created) > 0 {
 			go nt.LiveComments(context.Background(), id, a, res.Created)
+		}
+		if kind == tasks.Kind.Name {
+			go notifyAssignments(context.Background(), nt, liveStore, id, a, res.Applied)
+		}
+		if kind == form.Kind.Name {
+			go forms.Committed(context.Background(), id, a, res)
 		}
 	})
 	// A live version never has a versioned thumbnail, so falling back to live.jpg cannot shadow one.
@@ -175,14 +197,20 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	ps.OnAudit(al.Record)
 	store.OnAudit(al.Record)
 	liveSrv.OnAudit(al.Record)
+	pv := pageviews.New(d, time.Now)
+	pv.OnDrop(func() { mon.Record(monitor.KindViews, monitor.ErrDropped) })
+	pv.OnResult(mon.Recorder(monitor.KindViews))
+	imp := importer.New(importer.Deps{Pages: ps, Live: liveSrv, AppOrigin: cfg.AppOrigin})
 	exp := newExport(cfg, ps, liveSrv, r)
 	exp.OnResult(mon.Recorder(monitor.KindExport))
+	ds := newDigest(cfg, d, ps, store, notes, liveStore, mon)
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Keys: keys, Pages: ps,
-		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, ps.PublicLinkGen, time.Now),
-		MCP:     mcpserver.New(keys, ps, data, liveSrv, exp, notes, store, cfg.AppOrigin),
+		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, ps.PublicGenValid, time.Now),
+		MCP:     mcpserver.New(keys, ps, data, liveSrv, exp, notes, store, cfg.AppOrigin, mcpserver.WithImporter(imp)),
 		API: api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes,
-			Devices: devices, Push: providers}),
+			Devices: devices, Push: providers, Import: imp}),
+		Import:     imp,
 		Data:       data,
 		Hub:        hub,
 		Live:       liveSrv,
@@ -194,9 +222,13 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		Channels:   chans,
 		Audit:      al,
 		ZipExport:  archive.NewExporter(d, archive.PageSource(ps, liveSrv), archive.MaxExportBytes, time.Now),
+		Views:      pv,
+		AI:         assistant,
+		SiteText:   siteText(ps, liveStore, liveSrv.Kind),
+		Digest:     ds,
 	})
 	bk := newBackup(cfg, d, mon)
-	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL, mon, chans, al, bk}, nil
+	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL, mon, chans, al, bk, pv, nt, ds}, nil
 }
 
 // newPush builds a sender per device platform from the configured key files; a provider that fails to load is logged and left off.
@@ -246,7 +278,7 @@ func searchRender(ps *pages.Service, ls *live.Store, kind func(string) (live.Kin
 		}
 		k, ok := kind(doc.LiveKind)
 		if doc.LiveKind == "" || !ok || k.Text == nil {
-			return doc.Title, live.JoinText([]string{doc.Body, doc.Comments, doc.Meta}), true, nil
+			return doc.Title, live.JoinText([]string{doc.Body, doc.Comments, doc.Meta}), true, ps.SetRefs(ctx, id, doc.Refs)
 		}
 		seq, recs, err := ls.Snapshot(ctx, id)
 		if err != nil {
@@ -262,7 +294,7 @@ func searchRender(ps *pages.Service, ls *live.Store, kind func(string) (live.Kin
 		if k.Name == live.Board.Name {
 			parts = append(parts, boardCommentText(recs))
 		}
-		return doc.Title, live.JoinText(parts), true, nil
+		return doc.Title, live.JoinText(parts), true, ps.SetRefs(ctx, id, append(doc.Refs, live.RecordRefs(recs)...))
 	}
 }
 
@@ -470,11 +502,16 @@ func maintain(ctx context.Context, a app, now time.Time, retention time.Duration
 	if _, err := a.audit.Purge(ctx, now); err != nil {
 		log.Printf("purge audit log: %v", err)
 	}
+	if err := a.views.Purge(ctx, now); err != nil {
+		log.Printf("purge page views: %v", err)
+	}
 	backupIfDue(ctx, a, now)
+	remindDue(ctx, a, now)
+	a.digest.Start(ctx, now)
 	compacts := []struct {
 		kind    string
 		compact func(context.Context, *live.Server, string, time.Time) (int64, error)
-	}{{sheet.Kind.Name, sheet.Compact}, {design.Kind.Name, design.Compact}, {live.Board.Name, live.CompactBoard}, {doc.Kind.Name, doc.Compact}}
+	}{{sheet.Kind.Name, sheet.Compact}, {design.Kind.Name, design.Compact}, {live.Board.Name, live.CompactBoard}, {doc.Kind.Name, doc.Compact}, {tasks.Kind.Name, tasks.Compact}}
 	for _, c := range compacts {
 		ids, err := a.pages.LivePageIDs(ctx, c.kind)
 		if err != nil {
@@ -567,8 +604,20 @@ func run() error {
 		a.channels.Run(ctx)
 		close(chansDone)
 	}()
+	viewsDone := make(chan struct{})
+	go func() {
+		a.views.Run(ctx, pageviews.FlushEvery)
+		close(viewsDone)
+	}()
 	// The workers write to the DB, so they must stop before the deferred d.Close; stop also covers a Serve error.
-	defer func() { stop(); waitSearch(); <-pushDone; <-chansDone }()
+	defer func() {
+		stop()
+		waitSearch()
+		<-pushDone
+		<-chansDone
+		<-viewsDone
+		a.digest.Wait()
+	}()
 	// Renders load pages through this server, so they start only once it accepts connections.
 	if renderer != nil {
 		startThumbs(ctx, a)

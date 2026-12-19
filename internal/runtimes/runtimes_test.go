@@ -42,7 +42,7 @@ func TestWhiteboardRuntimeNames(t *testing.T) {
 	for _, p := range []string{"model", "geometry", "draw", "board", "ui", "gestures", "live"} {
 		names = append(names, "whiteboard-core-"+p+"@1.js")
 	}
-	for _, m := range []string{"shapes", "lines", "images", "props", "layout", "nav", "library", "stencils", "connectors", "records", "sequence", "diagram-parse", "mermaid", "export", "comments", "follow", "retro"} {
+	for _, m := range []string{"shapes", "lines", "images", "props", "layout", "nav", "library", "stencils", "connectors", "records", "sequence", "diagram-parse", "mermaid", "export", "comments", "follow", "retro", "links"} {
 		names = append(names, "whiteboard-"+m+"@1.js", "whiteboard-"+m+"@1.css")
 	}
 	for _, n := range names {
@@ -65,5 +65,11 @@ func TestDesignRuntimeNames(t *testing.T) {
 		if _, ok := byName[n]; !ok {
 			t.Errorf("%s not served", n)
 		}
+	}
+}
+
+func TestPageEmbedRuntimeName(t *testing.T) {
+	if _, ok := byName["page-embed@1.js"]; !ok {
+		t.Error("page-embed@1.js not served")
 	}
 }

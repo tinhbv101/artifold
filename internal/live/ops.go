@@ -90,6 +90,11 @@ type Kind struct {
 	// Import reads an uploaded file once; the returned func turns a snapshot into one batch and names what it added.
 	// nil: the kind takes no uploads.
 	Import func(file []byte) (func(recs []Record, newID func() string) ([]Op, string, error), error)
+	// Guard checks a member's batch before the store transaction, so canView may read the database; system edits and
+	// restores skip it. nil: no check.
+	Guard func(ops []Op, canView func(uid int64) (bool, error)) error
+	// OwnerOnly refuses ops that only the page owner may make; members' batches are checked like Guard. nil: no check.
+	OwnerOnly func(ops []Op) error
 }
 
 // public drops records of the kind's private collections.
@@ -194,4 +199,16 @@ func (e recordCapError) Unwrap() error { return e.error }
 
 func limitErr(format string, a ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrLimit}, a...)...)
+}
+
+// PublicText is the searchable text a public viewer may see: no private collections, no withheld records.
+func (k Kind) PublicText(recs []Record) string {
+	if k.Text == nil {
+		return ""
+	}
+	recs = k.public(recs)
+	if k.Withheld != nil {
+		recs = slices.DeleteFunc(slices.Clone(recs), k.Withheld)
+	}
+	return k.Text(recs)
 }

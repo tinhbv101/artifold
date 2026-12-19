@@ -118,6 +118,7 @@
       get seq() { return seq; },
       get pending() { return pendingOps().length; },
       get busy() { return inflight !== null; },
+      unsentOps: () => opsOf(live()),
       view: () => applyOps(server, pendingOps()).state,
       // Ids with ops not yet answered by the server.
       unsent: () => new Set(live().map((e) => e.op.id)),
@@ -229,6 +230,8 @@
   // Stream records (snapshot or changes) as ops; a tombstone is a delete.
   const recordsToOps = (recs) => recs.map((r) =>
     (r.deleted ? { op: 'delete', coll: r.coll, id: r.id } : { op: 'set', coll: r.coll, id: r.id, data: r.data }));
+
+  const conns = new Set();
 
   // One live connection: stream with reconnects, paced op batches, presence. Callbacks are optional.
   function connect(opts = {}) {
@@ -406,7 +409,7 @@
 
     function hello(h0) {
       const wasEditor = Boolean(me?.canEdit);
-      me = h0.me;
+      me = opts.readOnly && isObj(h0.me) ? { ...h0.me, canEdit: false } : h0.me;
       live = true;
       if (h0.liveToken) liveTok = h0.liveToken;
       retry = 0;
@@ -499,10 +502,11 @@
       clearTimeout(flushTimer);
       clearTimeout(presTimer);
       clearInterval(heartbeat);
+      conns.delete(api);
     }
 
     open();
-    return {
+    const api = {
       get me() { return me; },
       get state() { return state(); },
       get seq() { return seq; },
@@ -510,9 +514,18 @@
       get outbox() { return outbox; },
       send, presence, revoke, close,
     };
+    conns.add(api);
+    return api;
   }
 
-  window.Live = { connect, applyOps, invert, Outbox, netSkipped, recordsToOps };
+  window.Live = { connect, applyOps, invert, Outbox, netSkipped, recordsToOps, get connections() { return [...conns]; } };
+
+  const liveDir = typeof document !== 'undefined' ? /^(.*\/)live@1\.js(?:[?#].*)?$/.exec(document.currentScript?.src || '')?.[1] : null;
+  if (liveDir && typeof parent !== 'undefined' && parent !== self) {
+    const js = document.createElement('script');
+    js.src = liveDir + 'ai-bridge@1.js';
+    document.head.append(js);
+  }
 
   if (typeof parent !== 'undefined' && parent !== self && typeof addEventListener === 'function') {
     addEventListener('keydown', (e) => {

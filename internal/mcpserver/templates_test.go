@@ -12,7 +12,7 @@ func TestPublishFromTemplate(t *testing.T) {
 
 	var list TemplatesOut
 	mustCall(t, cs, "templates", map[string]any{}, &list)
-	if len(list.Templates) != 12 || list.Templates[0].Name != "retro" || list.Templates[0].Kind != "board" {
+	if len(list.Templates) != 14 || list.Templates[0].Name != "retro" || list.Templates[0].Kind != "board" {
 		t.Fatalf("templates = %+v", list.Templates)
 	}
 

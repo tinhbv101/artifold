@@ -1,0 +1,5 @@
+.wb-embed{overflow:hidden;border-radius:8px;background:#fff}
+.wb-embed-box{width:100%;height:100%}
+.wb-embed iframe{pointer-events:none}
+.wb-embed.wb-embed-on iframe,.wb-embed-free .wb-embed iframe{pointer-events:auto}
+.wb-link{position:absolute;top:-10px;right:-10px;width:22px;height:22px;display:flex;align-items:center;justify-content:center;border-radius:11px;background:#fff;border:1px solid #d9d4c7;color:#3a6ea5;font:12px system-ui,sans-serif;text-decoration:none}

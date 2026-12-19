@@ -19,7 +19,7 @@ const (
 	quickMax    = 20
 )
 
-var kindOptions = []tab{{"board", "bảng trắng"}, {"sheet", "bảng tính"}, {"design", "thiết kế"}, {"doc", "tài liệu"}, {"plain", "trang HTML"}}
+var kindOptions = []tab{{"board", "bảng trắng"}, {"sheet", "bảng tính"}, {"design", "thiết kế"}, {"doc", "tài liệu"}, {"tasks", "bảng việc"}, {"form", "biểu mẫu"}, {"plain", "trang HTML"}}
 
 type organizeView struct {
 	Filter      pages.ListFilter
@@ -30,6 +30,8 @@ type organizeView struct {
 	Tags        []pages.TagCount
 	Views       []pages.View
 	TagsText    string
+	Reviews     []struct{ Key, Label string }
+	Workspaces  []pages.Workspace
 }
 
 func (o organizeView) FolderName(id int64) string {
@@ -51,7 +53,7 @@ func (o organizeView) ManagedFolder() *pages.Folder {
 
 func (h pageHandlers) listFacets(r *http.Request, u auth.User, f pages.ListFilter) (*organizeView, error) {
 	ctx := r.Context()
-	o := &organizeView{Filter: f, FilterQuery: f.Values().Encode(), Kinds: kindOptions}
+	o := &organizeView{Filter: f, FilterQuery: f.Values().Encode(), Kinds: kindOptions, Reviews: pages.ReviewStatuses}
 	var err error
 	if o.Folders, err = h.d.Pages.Folders(ctx, u); err != nil {
 		return nil, err
@@ -63,6 +65,9 @@ func (h pageHandlers) listFacets(r *http.Request, u auth.User, f pages.ListFilte
 		return nil, err
 	}
 	if o.Views, err = h.d.Pages.Views(ctx, u); err != nil {
+		return nil, err
+	}
+	if o.Workspaces, err = h.d.Pages.Workspaces(ctx, u); err != nil {
 		return nil, err
 	}
 	return o, nil
@@ -122,7 +127,16 @@ func (h pageHandlers) createFolder(r *http.Request, u auth.User) (string, error)
 		}
 		parent = n
 	}
-	f, err := h.d.Pages.CreateFolder(r.Context(), u, r.PostFormValue("name"), parent)
+	ws, err := optionalID(r, "workspace")
+	if err != nil {
+		return "", err
+	}
+	var f pages.Folder
+	if ws != 0 && parent == 0 {
+		f, err = h.d.Pages.CreateWorkspaceFolder(r.Context(), u, r.PostFormValue("name"), 0, ws)
+	} else {
+		f, err = h.d.Pages.CreateFolder(r.Context(), u, r.PostFormValue("name"), parent)
+	}
 	return "/?folder=" + strconv.FormatInt(f.ID, 10), err
 }
 

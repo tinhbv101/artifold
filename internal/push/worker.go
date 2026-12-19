@@ -176,6 +176,14 @@ func actionLine(kind, name string) string {
 		return name + " trả lời bình luận của bạn"
 	case "share":
 		return name + " chia sẻ trang với bạn"
+	case notify.KindReviewRequest:
+		return name + " nhờ bạn duyệt trang"
+	case notify.KindReviewDecision:
+		return name + " đã phản hồi yêu cầu duyệt của bạn"
+	case notify.KindAssign:
+		return name + " giao việc cho bạn"
+	case notify.KindDue:
+		return "Một việc của bạn sắp đến hạn"
 	}
 	return name + " bình luận"
 }

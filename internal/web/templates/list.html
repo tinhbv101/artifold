@@ -14,6 +14,7 @@
       <input type="search" name="q" value="{{.Query}}" placeholder="Tìm tên, nội dung, bình luận, thẻ…" aria-label="Tìm trang" class="input search h-9"
         hx-get="/" hx-trigger="input changed delay:300ms, search" hx-target="#rows" hx-include="closest form" hx-indicator="#rows">
     </form>
+    {{if .ImportMax}}{{template "import-dialog" .}}{{end}}
     <div x-data="viewMode" class="flex items-center gap-1" role="group" aria-label="Layout">
       <button type="button" class="btn-icon view-btn" x-on:click="grid" x-bind:aria-pressed="isGrid" aria-label="Grid view" title="Grid view">{{template "icon-grid"}}</button>
       <button type="button" class="btn-icon view-btn" x-on:click="list" x-bind:aria-pressed="isList" aria-label="List view" title="List view">{{template "icon-list"}}</button>
@@ -22,4 +23,35 @@
 </div>
 {{template "list-filters" .}}
 <div id="rows" class="loading-fade" hx-get="/?{{with .Organize}}{{.FilterQuery}}{{end}}" hx-trigger="refresh" data-refresh-ms="{{.RefreshMs}}">{{template "rows" .}}</div>
+{{end}}
+
+{{define "import-dialog"}}
+<button type="button" class="btn btn-ghost btn-sm mr-2" data-import-open aria-label="Nhập trang từ tệp" title="Nhập Markdown, Notion, Word, Confluence, draw.io">Nhập</button>
+<dialog id="import-dialog" class="dialog max-w-lg" aria-labelledby="import-title" data-max="{{.ImportMax}}">
+  <form id="import-form" class="space-y-5">
+    <h2 id="import-title" class="dialog-title">Nhập trang từ tệp</h2>
+    <p class="text-sm text-muted">Markdown (.md hoặc .zip), bản xuất Notion (.zip), Word (.docx), Confluence (.zip HTML), draw.io (.drawio) hoặc CSV. Định dạng được nhận ra tự động.</p>
+    <label class="dropzone">
+      <input type="file" name="file" id="import-file" class="sr-only" accept=".md,.markdown,.txt,.zip,.docx,.drawio,.xml,.html,.htm,.csv" aria-label="Chọn tệp để nhập">
+      <span class="font-medium" id="import-picked">Chọn tệp</span>
+      <span class="text-xs text-muted" id="import-limit"></span>
+    </label>
+    <div id="import-progress" class="space-y-2" hidden>
+      <progress id="import-bar" class="w-full" max="1" value="0" aria-label="Tiến độ nhập"></progress>
+      <p id="import-state" class="text-sm" role="status" aria-live="polite"></p>
+    </div>
+    <div id="import-summary" class="space-y-2 text-sm" hidden>
+      <p class="font-medium">Đã tạo</p>
+      <ul id="import-created" class="space-y-1"></ul>
+      <p class="font-medium" id="import-skipped-title">Bỏ qua</p>
+      <ul id="import-skipped" class="space-y-1 text-muted"></ul>
+    </div>
+    <div class="flex justify-end gap-2">
+      <button type="button" class="btn btn-ghost" data-import-close>Đóng</button>
+      <button type="button" class="btn btn-ghost" data-import-cancel hidden>Dừng nhập</button>
+      <button class="btn btn-primary" data-import-submit>Nhập</button>
+    </div>
+  </form>
+</dialog>
+<script src="/static/import.js?v={{.AssetVersion}}" defer></script>
 {{end}}

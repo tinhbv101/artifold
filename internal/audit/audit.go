@@ -31,6 +31,21 @@ const (
 	ActionChannelAdd      = "channel_add"
 	ActionChannelDelete   = "channel_delete"
 	ActionChannelTest     = "channel_test"
+	ActionReviewRequest   = "review_request"
+	ActionReviewDecide    = "review_decide"
+	ActionSitePublish     = "site_publish"
+	ActionSiteUnpublish   = "site_unpublish"
+	ActionSiteAdd         = "site_add"
+	ActionSiteRemove      = "site_remove"
+	ActionGroupAdd        = "group_add"
+	ActionGroupDelete     = "group_delete"
+	ActionGroupMemberAdd  = "group_member_add"
+	ActionGroupMemberDel  = "group_member_remove"
+	ActionWorkspaceAdd    = "workspace_add"
+	ActionWorkspaceDelete = "workspace_delete"
+	ActionWorkspaceMember = "workspace_member_add"
+	ActionWorkspaceMemDel = "workspace_member_remove"
+	ActionWorkspaceMove   = "workspace_move"
 
 	Retention    = 365 * 24 * time.Hour
 	defaultLimit = 500
@@ -58,6 +73,21 @@ var Labels = []struct{ Action, Label string }{
 	{ActionChannelAdd, "Thêm kênh thông báo"},
 	{ActionChannelDelete, "Xoá kênh thông báo"},
 	{ActionChannelTest, "Gửi thử kênh thông báo"},
+	{ActionReviewRequest, "Gửi yêu cầu duyệt"},
+	{ActionReviewDecide, "Duyệt trang"},
+	{ActionSitePublish, "Xuất bản trang web"},
+	{ActionSiteUnpublish, "Ngừng xuất bản trang web"},
+	{ActionSiteAdd, "Thêm vào trang web"},
+	{ActionSiteRemove, "Gỡ khỏi trang web"},
+	{ActionGroupAdd, "Tạo nhóm"},
+	{ActionGroupDelete, "Xoá nhóm"},
+	{ActionGroupMemberAdd, "Thêm người vào nhóm"},
+	{ActionGroupMemberDel, "Bỏ người khỏi nhóm"},
+	{ActionWorkspaceAdd, "Tạo không gian làm việc"},
+	{ActionWorkspaceDelete, "Xoá không gian làm việc"},
+	{ActionWorkspaceMember, "Thêm thành viên không gian"},
+	{ActionWorkspaceMemDel, "Bỏ thành viên không gian"},
+	{ActionWorkspaceMove, "Chuyển trang sang không gian khác"},
 }
 
 func Label(action string) string {

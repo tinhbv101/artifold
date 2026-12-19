@@ -76,7 +76,7 @@ func newHTTPEnv(t *testing.T) *httpEnv {
 	must(t, e.ps.SetShare(ctx, e.owner, e.page.ID, e.viewer.Email, pages.RoleView))
 
 	// Short server timeouts prove streams clear their deadlines.
-	ts := httptest.NewUnstartedServer(content.NewHandler(e.key, e.ps.FileOnDisk, nil, nil, e.srv, e.ps.PublicLinkGen, e.clock.now))
+	ts := httptest.NewUnstartedServer(content.NewHandler(e.key, e.ps.FileOnDisk, nil, nil, e.srv, e.ps.PublicGenValid, e.clock.now))
 	ts.Config.ReadTimeout, ts.Config.WriteTimeout = 300*time.Millisecond, 300*time.Millisecond
 	ts.Start()
 	t.Cleanup(func() { e.hub.Shutdown(); ts.Close() })
@@ -133,7 +133,7 @@ type helloMsg struct {
 	Me  struct {
 		ID                  int64
 		Name, Color, Client string
-		CanEdit             bool
+		CanEdit, Owner      bool
 	}
 	LiveToken string
 	Title     string
@@ -277,7 +277,7 @@ func TestStreamHelloSnapshot(t *testing.T) {
 	if h.Seq != 1 || h.Snapshot == nil || len(*h.Snapshot) != 2 || h.Changes != nil {
 		t.Fatalf("hello = %+v", h)
 	}
-	if !h.Me.CanEdit || h.Me.ID != e.editor.ID || h.Me.Name != "editor" || h.Me.Client == "" || h.Me.Color != colorFor(e.editor.ID) {
+	if !h.Me.CanEdit || h.Me.Owner || h.Me.ID != e.editor.ID || h.Me.Name != "editor" || h.Me.Client == "" || h.Me.Color != colorFor(e.editor.ID) {
 		t.Errorf("me = %+v", h.Me)
 	}
 	if h.Title != "board" {
@@ -288,6 +288,9 @@ func TestStreamHelloSnapshot(t *testing.T) {
 		t.Errorf("liveToken = %+v, %v", lt, err)
 	}
 
+	if _, oh := e.stream(t, e.memberTok(e.page.ID, e.owner.ID), 0); !oh.Me.Owner {
+		t.Errorf("owner hello lacks the owner bit: %+v", oh.Me)
+	}
 	// Viewers get a live token to reconnect with, but cannot edit.
 	_, vh := e.stream(t, e.memberTok(e.page.ID, e.viewer.ID), 0)
 	if vh.Me.CanEdit || vh.LiveToken == "" {

@@ -24,16 +24,26 @@ const (
 	dateLayout     = time.DateOnly
 )
 
-var Kinds = []string{"board", "sheet", "design", "doc", "plain"}
+var Kinds = []string{"board", "sheet", "design", "doc", "tasks", "form", "plain"}
 
 func ParseFilter(q url.Values) (ListFilter, error) {
 	f := ListFilter{Tab: Tab(cmp.Or(q.Get("tab"), string(TabMine))), Query: strings.TrimSpace(q.Get("q")),
-		Kind: q.Get("kind"), Owner: auth.NormalizeEmail(q.Get("owner")), Tag: normalizeTag(q.Get("tag"))}
+		Kind: q.Get("kind"), Owner: auth.NormalizeEmail(q.Get("owner")), Tag: normalizeTag(q.Get("tag")), Review: q.Get("review")}
+	if v := q.Get("workspace"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 1 {
+			return ListFilter{}, fmt.Errorf("%w: workspace %q", ErrInvalid, v)
+		}
+		f.Workspace = n
+	}
 	if _, ok := tabWhere[f.Tab]; !ok {
 		return ListFilter{}, fmt.Errorf("%w: tab %q", ErrInvalid, f.Tab)
 	}
 	if f.Kind != "" && !slices.Contains(Kinds, f.Kind) {
 		return ListFilter{}, fmt.Errorf("%w: kind %q", ErrInvalid, f.Kind)
+	}
+	if f.Review != "" && !validReviewStatus(f.Review) {
+		return ListFilter{}, fmt.Errorf("%w: review %q", ErrInvalid, f.Review)
 	}
 	if v := q.Get("folder"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
@@ -66,8 +76,12 @@ func (f ListFilter) Values() url.Values {
 	set("kind", f.Kind)
 	set("owner", f.Owner)
 	set("tag", f.Tag)
+	set("review", f.Review)
 	if f.Folder > 0 {
 		v.Set("folder", strconv.FormatInt(f.Folder, 10))
+	}
+	if f.Workspace > 0 {
+		v.Set("workspace", strconv.FormatInt(f.Workspace, 10))
 	}
 	if !f.From.IsZero() {
 		v.Set("updated_from", f.From.Format(dateLayout))
@@ -79,7 +93,7 @@ func (f ListFilter) Values() url.Values {
 }
 
 func (f ListFilter) Narrowed() bool {
-	return f.Kind != "" || f.Owner != "" || f.Tag != "" || f.Folder > 0 || !f.From.IsZero() || !f.To.IsZero()
+	return f.Kind != "" || f.Owner != "" || f.Tag != "" || f.Review != "" || f.Folder > 0 || f.Workspace > 0 || !f.From.IsZero() || !f.To.IsZero()
 }
 
 func (f ListFilter) where() (string, []any, error) {
@@ -101,6 +115,14 @@ func (f ListFilter) where() (string, []any, error) {
 	if f.Tag != "" {
 		sb.WriteString(` AND EXISTS (SELECT 1 FROM page_tags t WHERE t.page_id = p.id AND t.tag = ?)`)
 		args = append(args, normalizeTag(f.Tag))
+	}
+	if f.Review != "" {
+		sb.WriteString(` AND ` + reviewStatusExpr + ` = ?`)
+		args = append(args, f.Review)
+	}
+	if f.Workspace > 0 {
+		sb.WriteString(` AND p.workspace_id = ?`)
+		args = append(args, f.Workspace)
 	}
 	if f.Folder > 0 {
 		sb.WriteString(` AND p.folder_id IN (SELECT id FROM folders WHERE id = ? OR parent_id = ?)`)
@@ -126,7 +148,7 @@ func (s *Service) attachOrganize(ctx context.Context, ps []Page) error {
 		return err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT p.id, COALESCE(p.folder_id, 0),
-		(SELECT json_group_array(tag) FROM (SELECT tag FROM page_tags WHERE page_id = p.id ORDER BY tag))
+		(SELECT json_group_array(tag) FROM (SELECT tag FROM page_tags WHERE page_id = p.id ORDER BY tag)), `+reviewStatusExpr+`
 		FROM pages p WHERE p.id IN (SELECT value FROM json_each(?))`, string(b))
 	if err != nil {
 		return err
@@ -135,12 +157,13 @@ func (s *Service) attachOrganize(ctx context.Context, ps []Page) error {
 	type extra struct {
 		folder int64
 		tags   []string
+		review string
 	}
 	byID := map[string]extra{}
 	for rows.Next() {
 		var id, tags string
 		var x extra
-		if err := rows.Scan(&id, &x.folder, &tags); err != nil {
+		if err := rows.Scan(&id, &x.folder, &tags, &x.review); err != nil {
 			return err
 		}
 		if err := json.Unmarshal([]byte(tags), &x.tags); err != nil {
@@ -153,7 +176,7 @@ func (s *Service) attachOrganize(ctx context.Context, ps []Page) error {
 	}
 	for i := range ps {
 		x := byID[ps[i].ID]
-		ps[i].FolderID, ps[i].Tags = x.folder, x.tags
+		ps[i].FolderID, ps[i].Tags, ps[i].Review = x.folder, x.tags, cmp.Or(x.review, ReviewDraft)
 		if ps[i].Tags == nil {
 			ps[i].Tags = []string{}
 		}
@@ -216,8 +239,8 @@ func (s *Service) SetTags(ctx context.Context, u auth.User, id string, tags []st
 	return clean, nil
 }
 
-const visibleFrom = `FROM pages p LEFT JOIN page_shares s ON s.page_id = p.id AND s.email = ?
-	WHERE p.deleted_at IS NULL AND (p.owner_id = ? OR s.role IS NOT NULL OR p.team_access IS NOT NULL)`
+const visibleFrom = `FROM pages p
+	WHERE p.deleted_at IS NULL AND EXISTS (SELECT 1 FROM page_access a WHERE a.page_id = p.id AND a.user_id = ?)`
 
 type TagCount struct {
 	Name  string
@@ -226,7 +249,7 @@ type TagCount struct {
 
 func (s *Service) TeamTags(ctx context.Context, u auth.User) ([]TagCount, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT t.tag, count(*) FROM page_tags t
-		WHERE t.page_id IN (SELECT p.id `+visibleFrom+`) GROUP BY t.tag ORDER BY t.tag`, auth.NormalizeEmail(u.Email), u.ID)
+		WHERE t.page_id IN (SELECT p.id `+visibleFrom+`) GROUP BY t.tag ORDER BY t.tag`, u.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +269,7 @@ type Person struct{ Email, Name string }
 
 func (s *Service) Owners(ctx context.Context, u auth.User) ([]Person, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT u.email, u.name FROM users u
-		WHERE u.id IN (SELECT p.owner_id `+visibleFrom+`) ORDER BY u.name, u.email`, auth.NormalizeEmail(u.Email), u.ID)
+		WHERE u.id IN (SELECT p.owner_id `+visibleFrom+`) ORDER BY u.name, u.email`, u.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -266,6 +289,7 @@ type Folder struct {
 	ID, ParentID int64
 	Name         string
 	CanManage    bool
+	WorkspaceID  int64
 }
 
 const MaxFoldersPerUser = 200
@@ -279,7 +303,9 @@ func validFolderName(n string) (string, error) {
 }
 
 func (s *Service) Folders(ctx context.Context, u auth.User) ([]Folder, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, COALESCE(parent_id, 0), name, created_by FROM folders ORDER BY name, id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, COALESCE(parent_id, 0), name, created_by, COALESCE(workspace_id, 0) FROM folders
+		WHERE workspace_id IS NULL OR workspace_id IN (SELECT workspace_id FROM workspace_users WHERE user_id = ?)
+		ORDER BY name, id`, u.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +315,7 @@ func (s *Service) Folders(ctx context.Context, u auth.User) ([]Folder, error) {
 	for rows.Next() {
 		var f Folder
 		var by int64
-		if err := rows.Scan(&f.ID, &f.ParentID, &f.Name, &by); err != nil {
+		if err := rows.Scan(&f.ID, &f.ParentID, &f.Name, &by, &f.WorkspaceID); err != nil {
 			return nil, err
 		}
 		f.CanManage = by == u.ID || u.IsAdmin
@@ -309,7 +335,18 @@ func (s *Service) Folders(ctx context.Context, u auth.User) ([]Folder, error) {
 	return out, nil
 }
 
+// CreateFolder creates a folder in its parent's workspace, or a team-wide one at the top level.
 func (s *Service) CreateFolder(ctx context.Context, u auth.User, name string, parentID int64) (Folder, error) {
+	var ws int64
+	if parentID != 0 {
+		if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(workspace_id, 0) FROM folders WHERE id = ?`, parentID).Scan(&ws); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return Folder{}, err
+		}
+	}
+	return s.CreateWorkspaceFolder(ctx, u, name, parentID, ws)
+}
+
+func (s *Service) createFolder(ctx context.Context, u auth.User, name string, parentID, wsID int64) (Folder, error) {
 	name, err := validFolderName(name)
 	if err != nil {
 		return Folder{}, err
@@ -333,25 +370,35 @@ func (s *Service) CreateFolder(ctx context.Context, u auth.User, name string, pa
 	if mine >= MaxFoldersPerUser {
 		return Folder{}, fmt.Errorf("%w: mỗi người tạo tối đa %d thư mục", ErrInvalid, MaxFoldersPerUser)
 	}
-	f := Folder{ParentID: parentID, Name: name, CanManage: true}
-	err = s.db.QueryRowContext(ctx, `INSERT INTO folders(name, parent_id, created_by, created_at) VALUES (?, ?, ?, ?) RETURNING id`,
-		name, parent, u.ID, s.now().Unix()).Scan(&f.ID)
+	f := Folder{ParentID: parentID, Name: name, CanManage: true, WorkspaceID: wsID}
+	err = s.db.QueryRowContext(ctx, `INSERT INTO folders(name, parent_id, created_by, created_at, workspace_id) VALUES (?, ?, ?, ?, ?) RETURNING id`,
+		name, parent, u.ID, s.now().Unix(), sql.NullInt64{Int64: wsID, Valid: wsID != 0}).Scan(&f.ID)
 	return f, err
 }
 
 func (s *Service) manageFolder(ctx context.Context, u auth.User, id int64) error {
-	var by int64
-	err := s.db.QueryRowContext(ctx, `SELECT created_by FROM folders WHERE id = ?`, id).Scan(&by)
+	var by, ws int64
+	err := s.db.QueryRowContext(ctx, `SELECT created_by, COALESCE(workspace_id, 0) FROM folders WHERE id = ?`, id).Scan(&by, &ws)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
 	}
-	if by != u.ID && !u.IsAdmin {
+	if u.IsAdmin {
+		return nil
+	}
+	if by != u.ID {
 		return ErrForbidden
 	}
-	return nil
+	if ws == 0 {
+		return nil
+	}
+	member, err := s.isWorkspaceMember(ctx, u.ID, ws)
+	if err == nil && !member {
+		err = ErrForbidden
+	}
+	return err
 }
 
 func (s *Service) RenameFolder(ctx context.Context, u auth.User, id int64, name string) error {
@@ -375,20 +422,25 @@ func (s *Service) DeleteFolder(ctx context.Context, u auth.User, id int64) error
 }
 
 func (s *Service) MoveToFolder(ctx context.Context, u auth.User, id string, folderID int64) error {
-	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
+	p, err := s.authorize(ctx, u, id, RoleOwner)
+	if err != nil {
 		return err
 	}
 	var folder sql.NullInt64
 	if folderID != 0 {
-		var n int
-		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM folders WHERE id = ?`, folderID).Scan(&n); err != nil {
+		var ws int64
+		err := s.db.QueryRowContext(ctx, `SELECT COALESCE(workspace_id, 0) FROM folders WHERE id = ?`, folderID).Scan(&ws)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: folder %d does not exist", ErrInvalid, folderID)
+		}
+		if err != nil {
 			return err
 		}
-		if n == 0 {
-			return fmt.Errorf("%w: folder %d does not exist", ErrInvalid, folderID)
+		if ws != 0 && ws != p.WorkspaceID {
+			return fmt.Errorf("%w: thư mục này thuộc một không gian làm việc khác", ErrInvalid)
 		}
 		folder = sql.NullInt64{Int64: folderID, Valid: true}
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE pages SET folder_id = ? WHERE id = ?`, folder, id)
+	_, err = s.db.ExecContext(ctx, `UPDATE pages SET folder_id = ? WHERE id = ?`, folder, id)
 	return err
 }

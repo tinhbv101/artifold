@@ -14,6 +14,11 @@
   const dir = /^(.*\/)whiteboard@1\.js(?:[?#].*)?$/.exec(SELF)?.[1];
   if (!dir) return;
   const at = document.currentScript?.src ? document.currentScript : document.querySelector('script[src*="whiteboard@1.js"]');
+  if (typeof parent !== 'undefined' && parent !== self) {
+    const ai = document.createElement('script');
+    ai.src = dir + 'ai-bridge@1.js';
+    document.head.append(ai);
+  }
   at.after(...['model', 'geometry', 'draw', 'board', 'ui', 'gestures', 'live'].map((part) => {
     const js = document.createElement('script');
     js.async = false;

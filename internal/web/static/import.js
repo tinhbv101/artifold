@@ -1,0 +1,134 @@
+(function () {
+  "use strict";
+  var POLL_MS = 1000;
+  var KIND = { doc: "Tài liệu", sheet: "Bảng tính", board: "Bảng trắng" };
+  var STATE = { running: "Đang nhập", done: "Đã nhập xong", failed: "Nhập thất bại", canceled: "Đã dừng nhập" };
+
+  function toast(text) {
+    window.dispatchEvent(new CustomEvent("toast", { detail: String(text) }));
+  }
+
+  function csrf() {
+    var m = document.querySelector('meta[name="csrf-token"]');
+    return m ? m.content : "";
+  }
+
+  async function call(method, url, body) {
+    var res = await fetch(url, {
+      method: method,
+      body: body,
+      headers: { "X-CSRF-Token": csrf(), "X-Requested-With": "fetch" },
+    });
+    var data = await res.json().catch(function () { return {}; });
+    if (!res.ok) throw Object.assign(new Error(data.error || "Nhập tệp thất bại"), { status: res.status });
+    return data;
+  }
+
+  function item(text, href) {
+    var li = document.createElement("li");
+    if (href) {
+      var a = document.createElement("a");
+      a.href = href;
+      a.textContent = text;
+      a.className = "underline";
+      li.appendChild(a);
+    } else {
+      li.textContent = text;
+    }
+    return li;
+  }
+
+  function init(dlg) {
+    var form = document.getElementById("import-form");
+    var input = document.getElementById("import-file");
+    var picked = document.getElementById("import-picked");
+    var bar = document.getElementById("import-bar");
+    var state = document.getElementById("import-state");
+    var progress = document.getElementById("import-progress");
+    var summary = document.getElementById("import-summary");
+    var created = document.getElementById("import-created");
+    var skipped = document.getElementById("import-skipped");
+    var skippedTitle = document.getElementById("import-skipped-title");
+    var cancel = dlg.querySelector("[data-import-cancel]");
+    var submit = dlg.querySelector("[data-import-submit]");
+    var max = Number(dlg.dataset.max) || 0;
+    var timer = null;
+    document.getElementById("import-limit").textContent = "Tối đa " + Math.floor(max / 1048576) + " MB";
+
+    function render(st) {
+      var running = st.state === "running";
+      progress.hidden = false;
+      bar.max = Math.max(1, st.total || 0);
+      bar.value = st.done || 0;
+      state.textContent = (STATE[st.state] || st.state) + " · " + (st.done || 0) + "/" + (st.total || 0) +
+        (st.format ? " · " + st.format : "") + (st.error ? " · " + st.error : "");
+      cancel.hidden = !running;
+      submit.disabled = running;
+      created.replaceChildren();
+      skipped.replaceChildren();
+      (st.created || []).forEach(function (c) {
+        created.appendChild(item(c.title + " (" + (KIND[c.kind] || c.kind) + ")", "/a/" + encodeURIComponent(c.id)));
+      });
+      (st.skipped || []).forEach(function (s) { skipped.appendChild(item(s.name + ": " + s.reason)); });
+      skippedTitle.hidden = !(st.skipped || []).length;
+      summary.hidden = !(st.created || []).length && !(st.skipped || []).length;
+      clearTimeout(timer);
+      if (running) {
+        timer = setTimeout(poll, POLL_MS);
+      } else if ((st.created || []).length) {
+        var rows = document.getElementById("rows");
+        if (rows && window.htmx) window.htmx.trigger(rows, "refresh");
+      }
+    }
+
+    async function poll() {
+      try {
+        render(await call("GET", "/import"));
+      } catch (err) {
+        if (err.status !== 404) toast(err.message);
+      }
+    }
+
+    document.querySelectorAll("[data-import-open]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        dlg.showModal();
+        poll();
+      });
+    });
+    dlg.querySelector("[data-import-close]").addEventListener("click", function () {
+      clearTimeout(timer);
+      dlg.close();
+    });
+    dlg.addEventListener("close", function () { clearTimeout(timer); });
+    input.addEventListener("change", function () {
+      picked.textContent = input.files.length ? input.files[0].name : "Chọn tệp";
+    });
+    cancel.addEventListener("click", async function () {
+      try {
+        render(await call("POST", "/import/cancel"));
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+    form.addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var f = input.files[0];
+      if (!f) return toast("Hãy chọn một tệp");
+      if (max && f.size > max) return toast("Tệp quá lớn (tối đa " + Math.floor(max / 1048576) + " MB)");
+      var fd = new FormData();
+      fd.append("file", f, f.name);
+      submit.disabled = true;
+      try {
+        render(await call("POST", "/import", fd));
+      } catch (err) {
+        submit.disabled = false;
+        toast(err.message);
+      }
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    var dlg = document.getElementById("import-dialog");
+    if (dlg) init(dlg);
+  });
+})();

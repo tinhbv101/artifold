@@ -15,7 +15,7 @@
     <a href="{{.Href}}" class="sheet-row hover:bg-sunk">
       <span class="avatar{{if .Read}} avatar-muted{{end}}" aria-hidden="true">{{printf "%.1s" $actor}}</span>
       <span class="min-w-0 flex-1">
-        <span class="block text-sm{{if not .Read}} font-medium{{end}}">{{$actor}} {{if eq .Kind "mention"}}nhắc bạn trong{{else if eq .Kind "reply"}}trả lời bình luận trong{{else if eq .Kind "share"}}chia sẻ{{else}}bình luận trong{{end}} <span class="font-serif">{{.PageTitle}}</span>{{if eq .Kind "share"}} với bạn{{end}}</span>
+        <span class="block text-sm{{if not .Read}} font-medium{{end}}">{{if eq .Kind "due"}}Sắp đến hạn một việc của bạn trong{{else}}{{$actor}} {{if eq .Kind "mention"}}nhắc bạn trong{{else if eq .Kind "reply"}}trả lời bình luận trong{{else if eq .Kind "share"}}chia sẻ{{else if eq .Kind "review_request"}}nhờ bạn duyệt{{else if eq .Kind "review_decision"}}đã phản hồi yêu cầu duyệt{{else if eq .Kind "assign"}}giao việc cho bạn trong{{else}}bình luận trong{{end}}{{end}} <span class="font-serif">{{.PageTitle}}</span>{{if eq .Kind "share"}} với bạn{{end}}</span>
         <time class="text-xs text-muted" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{.CreatedAt.Format "Jan 2, 2006 · 15:04"}} UTC">{{ago .CreatedAt}}</time>
       </span>
       {{if not .Read}}<span class="size-2 shrink-0 rounded-full bg-clay" aria-hidden="true"></span><span class="sr-only">Chưa đọc</span>{{end}}

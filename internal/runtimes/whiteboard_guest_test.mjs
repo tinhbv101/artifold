@@ -79,3 +79,19 @@ test('guest comments: members see the Khách mark and editors may delete a guest
   assert.deepEqual(ops, [{ op: 'patch', coll: 'comments', id: 'g1', fields: { gone: 1 } }]);
   assert.equal(env.posts.some((p) => p.url.endsWith('/guest-comments')), false, 'members never call the guest route');
 });
+
+test('AI replies: editors may delete an AI reply but not edit it', async () => {
+  const env = bootBoard([moduleSrc('comments')]);
+  const AI = { parent: 'm1', text: 'Trả lời của AI', by: 'AI (Bình)', uid: 0, at: 60 };
+  env.streams.at(-1).emit('hello', { seq: 1, me: EDITOR, liveToken: 'tok',
+    snapshot: [{ coll: 'comments', id: 'm1', data: { ...M1, uid: 99 } }, { coll: 'comments', id: 'ai1', data: AI }] });
+  click(pinFor(env, 'm1'));
+  assert.match(textOf(byCls(env, 'wb-cpop')[0]), /AI \(Bình\)/);
+  assert.equal(byLabel(env, 'Sửa').length, 0);
+  assert.equal(byLabel(env, 'Xoá').length, 1);
+  click(byLabel(env, 'Xoá')[0]);
+  click(byLabel(env, 'Xoá thật?')[0]);
+  await env.tick(200);
+  const ops = env.posts.filter((p) => p.url.endsWith('/ops')).flatMap((p) => JSON.parse(p.init.body).ops);
+  assert.deepEqual(ops, [{ op: 'patch', coll: 'comments', id: 'ai1', fields: { gone: 1 } }]);
+});

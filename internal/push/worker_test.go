@@ -131,10 +131,12 @@ func TestWorkerDelivers(t *testing.T) {
 
 func TestActionLine(t *testing.T) {
 	for kind, want := range map[string]string{
-		"mention": "An nhắc bạn",
-		"reply":   "An trả lời bình luận của bạn",
-		"comment": "An bình luận",
-		"share":   "An chia sẻ trang với bạn",
+		"mention":         "An nhắc bạn",
+		"reply":           "An trả lời bình luận của bạn",
+		"comment":         "An bình luận",
+		"share":           "An chia sẻ trang với bạn",
+		"review_request":  "An nhờ bạn duyệt trang",
+		"review_decision": "An đã phản hồi yêu cầu duyệt của bạn",
 	} {
 		if got := actionLine(kind, "An"); got != want {
 			t.Errorf("%s: %q, want %q", kind, got, want)

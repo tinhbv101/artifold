@@ -83,6 +83,18 @@
     return concatRuns(sliceRuns(runs, 0, start), mid, sliceRuns(runs, end));
   }
 
+  function linkQuery(text, caret) {
+    const before = String(text).slice(0, caret), start = before.lastIndexOf('[[');
+    if (start < 0) return null;
+    const q = before.slice(start + 2);
+    return q.length > 80 || /[\]\n]/.test(q) ? null : { start, q };
+  }
+
+  function pageLink(runs, start, end, title, href) {
+    const out = concatRuns(sliceRuns(runs, 0, start), [{ t: title, a: href }], [{ t: ' ' }], sliceRuns(runs, end));
+    return { runs: out, caret: start + title.length + 1 };
+  }
+
   function ordered(state) {
     const recs = isObj(state) && isObj(state.blocks) ? state.blocks : {};
     return Object.keys(recs).filter((id) => isObj(recs[id]) && typeof recs[id].at === 'string')
@@ -296,6 +308,7 @@
       case 'table': return tableMd(Array.isArray(b.rows) ? b.rows : []);
       case 'image': return '![' + esc(str(b.alt)) + '](' + str(b.src) + ')';
       case 'divider': return '---';
+      case 'embed': return '[Trang nhúng](/a/' + str(b.page) + ')';
     }
     if (/^[#>\-+|]/.test(text)) return '\\' + text;
     return text.replace(/^(\d+)([.)])/, '$1\\$2');
@@ -311,8 +324,49 @@
     return out ? out + '\n' : '';
   }
 
+  function aiInput(blocks, ids) {
+    const want = new Set(ids);
+    return blocks.filter((b) => want.has(b.id) && isText(b.type)).map((b) => runsText(b.runs)).join('\n\n');
+  }
+
+  function withPlaced(list, ops) {
+    const out = list.map((b) => ({ ...b }));
+    for (const o of ops) {
+      if (o.op === 'set') out.push({ ...o.data, id: o.id });
+      else Object.assign(out.find((b) => b.id === o.id) || {}, o.fields);
+    }
+    return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }
+
+  function aiOps(blocks, ids, mode, text, newId, keys) {
+    const want = new Set(ids);
+    const sel = blocks.filter((b) => want.has(b.id) && isText(b.type));
+    const clean = String(text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim();
+    if (!sel.length || !clean) return [];
+    const first = sel[0], keep = mode !== 'continue';
+    const parts = keep && first.type === 'code' ? [clean] : clean.split(/\n+/).map((s) => s.trim()).filter(Boolean);
+    const ops = [];
+    let list = blocks, anchor = sel[sel.length - 1], type = 'paragraph';
+    if (keep) {
+      ops.push({ op: 'patch', coll: 'blocks', id: first.id, fields: { runs: [{ t: parts.shift() }] } });
+      const drop = new Set(sel.slice(1).map((b) => b.id));
+      for (const id of drop) ops.push({ op: 'delete', coll: 'blocks', id });
+      list = blocks.filter((b) => !drop.has(b.id));
+      anchor = first;
+      type = LISTS.has(first.type) ? first.type : 'paragraph';
+    }
+    let at = list.findIndex((b) => b.id === anchor.id) + 1;
+    for (const p of parts) {
+      const placed = placeOps(list, at++, blockData(type, [{ t: p }]), newId(), keys);
+      ops.push(...placed);
+      list = withPlaced(list, placed);
+    }
+    return ops;
+  }
+
   window.DocEdit = {
+    aiInput, aiOps,
     isText, validHref, normalize, runsText, lengthOf, sliceRuns, concatRuns, insertText, hasMark, toggleMark, setLink,
-    ordered, placeOps, blockData, retype, split, merge, shortcut, pasteOps, domToRuns, changedIds, createSession, toMarkdown,
+    linkQuery, pageLink, ordered, placeOps, blockData, retype, split, merge, shortcut, pasteOps, domToRuns, changedIds, createSession, toMarkdown,
   };
 })();

@@ -1,0 +1,17 @@
+{{define "content"}}
+<div class="mx-auto mt-[12vh] max-w-md">
+  <div class="card space-y-4 px-8 py-10 text-center">
+    <h1 class="font-serif text-3xl">Huỷ đăng ký email tóm tắt</h1>
+    {{if .Digest.Done}}
+    <p class="text-sm" role="status">Đã huỷ. Bạn sẽ không nhận email tóm tắt nữa. Bạn có thể bật lại trong phần Settings.</p>
+    <a href="/keys" class="btn btn-ghost">Mở Settings</a>
+    {{else}}
+    <p class="text-sm text-muted">Bạn sẽ không nhận email tóm tắt hoạt động nữa.</p>
+    <form method="post" action="/digest/unsubscribe/{{.Digest.Token}}">
+      <input type="hidden" name="List-Unsubscribe" value="One-Click">
+      <button class="btn btn-primary">Huỷ đăng ký</button>
+    </form>
+    {{end}}
+  </div>
+</div>
+{{end}}

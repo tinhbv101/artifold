@@ -35,7 +35,7 @@ func (r Role) String() string {
 	return "none"
 }
 
-// EffectiveRole is the highest of ownership, the user's share and team access.
+// EffectiveRole is the highest of ownership, the best user or group share and the team access that applies to the user.
 func EffectiveRole(ownerID, userID int64, share, team Role) Role {
 	if ownerID == userID {
 		return RoleOwner

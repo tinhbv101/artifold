@@ -5,7 +5,7 @@
   // Theme: saved choice wins, else follow the OS.
   var saved = localStorage.getItem("theme");
   var dark = saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-  document.documentElement.classList.toggle("dark", dark);
+  if (!("fixedTheme" in document.documentElement.dataset)) document.documentElement.classList.toggle("dark", dark);
   // Page list layout, set before first paint like the theme.
   document.documentElement.dataset.view = localStorage.getItem("view") === "list" ? "list" : "grid";
 
@@ -73,6 +73,7 @@
     if (!st) frameLoads.set(f, (st = { expect: true, trusted: false }));
     return st;
   }
+  window.TPFrameTrusted = function (f) { return frameState(f).trusted; };
   document.addEventListener("load", function (e) {
     if (e.target.tagName !== "IFRAME" || !e.target.hasAttribute("x-ref")) return;
     var st = frameState(e.target);
@@ -161,7 +162,7 @@
       li.id = "mention-opt-" + k;
       li.setAttribute("role", "option");
       li.setAttribute("aria-selected", String(k === mp.i));
-      li.textContent = p.name + " · " + p.email;
+      li.textContent = p.label || p.name + " · " + p.email;
       // pointerdown + preventDefault: the textarea keeps focus and its caret.
       li.addEventListener("pointerdown", function (e) { e.preventDefault(); mp.i = k; mPut(); });
       mp.ul.appendChild(li);
@@ -171,14 +172,41 @@
     mp.ul.hidden = false;
   }
   function mPut() {
-    var ta = mp.ta, tok = mp.items[mp.i].token + " ", c = mp.start + tok.length;
+    var it = mp.items[mp.i], ta = mp.ta, tok = (it.insert || it.token) + " ", c = mp.start + tok.length;
     ta.value = ta.value.slice(0, mp.start) + tok + ta.value.slice(ta.selectionStart);
     ta.setSelectionRange(c, c);
     mClose();
   }
+  function pageQuery(text, caret) {
+    var before = text.slice(0, caret), start = before.lastIndexOf("[[");
+    if (start < 0) return null;
+    var q = before.slice(start + 2);
+    return q.length > 80 || /[\]\n]/.test(q) ? null : { start: start, q: q };
+  }
+  function quickPages(q) {
+    return fetch("/quick?q=" + encodeURIComponent(q), { headers: { "X-Requested-With": "fetch" } })
+      .then(function (res) {
+        if (!res.ok) throw new Error(res.status);
+        return res.json();
+      })
+      .then(function (d) {
+        return (d.pages || []).map(function (p) { return { id: p.id, title: p.title, kind: p.kind || "", url: location.origin + "/a/" + p.id }; });
+      });
+  }
+  var pageAsk = 0;
   document.addEventListener("input", function (e) {
     var ta = e.target;
     if (!ta.matches || !ta.matches("textarea[data-mention]")) return;
+    var pq = ta.selectionStart === ta.selectionEnd ? pageQuery(ta.value, ta.selectionStart) : null, mine = ++pageAsk;
+    if (pq) {
+      quickPages(pq.q).then(function (list) {
+        var ul = document.getElementById(ta.getAttribute("aria-controls"));
+        if (mine !== pageAsk || !list.length || !ul || document.activeElement !== ta) return mClose();
+        mp = { ta: ta, ul: ul, start: pq.start, items: list.slice(0, 8).map(function (p) { return { label: p.title, insert: p.url }; }), i: 0 };
+        mPaint();
+      }, mClose);
+      return;
+    }
     loadPeople(ta.dataset.mention).then(function (list) {
       var at = ta.selectionStart === ta.selectionEnd ? mentionAt(ta.value, ta.selectionStart) : null;
       var items = at ? rankPeople(list, fold(at.q)) : [];
@@ -498,11 +526,12 @@
     Alpine.data("frame", function () {
       return {
         loadedAt: Date.now(),
+        unsent: false,
         init: function () {
           var self = this;
           var refreshMs = Number(this.$root.dataset.refreshMs);
           var check = function () {
-            if (document.visibilityState === "visible" && Date.now() - self.loadedAt > refreshMs) self.reload();
+            if (document.visibilityState === "visible" && Date.now() - self.loadedAt > refreshMs && !self.unsent) self.reload();
           };
           // A member board keeps its stream alive on a live token; reloading would only drop it.
           if (this.$root.dataset.live === undefined) {
@@ -536,11 +565,25 @@
             frame.addEventListener("load", ready);
             ready();
           }
+          var ownFrame = this.$refs.frame, endpoint = this.$root.dataset.endpoint;
+          if (this.$root.dataset.form !== undefined) {
+            window.addEventListener("message", function (e) {
+              var d = e.data;
+              if (e.source !== ownFrame.contentWindow || !frameState(ownFrame).trusted || !d) return;
+              if (d.k === "form-dirty") self.unsent = d.on === true;
+              if (d.k !== "form-token" || typeof d.n !== "number") return;
+              freshURL(endpoint).then(function (url) { ownFrame.contentWindow.postMessage({ k: "form-token", n: d.n, url: url }, "*"); }, function () {});
+            });
+          }
           var peopleURL = this.$root.dataset.people;
           if (peopleURL) {
-            var dframe = this.$refs.frame, st = frameState(dframe);
+            var dframe = this.$refs.frame, st = frameState(dframe), canSearch = this.$root.dataset.pageSearch !== undefined;
             var post = function (m) { if (st.trusted) dframe.contentWindow.postMessage(m, "*"); };
             var thread = function () {
+              if (location.hash.startsWith("#card=")) {
+                try { post({ k: "open-card", id: decodeURIComponent(location.hash.slice(6)) }); } catch (err) {}
+                return;
+              }
               if (!location.hash.startsWith("#thread=")) return;
               try { post({ k: "open-thread", id: decodeURIComponent(location.hash.slice(8)) }); } catch (err) {} // malformed link: ignore
             };
@@ -548,22 +591,36 @@
               if (!st.trusted) return;
               // Names and tokens only: emails never enter the frame.
               loadPeople(peopleURL).then(function (list) {
-                post({ k: "people", list: list.map(function (p) { return { name: p.name, token: p.token }; }) });
+                post({ k: "people", list: list.map(function (p) { return { id: p.id, name: p.name, token: p.token }; }) });
               });
               thread();
             };
             dframe.addEventListener("load", greet);
             greet();
+            window.addEventListener("message", function (e) {
+              var d = e.data;
+              if (e.source !== dframe.contentWindow || !st.trusted || !d || typeof d.n !== "number") return;
+              var answer = function (m) { post(Object.assign({ k: d.k, n: d.n }, m)); };
+              if (d.k === "page-search" && canSearch) {
+                quickPages(String(d.q || "").slice(0, 100)).then(function (list) { answer({ pages: list }); }, function () { answer({ pages: [] }); });
+              }
+            });
             window.addEventListener("hashchange", thread);
+            window.addEventListener("message", function (e) {
+              var d = e.data;
+              if (e.source !== dframe.contentWindow || !d || d.k !== "open-page" || typeof d.id !== "string") return;
+              if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(d.id)) location.assign("/a/" + d.id);
+            });
           }
-          // #comments (activity links) must reach the comment list even when the board fills a phone screen.
+          // #comments and #review (activity links) must reach their section even when the board fills a phone screen.
           var root = this.$root;
           var toComments = function () {
-            if (location.hash !== "#comments") return;
+            var anchor = location.hash.slice(1);
+            if (anchor !== "comments" && anchor !== "review") return;
             root.classList.remove("board-full");
             var t = root.querySelector('[x-on\\:click="toggleBoard"]');
             if (t) t.setAttribute("aria-pressed", "true");
-            document.getElementById("comments")?.scrollIntoView(); // the public page has no comment list
+            document.getElementById(anchor)?.scrollIntoView(); // the public page has no comment list
           };
           window.addEventListener("hashchange", toComments);
           toComments();

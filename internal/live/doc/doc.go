@@ -14,6 +14,7 @@ import (
 
 	"teampages/internal/live"
 	"teampages/internal/live/sheet"
+	"teampages/internal/pages"
 )
 
 var Kind = live.Kind{Name: "doc", Marker: "_rt/doc@1.js", SeedFile: "doc.json", Label: "Tài liệu",
@@ -49,6 +50,8 @@ type Block struct {
 	Rows    [][][]Run `json:"rows,omitempty"`
 	Src     string    `json:"src,omitempty"`
 	Alt     string    `json:"alt,omitempty"`
+	Page    string    `json:"page,omitempty"`
+	Chart   string    `json:"chart,omitempty"`
 }
 
 type Comment struct {
@@ -66,7 +69,7 @@ type Comment struct {
 
 var (
 	textTypes = map[string]bool{"heading": true, "paragraph": true, "bullet": true, "number": true, "check": true, "quote": true, "code": true}
-	fieldsOf  = map[string][]string{"heading": {"level", "runs"}, "check": {"checked", "runs"}, "table": {"rows"}, "image": {"src", "alt"}, "divider": nil}
+	fieldsOf  = map[string][]string{"heading": {"level", "runs"}, "check": {"checked", "runs"}, "table": {"rows"}, "image": {"src", "alt"}, "divider": nil, "embed": {"page", "chart"}}
 	runKeys   = map[string]bool{"t": true, "b": true, "i": true, "c": true, "a": true}
 	comKeys   = map[string]bool{"block": true, "text": true, "parent": true, "resolved": true, "gone": true, "by": true, "uid": true, "at": true, "guest": true}
 )
@@ -127,6 +130,13 @@ func validBlock(d map[string]json.RawMessage) error {
 		}
 	case "table":
 		return validTable(d["rows"])
+	case "embed":
+		if !pages.ValidPageID(str(d["page"])) {
+			return errors.New("khối nhúng thiếu mã trang")
+		}
+		if raw, ok := d["chart"]; ok && !live.ValidID(str(raw)) {
+			return errors.New("mã biểu đồ không hợp lệ")
+		}
 	case "image":
 		var alt string
 		if !live.ValidImageSrc(str(d["src"])) {

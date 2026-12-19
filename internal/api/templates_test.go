@@ -42,7 +42,7 @@ func TestListTemplates(t *testing.T) {
 	body := decode[struct {
 		Templates []struct{ Name, Title, Description, Kind string }
 	}](t, alice.do(http.MethodGet, "/api/v1/templates", nil), http.StatusOK)
-	if len(body.Templates) != 12 || body.Templates[0].Name != "retro" || body.Templates[0].Kind != "board" || body.Templates[0].Description == "" {
+	if len(body.Templates) != 14 || body.Templates[0].Name != "retro" || body.Templates[0].Kind != "board" || body.Templates[0].Description == "" {
 		t.Fatalf("templates = %+v", body.Templates)
 	}
 }

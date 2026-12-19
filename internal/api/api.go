@@ -15,6 +15,7 @@ import (
 	"teampages/internal/config"
 	"teampages/internal/content"
 	"teampages/internal/export"
+	"teampages/internal/importer"
 	"teampages/internal/live"
 	"teampages/internal/notify"
 	"teampages/internal/pages"
@@ -36,6 +37,8 @@ type Deps struct {
 	Thumbs interface {
 		Rev(pageID string, version int, live bool) int64
 	}
+	// Import turns uploaded exports into pages in the background; nil turns it off.
+	Import *importer.Service
 }
 
 type api struct{ d Deps }
@@ -87,6 +90,7 @@ func New(d Deps) http.Handler {
 	mux.Handle("POST /api/v1/pages/{id}/versions/{v}/restore", j(a.restoreVersion))
 	mux.Handle("GET /api/v1/pages/{id}/history", j(a.liveHistory))
 	mux.Handle("POST /api/v1/pages/{id}/history/{sid}/restore", j(a.liveRestore))
+	mux.Handle("GET /api/v1/pages/{id}/diff", j(a.pageDiff))
 	mux.Handle("PUT /api/v1/pages/{id}/pin", j(a.pin(true)))
 	mux.Handle("DELETE /api/v1/pages/{id}/pin", j(a.pin(false)))
 	mux.Handle("GET /api/v1/pages/{id}/comments", j(a.listComments))
@@ -96,11 +100,18 @@ func New(d Deps) http.Handler {
 	mux.Handle("PUT /api/v1/pages/{id}/shares", j(a.setShare))
 	mux.Handle("DELETE /api/v1/pages/{id}/shares/{email}", j(a.removeShare))
 	mux.Handle("PUT /api/v1/pages/{id}/team-access", j(a.teamAccess))
+	mux.Handle("PUT /api/v1/pages/{id}/group-shares", j(a.setGroupShare))
+	mux.Handle("PUT /api/v1/pages/{id}/workspace", j(a.moveWorkspace))
+	mux.Handle("GET /api/v1/groups", j(a.listGroups))
+	mux.Handle("GET /api/v1/workspaces", j(a.listWorkspaces))
 	mux.Handle("PUT /api/v1/pages/{id}/public-link", j(a.enablePublicLink))
 	mux.Handle("DELETE /api/v1/pages/{id}/public-link", j(a.disablePublicLink))
 	mux.Handle("GET /api/v1/pages/{id}/public-link", j(a.publicLinkOptions))
 	mux.Handle("PATCH /api/v1/pages/{id}/public-link", j(a.patchPublicLink))
 	mux.Handle("GET /api/v1/pages/{id}/people", j(a.people))
+	mux.Handle("GET /api/v1/pages/{id}/review", j(a.reviewStatus))
+	mux.Handle("POST /api/v1/pages/{id}/review", j(a.requestReview))
+	mux.Handle("POST /api/v1/pages/{id}/review/decide", j(a.decideReview))
 	mux.Handle("GET /api/v1/notifications", j(a.listNotifications))
 	mux.Handle("POST /api/v1/notifications/read", j(a.readNotifications))
 	mux.Handle("POST /api/v1/push/devices", j(a.registerDevice))
@@ -112,6 +123,12 @@ func New(d Deps) http.Handler {
 	mux.Handle("GET /api/v1/admin/whitelist", j(adminOnly(a.whitelist)))
 	mux.Handle("POST /api/v1/admin/whitelist", j(adminOnly(a.addAllowed)))
 	mux.Handle("DELETE /api/v1/admin/whitelist/{email}", j(adminOnly(a.removeAllowed)))
+	a.siteRoutes(mux, j)
+	if d.Import != nil {
+		mux.Handle("POST /api/v1/import", authed(d.Import.MaxUpload()+1<<20, a.startImport))
+		mux.Handle("GET /api/v1/import", j(a.importStatus))
+		mux.Handle("DELETE /api/v1/import", j(a.cancelImport))
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Responses carry tokens, keys and signed URLs.
 		w.Header().Set("Cache-Control", "no-store")

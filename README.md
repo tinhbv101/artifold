@@ -62,6 +62,29 @@ prototypes, one-off tools. One Go binary, one SQLite file.
   zip export, daily local backups with optional S3 upload. See [deploy](docs/deploy.md).
 - **Team channels**: admins post mentions, comments and shares of team pages to Slack or Telegram
   ("Kênh thông báo", `/admin/channels`).
+- **Task boards** ("Bảng việc"): columns, cards with assignees, due dates, labels, checklists and page
+  links, list and month views, card comments; assignment and due-date notifications (none for cards in a
+  column marked done, by default "Xong").
+- **Review workflow**: request a review from up to five members, who approve or ask for changes; status
+  badge, history, list filter and notifications.
+- **Forms** ("Biểu mẫu"): questions of several types, answers from members or through the public link
+  (rate-limited), collected into a linked sheet.
+- **Page links and embeds**: `[[` to link pages in docs and comments, "Được nhắc đến ở" backlinks, and
+  read-only embeds of other pages in docs and whiteboards, shown with the viewer's own access in an
+  isolated frame the host page cannot read.
+- **Version diff**: compare versions of plain pages (text and side-by-side image) and history snapshots
+  of docs, sheets, boards and designs.
+- **Import**: Markdown and Notion zips, Word `.docx`, Confluence HTML and draw.io diagrams, in the
+  background with a summary of what was skipped.
+- **AI assistant** with each member's own provider key: page summaries, "Vẽ bằng AI" on whiteboards,
+  doc rewrite and translate, sheet formulas and `@ai` in comments. See [deploy](docs/deploy.md)
+  (`TP_AI_ALLOW_PRIVATE`).
+- **Websites** ("Trang web"): publish a group of your pages with navigation, search and a theme at
+  `/s/<slug>/`, optionally on its own domain (`TP_SITE_HOSTS`, see [deploy](docs/deploy.md)).
+- **View analytics**: owners see who viewed a page over 30 days; admins see the most viewed pages.
+- **Groups and workspaces**: admins create member groups and workspaces; share a page with a group, and
+  keep a workspace's pages, folders and channels to its members.
+- **Email digest**: optional daily or weekly summary by email (`TP_SMTP_*`, see [deploy](docs/deploy.md)).
 - **Google sign-in** with an email whitelist managed by the admin.
 - **Native apps** for [iOS](https://github.com/tinhbv101/artifold-ios) and
   [Android](https://github.com/tinhbv101/artifold-android) on a JSON API with PKCE sign-in.

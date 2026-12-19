@@ -2,23 +2,28 @@
 package web
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"net/url"
 	"strings"
 
+	"teampages/internal/ai"
 	"teampages/internal/apikey"
 	"teampages/internal/archive"
 	"teampages/internal/audit"
 	"teampages/internal/auth"
 	"teampages/internal/channels"
 	"teampages/internal/config"
+	"teampages/internal/digest"
 	"teampages/internal/export"
+	"teampages/internal/importer"
 	"teampages/internal/live"
 	"teampages/internal/livedata"
 	"teampages/internal/monitor"
 	"teampages/internal/notify"
 	"teampages/internal/pages"
+	"teampages/internal/pageviews"
 )
 
 type Deps struct {
@@ -46,6 +51,16 @@ type Deps struct {
 	Channels  *channels.Service
 	Audit     *audit.Log
 	ZipExport *archive.Exporter
+	// Views records page views and feeds the owner's stats page; nil turns both off.
+	Views *pageviews.Recorder
+	// AI runs the assistant with each member's own provider key; nil turns it off.
+	AI *ai.Service
+	// Import turns uploaded exports into pages in the background; nil turns it off.
+	Import *importer.Service
+	// SiteText gives a site page's public text for site search; nil searches plain pages' files and live pages' titles.
+	SiteText pages.SiteText
+	// Digest keeps each member's email digest setting and serves unsubscribe links; nil turns both off.
+	Digest *digest.Service
 }
 
 func hostOf(origin string) string {
@@ -58,7 +73,18 @@ func hostOf(origin string) string {
 
 func NewServer(deps Deps) http.Handler {
 	appHost, contentHost := hostOf(deps.Cfg.AppOrigin), hostOf(deps.Cfg.ContentOrigin)
+	pinned, err := deps.Pages.MapSiteHosts(context.Background(), deps.Cfg.SiteHosts)
+	if err != nil {
+		log.Printf("TP_SITE_HOSTS: %v; custom hosts serve nothing", err)
+	}
 	app := appMux(deps)
+	siteHosts := map[string]http.Handler{}
+	for host := range deps.Cfg.SiteHosts {
+		if pinned[host] == 0 {
+			log.Printf("TP_SITE_HOSTS: %s maps to no site; it serves nothing and its slug stays reserved until fixed", host)
+		}
+		siteHosts[host] = newSiteHandlers(pageHandlers{deps}).hostMux(pinned[host])
+	}
 	csp := "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com " +
 		deps.Cfg.ContentOrigin + "; frame-src " + deps.Cfg.ContentOrigin + " blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -78,6 +104,11 @@ func NewServer(deps Deps) http.Handler {
 			w.Header().Set("X-Frame-Options", "DENY")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			app.ServeHTTP(w, r)
+		case siteHosts[strings.ToLower(r.Host)] != nil:
+			w.Header().Set("Content-Security-Policy", csp)
+			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			siteHosts[strings.ToLower(r.Host)].ServeHTTP(w, r)
 		default:
 			http.Error(w, "misdirected request", http.StatusMisdirectedRequest)
 		}
@@ -106,15 +137,7 @@ func appMux(deps Deps) http.Handler {
 	ph := pageHandlers{deps}
 
 	mux := http.NewServeMux()
-	static := http.StripPrefix("/static/", http.FileServerFS(staticFiles()))
-	mux.HandleFunc("GET /static/", func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/") { // no directory listings
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		static.ServeHTTP(w, r)
-	})
+	mux.HandleFunc("GET /static/", staticHandler())
 	mux.HandleFunc("GET /login", loginPage)
 	mux.HandleFunc("GET /auth/google", deps.Google.Start)
 	mux.HandleFunc("GET /auth/mobile/start", deps.Google.MobileStart)
@@ -152,21 +175,26 @@ func appMux(deps Deps) http.Handler {
 	mux.Handle("GET /a/{id}/history", read(ph.historyDialog))
 	mux.Handle("GET /a/{id}/history/{sid}/preview", read(ph.historyPreview))
 	mux.Handle("POST /a/{id}/history/{sid}/restore", write(ph.restoreSnapshot))
+	mux.Handle("GET /a/{id}/diff", read(ph.pageDiff))
+	mux.Handle("GET /a/{id}/diff/visual", read(ph.diffVisual))
 	mux.Handle("POST /a/{id}/rename", write(ph.action(ph.rename)))
 	mux.Handle("POST /a/{id}/delete", write(ph.action(ph.remove)))
 	mux.Handle("POST /a/{id}/restore", write(ph.action(ph.restore)))
 	mux.Handle("POST /a/{id}/pin", write(ph.pin))
-	mux.Handle("POST /a/{id}/comments", write(ph.commentAction(ph.addComment)))
+	mux.Handle("POST /a/{id}/comments", write(ph.postComment))
 	mux.Handle("POST /a/{id}/comments/{cid}/delete", write(ph.commentAction(ph.deleteComment)))
 	mux.Handle("GET /a/{id}/share", read(ph.shareDialog))
 	mux.Handle("POST /a/{id}/shares", write(ph.shareAction(ph.addShare)))
 	mux.Handle("POST /a/{id}/shares/delete", write(ph.shareAction(ph.removeShare)))
 	mux.Handle("POST /a/{id}/team-access", write(ph.shareAction(ph.teamAccess)))
+	mux.Handle("POST /a/{id}/group-shares", write(ph.shareAction(ph.setGroupShare)))
+	mux.Handle("POST /a/{id}/workspace", write(ph.shareAction(ph.moveWorkspace)))
 	mux.Handle("POST /a/{id}/public", write(ph.shareAction(ph.setPublicLink)))
 	mux.Handle("GET /a/{id}/data-sources", read(ph.dataSourcesDialog))
 	mux.Handle("POST /a/{id}/data-sources", write(ph.dataSourceAction(ph.addDataSource)))
 	mux.Handle("POST /a/{id}/data-sources/delete", write(ph.dataSourceAction(ph.removeDataSource)))
 	lh := newLinkHandlers(ph)
+	newSiteHandlers(ph).routes(mux, read, write)
 	mux.HandleFunc("GET /p/{token}", lh.publicView)
 	mux.HandleFunc("GET /p/{token}/frame-url", lh.publicFrameURLJSON)
 	mux.Handle("POST /p/{token}/unlock", limitBody(formBodyLimit, http.HandlerFunc(lh.unlock)))
@@ -175,6 +203,11 @@ func appMux(deps Deps) http.Handler {
 	mux.Handle("POST /a/{id}/guest-comments/{cid}/hide", write(ph.commentAction(ph.hideGuestComment)))
 	mux.Handle("POST /a/{id}/guest-comments/{cid}/delete", write(ph.commentAction(ph.deleteGuestComment)))
 	mux.Handle("GET /a/{id}/people", read(ph.people))
+	mux.Handle("POST /a/{id}/review", write(ph.action(ph.requestReview)))
+	mux.Handle("POST /a/{id}/review/decide", write(ph.action(ph.decideReview)))
+	if deps.Views != nil {
+		mux.Handle("GET /a/{id}/stats", read(ph.pageStats))
+	}
 	mux.Handle("GET /activity", read(ph.activity))
 	mux.Handle("POST /activity/read", write(ph.readAll))
 	mux.Handle("GET /emails", read(ph.emails))
@@ -186,6 +219,16 @@ func appMux(deps Deps) http.Handler {
 	mux.Handle("GET /admin/whitelist", read(ph.adminOnly(ph.whitelist)))
 	mux.Handle("POST /admin/whitelist", write(ph.adminOnly(ph.addAllowed)))
 	mux.Handle("POST /admin/whitelist/delete", write(ph.adminOnly(ph.removeAllowed)))
+	mux.Handle("GET /admin/groups", read(ph.adminOnly(ph.adminGroups)))
+	mux.Handle("POST /admin/groups", write(ph.adminOnly(ph.userAction(ph.createGroup))))
+	mux.Handle("POST /admin/groups/{gid}/delete", write(ph.adminOnly(ph.userAction(ph.deleteGroup))))
+	mux.Handle("POST /admin/groups/{gid}/members", write(ph.adminOnly(ph.userAction(ph.addGroupMember))))
+	mux.Handle("POST /admin/groups/{gid}/members/delete", write(ph.adminOnly(ph.userAction(ph.removeGroupMember))))
+	mux.Handle("GET /admin/workspaces", read(ph.adminOnly(ph.adminWorkspaces)))
+	mux.Handle("POST /admin/workspaces", write(ph.adminOnly(ph.userAction(ph.createWorkspace))))
+	mux.Handle("POST /admin/workspaces/{wid}/delete", write(ph.adminOnly(ph.userAction(ph.deleteWorkspace))))
+	mux.Handle("POST /admin/workspaces/{wid}/members", write(ph.adminOnly(ph.userAction(ph.addWorkspaceMember))))
+	mux.Handle("POST /admin/workspaces/{wid}/members/delete", write(ph.adminOnly(ph.userAction(ph.removeWorkspaceMember))))
 	if deps.Monitor != nil {
 		mux.Handle("GET /admin/status", read(ph.adminOnly(ph.status)))
 	}
@@ -201,6 +244,26 @@ func appMux(deps Deps) http.Handler {
 		mux.Handle("POST /admin/channels", write(ph.adminOnly(ph.addChannel)))
 		mux.Handle("POST /admin/channels/{cid}/delete", write(ph.adminOnly(ph.deleteChannel)))
 		mux.Handle("POST /admin/channels/{cid}/test", write(ph.adminOnly(ph.testChannel)))
+	}
+	if deps.AI != nil {
+		mux.Handle("GET /settings/ai", read(ph.aiSettings))
+		mux.Handle("GET /settings/ai/status", read(ph.aiStatus))
+		mux.Handle("POST /settings/ai", write(ph.aiAction(ph.aiSave)))
+		mux.Handle("POST /settings/ai/{provider}/delete", write(ph.aiAction(ph.aiDelete)))
+		mux.Handle("POST /settings/ai/{provider}/default", write(ph.aiAction(ph.aiDefault)))
+		mux.Handle("POST /settings/ai/{provider}/test", write(ph.aiTest))
+		mux.Handle("POST /a/{id}/ai", writeN(aiBodyLimit, ph.aiRun))
+		mux.Handle("POST /a/{id}/ai/reply", writeN(aiBodyLimit, ph.aiReply))
+	}
+	if deps.Import != nil {
+		mux.Handle("POST /import", writeN(deps.Import.MaxUpload()+importOverhead, ph.importStart))
+		mux.Handle("GET /import", read(ph.importStatus))
+		mux.Handle("POST /import/cancel", write(ph.importCancel))
+	}
+	if deps.Digest != nil {
+		mux.Handle("POST /settings/digest", write(ph.setDigest))
+		mux.HandleFunc("GET /digest/unsubscribe/{token}", ph.unsubscribe)
+		mux.Handle("POST /digest/unsubscribe/{token}", limitBody(formBodyLimit, http.HandlerFunc(ph.unsubscribe)))
 	}
 	if deps.API != nil {
 		mux.Handle("/api/v1/", deps.API)

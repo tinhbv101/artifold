@@ -424,7 +424,8 @@
     dlg.setAttribute('role', 'dialog');
     dlg.setAttribute('aria-label', 'Hộp dán Mermaid');
     const top = h('div', 'wb-mm-top', dlg);
-    h('div', 'wb-mm-title', top).textContent = 'Dán sơ đồ Mermaid';
+    const title = h('div', 'wb-mm-title', top);
+    title.textContent = 'Dán sơ đồ Mermaid';
     const close = () => {
       dlg.hidden = true;
       api.closeSheet(dlg);
@@ -443,6 +444,32 @@
     const actions = h('div', 'wb-mm-actions', dlg);
     h('div', 'wb-mm-hint', actions).textContent = 'flowchart, sequenceDiagram, erDiagram, classDiagram';
     button(actions, 'wb-mm-go', 'Tạo', 'Tạo sơ đồ', submit);
+    let aiBusy = false;
+    const aiBtn = button(actions, 'wb-mm-go', 'Vẽ bằng AI', 'Vẽ sơ đồ bằng AI từ mô tả', async () => {
+      const B = window.AIBridge;
+      if (!B?.on) {
+        api.toast(B?.NO_KEY || 'Bạn chưa thêm khoá AI. Vào Cài đặt › Trợ lý AI để thêm khoá của bạn.');
+        return;
+      }
+      const prompt = ta.value.trim();
+      if (!prompt) {
+        api.toast('Hãy mô tả sơ đồ bạn muốn vẽ.');
+        return;
+      }
+      if (aiBusy) return;
+      aiBusy = aiBtn.disabled = true;
+      aiBtn.textContent = 'Đang vẽ…';
+      try {
+        const text = await B.ask('board', prompt);
+        if (!detect(text)) api.toast('AI không trả về sơ đồ Mermaid hợp lệ, hãy mô tả lại rõ hơn.');
+        else if (importText(text)) close();
+      } catch (err) {
+        api.toast(String(err?.message || err));
+      } finally {
+        aiBusy = aiBtn.disabled = false;
+        aiBtn.textContent = 'Vẽ bằng AI';
+      }
+    });
 
     const menu = h('div', 'wb-ui wb-mm-arrange', api.root);
     menu.hidden = true;
@@ -474,9 +501,13 @@
 
     api.addTool({ id: 'mermaid', label: 'Dán Mermaid', glyph: '⟨/⟩', mobile: 'more', gesture: () => ({}) });
     api.addTool({ id: 'arrange', label: 'Sắp xếp', glyph: '⊞', mobile: 'more', gesture: () => ({}) });
+    api.addTool({ id: 'ai-draw', label: 'Vẽ bằng AI', glyph: '✦', mobile: 'more', gesture: () => ({}) });
     api.on('tool', (t) => {
-      if (t !== 'mermaid' && t !== 'arrange') return;
-      if (api.canEdit() && t === 'mermaid') {
+      if (t !== 'mermaid' && t !== 'arrange' && t !== 'ai-draw') return;
+      if (api.canEdit() && (t === 'mermaid' || t === 'ai-draw')) {
+        const ai = t === 'ai-draw';
+        title.textContent = ai ? 'Vẽ sơ đồ bằng AI' : 'Dán sơ đồ Mermaid';
+        ta.placeholder = ai ? 'Mô tả sơ đồ, ví dụ: quy trình duyệt đơn nghỉ phép có 3 cấp' : 'flowchart TD\n  A[Bắt đầu] --> B{Đúng?}\n  B -->|Có| C[Xong]';
         menu.hidden = true;
         dlg.hidden = false;
         api.openSheet(dlg, close);

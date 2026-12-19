@@ -1,0 +1,707 @@
+(() => {
+  const T = window.TasksEdit, E = window.SheetEngine, C = window.DesignComments;
+  const COLORS = { yellow: 'Vàng', peach: 'Cam đào', pink: 'Hồng', green: 'Xanh lá', blue: 'Xanh dương', purple: 'Tím', white: 'Trắng' };
+  const VIEWS = [['board', 'Bảng'], ['list', 'Danh sách'], ['cal', 'Lịch']];
+  const DUE = [['', 'Mọi hạn'], ['overdue', 'Quá hạn'], ['today', 'Hôm nay'], ['week', '7 ngày tới'], ['none', 'Chưa có hạn']];
+  const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+  const DUE_TEXT = { overdue: 'Quá hạn', today: 'Hôm nay', soon: 'Sắp đến hạn' };
+  const ID = /^[A-Za-z0-9_.~:@+-]{1,40}$/;
+  const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const str = (v) => (typeof v === 'string' ? v : '');
+
+  function h(tag, cls, parent, text) {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text != null) el.textContent = text;
+    if (parent) parent.append(el);
+    return el;
+  }
+  function button(cls, parent, text, label) {
+    const b = h('button', cls, parent, text);
+    b.type = 'button';
+    if (label) b.setAttribute('aria-label', label), b.title = label;
+    return b;
+  }
+  function select(cls, parent, label, options, value) {
+    const s = h('select', cls, parent);
+    s.setAttribute('aria-label', label);
+    for (const [v, t] of options) Object.assign(h('option', '', s, t), { value: v });
+    s.value = value;
+    return s;
+  }
+  function runsNode(parent, runs) {
+    for (const r of list(runs)) {
+      if (!isObj(r) || typeof r.t !== 'string') continue;
+      let n = document.createTextNode(r.t);
+      const wrap = (tag) => { const w = document.createElement(tag); w.append(n); n = w; };
+      if (r.c) wrap('code');
+      if (r.i) wrap('em');
+      if (r.b) wrap('strong');
+      if (r.a && T.validHref(r.a)) {
+        const a = Object.assign(document.createElement('a'), { href: r.a, target: '_blank', rel: 'noopener noreferrer' });
+        a.append(n);
+        n = a;
+      }
+      parent.append(n);
+    }
+  }
+  const initials = (name) => (str(name).trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2) || '?').toUpperCase();
+  const fmtDate = (d) => (d ? d.split('-').reverse().join('/') : '');
+
+  function init() {
+    const root = document.getElementById('tasks');
+    if (!root || !T || !E || !window.Live) return;
+    root.classList.add('tk-on');
+    const keys = { keyBetween: E.keyBetween, rekey: E.rekey };
+    let state = {}, me = null, ready = false, final = false, people = [], view = 'board', idN = 0;
+    let filter = { assignee: '', label: '', due: '' }, openId = null, panelDirty = false, drag = null, pendingRender = false;
+    let wantCard = location.hash.startsWith('#card=') ? decodeURIComponent(location.hash.slice(6)) : null, wantThread = null;
+    const now = new Date();
+    let month = { y: now.getFullYear(), m: now.getMonth() + 1 };
+    const prefix = Math.random().toString(36).slice(2, 8);
+    const canEdit = () => Boolean(me?.canEdit && !final);
+    const member = () => Boolean(me && me.id > 0 && !final);
+    const newId = () => `${me?.client || prefix}:${prefix}${++idN}`.slice(0, 40).replace(/[^A-Za-z0-9_.~:@+-]/g, '');
+    const cols = () => T.ordered(state);
+    const card = (id) => (isObj(state.cards?.[id]) ? { ...state.cards[id], id } : null);
+    const labels = () => Object.entries(isObj(state.labels) ? state.labels : {}).filter(([, l]) => isObj(l)).map(([id, l]) => ({ ...l, id }));
+    const person = (id) => people.find((p) => p.id === id) || (me && me.id === id ? { id, name: me.name } : null);
+    const today = () => T.localToday();
+
+    const bar = h('div', 'tk-bar', root);
+    const views = h('div', 'tk-views', bar);
+    views.setAttribute('role', 'group');
+    views.setAttribute('aria-label', 'Chế độ xem');
+    const viewBtns = VIEWS.map(([v, t]) => {
+      const b = button('tk-btn', views, t);
+      b.dataset.view = v;
+      b.addEventListener('click', () => { view = v; render(); });
+      return b;
+    });
+    const filters = h('div', 'tk-filters', bar);
+    const fWho = select('tk-sel', filters, 'Lọc theo người phụ trách', [['', 'Mọi người']], '');
+    const fLabel = select('tk-sel', filters, 'Lọc theo nhãn', [['', 'Mọi nhãn']], '');
+    const fDue = select('tk-sel', filters, 'Lọc theo hạn', DUE, '');
+    const side = h('div', 'tk-side', bar);
+    const statusEl = h('span', 'tk-status', side);
+    const roEl = h('span', 'tk-status', side, 'Chỉ xem');
+    const addColBtn = button('tk-btn tk-main', side, '+ Cột', 'Thêm cột');
+    statusEl.hidden = roEl.hidden = addColBtn.hidden = true;
+    const main = h('main', 'tk-main-area', root);
+    const panel = h('aside', 'tk-panel', root);
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Chi tiết việc');
+    panel.hidden = true;
+    const toastEl = h('div', 'tk-toast', root);
+    toastEl.setAttribute('role', 'status');
+    toastEl.hidden = true;
+    let toastT = 0;
+    function toast(msg, ms = 4000) {
+      toastEl.textContent = msg;
+      toastEl.hidden = false;
+      clearTimeout(toastT);
+      toastT = setTimeout(() => { toastEl.hidden = true; }, ms);
+    }
+
+    function send(ops) {
+      if (!canEdit() || !ops.length) return Promise.resolve({ ok: false });
+      const p = live.send(ops);
+      p.then((r) => { if (!r.ok && r.error) toast(r.error); });
+      state = live.state;
+      render();
+      return p;
+    }
+    const patch = (id, fields) => send([{ op: 'patch', coll: 'cards', id, fields }]);
+
+    function readFilter() {
+      const who = fWho.value;
+      filter = { assignee: who === 'none' ? 'none' : who ? Number(who) : '', label: fLabel.value, due: fDue.value };
+      render();
+    }
+    for (const s of [fWho, fLabel, fDue]) s.addEventListener('change', readFilter);
+    function paintFilters() {
+      const keep = (s, opts) => {
+        const v = s.value;
+        s.replaceChildren(...opts.map(([val, t]) => Object.assign(document.createElement('option'), { value: val, textContent: t })));
+        s.value = opts.some(([val]) => val === v) ? v : '';
+      };
+      const who = [['', 'Mọi người']];
+      if (me?.id > 0) who.push([String(me.id), 'Việc của tôi']);
+      who.push(['none', 'Chưa giao']);
+      for (const p of people) if (p.id !== me?.id) who.push([String(p.id), p.name]);
+      keep(fWho, who);
+      keep(fLabel, [['', 'Mọi nhãn'], ...labels().map((l) => [l.id, l.name])]);
+    }
+    const shown = (cards) => T.filterCards(cards, filter, today());
+
+    function render() {
+      if (!ready) return;
+      if (drag) { pendingRender = true; return; }
+      paintFilters();
+      viewBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
+      roEl.hidden = canEdit() || !me;
+      addColBtn.hidden = !canEdit() || view !== 'board';
+      const sx = main.scrollLeft, focused = document.activeElement?.closest?.('[data-card]')?.dataset.card;
+      main.replaceChildren();
+      main.className = 'tk-main-area tk-v-' + view;
+      if (view === 'board') paintBoard();
+      else if (view === 'list') paintList();
+      else paintCal();
+      main.scrollLeft = sx;
+      if (focused) main.querySelector(`[data-card="${CSS.escape(focused)}"]`)?.focus();
+      paintPanel(false);
+    }
+
+    function cardEl(c, parent, tag = 'div') {
+      const el = h(tag, 'tk-card', parent);
+      el.dataset.card = c.id;
+      el.tabIndex = 0;
+      el.setAttribute('role', 'button');
+      const ls = list(c.labels).map((id) => state.labels?.[id]).filter(isObj);
+      if (ls.length) {
+        const row = h('div', 'tk-chips', el);
+        for (const l of ls) h('span', 'tk-chip tk-c-' + l.color, row, l.name);
+      }
+      h('div', 'tk-title', el, c.title);
+      const meta = h('div', 'tk-meta', el);
+      const ds = T.dueState(c.due, today());
+      if (c.due) h('span', 'tk-due' + (ds ? ' tk-due-' + ds : ''), meta, fmtDate(c.due)).title = DUE_TEXT[ds] || 'Hạn chót';
+      const items = list(c.checklist);
+      if (items.length) h('span', 'tk-count', meta, `☑ ${items.filter((i) => i.done === 1).length}/${items.length}`).title = 'Danh sách kiểm';
+      const nc = Object.values(isObj(state.comments) ? state.comments : {}).filter((m) => isObj(m) && m.card === c.id && m.gone !== 1).length;
+      if (nc) h('span', 'tk-count', meta, `💬 ${nc}`).title = `${nc} bình luận`;
+      if (list(c.links).length) h('span', 'tk-count', meta, `🔗 ${c.links.length}`).title = 'Liên kết trang';
+      const who = h('span', 'tk-avatars', meta);
+      for (const id of list(c.assignees)) h('span', 'tk-avatar', who, initials(person(id)?.name)).title = person(id)?.name || 'Thành viên';
+      el.setAttribute('aria-label', [c.title, c.due ? 'hạn ' + fmtDate(c.due) : '', ...ls.map((l) => 'nhãn ' + l.name)].filter(Boolean).join(', '));
+      el.addEventListener('click', () => { if (!drag?.moved) openCard(c.id); });
+      el.addEventListener('keydown', (e) => cardKey(e, c.id));
+      if (canEdit() && tag === 'div') {
+        h('span', 'tk-grip', el, '⠿').setAttribute('aria-hidden', 'true');
+        el.title = 'Kéo để chuyển; Alt + mũi tên để chuyển bằng bàn phím';
+        el.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight');
+        el.addEventListener('pointerdown', (e) => startDrag(e, c.id, el));
+      }
+      return el;
+    }
+
+    function cardKey(e, id) {
+      if (e.target !== e.currentTarget) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openCard(id);
+        return;
+      }
+      const dir = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key];
+      if (dir && e.altKey && canEdit() && view === 'board') {
+        e.preventDefault();
+        const ops = T.stepOps(cols(), id, dir, keys);
+        if (ops.length) send(ops).then(() => main.querySelector(`[data-card="${CSS.escape(id)}"]`)?.focus());
+        main.querySelector(`[data-card="${CSS.escape(id)}"]`)?.focus();
+      }
+    }
+
+    function paintBoard() {
+      const all = cols();
+      if (!all.length) h('p', 'tk-empty', main, canEdit() ? 'Bảng chưa có cột. Bấm “+ Cột” để bắt đầu.' : 'Bảng chưa có cột.');
+      all.forEach((col, ci) => {
+        const sec = h('section', 'tk-col' + (col.color ? ' tk-c-' + col.color : ''), main);
+        sec.dataset.col = col.id;
+        sec.setAttribute('aria-label', 'Cột ' + col.title);
+        const head = h('header', 'tk-colhead', sec);
+        const title = h('h2', 'tk-coltitle', head, col.title);
+        if (T.isDone(col)) sec.classList.add('tk-colfin');
+        const cards = shown(col.cards);
+        h('span', 'tk-n', head, cards.length === col.cards.length ? String(cards.length) : `${cards.length}/${col.cards.length}`);
+        if (canEdit()) columnTools(head, title, col, ci, all.length);
+        const body = h('div', 'tk-cards', sec);
+        for (const c of cards) cardEl(c, body);
+        if (canEdit()) addCardBox(sec, col.id);
+      });
+      if (canEdit()) addColumnBox();
+    }
+
+    function columnTools(head, title, col, ci, n) {
+      const tools = h('div', 'tk-coltools', head);
+      const left = button('tk-ibtn', tools, '←', 'Chuyển cột sang trái'), right = button('tk-ibtn', tools, '→', 'Chuyển cột sang phải');
+      left.disabled = ci === 0;
+      right.disabled = ci === n - 1;
+      left.addEventListener('click', () => send(T.moveColumnOps(cols(), col.id, ci - 1, keys)));
+      right.addEventListener('click', () => send(T.moveColumnOps(cols(), col.id, ci + 2, keys)));
+      const colour = select('tk-sel tk-small', tools, 'Màu cột', [['', 'Không màu'], ...Object.entries(COLORS)], col.color || '');
+      colour.addEventListener('change', () => send([{ op: 'patch', coll: 'columns', id: col.id, fields: { color: colour.value || null } }]));
+      const fin = button('tk-ibtn', tools, '✓', T.isDone(col) ? 'Bỏ đánh dấu cột hoàn thành' : 'Đánh dấu cột hoàn thành (không nhắc hạn)');
+      fin.setAttribute('aria-pressed', String(T.isDone(col)));
+      fin.addEventListener('click', () => send(T.doneOps(col)));
+      const del = button('tk-ibtn', tools, '×', 'Xoá cột');
+      del.addEventListener('click', () => {
+        if (col.cards.length) return toast('Cột còn thẻ — hãy chuyển hoặc xoá thẻ trước');
+        if (confirm(`Xoá cột “${col.title}”?`)) send([{ op: 'delete', coll: 'columns', id: col.id }]);
+      });
+      title.tabIndex = 0;
+      title.setAttribute('role', 'button');
+      title.title = 'Bấm để đổi tên';
+      const rename = () => {
+        const inp = h('input', 'tk-input');
+        Object.assign(inp, { value: col.title, maxLength: 100 });
+        inp.setAttribute('aria-label', 'Tên cột');
+        title.replaceWith(inp);
+        inp.focus();
+        inp.select();
+        let done = false;
+        const save = (ok) => {
+          if (done) return;
+          done = true;
+          const t = inp.value.trim();
+          if (ok && t && t !== col.title) send([{ op: 'patch', coll: 'columns', id: col.id, fields: { title: t } }]);
+          else render();
+        };
+        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(true); else if (e.key === 'Escape') save(false); });
+        inp.addEventListener('blur', () => save(true));
+      };
+      title.addEventListener('click', rename);
+      title.addEventListener('keydown', (e) => { if (e.key === 'Enter') rename(); });
+    }
+
+    function inlineAdd(parent, label, placeholder, onAdd) {
+      const b = button('tk-add', parent, label);
+      b.addEventListener('click', () => {
+        const ta = h('textarea', 'tk-input tk-newcard');
+        Object.assign(ta, { rows: 2, maxLength: 300, placeholder });
+        ta.setAttribute('aria-label', placeholder);
+        b.replaceWith(ta);
+        ta.focus();
+        const close = () => { if (ta.isConnected) ta.replaceWith(b); };
+        ta.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+            e.preventDefault();
+            const t = ta.value.trim();
+            if (t) onAdd(t);
+            ta.value = '';
+          } else if (e.key === 'Escape') close(), b.focus();
+        });
+        ta.addEventListener('blur', () => setTimeout(close, 0));
+      });
+    }
+    const addCardBox = (sec, colId) => inlineAdd(sec, '+ Thêm thẻ', 'Tên việc, Enter để thêm', (t) => send(T.newCardOps(cols(), colId, newId(), t, keys)));
+    function addColumnBox() {
+      const wrap = h('div', 'tk-col tk-newcol', main);
+      inlineAdd(wrap, '+ Thêm cột', 'Tên cột, Enter để thêm', (t) => send(T.newColumnOps(cols(), newId(), t.slice(0, 100), keys)));
+    }
+    addColBtn.addEventListener('click', () => { main.querySelector('.tk-newcol .tk-add')?.click(); main.scrollLeft = main.scrollWidth; });
+
+    function startDrag(e, id, el) {
+      if (e.button !== 0 || drag || e.target.closest('input,textarea,select')) return;
+      if (e.pointerType === 'touch' && !e.target.closest('.tk-grip')) return;
+      drag = { id, el, x0: e.clientX, y0: e.clientY, moved: false, pid: e.pointerId, ghost: null, mark: null, target: null };
+      if (e.pointerType === 'touch') e.preventDefault();
+    }
+    function dragTarget(x, y) {
+      const col = document.elementsFromPoint(x, y).map((n) => n.closest?.('.tk-col[data-col]')).find(Boolean);
+      if (!col) return null;
+      const cardsEls = [...col.querySelectorAll('.tk-cards > .tk-card')];
+      let slot = cardsEls.length, before = null;
+      for (let i = 0; i < cardsEls.length; i++) {
+        const r = cardsEls[i].getBoundingClientRect();
+        if (y < r.top + r.height / 2) { slot = i; before = cardsEls[i]; break; }
+      }
+      const all = cols().find((c) => c.id === col.dataset.col);
+      const visible = cardsEls.map((n) => n.dataset.card), real = list(all?.cards).map((c) => c.id);
+      const realSlot = before ? real.indexOf(before.dataset.card) : visible.length ? real.indexOf(visible[visible.length - 1]) + 1 : real.length;
+      return { col: col.dataset.col, slot: realSlot, list: col.querySelector('.tk-cards'), before };
+    }
+    addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.pid) return;
+      if (!drag.moved) {
+        if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 5) return;
+        drag.moved = true;
+        const r = drag.el.getBoundingClientRect();
+        drag.dx = e.clientX - r.left;
+        drag.dy = e.clientY - r.top;
+        drag.ghost = drag.el.cloneNode(true);
+        drag.ghost.classList.add('tk-ghost');
+        drag.ghost.style.width = r.width + 'px';
+        root.append(drag.ghost);
+        drag.el.classList.add('tk-dragging');
+        drag.mark = h('div', 'tk-drop');
+      }
+      e.preventDefault();
+      drag.ghost.style.transform = `translate(${e.clientX - drag.dx}px, ${e.clientY - drag.dy}px)`;
+      const mr = main.getBoundingClientRect();
+      if (e.clientX > mr.right - 40) main.scrollLeft += 12;
+      else if (e.clientX < mr.left + 40) main.scrollLeft -= 12;
+      drag.target = dragTarget(e.clientX, e.clientY);
+      if (drag.target) drag.target.list.insertBefore(drag.mark, drag.target.before);
+      else drag.mark.remove();
+    }, { passive: false });
+    function endDrag(e, drop) {
+      if (!drag || e.pointerId !== drag.pid) return;
+      const d = drag;
+      d.ghost?.remove();
+      d.mark?.remove();
+      d.el.classList.remove('tk-dragging');
+      setTimeout(() => { if (drag === d) drag = null; if (pendingRender) pendingRender = false, render(); }, 0);
+      if (drop && d.moved && d.target) send(T.moveCardOps(cols(), d.id, d.target.col, d.target.slot, keys));
+    }
+    addEventListener('pointerup', (e) => endDrag(e, true));
+    addEventListener('pointercancel', (e) => endDrag(e, false));
+
+    function paintList() {
+      const rows = cols().flatMap((col) => shown(col.cards).map((c) => ({ c, col })));
+      if (!rows.length) return h('p', 'tk-empty', main, 'Không có việc nào khớp bộ lọc.');
+      const table = h('table', 'tk-table', main);
+      const hr = h('tr', '', h('thead', '', table));
+      for (const t of ['Việc', 'Cột', 'Người phụ trách', 'Hạn', 'Nhãn', 'Kiểm']) h('th', '', hr, t).scope = 'col';
+      const tb = h('tbody', '', table);
+      for (const { c, col } of rows) {
+        const tr = h('tr', '', tb);
+        const name = button('tk-link', h('td', '', tr), c.title);
+        name.dataset.card = c.id;
+        name.addEventListener('click', () => openCard(c.id));
+        h('td', '', tr, col.title);
+        h('td', '', tr, list(c.assignees).map((id) => person(id)?.name || 'Thành viên').join(', '));
+        const ds = T.dueState(c.due, today());
+        h('td', ds ? 'tk-due-' + ds : '', tr, fmtDate(c.due));
+        const lt = h('td', '', tr);
+        for (const id of list(c.labels)) if (isObj(state.labels?.[id])) h('span', 'tk-chip tk-c-' + state.labels[id].color, lt, state.labels[id].name);
+        const items = list(c.checklist);
+        h('td', '', tr, items.length ? `${items.filter((i) => i.done === 1).length}/${items.length}` : '');
+      }
+    }
+
+    function paintCal() {
+      const head = h('div', 'tk-calhead', main);
+      const prev = button('tk-ibtn', head, '‹', 'Tháng trước');
+      h('h2', 'tk-month', head, `Tháng ${month.m}, ${month.y}`);
+      const next = button('tk-ibtn', head, '›', 'Tháng sau');
+      const todayBtn = button('tk-btn', head, 'Hôm nay');
+      const step = (n) => {
+        const d = new Date(month.y, month.m - 1 + n, 1);
+        month = { y: d.getFullYear(), m: d.getMonth() + 1 };
+        render();
+      };
+      prev.addEventListener('click', () => step(-1));
+      next.addEventListener('click', () => step(1));
+      todayBtn.addEventListener('click', () => { month = { y: now.getFullYear(), m: now.getMonth() + 1 }; render(); });
+      const cards = cols().flatMap((col) => shown(col.cards));
+      const grid = h('div', 'tk-cal', main);
+      grid.setAttribute('role', 'grid');
+      for (const w of WEEKDAYS) h('div', 'tk-wd', grid, w).setAttribute('role', 'columnheader');
+      const t = today();
+      for (const week of T.monthGrid(month.y, month.m, cards)) {
+        for (const d of week) {
+          const cell = h('div', 'tk-day' + (d.inMonth ? '' : ' tk-out') + (d.date === t ? ' tk-today' : ''), grid);
+          cell.setAttribute('role', 'gridcell');
+          cell.setAttribute('aria-label', fmtDate(d.date) + (d.cards.length ? `, ${d.cards.length} việc` : ''));
+          h('span', 'tk-dnum', cell, String(d.day));
+          for (const c of d.cards) {
+            const b = button('tk-calcard', cell, c.title);
+            b.dataset.card = c.id;
+            const l = state.labels?.[list(c.labels)[0]];
+            if (isObj(l)) b.classList.add('tk-c-' + l.color);
+            b.addEventListener('click', () => openCard(c.id));
+          }
+        }
+      }
+      const undated = cards.filter((c) => !c.due).length;
+      if (undated) h('p', 'tk-note', main, `${undated} việc chưa có hạn chót không hiện trên lịch.`);
+    }
+
+    function openCard(id) {
+      if (!card(id)) return;
+      openId = id;
+      panelDirty = true;
+      paintPanel(true);
+      panel.querySelector('.tk-ptitle')?.focus();
+    }
+    function closePanel() {
+      const back = openId;
+      openId = null;
+      panel.hidden = true;
+      panel.replaceChildren();
+      if (back) main.querySelector(`[data-card="${CSS.escape(back)}"]`)?.focus();
+    }
+    panel.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) closePanel(); });
+    panel.addEventListener('focusout', () => setTimeout(() => { if (panelDirty && !panel.contains(document.activeElement)) paintPanel(true); }, 0));
+
+    function field(parent, label) {
+      const sec = h('section', 'tk-field', parent);
+      h('h3', 'tk-flabel', sec, label);
+      return sec;
+    }
+
+    function paintPanel(force) {
+      if (!openId) return;
+      const c = card(openId);
+      if (!c) return closePanel();
+      const active = panel.contains(document.activeElement) ? document.activeElement : null;
+      if (!force && active && (active.tagName === 'TEXTAREA' || (active.tagName === 'INPUT' && active.type !== 'checkbox'))) { panelDirty = true; return; }
+      panelDirty = false;
+      panel.hidden = false;
+      const scroll = panel.scrollTop, fk = active?.dataset.f;
+      panel.replaceChildren();
+      const ro = !canEdit();
+      const top = h('div', 'tk-phead', panel);
+      const title = h(ro ? 'h2' : 'input', 'tk-ptitle', top);
+      if (ro) title.textContent = c.title, title.tabIndex = -1;
+      else {
+        Object.assign(title, { value: c.title, maxLength: 300 });
+        title.setAttribute('aria-label', 'Tên việc');
+        title.addEventListener('change', () => { const t = title.value.trim(); if (t) patch(c.id, { title: t }); });
+      }
+      button('tk-ibtn', top, '×', 'Đóng').addEventListener('click', closePanel);
+      const all = cols(), here = T.findCard(all, c.id)?.col;
+      const colSel = select('tk-sel', field(panel, 'Cột'), 'Chuyển sang cột', all.map((x) => [x.id, x.title]), here?.id || '');
+      colSel.disabled = ro;
+      colSel.addEventListener('change', () => { const to = all.find((x) => x.id === colSel.value); if (to) send(T.moveCardOps(all, c.id, to.id, to.cards.length, keys)); });
+      paintAssignees(c, ro);
+      const dueF = field(panel, 'Hạn chót'), due = h('input', 'tk-input', dueF);
+      Object.assign(due, { type: 'date', value: str(c.due), disabled: ro });
+      due.setAttribute('aria-label', 'Hạn chót');
+      due.addEventListener('change', () => patch(c.id, { due: due.value || null }));
+      const ds = T.dueState(c.due, today());
+      if (ds) h('span', 'tk-due tk-due-' + ds, dueF, DUE_TEXT[ds]);
+      paintLabels(c, ro);
+      const descF = field(panel, 'Mô tả');
+      if (!ro) {
+        const ta = h('textarea', 'tk-input tk-desc', descF);
+        Object.assign(ta, { rows: 4, value: T.inlineMd(c.desc), placeholder: '**đậm**, *nghiêng*, `mã`, [liên kết](https://…)' });
+        ta.setAttribute('aria-label', 'Mô tả (Markdown trong dòng)');
+        ta.addEventListener('change', () => { const runs = T.parseInline(ta.value); patch(c.id, { desc: runs.length ? runs : null }); });
+      }
+      if (list(c.desc).length) runsNode(h('div', 'tk-descview', descF), c.desc);
+      else if (ro) h('p', 'tk-note', descF, 'Chưa có mô tả.');
+      paintChecklist(c, ro);
+      paintLinks(c, ro);
+      if (member()) paintComments(c);
+      if (!ro) {
+        const del = button('tk-btn tk-danger', panel, 'Xoá thẻ');
+        del.addEventListener('click', () => { if (confirm(`Xoá thẻ “${c.title}”?`)) send([{ op: 'delete', coll: 'cards', id: c.id }]).then(closePanel); });
+      }
+      panel.scrollTop = scroll;
+      if (fk) panel.querySelector(`[data-f="${CSS.escape(fk)}"]`)?.focus();
+    }
+
+    function paintAssignees(c, ro) {
+      const f = field(panel, 'Người phụ trách'), cur = list(c.assignees);
+      const ids = [...new Set([...cur, ...people.map((p) => p.id)])];
+      if (!ids.length) h('p', 'tk-note', f, 'Chưa có ai.');
+      for (const id of ids) {
+        if (ro && !cur.includes(id)) continue;
+        const row = h('label', 'tk-check', f), box = h('input', '', row);
+        Object.assign(box, { type: 'checkbox', checked: cur.includes(id), disabled: ro });
+        h('span', 'tk-avatar', row, initials(person(id)?.name));
+        h('span', '', row, person(id)?.name || 'Thành viên không còn quyền xem');
+        box.dataset.f = 'as:' + id;
+        box.addEventListener('change', () => {
+          const next = (box.checked ? [...cur, id] : cur.filter((x) => x !== id)).filter((x) => !people.length || people.some((p) => p.id === x));
+          patch(c.id, { assignees: next.length ? next.slice(0, 10) : null });
+        });
+      }
+    }
+
+    function paintLabels(c, ro) {
+      const f = field(panel, 'Nhãn'), cur = list(c.labels), row = h('div', 'tk-chips', f);
+      for (const l of labels()) {
+        if (ro && !cur.includes(l.id)) continue;
+        const on = cur.includes(l.id), b = button('tk-chip tk-toggle tk-c-' + l.color, row, l.name);
+        b.setAttribute('aria-pressed', String(on));
+        b.dataset.f = 'lb:' + l.id;
+        b.disabled = ro;
+        b.addEventListener('click', () => {
+          const next = on ? cur.filter((x) => x !== l.id) : [...cur, l.id];
+          patch(c.id, { labels: next.length ? next : null });
+        });
+        if (!ro) button('tk-x', row, '×', 'Xoá nhãn ' + l.name).addEventListener('click', () => {
+          if (!confirm(`Xoá nhãn “${l.name}” khỏi bảng?`)) return;
+          const ops = [{ op: 'delete', coll: 'labels', id: l.id }];
+          for (const k of cols().flatMap((x) => x.cards)) if (list(k.labels).includes(l.id)) {
+            const rest = k.labels.filter((x) => x !== l.id);
+            ops.push({ op: 'patch', coll: 'cards', id: k.id, fields: { labels: rest.length ? rest : null } });
+          }
+          send(ops);
+        });
+      }
+      if (ro) return;
+      const add = h('div', 'tk-row', f), name = h('input', 'tk-input', add);
+      Object.assign(name, { maxLength: 40, placeholder: 'Nhãn mới' });
+      name.setAttribute('aria-label', 'Tên nhãn mới');
+      const colour = select('tk-sel', add, 'Màu nhãn', Object.entries(COLORS), 'blue');
+      button('tk-btn', add, 'Thêm nhãn').addEventListener('click', () => {
+        const n = name.value.trim();
+        if (!n) return name.focus();
+        const id = newId();
+        send([{ op: 'set', coll: 'labels', id, data: { name: n, color: colour.value } }, { op: 'patch', coll: 'cards', id: c.id, fields: { labels: [...cur, id].slice(0, 10) } }]);
+      });
+    }
+
+    function paintChecklist(c, ro) {
+      const f = field(panel, 'Danh sách kiểm'), items = list(c.checklist).filter(isObj);
+      const save = (next) => patch(c.id, { checklist: next.length ? next : null });
+      items.forEach((it, i) => {
+        const row = h('div', 'tk-row', f), box = h('input', '', row);
+        Object.assign(box, { type: 'checkbox', checked: it.done === 1, disabled: ro });
+        box.setAttribute('aria-label', 'Xong: ' + it.t);
+        box.dataset.f = 'ck:' + i;
+        box.addEventListener('change', () => save(items.map((x, j) => (j === i ? (box.checked ? { t: x.t, done: 1 } : { t: x.t }) : x))));
+        if (ro) return h('span', it.done === 1 ? 'tk-done' : '', row, it.t);
+        const t = h('input', 'tk-input', row);
+        Object.assign(t, { value: it.t, maxLength: 300 });
+        t.setAttribute('aria-label', 'Mục kiểm');
+        t.addEventListener('change', () => { const v = t.value.trim(); save(v ? items.map((x, j) => (j === i ? { ...x, t: v } : x)) : items.filter((_, j) => j !== i)); });
+        button('tk-x', row, '×', 'Xoá mục').addEventListener('click', () => save(items.filter((_, j) => j !== i)));
+      });
+      if (ro || items.length >= 50) return;
+      const add = h('input', 'tk-input', f);
+      Object.assign(add, { maxLength: 300, placeholder: '+ Thêm mục, Enter để lưu' });
+      add.setAttribute('aria-label', 'Thêm mục kiểm');
+      add.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        const v = add.value.trim();
+        if (v) save([...items, { t: v }]), add.value = '';
+      });
+    }
+
+    function paintLinks(c, ro) {
+      const f = field(panel, 'Liên kết trang'), links = list(c.links).filter(isObj);
+      links.forEach((l, i) => {
+        const row = h('div', 'tk-row', f);
+        button('tk-link', row, '↗ ' + l.title, 'Mở trang ' + l.title).addEventListener('click', () => window.parent.postMessage({ k: 'open-page', id: l.id }, '*'));
+        if (!ro) button('tk-x', row, '×', 'Bỏ liên kết').addEventListener('click', () => {
+          const next = links.filter((_, j) => j !== i);
+          patch(c.id, { links: next.length ? next : null });
+        });
+      });
+      if (ro || links.length >= 20) return;
+      const add = h('div', 'tk-row', f), url = h('input', 'tk-input', add), name = h('input', 'tk-input', add);
+      Object.assign(url, { placeholder: 'Dán liên kết trang Artifold' });
+      Object.assign(name, { placeholder: 'Tiêu đề', maxLength: 200 });
+      url.setAttribute('aria-label', 'Liên kết trang');
+      name.setAttribute('aria-label', 'Tiêu đề liên kết');
+      button('tk-btn', add, 'Thêm').addEventListener('click', () => {
+        const id = T.pageId(url.value);
+        if (!id) return toast('Liên kết không chứa mã trang Artifold');
+        patch(c.id, { links: [...links, { id, title: (name.value.trim() || 'Trang').slice(0, 200) }] });
+      });
+    }
+
+    function threads(cardId) {
+      const cs = isObj(state.comments) ? state.comments : {}, roots = [], replies = new Map();
+      for (const [id, m] of Object.entries(cs)) {
+        if (!isObj(m) || m.gone === 1 || typeof m.text !== 'string') continue;
+        if (m.parent) replies.set(m.parent, [...(replies.get(m.parent) || []), { ...m, id }]);
+        else if (m.card === cardId) roots.push({ ...m, id });
+      }
+      const byAt = (a, b) => (a.at ?? Infinity) - (b.at ?? Infinity) || (a.id < b.id ? -1 : 1);
+      return roots.sort((a, b) => (a.resolved === 1) - (b.resolved === 1) || byAt(a, b)).map((r) => ({ ...r, replies: (replies.get(r.id) || []).sort(byAt) }));
+    }
+    function commentText(parent, text) {
+      const p = h('p', 'tk-ctext', parent);
+      for (const part of C?.mentionParts ? C.mentionParts(text, people) : [{ t: text }]) {
+        if (part.m) h('span', 'tk-mention', p, part.t);
+        else p.append(document.createTextNode(part.t));
+      }
+    }
+    function composer(parent, label, onSend) {
+      const wrap = h('div', 'tk-compose', parent), ta = h('textarea', 'tk-input', wrap), picks = h('ul', 'tk-picks', wrap);
+      Object.assign(ta, { rows: 2, placeholder: label + ' — gõ @ để nhắc tên' });
+      ta.setAttribute('aria-label', label);
+      picks.setAttribute('role', 'listbox');
+      picks.setAttribute('aria-label', 'Nhắc đến');
+      const pickList = () => {
+        const at = C?.mentionAt && people.length ? C.mentionAt(ta.value, ta.selectionStart) : null;
+        picks.replaceChildren(...(at ? C.matchPeople(people, at.q) : []).map((p) => {
+          const li = h('li', 'tk-pick', null, p.name + ' · ' + p.token);
+          li.setAttribute('role', 'option');
+          li.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            ta.value = ta.value.slice(0, at.start) + p.token + ' ' + ta.value.slice(ta.selectionStart);
+            picks.replaceChildren();
+          });
+          return li;
+        }));
+      };
+      const submit = () => {
+        const t = C?.cleanText ? C.cleanText(ta.value) : ta.value.trim();
+        if (t) onSend(t), ta.value = '';
+      };
+      ta.addEventListener('input', pickList);
+      ta.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) e.preventDefault(), submit();
+        else if (e.key === 'Escape' && picks.childElementCount) e.preventDefault(), picks.replaceChildren();
+      });
+      button('tk-btn tk-main', wrap, 'Gửi').addEventListener('click', submit);
+      return ta;
+    }
+    function paintComments(c) {
+      const f = field(panel, 'Bình luận'), can = canEdit();
+      const add = (data) => send([{ op: 'set', coll: 'comments', id: newId(), data }]).then((r) => { if (r.ok) panelDirty = true; });
+      for (const t of threads(c.id)) {
+        const th = h('div', 'tk-thread' + (t.resolved === 1 ? ' tk-resolved' : ''), f);
+        th.dataset.thread = t.id;
+        for (const m of [t, ...t.replies]) {
+          const item = h('div', 'tk-comment', th);
+          h('div', 'tk-cmeta', item, (m.by || (m.guest === 1 ? 'Khách' : 'Bạn')) + (m.at ? ' · ' + new Date(m.at * 1000).toLocaleString('vi-VN') : ''));
+          commentText(item, m.text);
+          if (can && m.uid === me.id) button('tk-x', item, '×', 'Xoá bình luận').addEventListener('click', () => send([{ op: 'patch', coll: 'comments', id: m.id, fields: { gone: 1 } }]));
+        }
+        if (!can) continue;
+        const acts = h('div', 'tk-row', th);
+        button('tk-btn', acts, t.resolved === 1 ? 'Mở lại' : 'Đã xong').addEventListener('click', () => send([{ op: 'patch', coll: 'comments', id: t.id, fields: { resolved: t.resolved === 1 ? null : 1 } }]));
+        if (t.resolved !== 1) composer(th, 'Trả lời', (text) => add({ card: c.id, parent: t.id, text }));
+      }
+      if (can) composer(f, 'Bình luận mới', (text) => add({ card: c.id, text }));
+      else h('p', 'tk-note', f, 'Cần quyền sửa để bình luận.');
+    }
+
+    function goThread(id) {
+      const m = isObj(state.comments) ? state.comments[id] : null;
+      const cardId = m && (m.parent ? state.comments[m.parent]?.card : m.card);
+      if (!cardId) return;
+      openCard(cardId);
+      panel.querySelector(`[data-thread="${CSS.escape(m.parent || id)}"]`)?.scrollIntoView({ block: 'center' });
+    }
+    function goWanted() {
+      if (wantCard && card(wantCard)) openCard(wantCard), wantCard = null;
+      if (wantThread && state.comments?.[wantThread]) goThread(wantThread), wantThread = null;
+    }
+    addEventListener('message', (e) => {
+      if (e.source !== window.parent || window.parent === window || !isObj(e.data)) return;
+      const m = e.data;
+      if (m.k === 'people' && Array.isArray(m.list)) {
+        people = m.list.filter((p) => isObj(p) && Number.isInteger(p.id) && p.id > 0 && typeof p.name === 'string' && typeof p.token === 'string');
+        render();
+      } else if (m.k === 'open-card' && typeof m.id === 'string' && ID.test(m.id)) {
+        wantCard = m.id;
+        if (ready) goWanted();
+      } else if (m.k === 'open-thread' && typeof m.id === 'string' && ID.test(m.id)) {
+        wantThread = m.id;
+        if (ready) goWanted();
+      }
+    });
+
+    function onHello(h0, st) {
+      me = h0.me;
+      final = Boolean(h0.final);
+      root.classList.toggle('tk-final', final);
+      root.classList.toggle('tk-ro', !canEdit());
+      state = st;
+      ready = true;
+      render();
+      goWanted();
+    }
+    const live = window.Live.connect({
+      onHello,
+      onBatch: (ops, st) => { state = st; render(); },
+      onSettle: (refs, st) => { state = st; render(); },
+      onStatus: (t) => { statusEl.textContent = t; statusEl.hidden = !t; },
+      onNotice: toast,
+      onGone: () => { me = live.me; root.classList.toggle('tk-ro', !canEdit()); state = live.state; render(); },
+    });
+    window.TasksUI = { get state() { return state; }, get me() { return me; }, live, openCard };
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
