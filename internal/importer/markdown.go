@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	livedb "teampages/internal/live/db"
 	"teampages/internal/live/doc"
 	"teampages/internal/live/sheet"
 )
@@ -170,4 +171,20 @@ func convertCSV(a *archive, name string, lim Limits) ([]output, error) {
 	}
 	o.seed = []byte(`{"tabs":{` + string(name0) + `:` + string(tab) + `}}`)
 	return []output{o}, nil
+}
+
+func convertCSVDB(a *archive, name string, lim Limits) ([]output, error) {
+	text, err := readText(a, name, lim)
+	if err != nil {
+		return nil, err
+	}
+	table, err := livedb.ParseCSV([]byte(text))
+	if err != nil {
+		return nil, fmt.Errorf("CSV lỗi: %w", err)
+	}
+	seed, err := livedb.SeedFromCSV(table)
+	if err != nil {
+		return nil, fmt.Errorf("CSV lỗi: %w", err)
+	}
+	return []output{{title: titleOf(name), kind: livedb.Kind.Name, seed: seed}}, nil
 }

@@ -20,6 +20,61 @@
   </li>
   {{end}}
 </ul>
+{{with .TeamTemplates}}
+<h2 class="mt-8 text-sm font-medium" id="team-templates">Mẫu của nhóm</h2>
+<ul class="cards mt-2" role="list">
+  {{range .}}
+  <li class="card-item group">
+    {{if .Placeholders}}
+    <div class="card-body" x-data="modal">
+      <p class="card-meta">{{with .Kind}}{{index $.LiveLabels .}}{{else}}Trang HTML{{end}} · {{with .Workspace}}Không gian {{.}}{{else}}Cả đội{{end}}</p>
+      <button type="button" class="card-title after:absolute after:inset-0" x-on:click="open" aria-label="Tạo trang từ mẫu {{.Title}}">{{.Title}}</button>
+      <p class="card-snippet">{{.Description}}</p>
+      <dialog x-ref="dlg" class="dialog">
+        <form method="post" action="/pages/template" class="space-y-5">
+          <h2 class="dialog-title">Tạo trang từ mẫu “{{.Title}}”</h2>
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="template" value="{{.Name}}">
+          <label class="block">
+            <span class="text-sm font-medium">Tiêu đề trang</span>
+            <input name="title" value="{{.Title}}" maxlength="200" class="input mt-1" autocomplete="off">
+          </label>
+          {{range .Placeholders}}
+          <label class="block">
+            <span class="text-sm font-medium">{{.}}</span>
+            <input type="hidden" name="ph" value="{{.}}">
+            <input name="val" maxlength="500" class="input mt-1" autocomplete="off">
+          </label>
+          {{end}}
+          <div class="flex justify-end gap-2">
+            <button type="button" class="btn btn-ghost" x-on:click="close">Huỷ</button>
+            <button class="btn btn-primary">Tạo trang</button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+    {{else}}
+    <form method="post" action="/pages/template" class="card-body">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="template" value="{{.Name}}">
+      <p class="card-meta">{{with .Kind}}{{index $.LiveLabels .}}{{else}}Trang HTML{{end}} · {{with .Workspace}}Không gian {{.}}{{else}}Cả đội{{end}}</p>
+      <button class="card-title after:absolute after:inset-0" aria-label="Tạo trang từ mẫu {{.Title}}">{{.Title}}</button>
+      <p class="card-snippet">{{.Description}}</p>
+    </form>
+    {{end}}
+    <div class="relative z-10 flex items-center justify-between gap-2 px-4 pb-3 text-xs text-muted">
+      <span>{{.Author}}</span>
+      {{if .CanDelete}}
+      <form method="post" action="/templates/{{.ID}}/delete">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button class="btn btn-ghost btn-sm text-danger" aria-label="Xoá mẫu {{.Title}}">Xoá</button>
+      </form>
+      {{end}}
+    </div>
+  </li>
+  {{end}}
+</ul>
+{{end}}
 <div class="mt-8 max-w-xl">
   <h2 class="text-sm font-medium">Trang trống</h2>
   <p class="mt-1 text-sm text-muted">Tải lên một tệp HTML, nhiều tệp hoặc cả thư mục. Cần có <code>index.html</code> ở thư mục gốc.</p>

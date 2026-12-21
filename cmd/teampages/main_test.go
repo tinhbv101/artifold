@@ -360,7 +360,7 @@ func TestLiveStreamThroughApp(t *testing.T) {
 		Me        struct{ Name string }
 		LiveToken string
 	}
-	if err := json.Unmarshal([]byte(next()), &hello); err != nil || hello.Me.Name != "friend@example.com" || hello.LiveToken == "" {
+	if err := json.Unmarshal([]byte(next()), &hello); err != nil || hello.Me.Name != "Thành viên" || hello.LiveToken == "" {
 		t.Fatalf("hello = %+v, %v", hello, err)
 	}
 	r := do("POST", "/t/"+hello.LiveToken+"/_live/ops", `{"ops":[{"op":"set","coll":"el","id":"a","data":{"x":1}}]}`)

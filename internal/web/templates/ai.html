@@ -3,7 +3,7 @@
   <a href="/keys" class="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-ink">{{template "icon-arrow-left"}} Settings</a>
   <div>
     <h1 class="page-title">Trợ lý AI</h1>
-    <p class="mt-2 text-sm text-muted">Thêm khoá API của chính bạn. Khoá được mã hoá trên máy chủ, không bao giờ gửi lại trình duyệt và chỉ dùng cho yêu cầu của bạn. Nội dung chỉ được gửi tới nhà cung cấp khi bạn bấm một nút AI hoặc viết <code class="font-mono">@ai câu hỏi</code> trong bình luận.</p>
+    <p class="mt-2 text-sm text-muted">Thêm khoá API của chính bạn. Khoá được mã hoá trên máy chủ, không bao giờ gửi lại trình duyệt và chỉ dùng cho yêu cầu của bạn. Nội dung chỉ được gửi tới nhà cung cấp khi bạn bấm một nút AI hoặc viết <code class="font-mono">@ai câu hỏi</code> trong bình luận, hoặc khi bạn bật Tìm theo ý nghĩa bên dưới.</p>
   </div>
   <div id="ai-keys">{{template "ai-keys" .}}</div>
 </div>
@@ -49,4 +49,48 @@
   </li>
   {{end}}
 </ul>
+{{if .AI.Semantic}}{{template "ai-semantic" .}}{{end}}
 {{end}}
+
+{{define "ai-semantic"}}{{with .AI.Semantic}}
+<section id="ai-semantic" class="card mt-6 space-y-3" aria-labelledby="ai-semantic-title" hx-headers='{"X-Requested-With": "fetch"}'
+  {{if .Building}}hx-get="/settings/semantic" hx-trigger="every 4s" hx-swap="outerHTML"{{end}}>
+  <h2 id="ai-semantic-title" class="font-serif text-lg">Tìm theo ý nghĩa</h2>
+  <p class="text-sm text-muted">Khi bật, chữ của mọi trang bạn xem được sẽ được gửi tới nhà cung cấp AI bạn chọn để lập chỉ mục, bằng khoá và chi phí của bạn; trang thay đổi sẽ được gửi lại. Chỉ mục là của riêng bạn, và mỗi lần tìm, trang bạn không còn quyền xem sẽ bị loại. Tắt tính năng hoặc xoá khoá đang dùng sẽ xoá toàn bộ chỉ mục.</p>
+  {{if .Status.On}}
+  <p class="text-sm">Mô hình <code class="font-mono text-[12px]">{{.Status.Model}}</code> · {{.Status.Provider}}</p>
+  <div class="space-y-1">
+    <progress class="w-full" max="{{.Status.Pages}}" value="{{.Done}}" aria-label="Tiến độ lập chỉ mục"></progress>
+    <p class="text-sm text-muted" aria-live="polite">Đã lập chỉ mục {{.Done}}/{{.Status.Pages}} trang · {{.Status.Chunks}} đoạn (tối đa {{.Max}})
+      {{if .Status.Paused}} · Đang tạm dừng{{end}}{{if .Status.Capped}} · Đã đạt giới hạn số đoạn{{end}}{{if not .Status.WaitUntil.IsZero}} · Sẽ tiếp tục lúc {{.Status.WaitUntil.Format "15:04 02/01"}}{{end}}</p>
+    {{with .Status.Error}}<p class="text-sm text-danger" role="status">{{.}}</p>{{end}}
+  </div>
+  <div class="flex flex-wrap gap-2">
+    {{if .Status.Paused}}<button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/semantic/resume" hx-target="#ai-semantic" hx-swap="outerHTML">Tiếp tục</button>
+    {{else if gt .Status.Pending 0}}<button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/semantic/pause" hx-target="#ai-semantic" hx-swap="outerHTML">Tạm dừng</button>{{end}}
+    {{if gt .Status.Pending 0}}<button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/semantic/cancel" hx-target="#ai-semantic" hx-swap="outerHTML">Huỷ lập chỉ mục</button>{{end}}
+    <form hx-post="/settings/semantic" hx-target="#ai-semantic" hx-swap="outerHTML">
+      <input type="hidden" name="provider" value="{{.Status.Provider}}"><input type="hidden" name="model" value="{{.Status.Model}}">
+      <button class="btn btn-ghost btn-sm">Cập nhật trang mới</button>
+    </form>
+    <button type="button" class="btn btn-ghost btn-sm text-danger" hx-post="/settings/semantic/delete" hx-target="#ai-semantic" hx-swap="outerHTML" hx-confirm="Tắt Tìm theo ý nghĩa và xoá chỉ mục?">Tắt và xoá chỉ mục</button>
+  </div>
+  {{else if .Options}}
+  <form hx-post="/settings/semantic" hx-target="#ai-semantic" hx-swap="outerHTML" class="space-y-3">
+    <fieldset class="space-y-1">
+      <legend class="text-sm font-medium">Dùng khoá của</legend>
+      {{range $i, $o := .Options}}
+      <label class="flex items-center gap-2 text-sm"><input type="radio" name="provider" id="sem-{{$o.ID}}" value="{{$o.ID}}" {{if eq $i 0}}checked{{end}}> {{$o.Name}}{{with $o.Model}} · <code class="font-mono text-[12px]">{{.}}</code>{{end}}</label>
+      {{end}}
+    </fieldset>
+    <label class="block">
+      <span class="text-sm font-medium">Mô hình nhúng (để trống để dùng mặc định; bắt buộc với máy chủ tương thích OpenAI)</span>
+      <input name="model" maxlength="100" autocomplete="off" class="input mt-1" placeholder="text-embedding-3-small">
+    </label>
+    <button class="btn btn-primary btn-sm">Bật và lập chỉ mục</button>
+  </form>
+  {{else}}
+  <p class="text-sm">Hãy thêm khoá OpenAI, Google Gemini, OpenRouter hoặc máy chủ tương thích OpenAI ở trên để bật. Anthropic chưa có API nhúng văn bản.</p>
+  {{end}}
+</section>
+{{end}}{{end}}

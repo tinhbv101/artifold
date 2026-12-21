@@ -62,6 +62,8 @@ type cell struct {
 	low       int
 	onStack   bool
 	selfCycle bool
+	anchor    bool
+	spill     *array
 }
 
 // sheetCells holds one tab's cells by 0-based rank.
@@ -70,6 +72,7 @@ type sheetCells struct {
 	rowIDs, colIDs []string
 	cells          [][]*cell
 	formulas       []*cell
+	anchors        []*cell
 }
 
 func (sc *sheetCells) at(r, c int) *cell {
@@ -189,15 +192,22 @@ func eval(ctx context.Context, g *Grid, now time.Time, limit int) map[CellKey]Va
 	}
 	var formulas []*cell
 	for _, sc := range ev.sheets {
+		sortAnchors(sc.anchors)
 		for _, c := range sc.formulas {
 			c.refs = collectRefs(c.refs, c.f)
 			formulas = append(formulas, c)
 		}
 	}
+	for _, c := range formulas {
+		c.refs = anchorEdges(c)
+	}
 	ev.markCycles(formulas)
 	out := make(map[CellKey]Value, len(all))
 	for _, c := range all {
 		out[CellKey{c.sc.id, c.sc.rowIDs[c.r], c.sc.colIDs[c.c]}] = ev.value(c)
+	}
+	for _, t := range g.tabs {
+		ev.spills(ev.sheets[t.ID], out)
 	}
 	return out
 }
@@ -225,6 +235,10 @@ func (ev *evaluator) prepare(c *cell) {
 			ev.bind(n, c.sc.id)
 			c.f, c.state = n, 0
 			c.sc.formulas = append(c.sc.formulas, c)
+			if n.kind == nCall && arrayFuncs[n.str].f != nil {
+				c.anchor = true
+				c.sc.anchors = append(c.sc.anchors, c)
+			}
 		default:
 			c.val = strV(v)
 		}
@@ -235,6 +249,9 @@ func (ev *evaluator) prepare(c *cell) {
 
 // bind resolves every reference once, so evaluation indexes slices instead of maps.
 func (ev *evaluator) bind(n *node, home string) {
+	if d, ok := ev.g.names[n.str]; ok && n.kind == nName {
+		n.kind, n.ref = nRef, d
+	}
 	if n.kind == nRef {
 		s, ok := ev.g.resolve(home, n.ref)
 		n.res = &rangeRef{sc: ev.sheets[s.tab], r0: s.r0 - 1, r1: s.r1 - 1, c0: s.c0 - 1, c1: s.c1 - 1, ok: ok}
@@ -337,7 +354,12 @@ func (ev *evaluator) value(c *cell) Value {
 		return errV("#CYCLE!") // unreachable: cycles are marked before evaluation
 	}
 	c.state = 1
-	v := ev.eval(c.f)
+	var v Value
+	if c.anchor {
+		v = ev.anchorValue(c)
+	} else {
+		v = ev.eval(c.f)
+	}
 	if v.Kind == KindEmpty {
 		v = numV(0)
 	}
@@ -347,8 +369,11 @@ func (ev *evaluator) value(c *cell) Value {
 
 func (ev *evaluator) cellAt(sc *sheetCells, r, c int) Value {
 	ev.tick()
-	if cl := sc.at(r, c); cl != nil {
+	if cl := sc.at(r, c); cl != nil && (cl.f != nil || cl.val.Kind != KindEmpty) {
 		return ev.value(cl)
+	}
+	if len(sc.anchors) > 0 {
+		return ev.spillAt(sc, r, c)
 	}
 	return empty
 }
@@ -401,14 +426,13 @@ func (ev *evaluator) eval(n *node) Value {
 	case nPlus:
 		return ev.eval(n.args[0])
 	case nBin:
-		l, r := ev.eval(n.args[0]), ev.eval(n.args[1])
-		if n.str == "&" && !isErr(l) && !isErr(r) {
-			return ev.join(toStr(l), toStr(r))
-		}
-		return binary(n.str, l, r)
+		return ev.bin(n.str, ev.eval(n.args[0]), ev.eval(n.args[1]))
 	case nCall:
 		fn, ok := funcs[n.str]
 		if !ok {
+			if arrayFuncs[n.str].f != nil {
+				return errV("#VALUE!")
+			}
 			return errV("#NAME?")
 		}
 		if len(n.args) < fn.min || fn.max >= 0 && len(n.args) > fn.max {
@@ -417,6 +441,13 @@ func (ev *evaluator) eval(n *node) Value {
 		return fn.f(ev, n.args)
 	}
 	return errV("#VALUE!")
+}
+
+func (ev *evaluator) bin(op string, l, r Value) Value {
+	if op == "&" && !isErr(l) && !isErr(r) {
+		return ev.join(toStr(l), toStr(r))
+	}
+	return binary(op, l, r)
 }
 
 // MaxTextRunes is Excel's cell text limit; a longer built string is #VALUE!.

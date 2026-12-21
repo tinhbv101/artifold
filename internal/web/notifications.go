@@ -22,6 +22,10 @@ type activityItem struct {
 func activityHref(n notify.Item) string {
 	href := "/a/" + n.PageID
 	switch {
+	case n.Kind == notify.KindAutomation && strings.HasPrefix(n.Ref, "p"):
+		return "/automations"
+	case n.Kind == notify.KindAutomation:
+		return href
 	case n.Kind == notify.KindReviewRequest || n.Kind == notify.KindReviewDecision:
 		return href + "#review"
 	case (n.Kind == notify.KindAssign || n.Kind == notify.KindDue) && strings.HasPrefix(n.Ref, "k"):
@@ -106,6 +110,9 @@ func (h pageHandlers) people(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.fail(w, r, err)
 		return
+	}
+	if u.External {
+		list = withoutEmails(list)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")

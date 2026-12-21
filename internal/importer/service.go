@@ -13,6 +13,7 @@ import (
 
 	"teampages/internal/auth"
 	"teampages/internal/live"
+	livedb "teampages/internal/live/db"
 	"teampages/internal/live/doc"
 	"teampages/internal/live/sheet"
 	"teampages/internal/pages"
@@ -114,9 +115,20 @@ func snapshot(j *job) Status {
 
 // Start checks the file and begins importing it as u; pages are owned by u.
 func (s *Service) Start(u auth.User, file string, data []byte) (Status, error) {
+	return s.StartAs(u, file, data, "")
+}
+
+// StartAs is Start with a target kind for the file: "" detects it, "db" turns a single .csv into a database.
+func (s *Service) StartAs(u auth.User, file string, data []byte, as string) (Status, error) {
 	p, err := detect(file, data, s.d.Limits)
 	if err != nil {
 		return Status{}, err
+	}
+	switch {
+	case as == "db" && len(p.items) == 1 && p.items[0].format == "csv":
+		p.items[0].format = "csvdb"
+	case as != "":
+		return Status{}, ErrFormat
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -363,6 +375,8 @@ func kindOf(name string) live.Kind {
 		return doc.Kind
 	case sheet.Kind.Name:
 		return sheet.Kind
+	case livedb.Kind.Name:
+		return livedb.Kind
 	}
 	return live.Board
 }

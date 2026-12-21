@@ -9,7 +9,7 @@
     const recs = isObj(st?.comments) ? st.comments : {}, roots = [], replies = new Map();
     for (const [id, c] of Object.entries(recs)) {
       if (!isObj(c) || typeof c.text !== 'string') continue;
-      const item = { id, text: c.text, by: typeof c.by === 'string' ? c.by : '', uid: Number.isInteger(c.uid) ? c.uid : null, at: Number.isFinite(c.at) ? c.at : null, guest: c.guest === 1, bot: c.uid === 0 && c.guest !== 1 };
+      const item = { id, text: c.text, by: typeof c.by === 'string' ? c.by : '', uid: Number.isInteger(c.uid) ? c.uid : null, at: Number.isFinite(c.at) ? c.at : null, guest: c.guest === 1, bot: c.uid === 0 && c.guest !== 1, re: isObj(c.re) ? c.re : null };
       if (typeof c.parent === 'string') {
         if (c.gone === 1) continue;
         if (!replies.has(c.parent)) replies.set(c.parent, []);
@@ -25,6 +25,54 @@
     return roots.filter((t) => !t.gone);
   }
   const isOwn = (c, me) => Boolean(me?.id > 0 && (c.uid == null || c.uid === me.id));
+
+  const REACTIONS = ['👍', '❤️', '😄', '🎉', '😮', '👀'];
+  const reactList = (re, e) => (isObj(re) && Array.isArray(re[e]) ? re[e].filter(Number.isInteger) : []);
+  function reactOps(id, re, emoji, uid) {
+    const next = {};
+    for (const e of REACTIONS) {
+      let ids = reactList(re, e);
+      if (e === emoji) ids = ids.includes(uid) ? ids.filter((x) => x !== uid) : [...ids, uid];
+      if (ids.length) next[e] = ids;
+    }
+    return [{ op: 'patch', coll: 'comments', id, fields: { re: Object.keys(next).length ? next : null } }];
+  }
+  const reactionCounts = (re, uid) => REACTIONS.map((emoji) => ({ emoji, ids: reactList(re, emoji) }))
+    .filter((r) => r.ids.length).map((r) => ({ emoji: r.emoji, count: r.ids.length, mine: r.ids.includes(uid) }));
+  function reactRow(parent, re, uid, canReact, onPick) {
+    const counts = reactionCounts(re, uid);
+    if (!counts.length && !canReact) return null;
+    const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text ?? '' });
+    const row = el('div', 'rx');
+    row.setAttribute('aria-label', 'Cảm xúc');
+    parent.append(row);
+    const btn = (box, text, label, cls) => {
+      const b = el('button', cls, text);
+      b.type = 'button';
+      b.title = label;
+      b.setAttribute('aria-label', label);
+      box.append(b);
+      return b;
+    };
+    for (const c of counts) {
+      const b = btn(row, `${c.emoji} ${c.count}`, `${c.emoji} ${c.count} người${c.mine ? ', có bạn' : ''}`, c.mine ? 'rx-chip rx-on' : 'rx-chip');
+      b.setAttribute('aria-pressed', String(c.mine));
+      b.disabled = !canReact;
+      b.addEventListener('click', () => onPick(c.emoji));
+    }
+    if (!canReact) return row;
+    const add = btn(row, '☺+', 'Thêm cảm xúc', 'rx-chip rx-add'), pick = el('div', 'rx-pick');
+    pick.hidden = true;
+    row.append(pick);
+    add.setAttribute('aria-expanded', 'false');
+    add.addEventListener('click', () => {
+      pick.hidden = !pick.hidden;
+      add.setAttribute('aria-expanded', String(!pick.hidden));
+    });
+    for (const e of REACTIONS) btn(pick, e, 'Thả ' + e, 'rx-opt').addEventListener('click', () => onPick(e));
+    return row;
+  }
+
   function cleanText(s, max = MAX_TEXT) {
     const t = String(s).trim(), n = [...t].length;
     return n >= 1 && n <= max ? t : null;
@@ -43,7 +91,7 @@
     };
     return list.map((p) => [rank(p), p]).filter(([r]) => r < 2).sort((a, b) => a[0] - b[0]).map(([, p]) => p).slice(0, 6);
   }
-  const MENTION = /(^|[^\p{L}\p{N}_])@([A-Za-z0-9._-]+(?:@[A-Za-z0-9.-]+\.[A-Za-z]{2,})?)/gu;
+  const MENTION = /(^|[^\p{L}\p{N}_])@(~[0-9]{1,19}|[A-Za-z0-9._-]+(?:@[A-Za-z0-9.-]+\.[A-Za-z]{2,})?)/gu;
   function mentionParts(text, people) {
     const s = String(text), known = new Set(people.map((p) => p.token.toLowerCase())), out = [];
     let at = 0;
@@ -62,7 +110,7 @@
     try { return decodeURIComponent(hash.slice(8)); } catch (_) { return null; }
   }
 
-  window.WhiteboardComments = { threads, isOwn, cleanText, mentionAt, matchPeople, mentionParts, hashThread };
+  window.WhiteboardComments = { REACTIONS, reactOps, reactionCounts, reactRow, threads, isOwn, cleanText, mentionAt, matchPeople, mentionParts, hashThread };
 
   window.Whiteboard.register((api) => {
     const { h } = api;
@@ -298,6 +346,7 @@
       h('div', 'wb-cmeta', el).textContent = author(c) + ' · ' + when(c);
       if (ed === c.id) return el.append(ta);
       textInto(h('div', 'wb-ctext', el), c.text);
+      reactRow(el, c.re, me()?.id, can(), (e) => send(reactOps(c.id, c.re, e, me().id)));
       const own = isOwn(c, me());
       if (!can() || !(own || c.guest || c.bot)) return;
       const row = h('div', 'wb-crow', el);

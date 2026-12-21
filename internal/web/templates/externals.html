@@ -1,0 +1,68 @@
+{{define "guests-dialog"}}
+<div class="space-y-6">
+  <div class="flex items-start justify-between gap-4">
+    <div class="min-w-0">
+      <h2 class="dialog-title">Mời khách</h2>
+      <p class="mt-0.5 truncate text-sm text-muted" title="{{.Page.Title}}">{{.Page.Title}}</p>
+    </div>
+    <button type="button" class="btn-icon" x-on:click="close" aria-label="Đóng">{{template "icon-x"}}</button>
+  </div>
+  <p class="text-sm text-muted">Khách là người ngoài danh sách thành viên. Họ đăng nhập bằng email được mời và chỉ thấy những trang được mời, đến hết ngày hết hạn.</p>
+  <form hx-post="/a/{{.Page.ID}}/guests" hx-target="#guests-body" class="grid gap-2 sm:grid-cols-[1fr_auto_auto_auto]">
+    <input name="email" type="email" required placeholder="Email của khách" aria-label="Email của khách" class="input min-w-0" autocomplete="off">
+    <select name="role" class="select" aria-label="Quyền của khách">
+      <option value="view">Chỉ xem</option>
+      <option value="comment">Xem và bình luận</option>
+      <option value="edit">Sửa</option>
+    </select>
+    <input name="expires" type="date" required min="{{index .GuestDates 0}}" max="{{index .GuestDates 1}}" value="{{index .GuestDates 0}}" aria-label="Hết hạn sau ngày" class="input">
+    <button class="btn btn-primary h-10 rounded-xl">Mời</button>
+  </form>
+  <section aria-labelledby="guests-title">
+    <h3 id="guests-title" class="text-xs font-medium tracking-wide text-muted uppercase">Khách của trang</h3>
+    <ul class="mt-2 space-y-1">
+      {{range .Guests}}
+      <li class="flex items-center gap-3 py-1.5">
+        <span class="avatar" aria-hidden="true">{{printf "%.1s" .Email}}</span>
+        <span class="min-w-0 flex-1 truncate text-sm" title="{{.Email}}">{{.Email}}</span>
+        <span class="text-[13px] text-muted">{{template "guest-role" .Role}} · {{if .Expired}}đã hết hạn{{else}}đến {{.ExpiresAt.Local.Format "2006-01-02"}}{{end}}</span>
+        <form hx-post="/a/{{$.Page.ID}}/guests/delete" hx-target="#guests-body">
+          <input type="hidden" name="email" value="{{.Email}}">
+          <button class="btn-icon" aria-label="Thu hồi lời mời của {{.Email}}" title="Thu hồi">{{template "icon-x"}}</button>
+        </form>
+      </li>
+      {{else}}
+      <li class="py-1.5 text-sm text-muted">Chưa mời khách nào.</li>
+      {{end}}
+    </ul>
+  </section>
+</div>
+{{end}}
+
+{{define "guest-role"}}{{if eq . "view"}}Chỉ xem{{else if eq . "comment"}}Xem và bình luận{{else}}Sửa{{end}}{{end}}
+
+{{define "content"}}
+<div class="mx-auto max-w-3xl space-y-6">
+  <div>
+    <h1 class="page-title">Khách</h1>
+    <p class="mt-1 text-sm text-muted">Người ngoài danh sách thành viên được chủ trang hoặc người sửa mời vào từng trang. Thu hồi ở đây xoá mọi lời mời của email đó và đăng xuất họ.</p>
+  </div>
+  <ul class="sheet">
+    {{range .Guests}}
+    <li class="sheet-row">
+      <span class="min-w-0 flex-1 text-sm">
+        <span class="block truncate font-medium" title="{{.Email}}">{{.Email}}</span>
+        <span class="block truncate text-muted"><a href="/a/{{.PageID}}" class="underline-offset-2 hover:underline">{{.PageTitle}}</a> · {{template "guest-role" .Role}} · mời bởi {{.InvitedBy}} · {{if .Expired}}đã hết hạn{{else}}đến {{.ExpiresAt.Local.Format "2006-01-02"}}{{end}}</span>
+      </span>
+      <form method="post" action="/admin/guests/delete">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="email" value="{{.Email}}">
+        <button class="btn btn-ghost btn-sm" aria-label="Thu hồi mọi lời mời của {{.Email}}">Thu hồi tất cả</button>
+      </form>
+    </li>
+    {{else}}
+    <li class="sheet-row text-sm text-muted">Chưa có khách nào.</li>
+    {{end}}
+  </ul>
+</div>
+{{end}}

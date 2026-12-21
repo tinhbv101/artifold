@@ -46,6 +46,13 @@ const (
 	ActionWorkspaceMember = "workspace_member_add"
 	ActionWorkspaceMemDel = "workspace_member_remove"
 	ActionWorkspaceMove   = "workspace_move"
+	ActionGuestInvite     = "guest_invite"
+	ActionGuestRevoke     = "guest_revoke"
+	ActionGuestRevokeAll  = "guest_revoke_all"
+	ActionQuotaSet        = "quota_set"
+	ActionTrashDays       = "trash_days"
+	ActionRetention       = "workspace_retention"
+	ActionRetentionTrash  = "retention_trash"
 
 	Retention    = 365 * 24 * time.Hour
 	defaultLimit = 500
@@ -88,6 +95,13 @@ var Labels = []struct{ Action, Label string }{
 	{ActionWorkspaceMember, "Thêm thành viên không gian"},
 	{ActionWorkspaceMemDel, "Bỏ thành viên không gian"},
 	{ActionWorkspaceMove, "Chuyển trang sang không gian khác"},
+	{ActionGuestInvite, "Mời khách"},
+	{ActionGuestRevoke, "Thu hồi lời mời khách"},
+	{ActionGuestRevokeAll, "Thu hồi mọi lời mời của khách"},
+	{ActionQuotaSet, "Đặt hạn mức dung lượng"},
+	{ActionTrashDays, "Đổi thời gian giữ thùng rác"},
+	{ActionRetention, "Đổi chính sách lưu giữ không gian"},
+	{ActionRetentionTrash, "Chuyển vào thùng rác theo chính sách lưu giữ"},
 }
 
 func Label(action string) string {

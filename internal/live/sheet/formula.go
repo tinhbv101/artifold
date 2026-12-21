@@ -30,7 +30,7 @@ var ErrSyntax = errors.New("công thức không hợp lệ")
 // maxNesting is the limit on nested parentheses and function calls.
 const maxNesting = 64
 
-var errorCodes = []string{"#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#N/A", "#NUM!", "#CYCLE!"}
+var errorCodes = []string{"#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#N/A", "#NUM!", "#CYCLE!", "#SPILL!", "#CALC!"}
 
 var (
 	reNum   = regexp.MustCompile(`^([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?`)

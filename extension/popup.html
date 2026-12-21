@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Lưu vào Artifold</title>
+<link rel="stylesheet" href="style.css">
+<script src="lib.js" defer></script>
+<script src="popup.js" defer></script>
+</head>
+<body>
+<h1>Lưu vào Artifold</h1>
+<div id="setup" hidden>
+  <p>Chưa kết nối với Artifold.</p>
+  <button type="button" id="open-options" class="primary">Mở phần cài đặt</button>
+</div>
+<div id="main" hidden>
+  <fieldset>
+    <legend>Lưu vào</legend>
+    <label><input type="radio" name="target" value="new" checked> Tài liệu mới (lấy tiêu đề trang)</label>
+    <label><input type="radio" name="target" value="existing"> Tài liệu hoặc bảng trắng có sẵn</label>
+    <div id="picker" hidden>
+      <input type="search" id="search" placeholder="Tìm theo tên…" aria-label="Tìm tài liệu hoặc bảng trắng">
+      <select id="targets" size="6" aria-label="Trang đích"></select>
+    </div>
+  </fieldset>
+  <div class="actions">
+    <button type="button" id="save-page">Lưu trang</button>
+    <button type="button" id="save-selection">Lưu đoạn chọn</button>
+    <button type="button" id="save-shot">Chụp màn hình</button>
+  </div>
+  <p class="hint" id="board-hint" hidden>Bảng trắng chỉ nhận ảnh chụp màn hình.</p>
+</div>
+<p class="status" id="status" role="status" aria-live="polite"></p>
+</body>
+</html>

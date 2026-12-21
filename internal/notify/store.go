@@ -31,7 +31,7 @@ func NewStore(db *sql.DB, now func() time.Time) *Store {
 
 // knownKinds replaces the CHECK constraint migrate_15 dropped from notifications.
 var knownKinds = map[string]bool{"comment": true, "mention": true, "reply": true, "share": true,
-	KindReviewRequest: true, KindReviewDecision: true, KindAssign: true, KindDue: true}
+	KindReviewRequest: true, KindReviewDecision: true, KindAssign: true, KindDue: true, KindSuggest: true, KindAutomation: true, KindRetention: true}
 
 // Insert stores the notes in one transaction and returns them with ID and CreatedAt set.
 func (s *Store) Insert(ctx context.Context, n []Note) ([]Note, error) {

@@ -19,14 +19,15 @@ import (
 const maxDocOps = 200
 
 const docReadDesc = "Read a document page's live blocks in order (id, type, text as inline Markdown), the whole document as Markdown," +
-	" comment threads per block, and who is editing now. Images appear in the Markdown as ![alt](image:<block id>); keep that form to keep the image." +
+	" comment threads per block, pending suggestions (track changes; block text and Markdown show only accepted text), and who is editing now. Images appear in the Markdown as ![alt](image:<block id>); keep that form to keep the image." +
 	" Any member who can view the page may read."
 
 const docWriteDesc = "Change a document page's live blocks (edit access needed); people watching see it at once under your name. Ops run in order and atomically:" +
 	" {insert:{type, text?, level?, checked?, rows?, src?, alt?, after?: block id | first?: true}} (default: at the end)," +
 	" {update:{id, type?, text?, level?, checked?, rows?, alt?}}, {delete:id}, {move:{id, after?|first?}}," +
-	" {markdown:{text, mode: replace|append}} (replace swaps every block, comments stay), {comment:{block, text}}, {reply:{thread, text}}, {resolve:thread}." +
-	" Types: heading (level 1-3), paragraph, bullet, number, check, quote, code (text kept as typed), table (rows of cell texts, first row is the header), image (src data:image/png|jpeg|webp|svg+xml, ≤200 KB), divider." +
+	" {markdown:{text, mode: replace|append}} (replace swaps every block, comments stay), {comment:{block, text}}, {reply:{thread, text}}, {resolve:thread}," +
+	" {accept:suggestion id | \"all\"}, {reject:suggestion id | \"all\"} (an update with text drops that block's pending suggestions)." +
+	" Types: heading (level 1-3), paragraph, bullet, number, check, quote, code (text kept as typed), table (rows of cell texts, first row is the header), image (src data:image/png|jpeg|webp|svg+xml, ≤200 KB), divider, toc (table of contents of the headings, no fields)." +
 	" text is inline Markdown: **bold**, *italic*, `code`, [link](https://…). Read first and write only what changes; at most 200 ops per call."
 
 type DocReadIn struct {
@@ -62,12 +63,13 @@ type DocThreadOut struct {
 }
 
 type DocReadOut struct {
-	Title         string         `json:"title"`
-	Seq           int64          `json:"seq" jsonschema:"document version; pass as if_seq to doc_write to refuse writing over newer changes"`
-	EditorsOnline []string       `json:"editors_online"`
-	Blocks        []DocBlockOut  `json:"blocks"`
-	Markdown      string         `json:"markdown"`
-	Threads       []DocThreadOut `json:"threads"`
+	Title         string           `json:"title"`
+	Seq           int64            `json:"seq" jsonschema:"document version; pass as if_seq to doc_write to refuse writing over newer changes"`
+	EditorsOnline []string         `json:"editors_online"`
+	Blocks        []DocBlockOut    `json:"blocks"`
+	Markdown      string           `json:"markdown"`
+	Threads       []DocThreadOut   `json:"threads"`
+	Suggestions   []doc.Suggestion `json:"suggestions"`
 }
 
 type DocInsert struct {
@@ -122,6 +124,8 @@ type DocOp struct {
 	Comment  *DocComment  `json:"comment,omitempty"`
 	Reply    *DocReply    `json:"reply,omitempty"`
 	Resolve  string       `json:"resolve,omitempty"`
+	Accept   string       `json:"accept,omitempty"`
+	Reject   string       `json:"reject,omitempty"`
 }
 
 type DocWriteIn struct {
@@ -159,7 +163,8 @@ func (h *handler) docRead(ctx context.Context, req *mcp.CallToolRequest, in DocR
 	d := doc.Load(v.Records)
 	blocks := d.Blocks()
 	out := DocReadOut{Title: v.Page.Title, Seq: v.Seq, EditorsOnline: make([]string, 0, len(v.Online)),
-		Blocks: make([]DocBlockOut, 0, len(blocks)), Markdown: doc.ToMarkdown(mcpBlocks(blocks)), Threads: []DocThreadOut{}}
+		Blocks: make([]DocBlockOut, 0, len(blocks)), Markdown: doc.ToMarkdown(mcpBlocks(blocks)), Threads: []DocThreadOut{},
+		Suggestions: append([]doc.Suggestion{}, doc.Suggestions(blocks)...)}
 	for _, a := range v.Online {
 		out.EditorsOnline = append(out.EditorsOnline, a.Name)
 	}
@@ -406,6 +411,10 @@ func (e *docEdit) one(o DocOp) error {
 			return fmt.Errorf("không có chuỗi bình luận %q", o.Resolve)
 		}
 		return e.emit(live.Op{Op: "patch", Coll: "comments", ID: o.Resolve, Fields: map[string]json.RawMessage{"resolved": json.RawMessage("1")}}, nil)
+	case o.Accept != "":
+		return e.settle(o.Accept, doc.Accept)
+	case o.Reject != "":
+		return e.settle(o.Reject, doc.Reject)
 	}
 	return errors.New("mỗi thao tác cần đúng một trường")
 }
@@ -461,4 +470,26 @@ func (e *docEdit) comment(block, parent, text string) error {
 	id := e.ids()
 	e.made = append(e.made, id)
 	return e.emit(live.Op{Op: "set", Coll: "comments", ID: id}, c)
+}
+
+func (e *docEdit) settle(id string, apply func([]doc.Run, string) []doc.Run) error {
+	sid := id
+	if id == "all" {
+		sid = ""
+	}
+	found := false
+	for i, b := range e.blocks {
+		if !slices.ContainsFunc(b.Runs, func(r doc.Run) bool { return r.S != "" && (sid == "" || r.S == sid) }) {
+			continue
+		}
+		found = true
+		e.blocks[i].Runs = apply(b.Runs, sid)
+		if err := e.put(e.blocks[i]); err != nil {
+			return err
+		}
+	}
+	if !found && sid != "" {
+		return fmt.Errorf("không có đề xuất %q", id)
+	}
+	return nil
 }

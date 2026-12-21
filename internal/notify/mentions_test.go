@@ -30,3 +30,16 @@ func TestMentionsEdgeCases(t *testing.T) {
 		}
 	}
 }
+
+func TestMentionsOpaqueIDToken(t *testing.T) {
+	viewers := []auth.User{{ID: 12, Email: "an@example.com"}, {ID: 7, Email: "~12@example.com"}}
+	if got := Mentions("chào @~12, xem nhé", viewers); !reflect.DeepEqual(got, []int64{12}) {
+		t.Errorf("Mentions(@~12) = %v, want [12]", got)
+	}
+	if got := Mentions("@~99", viewers); len(got) != 0 {
+		t.Errorf("unknown id = %v", got)
+	}
+	if got := GuestToken(auth.User{ID: 12}); got != "@~12" {
+		t.Errorf("GuestToken = %q", got)
+	}
+}

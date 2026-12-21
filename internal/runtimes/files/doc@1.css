@@ -96,3 +96,33 @@ html,body,#doc.dc-on{background:#fff;color:#000}
 .dc-block{padding-left:0;break-inside:avoid}
 }
 .dc-embed{height:420px;max-height:70vh;resize:vertical}
+
+.rx{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:4px;position:relative}
+.rx-chip,.rx-opt{min-height:24px;padding:0 7px;border:1px solid rgba(127,127,127,.35);border-radius:999px;background:none;color:inherit;font:inherit;font-size:12px;cursor:pointer}
+.rx-chip.rx-on{border-color:currentColor;font-weight:600}
+.rx-chip:disabled{cursor:default}
+.rx-pick{display:flex;gap:2px;padding:3px;border:1px solid rgba(127,127,127,.35);border-radius:8px}
+.rx-opt{border:0;font-size:16px}
+.rx-chip:focus-visible,.rx-opt:focus-visible{outline:2px solid currentColor;outline-offset:1px}
+.dc-sg{text-decoration-thickness:2px;text-underline-offset:3px}
+ins.dc-sg{color:#1f7a4d;text-decoration:underline #1f7a4d}
+del.dc-sg{color:#b3261e;text-decoration:line-through #b3261e}
+@media (prefers-color-scheme:dark){ins.dc-sg{color:#6fd3a0;text-decoration-color:#6fd3a0}del.dc-sg{color:#ff8a80;text-decoration-color:#ff8a80}}
+.dc-tb[aria-pressed=true]{background:var(--dc-hl);box-shadow:inset 0 -2px 0 var(--dc-clay)}
+#doc.dc-suggesting .dc-text{caret-color:#1f7a4d}
+.dc-sgl{display:flex;flex-direction:column;gap:8px}
+.dc-sgi{padding:8px;border:1px solid var(--dc-line);border-radius:8px;background:var(--dc-card);font-size:13px}
+.dc-sgi .dc-by{margin-bottom:2px}
+.dc-sgacts{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:4px}
+.dc-toc{padding:8px 12px;border:1px solid var(--dc-line);border-radius:8px;background:var(--dc-card);flex:1}
+.dc-toc strong{display:block;font-size:13px;color:var(--dc-muted);margin-bottom:4px}
+.dc-toc ol{margin:0;padding:0;list-style:none}
+.dc-toc li{margin:2px 0}
+.dc-toc a{color:var(--dc-sel);text-decoration:none}
+.dc-toc a:hover{text-decoration:underline}
+.dc-toc .dc-l2{padding-left:16px}.dc-toc .dc-l3{padding-left:32px}
+.dc-toc-empty{color:var(--dc-muted);font-size:13px}
+
+.dc-flash{animation:dc-flash 2s ease-out}
+@keyframes dc-flash{from{background:rgba(250,204,21,.35)}to{background:transparent}}
+@media (prefers-reduced-motion:reduce){.dc-flash{animation:dc-flash 2s steps(1,end)}}

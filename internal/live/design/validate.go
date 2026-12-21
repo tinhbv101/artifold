@@ -36,7 +36,7 @@ var (
 	artboardKeys = map[string]bool{"name": true, "kind": true, "x": true, "y": true, "w": true, "h": true, "start": true, "gone": true}
 	htmlKeys     = map[string]bool{"html": true}
 	commentKeys  = map[string]bool{"board": true, "x": true, "y": true, "text": true, "by": true, "uid": true, "at": true,
-		"parent": true, "resolved": true, "gone": true, "guest": true}
+		"parent": true, "resolved": true, "gone": true, "guest": true, "re": true}
 	componentKeys = map[string]bool{"name": true, "html": true, "css": true}
 )
 
@@ -144,6 +144,11 @@ func validArtboard(d map[string]json.RawMessage) error {
 func validComment(id string, d map[string]json.RawMessage) error {
 	if !live.ValidID(str(d["board"])) {
 		return errors.New("thiếu mã artboard của bình luận")
+	}
+	if raw, ok := d["re"]; ok {
+		if err := live.ValidReactions(raw); err != nil {
+			return err
+		}
 	}
 	var text string
 	if json.Unmarshal(d["text"], &text) != nil || strings.TrimSpace(text) == "" || utf8.RuneCountInString(text) > MaxTextRunes {

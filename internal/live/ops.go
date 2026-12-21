@@ -36,6 +36,10 @@ type Author struct {
 	ID    int64
 	Name  string
 	Guest bool
+	// ViewOnly marks a view-role member writing to a kind with ViewerWrites; the kind's Stamp limits what it may change.
+	ViewOnly bool
+	// Source is set by WithSource on the write's context, such as SourceAutomation.
+	Source string
 }
 
 // System reports whether the writer is the server itself (restores, compaction), which bypasses authorship rules.
@@ -95,6 +99,17 @@ type Kind struct {
 	Guard func(ops []Op, canView func(uid int64) (bool, error)) error
 	// OwnerOnly refuses ops that only the page owner may make; members' batches are checked like Guard. nil: no check.
 	OwnerOnly func(ops []Op) error
+	// Protected refuses a member's ops on records only some members may change; read returns a collection's
+	// committed records. The page owner passes. nil: no check.
+	Protected func(uid int64, read func(coll string) ([]Record, error), ops []Op) error
+	// ViewerWrites lets view-role members send ops, stamped with Author.ViewOnly so Stamp can refuse all but what they may do.
+	ViewerWrites bool
+	// Targets lists the pages a member's batch points at; each must be a page of this kind the writer can view. nil: no check.
+	Targets func(ops []Op) []string
+	// RefColls are the collections a member's frame may read from another page of this kind it can view (_live/refs).
+	RefColls []string
+	// PublicRecord returns the copy of a live record that public-link viewers get; it must not change r. nil: as stored.
+	PublicRecord func(r Record) Record
 }
 
 // public drops records of the kind's private collections.
@@ -206,9 +221,5 @@ func (k Kind) PublicText(recs []Record) string {
 	if k.Text == nil {
 		return ""
 	}
-	recs = k.public(recs)
-	if k.Withheld != nil {
-		recs = slices.DeleteFunc(slices.Clone(recs), k.Withheld)
-	}
-	return k.Text(recs)
+	return k.Text(k.publicView(recs))
 }

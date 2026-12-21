@@ -154,15 +154,44 @@ func TestFinishLogin(t *testing.T) {
 	t.Run("mobile", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		g.finish(w, httptest.NewRequest(http.MethodGet, "/auth/callback", nil), u, mobileNext+challengeOf(testVerifier))
-		loc, err := url.Parse(w.Header().Get("Location"))
-		if w.Code != http.StatusFound || err != nil || loc.Scheme != "artifold" || loc.Host != "auth" || loc.Path != "" {
-			t.Fatalf("got %d %q", w.Code, w.Header().Get("Location"))
+		page := w.Body.String()
+		if w.Code != http.StatusOK || w.Header().Get("Location") != "" || !strings.Contains(page, "Đăng nhập ứng dụng Artifold") ||
+			!strings.Contains(page, testAdmin) || !strings.Contains(page, `action="/auth/mobile/confirm"`) {
+			t.Fatalf("interstitial = %d %q %s", w.Code, w.Header().Get("Location"), page)
 		}
-		if c := w.Header().Get("Set-Cookie"); strings.Contains(c, SessionCookie) {
-			t.Fatalf("mobile login set a browser session: %q", c)
+		if c := w.Header().Get("Set-Cookie"); strings.Contains(c, SessionCookie+"=") || !strings.Contains(c, mobilePendingCookie) || !strings.Contains(c, "SameSite=Strict") {
+			t.Fatalf("cookies = %q", c)
+		}
+		tok := page[strings.Index(page, `name="t" value="`)+len(`name="t" value="`):]
+		tok = tok[:strings.Index(tok, `"`)]
+		confirm := func(withCookie bool, form string) *httptest.ResponseRecorder {
+			r := httptest.NewRequest(http.MethodPost, "/auth/mobile/confirm", strings.NewReader(form))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			if withCookie {
+				for _, c := range w.Result().Cookies() {
+					r.AddCookie(c)
+				}
+			}
+			rec := httptest.NewRecorder()
+			MobileConfirm(s)(rec, r)
+			return rec
+		}
+		if rec := confirm(false, "t="+tok); rec.Code != http.StatusForbidden {
+			t.Fatalf("confirm without the cookie = %d", rec.Code)
+		}
+		if rec := confirm(true, "t=wrong"); rec.Code != http.StatusForbidden {
+			t.Fatalf("confirm with a wrong token = %d", rec.Code)
+		}
+		rec := confirm(true, "t="+tok)
+		loc, err := url.Parse(rec.Header().Get("Location"))
+		if rec.Code != http.StatusFound || err != nil || loc.Scheme != "artifold" || loc.Host != "auth" || loc.Path != "" {
+			t.Fatalf("confirm = %d %q", rec.Code, rec.Header().Get("Location"))
 		}
 		if _, got, err := s.ExchangeMobileCode(ctx, loc.Query().Get("code"), testVerifier); err != nil || got.ID != u.ID {
 			t.Fatalf("exchange = %+v, %v", got, err)
+		}
+		if rec := confirm(true, "t="+tok); rec.Code != http.StatusForbidden {
+			t.Fatalf("second confirm = %d", rec.Code)
 		}
 	})
 	t.Run("web", func(t *testing.T) {

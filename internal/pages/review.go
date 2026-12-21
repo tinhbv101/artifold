@@ -195,6 +195,21 @@ func (s *Service) RequestReview(ctx context.Context, u auth.User, id string, ema
 
 // DecideReview records the caller's decision on the latest round; only a reviewer named on it may decide.
 func (s *Service) DecideReview(ctx context.Context, u auth.User, id, decision, note string) (Review, error) {
+	return s.decideReview(ctx, u, id, 0, decision, note)
+}
+
+// ErrStaleRound means the decision names a review round that is no longer the latest.
+var ErrStaleRound = errors.New("this review request is no longer current")
+
+// DecideReviewRound decides the given round, refusing with ErrStaleRound once a newer round exists; the note is optional.
+func (s *Service) DecideReviewRound(ctx context.Context, u auth.User, id string, round int, decision, note string) (Review, error) {
+	if round < 1 {
+		return Review{}, fmt.Errorf("%w: bad review round", ErrInvalid)
+	}
+	return s.decideReview(ctx, u, id, round, decision, note)
+}
+
+func (s *Service) decideReview(ctx context.Context, u auth.User, id string, round int, decision, note string) (Review, error) {
 	p, err := s.authorize(ctx, u, id, RoleView)
 	if err != nil {
 		return Review{}, err
@@ -208,10 +223,10 @@ func (s *Service) DecideReview(ctx context.Context, u auth.User, id, decision, n
 	if note, err = cleanReviewNote(note); err != nil {
 		return Review{}, err
 	}
-	if decision == DecisionChanges && note == "" {
+	if decision == DecisionChanges && note == "" && round == 0 {
 		return Review{}, fmt.Errorf("%w: say what needs changing", ErrInvalid)
 	}
-	ev, err := s.decide(ctx, u, id, decision, note)
+	ev, err := s.decide(ctx, u, id, round, decision, note)
 	if err != nil {
 		return Review{}, err
 	}
@@ -220,7 +235,7 @@ func (s *Service) DecideReview(ctx context.Context, u auth.User, id, decision, n
 	return s.reviewOf(ctx, u, p)
 }
 
-func (s *Service) decide(ctx context.Context, u auth.User, id, decision, note string) (ReviewEvent, error) {
+func (s *Service) decide(ctx context.Context, u auth.User, id string, round int, decision, note string) (ReviewEvent, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return ReviewEvent{}, err
@@ -234,6 +249,9 @@ func (s *Service) decide(ctx context.Context, u auth.User, id, decision, note st
 	}
 	if err != nil {
 		return ReviewEvent{}, err
+	}
+	if round != 0 && round != ev.Round {
+		return ReviewEvent{}, ErrStaleRound
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE review_reviewers SET decision = ?, note = ?, decided_at = ?
 		WHERE page_id = ? AND round = ? AND reviewer_id = ?`, decision, note, s.now().Unix(), id, ev.Round, u.ID)

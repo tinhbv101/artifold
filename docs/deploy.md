@@ -511,6 +511,116 @@ comments), and added, removed or test-sent a team channel is logged for 365 days
 action, page id and dates); page owners see their page's entries under the page menu,
 "Hoạt động của trang". Entries hold ids, emails, roles and titles, never page content or link tokens.
 
+## Sign-in providers
+
+Google stays the default. Microsoft, GitHub and any OpenID Connect provider can be added; the login page
+shows a button for each configured one. The email whitelist and guest invites apply to every provider, and a
+provider's email must be verified:
+
+| Provider | Variables | Redirect URI to register |
+|---|---|---|
+| Microsoft (Entra ID) | `TP_MS_CLIENT_ID`, `TP_MS_CLIENT_SECRET`, `TP_MS_TENANT` (default `common`; `organizations`, `consumers` or a tenant id/domain) | `<TP_APP_ORIGIN>/auth/microsoft/callback` |
+| GitHub (OAuth app) | `TP_GITHUB_CLIENT_ID`, `TP_GITHUB_CLIENT_SECRET` | `<TP_APP_ORIGIN>/auth/github/callback` |
+| Generic OIDC | `TP_OIDC_ISSUER` (https), `TP_OIDC_CLIENT_ID`, `TP_OIDC_CLIENT_SECRET`, `TP_OIDC_NAME` (button label, default "SSO") | `<TP_APP_ORIGIN>/auth/oidc/callback` |
+
+What is trusted as a verified email:
+
+- **Microsoft**: the `email` claim only when `xms_edov` is true (the tenant verified the domain), or for
+  personal Microsoft accounts (the consumer tenant, whose emails Microsoft verifies). Add the optional claims
+  `email` and `xms_edov` to the app registration's ID token, or organisation accounts are refused.
+- **GitHub**: the primary address from `/user/emails`, and only when it is verified.
+- **OIDC and Google**: `email_verified` must be true; a provider that omits it is refused.
+
+To accept only some domains from a provider, set `TP_GOOGLE_ALLOWED_DOMAINS`, `TP_MS_ALLOWED_DOMAINS`,
+`TP_GITHUB_ALLOWED_DOMAINS` or `TP_OIDC_ALLOWED_DOMAINS` (comma-separated). This narrows the whitelist; it
+never widens it, and it applies to `TP_ADMIN_EMAIL` too, so keep the admin's domain in the list of any provider
+the admin signs in with.
+
+Mobile sign-in (`/auth/mobile/start?provider=google|microsoft|github|oidc`) ends on a page of this server
+asking "Đăng nhập ứng dụng Artifold với tài khoản …?"; only the confirm button hands the app its one-time
+code. Mobile starts ask the provider to show its account picker (`prompt=select_account`, or `prompt=login`
+for OIDC). The apps currently start Google sign-in only, and guests cannot use the apps.
+
+## Guests, storage quotas and retention
+
+- **Guests**: page owners and editors invite an outside email from "Mời khách" on a page, with a role and an
+  expiry. Guests sign in with any configured provider but only see the pages they were invited to, with no
+  member emails, search beyond those pages, MCP or API keys. Admins list and revoke all guests at
+  `/admin/guests`.
+- **Storage quota** per user (`/admin/storage`, default unlimited) counts current versions and live data of
+  the user's pages that are not in the trash; publishes, uploads and live writes over it are refused with a
+  message. The same page sets the trash auto-purge in days (default `TP_TRASH_RETENTION`).
+- **Workspace retention** (`/admin/workspaces`, off by default): pages untouched for N days get a warning
+  notification, then move to the trash after the grace days unless edited.
+
+## Automations, webhooks, calendar feeds and GitHub/GitLab
+
+Rules ("Tự động hoá", `/automations`) run as their owner with the owner's current access, at most 50 runs per
+rule per hour; their run log is kept 30 days. Notify and channel actions need edit access to the page that
+triggered them. Automation-caused events never trigger rules again.
+
+**Incoming webhooks** (`/settings/webhooks`): `POST <TP_APP_ORIGIN>/hooks/in/<token>` with a JSON body of at
+most 64 KB appends a sheet row or creates a card, as the hook's creator (paused if the creator loses edit
+access). 120 requests a minute per IP and 60 per token.
+
+**Outgoing webhooks** POST JSON over https with these headers, and retry twice (after 2 s and 10 s):
+
+```
+X-Artifold-Event: task.moved
+X-Artifold-Timestamp: 1766300000
+X-Artifold-Signature: sha256=<hex HMAC-SHA256(secret, "<timestamp>.<body>")>
+```
+
+Receivers should reject timestamps more than 5 minutes old. Deliveries run concurrently (8 at once, 2 per
+subscription owner, one per subscription), so one slow receiver cannot hold up other members' events. Every
+URL is checked before each attempt and at dial time: private, loopback, link-local and metadata addresses
+are refused. To allow private networks (for example an internal service) set:
+
+```sh
+TP_WEBHOOKS_ALLOW_PRIVATE=1   # loopback, link-local (169.254.0.0/16, fe80::/10) and metadata stay blocked
+```
+
+`TP_AI_ALLOW_PRIVATE` does not affect webhooks or GitLab.
+
+**Calendar feed**: each member can create a secret ICS URL (`<TP_APP_ORIGIN>/cal/<token>.ics`) in the same
+settings page; access is re-checked at every fetch.
+
+**GitHub/GitLab**: members store a personal access token at `/settings/forges` (sealed with
+`TP_SIGNING_KEY`, read-only use). Linked PR/MR status is fetched when a card opens and every 10 minutes, with
+each member's own token, and each member sees only the status their own token fetched. Self-hosted GitLab
+must be https and is subject to the same address rules as webhooks. A board's forge hook
+(`<TP_APP_ORIGIN>/hooks/forge/<token>`, GitHub secret in `X-Hub-Signature-256`, GitLab in
+`X-Gitlab-Token`) moves linked cards when a PR/MR merges. Allow outbound HTTPS to `api.github.com` and your
+GitLab.
+
+## Semantic search ("Tìm theo ý nghĩa", "Hỏi")
+
+Each member opts in under Cài đặt › Trợ lý AI with one of their own keys that has an embeddings API
+(OpenAI, Gemini, OpenRouter or a custom OpenAI-compatible endpoint). The index covers only pages the member
+can view, is rebuilt in the background with that key (page text is sent to the provider, at the member's
+cost), and is capped at 50,000 chunks and 20,000 embedded chunks a day. Results are re-checked against
+current access. Turning it off, or deleting the key it uses, deletes the index.
+
+## Browser extension
+
+Build the Chrome/Edge and Firefox packages from the repository:
+
+```sh
+scripts/build-extension.sh   # writes extension/dist/artifold-chromium.zip and artifold-firefox.zip
+```
+
+Load `extension/dist/chromium` unpacked (Chrome/Edge, developer mode) or
+`extension/dist/firefox/manifest.json` as a temporary add-on. In Artifold, create an API key with "Extension
+only" ticked: it works only for clips, never for MCP or the rest of the API. The server address must be https
+(http only for localhost). See `extension/README.md`.
+
+## App quick actions
+
+Review and task-assignment pushes carry "Approve", "Request changes" (optional note) and "Mark done"
+actions. Android receives these pushes as data messages that the app draws, so **ship the Android app with
+this server version**: older Android builds show nothing for review and task pushes. Other pushes are
+unchanged.
+
 ## Upgrading
 
 Take a backup first.
@@ -523,6 +633,17 @@ Round 3 (database migrations 10 to 14) notes:
 - Team channels queue events for up to 60 seconds; events still queued when the service stops or
   restarts are dropped, not sent later.
 - Channel secrets are sealed with `TP_SIGNING_KEY`; after changing the key, re-add each channel.
+
+Round 5 (database migrations 24 to 30) notes:
+
+- Migrations add webhooks, calendar feeds, comment reactions, automations and forge tables, team templates,
+  the semantic index, guest invites (and a rebuilt `page_access` view that keeps guests out of team,
+  workspace and owner access), quotas, retention and an API key `scope` column. Existing data is kept.
+- Ship the Android and iOS apps together with this server (see "App quick actions").
+- After the upgrade, existing API keys keep full access; create an "Extension only" key for the extension.
+- Migrations 26 and 30 were changed during round-5 integration (forge status per token owner, API key scope). A
+  database that a pre-release round-5 build already took to version 30 must be recreated from a version-23
+  backup; databases at 23 or older migrate normally.
 
 Before deploying the Notion data release, check that no page has a top-level `_data` folder, which
 that route would now shadow. This must print nothing:

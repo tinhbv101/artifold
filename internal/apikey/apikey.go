@@ -33,9 +33,12 @@ const (
 	lastUsedEvery = 60 // seconds
 )
 
+// ScopeClips limits a key to the browser extension's clip endpoints.
+const ScopeClips = "clips"
+
 type Key struct {
 	ID                    int64
-	Name, Prefix          string
+	Name, Prefix, Scope   string
 	CreatedAt             time.Time
 	LastUsedAt, RevokedAt *time.Time
 }
@@ -57,6 +60,14 @@ func hashKey(plaintext string) string {
 
 // Create returns the plaintext key once; only its hash is stored.
 func (s *Service) Create(ctx context.Context, userID int64, name string) (string, Key, error) {
+	return s.CreateScoped(ctx, userID, name, "")
+}
+
+// CreateScoped is Create for a key limited to scope ("" for full access, or ScopeClips).
+func (s *Service) CreateScoped(ctx context.Context, userID int64, name, scope string) (string, Key, error) {
+	if scope != "" && scope != ScopeClips {
+		return "", Key{}, fmt.Errorf("%w: unknown scope", ErrBadName)
+	}
 	name = strings.TrimSpace(name)
 	if n := utf8.RuneCountInString(name); n == 0 || n > maxNameLen {
 		return "", Key{}, fmt.Errorf("%w: must be 1-%d characters", ErrBadName, maxNameLen)
@@ -68,38 +79,44 @@ func (s *Service) Create(ctx context.Context, userID int64, name string) (string
 	prefix := hex.EncodeToString(b[:prefixHexLen/2])
 	plaintext := keyPrefix + prefix + "_" + base64.RawURLEncoding.EncodeToString(b[prefixHexLen/2:])
 	now := s.now().UTC().Truncate(time.Second)
-	k := Key{Name: name, Prefix: prefix, CreatedAt: now}
+	k := Key{Name: name, Prefix: prefix, Scope: scope, CreatedAt: now}
 	err := s.db.QueryRowContext(ctx,
-		`INSERT INTO api_keys(user_id, name, prefix, key_hash, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id`,
-		userID, name, prefix, hashKey(plaintext), now.Unix()).Scan(&k.ID)
+		`INSERT INTO api_keys(user_id, name, prefix, key_hash, created_at, scope) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+		userID, name, prefix, hashKey(plaintext), now.Unix(), scope).Scan(&k.ID)
 	if err != nil {
 		return "", Key{}, err
 	}
 	return plaintext, k, nil
 }
 
-// Verify returns the key's owner, or ErrInvalidKey for any malformed, wrong, revoked or de-whitelisted key.
+// Verify returns the owner of a full-access key, or ErrInvalidKey for any malformed, wrong, revoked, scoped or
+// de-whitelisted key.
 func (s *Service) Verify(ctx context.Context, plaintext string) (auth.User, error) {
+	return s.VerifyScope(ctx, plaintext, "")
+}
+
+// VerifyScope is Verify that also accepts keys limited to scope.
+func (s *Service) VerifyScope(ctx context.Context, plaintext, scope string) (auth.User, error) {
 	if len(plaintext) != plaintextLen || !strings.HasPrefix(plaintext, keyPrefix) || plaintext[len(keyPrefix)+prefixHexLen] != '_' {
 		return auth.User{}, ErrInvalidKey
 	}
 	prefix := plaintext[len(keyPrefix) : len(keyPrefix)+prefixHexLen]
 	var (
 		id, userID int64
-		hash       string
+		hash, kind string
 		lastUsed   sql.NullInt64
 		revoked    sql.NullInt64
 	)
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, user_id, key_hash, last_used_at, revoked_at FROM api_keys WHERE prefix = ?`, prefix).
-		Scan(&id, &userID, &hash, &lastUsed, &revoked)
+		`SELECT id, user_id, key_hash, last_used_at, revoked_at, scope FROM api_keys WHERE prefix = ?`, prefix).
+		Scan(&id, &userID, &hash, &lastUsed, &revoked, &kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return auth.User{}, ErrInvalidKey
 	}
 	if err != nil {
 		return auth.User{}, err
 	}
-	if subtle.ConstantTimeCompare([]byte(hash), []byte(hashKey(plaintext))) != 1 || revoked.Valid {
+	if subtle.ConstantTimeCompare([]byte(hash), []byte(hashKey(plaintext))) != 1 || revoked.Valid || kind != "" && kind != scope {
 		return auth.User{}, ErrInvalidKey
 	}
 	u, err := s.users.UserByID(ctx, userID)
@@ -123,7 +140,7 @@ func (s *Service) Verify(ctx context.Context, plaintext string) (auth.User, erro
 
 func (s *Service) List(ctx context.Context, userID int64) ([]Key, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, name, prefix, created_at, last_used_at, revoked_at FROM api_keys WHERE user_id = ? ORDER BY created_at DESC, id DESC`, userID)
+		`SELECT id, name, prefix, scope, created_at, last_used_at, revoked_at FROM api_keys WHERE user_id = ? ORDER BY created_at DESC, id DESC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +150,7 @@ func (s *Service) List(ctx context.Context, userID int64) ([]Key, error) {
 		var k Key
 		var created int64
 		var lastUsed, revoked sql.NullInt64
-		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &created, &lastUsed, &revoked); err != nil {
+		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &k.Scope, &created, &lastUsed, &revoked); err != nil {
 			return nil, err
 		}
 		k.CreatedAt = time.Unix(created, 0).UTC()

@@ -92,6 +92,13 @@ class Fixture {
     tb.cells.get(row).set(col, v);
   }
   tab(name) { return this.tabs.find((t) => t.name === name); }
+  addNames(names = {}) {
+    const g = this.grid();
+    this.names = Object.keys(names).sort(cpCompare).map((name) => {
+      const [tabName, rng] = names[name].split('!'), tb = this.tab(tabName);
+      return [name, tb.id, S.toIdForm(g, tb.id, '=' + rng).slice(1)];
+    });
+  }
   state() {
     const st = { meta: {}, tabs: {}, cols: {}, rows: {} };
     for (const tb of this.tabs) {
@@ -104,6 +111,7 @@ class Fixture {
         st.rows[r.id] = d;
       }
     }
+    (this.names || []).forEach(([name, tab, range], i) => { (st.names ??= {})['n' + (i + 1)] = { name, tab, range }; });
     st.meta.sheet = { v: 1, title: 't', tabs: this.tabs.map((t) => t.id) };
     if (this.tz !== undefined) st.meta.sheet.tz = this.tz;
     return st;
@@ -160,6 +168,7 @@ function runCase(c) {
   expandFill(grid, c.fill);
   const fx = new Fixture(grid, c.extent, c.ids);
   fx.tz = c.tz;
+  fx.addNames(c.names);
   for (const o of c.ops || []) fx.apply(o);
   const g = fx.grid(), vals = S.evalAll(fx.state(), new Date(c.now || CASES.defaults.now));
   const errs = [];
@@ -208,6 +217,26 @@ for (const c of CASES.roundtrip) {
     assert.equal(S.toA1Form(g, tab, id), c.back ?? a1);
   });
 }
+
+for (const c of CASES.pivots) {
+  test('pivot ' + c.name, () => {
+    const fx = new Fixture(structuredClone(c.grid)), g = fx.grid(), tab = fx.tab(c.pivot.tab).id;
+    const col = (l) => g.colId(tab, parseA1(l + '1').col) ?? 'missing';
+    const d = { tab, range: S.toIdForm(g, tab, '=' + c.pivot.range).slice(1), rows: c.pivot.rows.map(col), cols: c.pivot.cols.map(col),
+      vals: c.pivot.vals.map(([l, fn]) => ({ c: col(l), fn })) };
+    const got = S.pivotTable(g, S.evalAll(fx.state(), new Date(CASES.defaults.now)), d);
+    if (c.want === null) return assert.equal(got, null);
+    assert.equal(got.length, c.want.length, JSON.stringify(got));
+    c.want.forEach((row, i) => row.forEach((w, j) => assert.ok(sameValue(got[i][j], w), `[${i}][${j}] = ${JSON.stringify(got[i][j])}, want ${JSON.stringify(w)}`)));
+    c.want.forEach((row, i) => assert.equal(got[i].length, row.length));
+  });
+}
+
+test('compareVietnamese matches the Go order of vi_sort.json', () => {
+  const { sorted } = JSON.parse(readFileSync(new URL('./testdata/vi_sort.json', import.meta.url), 'utf8'));
+  const shuffled = [...sorted].reverse();
+  assert.deepEqual(shuffled.sort(S.compareVietnamese), sorted);
+});
 
 test('typed input (ParseInput)', () => {
   for (const c of CASES.typed) assert.equal(S.parseInput(c.in), c.out, JSON.stringify(c.in));
@@ -337,6 +366,8 @@ test('Recalc: incremental updates equal a full recompute (random edits)', () => 
       () => `=${cell()}+${cell()}`, () => `=SUM(${cell()}:${cell()})`, () => `=IFERROR(${cell()}*2,0)`,
       () => `=IF(${cell()}>3,${cell()},T!A1)`, () => `=COUNTIF(A1:F8,">2")`, () => `=SUMIF(A1:A8,">0",${cell()})`,
       () => `=${cell()}&"x"`, () => '=TODAY()', () => `=VLOOKUP(${cell()},A1:C8,2,FALSE)`,
+      () => `=SORT(${cell()}:${cell()})`, () => `=FILTER(A1:A8,B1:B8>0,"-")`, () => `=UNIQUE(${cell()}:${cell()})`,
+      () => `=SUMIFS(A1:A8,B1:B8,">0",C1:C8,"<5")`,
     ];
     for (let step = 0; step < 30; step++) {
       const g = S.loadGrid(st), ops = [];

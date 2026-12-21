@@ -13,10 +13,13 @@ import (
 	"teampages/internal/archive"
 	"teampages/internal/audit"
 	"teampages/internal/auth"
+	"teampages/internal/automations"
+	"teampages/internal/calfeed"
 	"teampages/internal/channels"
 	"teampages/internal/config"
 	"teampages/internal/digest"
 	"teampages/internal/export"
+	"teampages/internal/forges"
 	"teampages/internal/importer"
 	"teampages/internal/live"
 	"teampages/internal/livedata"
@@ -24,12 +27,16 @@ import (
 	"teampages/internal/notify"
 	"teampages/internal/pages"
 	"teampages/internal/pageviews"
+	"teampages/internal/semantic"
+	"teampages/internal/templates"
+	"teampages/internal/webhooks"
 )
 
 type Deps struct {
 	Cfg     config.Config
 	Auth    *auth.Store
 	Google  *auth.Google
+	Logins  []*auth.Flow
 	Keys    *apikey.Service
 	Pages   *pages.Service
 	MCP     http.Handler
@@ -55,12 +62,23 @@ type Deps struct {
 	Views *pageviews.Recorder
 	// AI runs the assistant with each member's own provider key; nil turns it off.
 	AI *ai.Service
+	// Semantic keeps each member's opt-in meaning-based index; nil (or AI nil) turns search by meaning and "Hỏi" off.
+	Semantic *semantic.Service
 	// Import turns uploaded exports into pages in the background; nil turns it off.
 	Import *importer.Service
 	// SiteText gives a site page's public text for site search; nil searches plain pages' files and live pages' titles.
 	SiteText pages.SiteText
 	// Digest keeps each member's email digest setting and serves unsubscribe links; nil turns both off.
 	Digest *digest.Service
+	// Webhooks serves the webhook settings and /hooks/in; Calendar the ICS feed. nil turns each off.
+	Webhooks *webhooks.Service
+	Calendar *calfeed.Service
+	// TeamTemplates keeps pages saved as team templates; nil turns "Lưu làm mẫu" and the team gallery off.
+	TeamTemplates *templates.Team
+	// Automations serves the "Tự động hoá" editor; nil turns it off.
+	Automations *automations.Service
+	// Forges serves GitHub/GitLab token settings and /hooks/forge; nil turns both off.
+	Forges *forges.Service
 }
 
 func hostOf(origin string) string {
@@ -86,7 +104,7 @@ func NewServer(deps Deps) http.Handler {
 		siteHosts[host] = newSiteHandlers(pageHandlers{deps}).hostMux(pinned[host])
 	}
 	csp := "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com " +
-		deps.Cfg.ContentOrigin + "; frame-src " + deps.Cfg.ContentOrigin + " blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"
+		deps.Cfg.ContentOrigin + "; frame-src " + deps.Cfg.ContentOrigin + " blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com artifold:"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if deps.Monitor != nil {
 			if r.URL.Path == "/healthz" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
@@ -127,7 +145,7 @@ func limitBody(n int64, next http.Handler) http.Handler {
 
 func appMux(deps Deps) http.Handler {
 	key := deps.Cfg.SigningKey
-	signedIn := auth.RequireUser(deps.Auth)
+	signedIn := func(h http.Handler) http.Handler { return auth.RequireUser(deps.Auth)(guestGate(h)) }
 	csrf := auth.CheckWrite(key, deps.Cfg.AppOrigin)
 	// The body cap runs before CheckWrite, which may parse a form.
 	writeN := func(n int64, h http.HandlerFunc) http.Handler { return signedIn(limitBody(n, csrf(h))) }
@@ -138,9 +156,14 @@ func appMux(deps Deps) http.Handler {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /static/", staticHandler())
-	mux.HandleFunc("GET /login", loginPage)
+	mux.HandleFunc("GET /login", loginPage(deps.Logins))
 	mux.HandleFunc("GET /auth/google", deps.Google.Start)
-	mux.HandleFunc("GET /auth/mobile/start", deps.Google.MobileStart)
+	mux.HandleFunc("GET /auth/mobile/start", mobileStart(deps.Google.Flow, deps.Logins))
+	mux.HandleFunc("POST /auth/mobile/confirm", auth.MobileConfirm(deps.Auth))
+	for _, f := range deps.Logins {
+		mux.HandleFunc("GET /auth/"+f.Name, f.Start)
+		mux.HandleFunc("GET /auth/"+f.Name+"/callback", f.Callback)
+	}
 	mux.HandleFunc("GET /auth/callback", deps.Google.Callback)
 	mux.Handle("POST /logout", write(func(w http.ResponseWriter, r *http.Request) {
 		tok, _ := auth.SessionTokenFrom(r.Context())
@@ -164,9 +187,13 @@ func appMux(deps Deps) http.Handler {
 	mux.Handle("POST /views/{vid}/delete", write(ph.userAction(ph.deleteView)))
 	mux.Handle("POST /pages", upload(ph.create))
 	mux.Handle("POST /pages/template", write(ph.createFromTemplate))
+	mux.Handle("GET /a/{id}/save-template", read(ph.saveTemplateDialog))
+	mux.Handle("POST /a/{id}/save-template", write(ph.saveTemplate))
+	mux.Handle("POST /templates/{tid}/delete", write(ph.deleteTeamTemplate))
 	mux.Handle("GET /a/{id}", read(ph.view))
 	mux.Handle("GET /a/{id}/frame-url", read(ph.frameURLJSON))
 	mux.Handle("GET /a/{id}/export.xlsx", read(ph.export))
+	mux.Handle("GET /a/{id}/export.csv", read(ph.exportDB("csv")))
 	mux.Handle("GET /a/{id}/export.pdf", read(ph.exportFile("pdf")))
 	mux.Handle("GET /a/{id}/export.png", read(ph.exportFile("png")))
 	mux.Handle("POST /a/{id}/versions", upload(ph.newVersion))
@@ -183,6 +210,7 @@ func appMux(deps Deps) http.Handler {
 	mux.Handle("POST /a/{id}/pin", write(ph.pin))
 	mux.Handle("POST /a/{id}/comments", write(ph.postComment))
 	mux.Handle("POST /a/{id}/comments/{cid}/delete", write(ph.commentAction(ph.deleteComment)))
+	mux.Handle("POST /a/{id}/comments/{cid}/react", write(ph.commentAction(ph.reactComment)))
 	mux.Handle("GET /a/{id}/share", read(ph.shareDialog))
 	mux.Handle("POST /a/{id}/shares", write(ph.shareAction(ph.addShare)))
 	mux.Handle("POST /a/{id}/shares/delete", write(ph.shareAction(ph.removeShare)))
@@ -255,6 +283,14 @@ func appMux(deps Deps) http.Handler {
 		mux.Handle("POST /a/{id}/ai", writeN(aiBodyLimit, ph.aiRun))
 		mux.Handle("POST /a/{id}/ai/reply", writeN(aiBodyLimit, ph.aiReply))
 	}
+	if deps.AI != nil && deps.Semantic != nil {
+		mux.Handle("POST /settings/semantic", write(ph.semAction(ph.semEnable)))
+		mux.Handle("POST /settings/semantic/{action}", write(ph.semAction(ph.semControl)))
+		mux.Handle("GET /settings/semantic", read(ph.semSettings))
+		mux.Handle("GET /semantic/status", read(ph.semStatus))
+		mux.Handle("POST /semantic/search", writeN(aiBodyLimit, ph.semSearch))
+		mux.Handle("POST /semantic/ask", writeN(aiBodyLimit, ph.semAsk))
+	}
 	if deps.Import != nil {
 		mux.Handle("POST /import", writeN(deps.Import.MaxUpload()+importOverhead, ph.importStart))
 		mux.Handle("GET /import", read(ph.importStatus))
@@ -264,6 +300,17 @@ func appMux(deps Deps) http.Handler {
 		mux.Handle("POST /settings/digest", write(ph.setDigest))
 		mux.HandleFunc("GET /digest/unsubscribe/{token}", ph.unsubscribe)
 		mux.Handle("POST /digest/unsubscribe/{token}", limitBody(formBodyLimit, http.HandlerFunc(ph.unsubscribe)))
+	}
+	externalHandlers{ph}.routes(mux, read, write)
+	storageHandlers{ph}.routes(mux, read, write)
+	if deps.Webhooks != nil {
+		hookHandlers{ph}.routes(mux, read, write)
+	}
+	if deps.Automations != nil {
+		autoHandlers{ph}.routes(mux, read, write)
+	}
+	if deps.Forges != nil {
+		forgeHandlers{ph}.routes(mux, read, write)
 	}
 	if deps.API != nil {
 		mux.Handle("/api/v1/", deps.API)

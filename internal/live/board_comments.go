@@ -23,7 +23,7 @@ const (
 )
 
 var boardCommentKeys = map[string]bool{"x": true, "y": true, "el": true, "text": true, "by": true, "uid": true, "at": true,
-	"parent": true, "resolved": true, "gone": true, "guest": true}
+	"parent": true, "resolved": true, "gone": true, "guest": true, "re": true}
 
 func validBoardComment(id string, d map[string]json.RawMessage) error {
 	for k, v := range d {
@@ -32,6 +32,11 @@ func validBoardComment(id string, d map[string]json.RawMessage) error {
 		}
 		if isNull(v) {
 			return fmt.Errorf("trường %s không được là null", k)
+		}
+	}
+	if raw, ok := d["re"]; ok {
+		if err := ValidReactions(raw); err != nil {
+			return err
 		}
 	}
 	var text string
@@ -108,6 +113,9 @@ func StampComment(a Author, old, merged map[string]json.RawMessage, now time.Tim
 	}
 	out := maps.Clone(merged)
 	if old == nil {
+		if !a.System() {
+			delete(out, "re")
+		}
 		if a.Guest {
 			out["guest"] = json.RawMessage(`1`)
 		} else if a.ID != 0 {
@@ -124,6 +132,15 @@ func StampComment(a Author, old, merged map[string]json.RawMessage, now time.Tim
 			delete(out, f)
 		}
 	}
+	if !a.System() {
+		re, err := stampReactions(a.ID, old["re"], out["re"])
+		if err != nil {
+			return nil, err
+		}
+		if out["re"] = re; re == nil {
+			delete(out, "re")
+		}
+	}
 	for _, f := range fixed {
 		if !sameJSON(old[f], out[f]) {
 			return nil, errors.New("không đổi được chỗ gắn hoặc chuỗi của bình luận")
@@ -135,7 +152,7 @@ func StampComment(a Author, old, merged map[string]json.RawMessage, now time.Tim
 		return out, nil
 	}
 	hideable := string(old["guest"]) == "1" || (uid == 0 && old["uid"] != nil)
-	free := func(k string) bool { return k == "resolved" || (k == "gone" && hideable) }
+	free := func(k string) bool { return k == "resolved" || k == "re" || (k == "gone" && hideable) }
 	for k := range old {
 		if !free(k) && !sameJSON(old[k], out[k]) {
 			return nil, errors.New("chỉ người viết được sửa hoặc xoá bình luận này")

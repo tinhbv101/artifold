@@ -122,7 +122,7 @@
   }
   function mentionParts(text, list) {
     var known = new Set(list.map(function (p) { return p.token.toLowerCase(); }));
-    var re = /(^|[^\p{L}\p{N}_])@([A-Za-z0-9._-]+(?:@[A-Za-z0-9.-]+\.[A-Za-z]{2,})?)/gu, out = [], at = 0, m;
+    var re = /(^|[^\p{L}\p{N}_])@(~[0-9]{1,19}|[A-Za-z0-9._-]+(?:@[A-Za-z0-9.-]+\.[A-Za-z]{2,})?)/gu, out = [], at = 0, m;
     while ((m = re.exec(text))) {
       var tok = "@" + m[2].replace(/\.+$/, ""), i = m.index + m[1].length;
       if (!known.has(tok.toLowerCase())) continue;
@@ -584,6 +584,10 @@
                 try { post({ k: "open-card", id: decodeURIComponent(location.hash.slice(6)) }); } catch (err) {}
                 return;
               }
+              if (location.hash.startsWith("#block=")) {
+                try { post({ k: "open-block", id: decodeURIComponent(location.hash.slice(7)) }); } catch (err) {}
+                return;
+              }
               if (!location.hash.startsWith("#thread=")) return;
               try { post({ k: "open-thread", id: decodeURIComponent(location.hash.slice(8)) }); } catch (err) {} // malformed link: ignore
             };
@@ -603,6 +607,15 @@
               var answer = function (m) { post(Object.assign({ k: d.k, n: d.n }, m)); };
               if (d.k === "page-search" && canSearch) {
                 quickPages(String(d.q || "").slice(0, 100)).then(function (list) { answer({ pages: list }); }, function () { answer({ pages: [] }); });
+              }
+              if (d.k === "db-views") {
+                var vkey = "db-views:" + endpoint + ":" + (Number.isInteger(d.who) ? d.who : 0);
+                try {
+                  if (typeof d.set === "string" && d.set.length <= 50000) localStorage.setItem(vkey, d.set);
+                  answer({ views: localStorage.getItem(vkey) });
+                } catch (err) {
+                  answer({ views: null });
+                }
               }
             });
             window.addEventListener("hashchange", thread);

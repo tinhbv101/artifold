@@ -8,6 +8,8 @@ import (
 	"errors"
 	"log"
 	"net/url"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +31,27 @@ type Message struct {
 	Title, Body, PageID, Ref, Collapse string
 	// Badge is the app icon count; APNs only.
 	Badge int
+	Kind  string
+	Round int
+	Card  string
+}
+
+func (m Message) actionable() bool { return m.Round > 0 || m.Card != "" }
+
+func quickTargets(kind, ref string) (int, string) {
+	switch kind {
+	case notify.KindReviewRequest:
+		if s, ok := strings.CutPrefix(ref, "r"); ok {
+			if n, err := strconv.Atoi(s); err == nil && n > 0 {
+				return n, ""
+			}
+		}
+	case notify.KindAssign, notify.KindDue:
+		if s, ok := strings.CutPrefix(ref, "k"); ok && s != "" {
+			return 0, s
+		}
+	}
+	return 0, ""
 }
 
 type Sender interface {
@@ -165,11 +188,20 @@ func (w *Worker) message(ctx context.Context, n notify.Note) (Message, bool, err
 	if err != nil {
 		return Message{}, false, err
 	}
-	return Message{Title: p.Title, Body: actionLine(n.Kind, name), PageID: n.PageID, Ref: n.Ref, Collapse: n.PageID, Badge: unread}, true, nil
+	round, card := quickTargets(n.Kind, n.Ref)
+	if p.MyRole < pages.RoleEdit {
+		card = ""
+	}
+	return Message{Title: p.Title, Body: actionLine(n.Kind, name), PageID: n.PageID, Ref: n.Ref, Collapse: n.PageID, Badge: unread,
+		Kind: n.Kind, Round: round, Card: card}, true, nil
 }
 
 func actionLine(kind, name string) string {
 	switch kind {
+	case notify.KindAutomation:
+		return "Thông báo tự động"
+	case notify.KindRetention:
+		return "Trang sắp được chuyển vào thùng rác"
 	case "mention":
 		return name + " nhắc bạn"
 	case "reply":
@@ -184,6 +216,8 @@ func actionLine(kind, name string) string {
 		return name + " giao việc cho bạn"
 	case notify.KindDue:
 		return "Một việc của bạn sắp đến hạn"
+	case notify.KindSuggest:
+		return name + " đề xuất sửa tài liệu"
 	}
 	return name + " bình luận"
 }

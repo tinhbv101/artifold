@@ -13,6 +13,7 @@
 <script src="/static/app.js?v={{.AssetVersion}}"></script>
 <script src="/static/ai.js?v={{.AssetVersion}}"></script>
 <script src="/static/embeds.js?v={{.AssetVersion}}"></script>
+<script src="/static/semantic.js?v={{.AssetVersion}}"></script>
 <script defer src="/static/alpine-csp.min.js?v={{.AssetVersion}}"></script>
 </head>
 <body class="min-h-screen bg-paper font-sans text-ink antialiased"{{with .CSRF}} hx-headers='{"X-CSRF-Token": "{{.}}"}'{{end}}>
@@ -22,14 +23,14 @@
     <a href="/" class="flex items-center gap-2 font-serif text-[1.35rem] leading-none tracking-tight">{{template "logo-mark"}}Artifold</a>
     <nav class="hidden items-center gap-6 sm:flex" aria-label="Main">
       <a href="/" class="nav-link{{if eq .Title "Pages"}} nav-link-active{{end}}"{{if eq .Title "Pages"}} aria-current="page"{{end}}>Pages</a>
-      <a href="/keys" class="nav-link{{if eq .Title "Settings"}} nav-link-active{{end}}"{{if eq .Title "Settings"}} aria-current="page"{{end}}>Settings</a>
-      <a href="/sites" class="nav-link{{if eq .Title "Trang web"}} nav-link-active{{end}}"{{if eq .Title "Trang web"}} aria-current="page"{{end}}>Trang web</a>
+      {{if not .User.External}}<a href="/keys" class="nav-link{{if eq .Title "Settings"}} nav-link-active{{end}}"{{if eq .Title "Settings"}} aria-current="page"{{end}}>Settings</a>
+      <a href="/sites" class="nav-link{{if eq .Title "Trang web"}} nav-link-active{{end}}"{{if eq .Title "Trang web"}} aria-current="page"{{end}}>Trang web</a>{{end}}
       {{if .User.IsAdmin}}<a href="/admin/whitelist" class="nav-link{{if eq .Title "Whitelist"}} nav-link-active{{end}}"{{if eq .Title "Whitelist"}} aria-current="page"{{end}}>Members</a>
       <a href="/admin/status" class="nav-link{{if eq .Title "Tình trạng"}} nav-link-active{{end}}"{{if eq .Title "Tình trạng"}} aria-current="page"{{end}}>Tình trạng</a>
       <a href="/admin/channels" class="nav-link{{if eq .Title "Kênh thông báo"}} nav-link-active{{end}}"{{if eq .Title "Kênh thông báo"}} aria-current="page"{{end}}>Kênh thông báo</a>{{end}}
     </nav>
     <div class="ml-auto flex items-center gap-2">
-      <a href="/new" class="btn btn-primary btn-sm">{{template "icon-plus"}} New page</a>
+      {{if not .User.External}}<a href="/new" class="btn btn-primary btn-sm">{{template "icon-plus"}} New page</a>{{end}}
       {{$unread := 0}}{{with .Unread}}{{$unread = call .}}{{end}}
       <a href="/activity" class="btn-icon relative{{if eq .Title "Hoạt động"}} text-ink{{end}}" aria-label="Hoạt động{{if $unread}} ({{$unread}} chưa đọc){{end}}" title="Hoạt động"{{if eq .Title "Hoạt động"}} aria-current="page"{{end}}>
         {{template "icon-bell"}}{{if $unread}}<span class="bell-badge" data-unread-badge aria-hidden="true">{{if gt $unread 99}}99+{{else}}{{$unread}}{{end}}</span>{{end}}
@@ -41,12 +42,14 @@
         <summary class="cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-clay" aria-label="Account" title="{{.User.Email}}"><span class="avatar">{{printf "%.1s" .User.Email}}</span></summary>
         <div class="menu w-60">
           <p class="truncate px-3 pt-2 pb-1 text-xs text-muted" title="{{.User.Email}}">{{.User.Email}}</p>
-          <a href="/keys" class="menu-item sm:hidden">Settings</a>
+          {{if not .User.External}}<a href="/keys" class="menu-item sm:hidden">Settings</a>
           <a href="/sites" class="menu-item sm:hidden">Trang web</a>
-          <a href="/export/pages.zip" class="menu-item" data-export data-method="post" download>Tải tất cả trang</a>
+          <a href="/export/pages.zip" class="menu-item" data-export data-method="post" download>Tải tất cả trang</a>{{end}}
           {{if .User.IsAdmin}}<a href="/admin/audit" class="menu-item">Nhật ký</a>{{end}}
           {{if .User.IsAdmin}}<a href="/admin/groups" class="menu-item">Nhóm</a>
-          <a href="/admin/workspaces" class="menu-item">Không gian làm việc</a>{{end}}
+          <a href="/admin/workspaces" class="menu-item">Không gian làm việc</a>
+          <a href="/admin/guests" class="menu-item">Khách</a>
+          <a href="/admin/storage" class="menu-item">Dung lượng</a>{{end}}
           {{if .User.IsAdmin}}<a href="/admin/whitelist" class="menu-item sm:hidden">Members</a>
           <a href="/admin/status" class="menu-item sm:hidden">Tình trạng</a>
           <a href="/admin/channels" class="menu-item sm:hidden">Kênh thông báo</a>{{end}}
@@ -63,7 +66,7 @@
 <main class="mx-auto max-w-6xl px-5 py-10">
 {{template "content" .}}
 </main>
-{{if .User.Email}}{{template "quick-switcher" .}}{{end}}
+{{if and .User.Email (not .User.External)}}{{template "quick-switcher" .}}{{end}}
 <div x-data="toasts" class="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4" aria-live="polite">
   <template x-for="t in items" x-bind:key="t.id">
     <div class="toast" x-text="t.text"></div>

@@ -105,3 +105,27 @@ func TestClientDoesNotFollowRedirects(t *testing.T) {
 		t.Fatalf("status = %d", res.StatusCode)
 	}
 }
+
+func TestKeepLocalBlockedEvenWhenPrivateAllowed(t *testing.T) {
+	g := Guard{AllowPrivate: true, KeepLocalBlocked: true}
+	ctx := context.Background()
+	for _, u := range []string{"https://127.0.0.1/x", "https://[::1]/x", "https://169.254.169.254/latest", "https://[fe80::1]/x", "https://0.0.0.0/x"} {
+		if err := g.CheckURL(ctx, u); err == nil {
+			t.Errorf("%s allowed", u)
+		}
+	}
+	if err := g.CheckURL(ctx, "https://10.1.2.3/hook"); err != nil {
+		t.Errorf("private LAN refused with AllowPrivate: %v", err)
+	}
+	g.Resolve = func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+	}
+	if err := g.CheckURL(ctx, "https://rebind.example.test/x"); err == nil {
+		t.Error("name resolving to loopback allowed")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	if _, err := g.Client(time.Second).Get(srv.URL); err == nil {
+		t.Error("client dialled loopback")
+	}
+}

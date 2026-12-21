@@ -19,6 +19,7 @@ import (
 	"teampages/internal/db"
 	"teampages/internal/export"
 	"teampages/internal/live"
+	livedb "teampages/internal/live/db"
 	"teampages/internal/live/design"
 	"teampages/internal/live/doc"
 	"teampages/internal/live/form"
@@ -29,6 +30,7 @@ import (
 	"teampages/internal/notion"
 	"teampages/internal/pages"
 	"teampages/internal/runtimes"
+	"teampages/internal/templates"
 )
 
 const appOrigin = "https://app.example"
@@ -36,15 +38,17 @@ const appOrigin = "https://app.example"
 var pngBytes = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0x00, 0xff, 0xfe}
 
 type env struct {
-	srv   *httptest.Server
-	store *auth.Store
-	keys  *apikey.Service
-	pages *pages.Service
-	data  *livedata.Service
-	hub   *live.Hub
-	live  *live.Store
-	cap   *fakeCapture
-	notes *notify.Store
+	srv    *httptest.Server
+	store  *auth.Store
+	keys   *apikey.Service
+	pages  *pages.Service
+	data   *livedata.Service
+	hub    *live.Hub
+	live   *live.Store
+	cap    *fakeCapture
+	notes  *notify.Store
+	boards *live.Server
+	team   *templates.Team
 }
 
 // liveAccess names users by email, like the app does for users without a name.
@@ -68,7 +72,7 @@ func newEnv(t *testing.T) *env {
 	store := auth.NewStore(d, "admin@example.com", time.Hour, time.Now)
 	keys := apikey.NewService(d, store, time.Now)
 	ps := pages.NewService(d, store, t.TempDir(),
-		pages.Limits{MaxFileBytes: 6 << 20, MaxVersionBytes: 6 << 20, MaxFiles: 50}, live.Markers([]live.Kind{live.Board, sheet.Kind, design.Kind, doc.Kind, tasks.Kind, form.Kind}), time.Now)
+		pages.Limits{MaxFileBytes: 6 << 20, MaxVersionBytes: 6 << 20, MaxFiles: 50}, live.Markers([]live.Kind{live.Board, sheet.Kind, design.Kind, doc.Kind, tasks.Kind, form.Kind, livedb.Kind}), time.Now)
 	sealer, err := notion.NewSealer([]byte("test signing key"))
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +81,7 @@ func newEnv(t *testing.T) *env {
 	hub := live.NewHub()
 	ls := live.NewStore(d, time.Now)
 	boards := live.NewServer(ls, hub, liveAccess{ps, store}, []byte("test signing key"),
-		[]live.Kind{live.Board, sheet.Kind, design.Kind, doc.Kind, tasks.Kind, form.Kind}, time.Now)
+		[]live.Kind{live.Board, sheet.Kind, design.Kind, doc.Kind, tasks.Kind, form.Kind, livedb.Kind}, time.Now)
 	fc := &fakeCapture{}
 	exp := export.New(fc, export.Deps{
 		Access: ps.Access,
@@ -90,9 +94,10 @@ func newEnv(t *testing.T) *env {
 		},
 	})
 	notes := notify.NewStore(d, time.Now)
-	srv := httptest.NewServer(New(keys, ps, data, boards, exp, notes, store, appOrigin))
+	team := templates.NewTeam(d, ps, boards, time.Now)
+	srv := httptest.NewServer(New(keys, ps, data, boards, exp, notes, store, appOrigin, WithTeamTemplates(team)))
 	t.Cleanup(srv.Close)
-	return &env{srv: srv, store: store, keys: keys, pages: ps, data: data, hub: hub, live: ls, cap: fc, notes: notes}
+	return &env{srv: srv, store: store, keys: keys, pages: ps, data: data, hub: hub, live: ls, cap: fc, notes: notes, boards: boards, team: team}
 }
 
 func (e *env) note(t *testing.T, userID int64, pageID string) {

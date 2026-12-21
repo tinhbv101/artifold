@@ -52,6 +52,7 @@ test('ai.js: frame requests are validated', () => {
   const ok = { k: 'ai-open', rid: 'r1', task: 'board', input: 'quy trình' };
   assert.equal(A.validFrameRequest(ok), true);
   assert.equal(A.validFrameRequest({ ...ok, task: 'ask', input: '@ai vì sao?' }), true);
+  assert.equal(A.validFrameRequest({ ...ok, task: 'cluster', input: '1. Chậm\n2. Lỗi' }), true);
   assert.equal(A.validFrameRequest({ ...ok, k: 'ai' }), false);
   assert.equal(A.validFrameRequest({ ...ok, task: 'summary' }), false);
   assert.equal(A.validFrameRequest({ ...ok, input: '' }), false);

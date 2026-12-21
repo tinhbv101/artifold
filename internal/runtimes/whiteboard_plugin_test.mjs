@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { bootBoard, hello, drag, walk, moduleSrc, plain, EDITOR, VIEWER, CORE_PARTS, BOOT, coreSrc } from './testdata/whiteboard.mjs';
 import { boot } from './testdata/fakedom.mjs';
 
-const AREAS = ['shapes', 'lines', 'images', 'props', 'layout', 'nav', 'library', 'stencils', 'connectors', 'records', 'sequence', 'diagram-parse', 'mermaid', 'export', 'comments', 'follow', 'retro', 'links'];
+const AREAS = ['shapes', 'lines', 'images', 'props', 'layout', 'nav', 'library', 'stencils', 'connectors', 'records', 'sequence', 'diagram-parse', 'mermaid', 'export', 'comments', 'follow', 'retro', 'links', 'present'];
 const SELF = 'http://localhost/t/tok/_rt/whiteboard@1.js';
 
 function plugin(fn) {

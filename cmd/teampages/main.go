@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log"
 	"net"
@@ -19,14 +21,18 @@ import (
 	"teampages/internal/archive"
 	"teampages/internal/audit"
 	"teampages/internal/auth"
+	"teampages/internal/automations"
 	"teampages/internal/channels"
 	"teampages/internal/config"
 	"teampages/internal/content"
 	"teampages/internal/db"
 	"teampages/internal/digest"
+	"teampages/internal/events"
 	"teampages/internal/export"
+	"teampages/internal/forges"
 	"teampages/internal/importer"
 	"teampages/internal/live"
+	livedb "teampages/internal/live/db"
 	"teampages/internal/live/design"
 	"teampages/internal/live/doc"
 	"teampages/internal/live/form"
@@ -42,9 +48,11 @@ import (
 	"teampages/internal/push"
 	"teampages/internal/ratelimit"
 	"teampages/internal/search"
+	"teampages/internal/semantic"
 	"teampages/internal/templates"
 	"teampages/internal/thumbs"
 	"teampages/internal/web"
+	"teampages/internal/webhooks"
 )
 
 const (
@@ -84,6 +92,11 @@ type app struct {
 	views      *pageviews.Recorder
 	notifier   *notify.Service
 	digest     *digest.Service
+	hooks      *webhooks.Service
+	moves      *events.Moves
+	autos      *automations.Service
+	forges     *forges.Service
+	semantic   *semantic.Service
 }
 
 // liveAccess gives the live routes page access and display names.
@@ -94,10 +107,7 @@ type liveAccess struct {
 
 func (a liveAccess) UserName(ctx context.Context, id int64) (string, error) {
 	u, err := a.users.UserByID(ctx, id)
-	if u.Name == "" {
-		return u.Email, err
-	}
-	return u.Name, err
+	return cmp.Or(u.Name, "Thành viên"), err
 }
 
 func (a liveAccess) IsAdmin(ctx context.Context, id int64) (bool, error) {
@@ -112,7 +122,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	if err != nil {
 		return app{}, err
 	}
-	kinds := []live.Kind{live.Board, sheet.Kind, design.Kind, doc.Kind, tasks.Kind, form.Kind}
+	kinds := []live.Kind{live.Board, sheet.Kind, design.Kind, doc.Kind, tasks.Kind, form.Kind, livedb.Kind}
 	ps := pages.NewService(d, store, cfg.DataDir,
 		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, live.Markers(kinds), time.Now)
 	keys := apikey.NewService(d, store, time.Now)
@@ -122,7 +132,13 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	}
 	data := livedata.NewService(d, ps, notion.New(), sealer, time.Now)
 	liveStore, hub := live.NewStore(d, time.Now), live.NewHub()
-	ps.OnAccessChange(hub.CloseAll)
+	bus := &events.Bus{}
+	moves := events.NewMoves(bus, liveStore.Snapshot)
+	if ids, err := ps.LivePageIDs(context.Background(), tasks.Kind.Name); err != nil {
+		log.Printf("task moves: list boards: %v", err)
+	} else if err := moves.Seed(context.Background(), ids); err != nil {
+		log.Printf("task moves: seed: %v", err)
+	}
 	th := thumbs.NewService(cfg.DataDir, r, thumbFrameURL(cfg, ps))
 	th.SetLive(liveThumbFrameURL(cfg, ps), thumbs.LiveEvery)
 	mon := newMonitor(cfg, d, r)
@@ -141,18 +157,37 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		th.EnqueueLiveNow(id)
 		forms.PageChanged(context.Background(), id)
 	})
-	liveSrv.OnFormSubmit(forms.Submit)
+	var autos *automations.Service
+	liveSrv.OnFormSubmit(formEvents(bus, forms.Submit, func(id string, actor int64, a map[string]json.RawMessage) { autos.FormResponse(id, actor, a) }))
 	idx := search.NewIndexer(ps.SearchIndex(), searchRender(ps, liveStore, liveSrv.Kind), time.Now)
 	assistant := newAI(cfg, d, sealer, searchRender(ps, liveStore, liveSrv.Kind))
-	ps.OnIndex(idx.Enqueue)
+	sem := newSemantic(d, assistant, ps, searchRender(ps, liveStore, liveSrv.Kind))
+	sem.LocateBlocks(docBlockLocator(ps, liveStore))
+	ps.OnAccessChange(func(id string) {
+		hub.CloseAll(id)
+		sem.Changed(id)
+	})
+	ps.OnIndex(func(id string) {
+		idx.Enqueue(id)
+		sem.Changed(id)
+	})
 	notes := notify.NewStore(d, time.Now)
 	nt := notify.New(notes, ps, store)
 	nt.ReadLive(liveStore.Snapshot)
 	ps.OnComment(func(id string, u auth.User, c pages.Comment) {
 		nt.PageComment(context.Background(), id, u, c.ID, c.Body)
+		autos.Comment(id, u.ID, c.Body)
 	})
 	ps.OnShare(func(id string, u auth.User, email string) { nt.Share(context.Background(), id, u, email) })
-	ps.OnReview(func(ev pages.ReviewEvent) { nt.Review(context.Background(), ev) })
+	ps.OnRetentionWarning(func(id string, owner int64, at time.Time) {
+		if err := nt.Retention(context.Background(), owner, id, at); err != nil {
+			log.Printf("retention warning %s: %v", id, err)
+		}
+	})
+	ps.OnReview(func(ev pages.ReviewEvent) {
+		nt.Review(context.Background(), ev)
+		reviewEvent(bus, ev)
+	})
 	ps.OnGuestComment(func(id string, c pages.Comment) {
 		nt.GuestComment(context.Background(), id, "g"+strconv.FormatInt(c.ID, 10))
 	})
@@ -174,12 +209,18 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	watchPush(mon, cfg, providers, pw)
 	liveSrv.OnCommit(func(id, kind string, a live.Author, res live.Result) {
 		idx.EnqueueLive(id)
+		sem.Changed(id)
 		th.EnqueueLive(id)
 		// Off the write lock: reading viewers and the thread must not stall every live writer.
-		if (kind == design.Kind.Name || kind == live.Board.Name || kind == doc.Kind.Name || kind == tasks.Kind.Name) && len(res.Created) > 0 {
+		if (kind == design.Kind.Name || kind == live.Board.Name || kind == doc.Kind.Name || kind == tasks.Kind.Name || kind == livedb.Kind.Name) && len(res.Created) > 0 {
 			go nt.LiveComments(context.Background(), id, a, res.Created)
+			liveComments(autos, id, a, res.Created)
+		}
+		if kind == doc.Kind.Name && doc.SuggestedBy(res.Applied, a.ID) {
+			go nt.Suggested(context.Background(), id, a)
 		}
 		if kind == tasks.Kind.Name {
+			moves.Committed(id, a, res.Applied)
 			go notifyAssignments(context.Background(), nt, liveStore, id, a, res.Applied)
 		}
 		if kind == form.Kind.Name {
@@ -194,7 +235,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		return thumbs.LivePath(cfg.DataDir, id), true
 	}
 	al := audit.New(d, time.Now)
-	ps.OnAudit(al.Record)
+	ps.OnAudit(auditEvents(bus, al.Record))
 	store.OnAudit(al.Record)
 	liveSrv.OnAudit(al.Record)
 	pv := pageviews.New(d, time.Now)
@@ -204,12 +245,16 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	exp := newExport(cfg, ps, liveSrv, r)
 	exp.OnResult(mon.Recorder(monitor.KindExport))
 	ds := newDigest(cfg, d, ps, store, notes, liveStore, mon)
+	hooks, cal := newHooks(cfg, d, ps, liveSrv, liveStore, store, sealer, bus)
+	autos = newAutomations(cfg, d, ps, liveSrv, store, nt, chans, hooks, bus)
+	fg := newForges(cfg, d, ps, liveSrv, liveStore, sealer)
+	team := templates.NewTeam(d, ps, liveSrv, time.Now)
 	handler := web.NewServer(web.Deps{
-		Cfg: cfg, Auth: store, Google: google, Keys: keys, Pages: ps,
+		Cfg: cfg, Auth: store, Google: google, Logins: auth.Providers(cfg, store), Keys: keys, Pages: ps,
 		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, ps.PublicGenValid, time.Now),
-		MCP:     mcpserver.New(keys, ps, data, liveSrv, exp, notes, store, cfg.AppOrigin, mcpserver.WithImporter(imp)),
+		MCP:     mcpserver.New(keys, ps, data, liveSrv, exp, notes, store, cfg.AppOrigin, mcpserver.WithImporter(imp), mcpserver.WithWebhooks(hooks, cal), mcpserver.WithTeamTemplates(team), mcpserver.WithAutomations(autos)),
 		API: api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes,
-			Devices: devices, Push: providers, Import: imp}),
+			Devices: devices, Push: providers, Import: imp, Webhooks: hooks, Calendar: cal, Automations: autos}),
 		Import:     imp,
 		Data:       data,
 		Hub:        hub,
@@ -224,11 +269,18 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		ZipExport:  archive.NewExporter(d, archive.PageSource(ps, liveSrv), archive.MaxExportBytes, time.Now),
 		Views:      pv,
 		AI:         assistant,
+		Semantic:   sem,
 		SiteText:   siteText(ps, liveStore, liveSrv.Kind),
 		Digest:     ds,
+		Webhooks:   hooks,
+		Calendar:   cal,
+
+		TeamTemplates: team,
+		Automations:   autos,
+		Forges:        fg,
 	})
 	bk := newBackup(cfg, d, mon)
-	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL, mon, chans, al, bk, pv, nt, ds}, nil
+	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL, mon, chans, al, bk, pv, nt, ds, hooks, moves, autos, fg, sem}, nil
 }
 
 // newPush builds a sender per device platform from the configured key files; a provider that fails to load is logged and left off.
@@ -325,6 +377,8 @@ func seedRecords(path string, k live.Kind) ([]live.Record, error) {
 func startSearch(ctx context.Context, a app) (wait func()) {
 	done := make(chan struct{})
 	go func() { a.search.Run(ctx); close(done) }()
+	semDone := make(chan struct{})
+	go func() { a.semantic.Run(ctx); close(semDone) }()
 	go func() {
 		if _, err := a.pages.DeleteOrphanIndexRows(ctx); err != nil {
 			log.Printf("search orphans: %v", err)
@@ -338,7 +392,7 @@ func startSearch(ctx context.Context, a app) (wait func()) {
 			a.search.Enqueue(id)
 		}
 	}()
-	return func() { <-done }
+	return func() { <-done; <-semDone }
 }
 
 // signFrame signs the current version for Chrome if owner can open it; plain gets a no-user token so leaked page JS cannot act as the owner.
@@ -482,10 +536,15 @@ func backfill(ctx context.Context, ps *pages.Service, th *thumbs.Service) {
 // maintain purges old trash, sessions, notifications and push devices, and compacts sheets, designs and board comments; errors are only logged.
 func maintain(ctx context.Context, a app, now time.Time, retention time.Duration) {
 	a.mon.CheckDisk()
-	if n, err := a.pages.PurgeTrash(ctx, now.Add(-retention)); err != nil {
+	if n, err := a.pages.PurgeTrash(ctx, now.Add(-a.pages.TrashRetention(ctx, retention))); err != nil {
 		log.Printf("purge trash: %v", err)
 	} else if n > 0 {
 		log.Printf("purged %d trashed pages", n)
+	}
+	if w, n, err := a.pages.ApplyRetention(ctx); err != nil {
+		log.Printf("workspace retention: %v", err)
+	} else if w+n > 0 {
+		log.Printf("workspace retention: warned %d, trashed %d", w, n)
 	}
 	if _, err := a.store.PurgeExpiredSessions(ctx); err != nil {
 		log.Printf("purge sessions: %v", err)
@@ -505,13 +564,16 @@ func maintain(ctx context.Context, a app, now time.Time, retention time.Duration
 	if err := a.views.Purge(ctx, now); err != nil {
 		log.Printf("purge page views: %v", err)
 	}
+	if err := a.autos.Purge(ctx, now); err != nil {
+		log.Printf("purge automation runs: %v", err)
+	}
 	backupIfDue(ctx, a, now)
 	remindDue(ctx, a, now)
 	a.digest.Start(ctx, now)
 	compacts := []struct {
 		kind    string
 		compact func(context.Context, *live.Server, string, time.Time) (int64, error)
-	}{{sheet.Kind.Name, sheet.Compact}, {design.Kind.Name, design.Compact}, {live.Board.Name, live.CompactBoard}, {doc.Kind.Name, doc.Compact}, {tasks.Kind.Name, tasks.Compact}}
+	}{{sheet.Kind.Name, sheet.Compact}, {design.Kind.Name, design.Compact}, {live.Board.Name, live.CompactBoard}, {doc.Kind.Name, doc.Compact}, {tasks.Kind.Name, tasks.Compact}, {livedb.Kind.Name, livedb.Compact}}
 	for _, c := range compacts {
 		ids, err := a.pages.LivePageIDs(ctx, c.kind)
 		if err != nil {
@@ -604,6 +666,26 @@ func run() error {
 		a.channels.Run(ctx)
 		close(chansDone)
 	}()
+	hooksDone := make(chan struct{})
+	go func() {
+		a.hooks.Run(ctx)
+		close(hooksDone)
+	}()
+	movesDone := make(chan struct{})
+	go func() {
+		a.moves.Run(ctx)
+		close(movesDone)
+	}()
+	autosDone := make(chan struct{})
+	go func() {
+		a.autos.Run(ctx)
+		close(autosDone)
+	}()
+	forgesDone := make(chan struct{})
+	go func() {
+		a.forges.Run(ctx)
+		close(forgesDone)
+	}()
 	viewsDone := make(chan struct{})
 	go func() {
 		a.views.Run(ctx, pageviews.FlushEvery)
@@ -616,6 +698,10 @@ func run() error {
 		<-pushDone
 		<-chansDone
 		<-viewsDone
+		<-hooksDone
+		<-movesDone
+		<-autosDone
+		<-forgesDone
 		a.digest.Wait()
 	}()
 	// Renders load pages through this server, so they start only once it accepts connections.

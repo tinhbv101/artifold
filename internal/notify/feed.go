@@ -33,6 +33,10 @@ func (s *Store) Feed(ctx context.Context, pv Viewer, users Namer, userID, before
 	if err != nil {
 		return nil, 0, err
 	}
+	viewer, err := users.UserByID(ctx, userID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, 0, err
+	}
 	titles := map[string]*string{} // nil = no longer viewable
 	names := map[int64]string{}
 	var items []Item
@@ -54,6 +58,9 @@ func (s *Store) Feed(ctx context.Context, pv Viewer, users Namer, userID, before
 			}
 			titles[n.PageID] = title
 		}
+		if title == nil && n.Kind == KindAutomation && strings.HasPrefix(n.Ref, "p") {
+			title = new(string)
+		}
 		if title == nil {
 			continue
 		}
@@ -73,7 +80,9 @@ func (s *Store) Feed(ctx context.Context, pv Viewer, users Namer, userID, before
 				return nil, 0, err
 			}
 			name = u.Name
-			if name == "" {
+			if name == "" && viewer.External {
+				name = "Thành viên"
+			} else if name == "" {
 				name = u.Email
 			}
 			names[n.ActorID] = name

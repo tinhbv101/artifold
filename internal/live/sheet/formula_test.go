@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"slices"
@@ -46,6 +47,7 @@ type sharedCase struct {
 	Ops      []caseOp                              `json:"ops"`
 	Expect   map[string]map[string]json.RawMessage `json:"expect"`
 	Formulas map[string]string                     `json:"formulas"`
+	Names    map[string]string                     `json:"names"`
 }
 
 // caseFill writes In into every cell of Range ("Tab!A2:A6000"); {r} is the row number, {r-1} the one above.
@@ -121,8 +123,9 @@ func loadCases(t testing.TB) caseFile {
 
 // fixture is an in-memory sheet that the case rules build and edit.
 type fixture struct {
-	tz   *string
-	tabs []*fxTab // by name, code-point order
+	tz    *string
+	tabs  []*fxTab // by name, code-point order
+	names [][3]string
 }
 
 type fxTab struct {
@@ -197,6 +200,21 @@ func newFixture(t testing.TB, grid map[string][][]json.RawMessage, extent map[st
 	return f
 }
 
+// addNames stores each "Tab!A1:B2" in id form, in name order.
+func (f *fixture) addNames(t *testing.T, names map[string]string) {
+	t.Helper()
+	g := f.grid()
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		tabName, rng, _ := strings.Cut(names[name], "!")
+		tb := f.tab(tabName)
+		id, err := ToIDForm(g, tb.id, "="+rng)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.names = append(f.names, [3]string{name, tb.id, strings.TrimPrefix(id, "=")})
+	}
+}
+
 // expandRepeat builds prefix + unit*times + suffix from [prefix, unit, times, suffix].
 func expandRepeat(a []any) string {
 	return a[0].(string) + strings.Repeat(a[1].(string), int(a[2].(float64))) + a[3].(string)
@@ -264,6 +282,9 @@ func (f *fixture) records() []live.Record {
 			}
 			add("rows", r.id, d)
 		}
+	}
+	for i, n := range f.names {
+		add("names", fmt.Sprint("n", i+1), map[string]any{"name": n[0], "tab": n[1], "range": n[2]})
 	}
 	meta["tabs"] = order
 	if f.tz != nil {
@@ -389,6 +410,7 @@ func TestSharedCases(t *testing.T) {
 			expandFill(t, c.Grid, c.Fill)
 			fx := newFixture(t, c.Grid, c.Extent, c.IDs)
 			fx.tz = c.TZ
+			fx.addNames(t, c.Names)
 			for _, o := range c.Ops {
 				fx.apply(t, o)
 			}

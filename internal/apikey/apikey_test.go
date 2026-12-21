@@ -238,3 +238,33 @@ func TestCreate_NameValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestClipScopedKeysOnlyWorkForClips(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	u := f.user(t, "u@x.com")
+	clip, k, err := f.svc.CreateScoped(ctx, u.ID, "Tiện ích", ScopeClips)
+	if err != nil || k.Scope != ScopeClips {
+		t.Fatalf("CreateScoped = %+v %v", k, err)
+	}
+	if _, err := f.svc.Verify(ctx, clip); !errors.Is(err, ErrInvalidKey) {
+		t.Fatalf("clip key on a full-access route: %v", err)
+	}
+	if got, err := f.svc.VerifyScope(ctx, clip, ScopeClips); err != nil || got.ID != u.ID {
+		t.Fatalf("clip key on clips = %+v %v", got, err)
+	}
+	full, _, err := f.svc.Create(ctx, u.ID, "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.VerifyScope(ctx, full, ScopeClips); err != nil {
+		t.Fatalf("full key on clips: %v", err)
+	}
+	if _, _, err := f.svc.CreateScoped(ctx, u.ID, "x", "admin"); err == nil {
+		t.Fatal("unknown scope accepted")
+	}
+	list, _ := f.svc.List(ctx, u.ID)
+	if len(list) != 2 || list[1].Scope != ScopeClips || list[0].Scope != "" {
+		t.Fatalf("list = %+v", list)
+	}
+}

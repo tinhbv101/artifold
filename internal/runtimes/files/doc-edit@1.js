@@ -11,14 +11,22 @@
     return /^(https?:\/\/|mailto:)/i.test(h);
   }
 
+  const SID = /^[A-Za-z0-9_.~:@+-]{1,40}$/;
   function cleanRun(r) {
     if (!isObj(r) || typeof r.t !== 'string' || r.t === '') return null;
     const out = { t: r.t };
     for (const m of MARKS) if (r[m] === 1) out[m] = 1;
     if (validHref(r.a)) out.a = r.a;
+    if (typeof r.s === 'string' && SID.test(r.s) && (r.k === '+' || r.k === '-')) {
+      Object.assign(out, { s: r.s, k: r.k });
+      if (Number.isInteger(r.u)) out.u = r.u;
+      if (typeof r.n === 'string') out.n = r.n;
+      if (Number.isInteger(r.w)) out.w = r.w;
+    }
     return out;
   }
-  const sameMarks = (a, b) => MARKS.every((m) => (a[m] === 1) === (b[m] === 1)) && (a.a || '') === (b.a || '');
+  const sameMarks = (a, b) => MARKS.every((m) => (a[m] === 1) === (b[m] === 1)) && (a.a || '') === (b.a || '') &&
+    (a.s || '') === (b.s || '') && (a.k || '') === (b.k || '');
 
   function normalize(runs) {
     const out = [];
@@ -222,6 +230,7 @@
         const h = n.getAttribute ? n.getAttribute('href') : '';
         if (validHref(h)) m.a = h;
       }
+      if ((tag === 'INS' || tag === 'DEL') && n.getAttribute) Object.assign(m, { s: n.getAttribute('data-s'), k: n.getAttribute('data-k') });
       if ((tag === 'DIV' || tag === 'P') && out.length && !out[out.length - 1].t.endsWith('\n')) out.push({ t: '\n' });
       for (const c of Array.from(n.childNodes || [])) walk(c, m);
     };
@@ -251,10 +260,16 @@
         o.send([{ op: 'patch', coll: 'blocks', id: k, fields: { runs } }]);
       }
     }
-    function input(id, isComposing) {
+    function input(id, isComposing, forward) {
       if (composing || isComposing) return false;
-      const runs = normalize(o.read(id));
-      if (same(runs, pending.has(id) ? pending.get(id) : o.current(id))) return false;
+      const was = pending.has(id) ? pending.get(id) : o.current(id), sg = o.suggest?.();
+      let runs = normalize(o.read(id));
+      if (sg) {
+        const r = suggestEdit(was, runsText(runs), { ...sg, forward });
+        runs = r.runs;
+        o.repaint(id, runs, r.caret);
+      }
+      if (same(runs, was)) return false;
       pending.set(id, runs);
       o.clearTimeout(timers.get(id));
       timers.set(id, o.setTimeout(() => flush(id), o.delay ?? 300));
@@ -263,18 +278,84 @@
     return {
       input, flush,
       compositionStart() { composing = true; },
-      compositionEnd(id) { composing = false; return input(id, false); },
+      compositionEnd(id) { composing = false; return id ? input(id, false) : false; },
       get composing() { return composing; },
       pendingRuns: (id) => pending.get(id),
       blocksKey: (e) => !(composing || e.isComposing || e.keyCode === 229),
     };
   }
 
+  const unmark = (r) => {
+    const { s: _s, k: _k, u: _u, n: _n, w: _w, ...rest } = r;
+    return rest;
+  };
+  function settle(runs, sid, keep) {
+    const hit = (r) => r.s && (sid == null || r.s === sid);
+    return normalize(normalize(runs).flatMap((r) => (!hit(r) ? [r] : r.k === keep ? [unmark(r)] : [])));
+  }
+  const accept = (runs, sid) => settle(runs, sid, '+');
+  const reject = (runs, sid) => settle(runs, sid, '-');
+  const baseRuns = (runs) => reject(runs);
+
+  function suggestEdit(runs, text, o) {
+    const old = normalize(runs), full = old.map((r) => r.t).join(''), next = String(text);
+    const mine = (r) => Boolean(r.s) && (r.u == null || r.u === o.uid);
+    let p = 0;
+    while (p < full.length && p < next.length && full[p] === next[p]) p++;
+    let e = 0;
+    while (e < full.length - p && e < next.length - p && full[full.length - 1 - e] === next[next.length - 1 - e]) e++;
+    const end = full.length - e, typed = next.slice(p, next.length - e);
+    const kept = sliceRuns(old, p, end).flatMap((r) => {
+      if (r.s && r.k === '+' && mine(r)) return [];
+      return r.s ? [r] : [{ ...r, s: o.sid, k: '-' }];
+    });
+    const before = sliceRuns(old, 0, p), after = sliceRuns(old, end), near = before[before.length - 1] || after[0] || {};
+    const ins = typed ? [{ t: typed, ...(near.b === 1 ? { b: 1 } : {}), ...(near.i === 1 ? { i: 1 } : {}), s: o.sid, k: '+' }] : [];
+    const parts = [...before, ...kept, ...ins, ...after];
+    parts.forEach((r, i) => {
+      if (r.s !== o.sid) return;
+      const n = [parts[i - 1], parts[i + 1]].find((x) => x && x.s !== o.sid && x.k === r.k && mine(x));
+      if (n) parts[i] = { ...r, s: n.s };
+    });
+    const keptLen = kept.reduce((a, r) => a + r.t.length, 0);
+    const caret = typed ? p + keptLen + typed.length : o.forward ? p + keptLen : p;
+    return { runs: normalize(parts), caret };
+  }
+
+  function suggestions(blocks) {
+    const out = [], at = new Map();
+    for (const b of blocks) {
+      for (const r of normalize(b.runs)) {
+        if (!r.s) continue;
+        if (!at.has(r.s)) {
+          at.set(r.s, out.length);
+          out.push({ id: r.s, block: b.id, inserted: '', deleted: '', by: str(r.n), uid: r.u ?? null, at: r.w ?? null });
+        }
+        const x = out[at.get(r.s)];
+        if (r.k === '+') x.inserted += r.t;
+        else x.deleted += r.t;
+      }
+    }
+    return out.map((x) => ({ ...x, kind: !x.inserted ? 'delete' : !x.deleted ? 'insert' : 'replace' }));
+  }
+  function settleOps(blocks, sid, ok) {
+    return blocks.filter((b) => normalize(b.runs).some((r) => r.s && (sid == null || r.s === sid)))
+      .map((b) => ({ op: 'patch', coll: 'blocks', id: b.id, fields: { runs: (ok ? accept : reject)(b.runs, sid) } }));
+  }
+  const tocItems = (blocks) => blocks.filter((b) => b.type === 'heading')
+    .map((b) => ({ id: b.id, level: Math.max(1, Math.min(3, b.level || 1)), text: runsText(baseRuns(b.runs)) }));
+
+  function runView(r) {
+    if (!r?.s) return null;
+    const when = Number.isInteger(r.w) ? ' · ' + new Date(r.w * 1000).toLocaleString('vi-VN') : '';
+    return { tag: r.k === '+' ? 'ins' : 'del', label: `${str(r.n) || 'Ai đó'} đề xuất ${r.k === '+' ? 'thêm' : 'xoá'}${when}` };
+  }
+
   const esc = (s) => String(s).replace(/[\\*_`[\]]/g, (c) => '\\' + c);
   const codeSpan = (s) => (s.includes('`') ? '`` ' + s + ' ``' : '`' + s + '`');
   function inlineMd(runs) {
     let out = '', b = false, i = false;
-    for (const r of normalize(runs)) {
+    for (const r of baseRuns(runs)) {
       const rb = r.b === 1, ri = r.i === 1;
       if (i && !ri) out += '*', i = false;
       if (b && !rb) out += '**', b = false;
@@ -304,11 +385,12 @@
       case 'number': return n + '. ' + text;
       case 'check': return (b.checked === 1 ? '- [x] ' : '- [ ] ') + text;
       case 'quote': return '> ' + text.replace(/\n/g, '\n> ');
-      case 'code': return '```\n' + runsText(b.runs) + '\n```';
+      case 'code': return '```\n' + runsText(baseRuns(b.runs)) + '\n```';
       case 'table': return tableMd(Array.isArray(b.rows) ? b.rows : []);
       case 'image': return '![' + esc(str(b.alt)) + '](' + str(b.src) + ')';
       case 'divider': return '---';
       case 'embed': return '[Trang nhúng](/a/' + str(b.page) + ')';
+      case 'toc': return '[TOC]';
     }
     if (/^[#>\-+|]/.test(text)) return '\\' + text;
     return text.replace(/^(\d+)([.)])/, '$1\\$2');
@@ -367,6 +449,7 @@
   window.DocEdit = {
     aiInput, aiOps,
     isText, validHref, normalize, runsText, lengthOf, sliceRuns, concatRuns, insertText, hasMark, toggleMark, setLink,
+    accept, reject, baseRuns, suggestEdit, runView, suggestions, settleOps, tocItems,
     linkQuery, pageLink, ordered, placeOps, blockData, retype, split, merge, shortcut, pasteOps, domToRuns, changedIds, createSession, toMarkdown,
   };
 })();

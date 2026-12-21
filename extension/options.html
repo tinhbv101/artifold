@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Cài đặt — Lưu vào Artifold</title>
+<link rel="stylesheet" href="style.css">
+<script src="lib.js" defer></script>
+<script src="options.js" defer></script>
+</head>
+<body>
+<h1>Cài đặt Lưu vào Artifold</h1>
+<form id="form" novalidate>
+  <fieldset>
+    <legend>Kết nối</legend>
+    <label for="origin">Địa chỉ Artifold</label>
+    <input type="url" id="origin" required placeholder="https://artifold.example.test" autocomplete="url">
+    <label for="key">Khoá API cá nhân</label>
+    <input type="password" id="key" required autocomplete="off" spellcheck="false">
+    <p class="hint">Tạo khoá trong Artifold: Cài đặt → API keys, đánh dấu “Extension only” để khoá chỉ dùng được cho việc lưu trang. Khoá chỉ lưu trong trình duyệt này. Địa chỉ phải là https (http chỉ cho localhost).</p>
+  </fieldset>
+  <div class="actions">
+    <button type="submit" class="primary">Lưu và kiểm tra</button>
+    <button type="button" id="forget">Xoá kết nối</button>
+  </div>
+</form>
+<p class="status" id="status" role="status" aria-live="polite"></p>
+</body>
+</html>

@@ -31,10 +31,11 @@ import (
 	"teampages/internal/notion"
 	"teampages/internal/pages"
 	"teampages/internal/pageviews"
+	"teampages/internal/templates"
 	"teampages/internal/thumbs"
 )
 
-const appCSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com http://127.0.0.1:8081; frame-src http://127.0.0.1:8081 blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com"
+const appCSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com http://127.0.0.1:8081; frame-src http://127.0.0.1:8081 blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com artifold:"
 
 var testCfg = config.Config{
 	AppOrigin: "http://localhost:8080", ContentOrigin: "http://127.0.0.1:8081",
@@ -55,6 +56,7 @@ type testEnv struct {
 	notes   *notify.Store
 	mon     *monitor.Monitor
 	views   *pageviews.Recorder
+	live    *live.Server
 }
 
 // fakeThumbs reports every version thumbnail as rendered unless has is false, and live ones only when live is true.
@@ -122,7 +124,7 @@ func newTestEnvWith(t *testing.T, fc *fakeCapture) testEnv {
 	ps.OnAudit(al.Record)
 	store.OnAudit(al.Record)
 	pv := pageviews.New(d, time.Now)
-	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data, Hub: hub, Live: liveSrv, LiveLabels: live.Labels(testKinds), Thumbs: th, Export: exp, Notify: notes, Monitor: mon, Audit: al, ZipExport: zx, Views: pv}), store, ps, keys, dataDir, d, hub, th, notes, mon, pv}
+	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data, Hub: hub, Live: liveSrv, LiveLabels: live.Labels(testKinds), Thumbs: th, Export: exp, Notify: notes, Monitor: mon, Audit: al, ZipExport: zx, Views: pv, TeamTemplates: templates.NewTeam(d, ps, liveSrv, time.Now)}), store, ps, keys, dataDir, d, hub, th, notes, mon, pv, liveSrv}
 }
 
 // liveAccess names users by email, as the app does for users without a name.

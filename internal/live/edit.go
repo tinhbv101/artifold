@@ -48,6 +48,7 @@ func (s *Server) Update(ctx context.Context, userID int64, pageID, kind string, 
 	if err != nil {
 		return 0, err
 	}
+	a.Source = sourceOf(ctx)
 	guarded := func(seq int64, recs []Record) ([]Op, error) {
 		ops, err := fn(seq, recs)
 		if err == nil {
@@ -88,6 +89,9 @@ func (s *Server) editOnce(ctx context.Context, pageID string, k Kind, a Author, 
 			return seq, err
 		}
 		if try == 0 {
+			if err := s.quota(ctx, pageID, a, ops); err != nil {
+				return seq, err
+			}
 			s.beforeCommit(ctx, pageID, k, a, len(ops))
 		}
 		if res, ok, err := s.commitIfSeq(ctx, pageID, seq, a, ops, k, maxOps); ok || err != nil {

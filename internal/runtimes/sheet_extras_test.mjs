@@ -288,3 +288,55 @@ test('extras: y-axis labels of large values fit inside the chart', () => {
   assert.ok(ticks.length >= 5);
   for (const t of ticks) assert.ok(t.a.x - 6.5 * t.text.length >= 0, `${t.text} at x=${t.a.x} is cut off`);
 });
+
+test('protectedHit: other members are stopped at protected cells, rows and columns; the owner and listed members are not', () => {
+  const st = sheet([[1, 2, 3], [4, 5, 6]]);
+  st.protections = { p1: { tab: 't1', range: '{r:r1,c:c1}:{r:r2,c:c2}', members: [7] }, p2: { tab: 't1', range: '{r:r1,c:c3}', members: [], gone: 1 } };
+  const g = E.loadGrid(st), other = { id: 5 }, member = { id: 7 }, owner = { id: 1, owner: true };
+  const cell = (row, col, v) => [{ op: 'patch', coll: 'rows', id: row, fields: { [col]: { in: v } } }];
+  assert.ok(XT.protectedHit(g, st, other, cell('r1', 'c2', 9)).includes('bảo vệ'));
+  assert.equal(XT.protectedHit(g, st, member, cell('r1', 'c2', 9)), null);
+  assert.equal(XT.protectedHit(g, st, owner, cell('r1', 'c2', 9)), null);
+  assert.equal(XT.protectedHit(g, st, other, cell('r1', 'c3', 9)), null);
+  assert.equal(XT.protectedHit(g, st, other, [{ op: 'patch', coll: 'rows', id: 'r1', fields: { h: 40 } }]), null);
+  assert.ok(XT.protectedHit(g, st, other, [{ op: 'set', coll: 'rows', id: 'r2', data: { ...st.rows.r2, gone: 1 } }]));
+  assert.ok(XT.protectedHit(g, st, other, [{ op: 'set', coll: 'cols', id: 'c1', data: { ...st.cols.c1, gone: 1 } }]));
+  assert.equal(XT.protectedHit(g, st, other, [{ op: 'set', coll: 'cols', id: 'c4', data: { ...st.cols.c4, gone: 1 } }]), null);
+});
+
+test('pivotRows: the pivot table as display text', () => {
+  const st = sheet([['Khu', 'Số'], ['Bắc', 2], ['Nam', 3], ['Bắc', 4]]);
+  const rec = { tab: 't1', range: '{r:r1,c:c1}:{r:r4,c:c2}', at: '{r:r1,c:c4}', rows: ['c1'], cols: [], vals: [{ c: 'c2', fn: 'sum' }] };
+  eq(XT.pivotRows(E.loadGrid(st), valuesOf(st), rec), [['Khu', 'Tổng Số'], ['Bắc', '6'], ['Nam', '3'], ['Tổng cộng', '9']]);
+  eq(XT.pivotRows(E.loadGrid(st), valuesOf(st), { ...rec, vals: [{ c: 'zz', fn: 'sum' }] }), null);
+});
+
+test('sheet page: a pivot draws as a read-only table, a protected range shows a lock and refuses edits with a toast', async () => {
+  const st = sheet([], 6, 4), g = E.loadGrid(st);
+  const { dom, S } = bootSheet([
+    { coll: 'pivots', id: 'pv1', data: { tab: 't1', range: XT.toIdRange(g, 't1', 'A1:B4'), at: '{r:r5,c:c1}', rows: ['c1'], cols: [], vals: [{ c: 'c2', fn: 'sum' }], title: 'Điểm theo tên' } },
+    { coll: 'protections', id: 'p1', data: { tab: 't1', range: XT.toIdRange(g, 't1', 'A1:B2'), members: [] } },
+  ]);
+  await dom.tick(100);
+  const pivot = dom.find('sx-pivot');
+  assert.ok(pivot, 'pivot box');
+  const cells = all(pivot, (n) => n.tagName === 'TD').map((n) => n.textContent);
+  eq(cells.slice(0, 2), ['An', '5']);
+  eq(cells.slice(-2), ['Tổng cộng', '21']);
+  const lock = dom.find('sx-lock');
+  assert.ok(lock && /không sửa được/.test(lock.title));
+  const before = JSON.stringify(S.state);
+  assert.equal(await S.act([{ op: 'patch', coll: 'rows', id: 'r2', fields: { c2: { in: 1 } } }]), false);
+  assert.equal(JSON.stringify(S.state), before);
+  assert.ok(walk(dom.find('sh-toast') || {}, (n) => /bảo vệ/.test(n.textContent || '')), 'toast');
+  S.act([{ op: 'patch', coll: 'rows', id: 'r3', fields: { c3: { in: 'ok' } } }]);
+  assert.equal(S.state.rows.r3.c3.in, 'ok');
+});
+
+test('protectWho: names from the people list, ids only for unknown members', () => {
+  const people = [{ id: 7, name: 'An' }, { id: 9, name: 'Bình' }];
+  assert.equal(XT.protectWho(people, [7, 9]), 'cho phép An, Bình');
+  assert.equal(XT.protectWho(people, [7, 12]), 'cho phép An, #12');
+  assert.equal(XT.protectWho(people, []), 'chỉ chủ trang');
+  assert.equal(XT.protectWho([], [3]), 'cho phép #3');
+});

@@ -498,6 +498,14 @@ test('connect: a view-only hello drops unsent edits and fires onGone', async () 
   assert.equal((await c.send([patch('r1', { x: 1 }, 'rows')])).ok, false);
 });
 
+test('connect: a member who may only suggest can still send ops', async () => {
+  const { c, ev, stream } = connected();
+  stream().emit('hello', { ...HELLO, me: { ...HELLO.me, canEdit: false, canSuggest: true } });
+  c.send([patch('r1', { x: 1 }, 'rows')]);
+  assert.equal(c.outbox.pending, 1);
+  assert.deepEqual(plain(ev.gone), []);
+});
+
 test('connect: retries a broken stream; after 5 failures a 401/403/404 probe revokes', async () => {
   const { c, ev, net, tick, stream } = connected();
   stream().emit('hello', HELLO);

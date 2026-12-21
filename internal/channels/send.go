@@ -43,6 +43,9 @@ func (s *Service) Enqueue(notes []notify.Note) {
 			ev.kind = n.Kind
 		}
 	}
+	if notes[0].Kind == notify.KindAutomation {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.pending) >= maxPending {
@@ -147,6 +150,8 @@ func action(kind string) string {
 		return "phản hồi yêu cầu duyệt"
 	case notify.KindAssign:
 		return "giao việc trong"
+	case notify.KindSuggest:
+		return "đề xuất sửa"
 	}
 	return "bình luận trong"
 }

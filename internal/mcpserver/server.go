@@ -24,9 +24,12 @@ import (
 
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
+	"teampages/internal/automations"
+	"teampages/internal/calfeed"
 	"teampages/internal/export"
 	"teampages/internal/importer"
 	"teampages/internal/live"
+	livedb "teampages/internal/live/db"
 	"teampages/internal/live/design"
 	"teampages/internal/live/doc"
 	"teampages/internal/live/form"
@@ -36,6 +39,7 @@ import (
 	"teampages/internal/notify"
 	"teampages/internal/pages"
 	"teampages/internal/templates"
+	"teampages/internal/webhooks"
 )
 
 const boardElements = " meta id board = {v:1, title, order:[ids back to front]};" +
@@ -78,8 +82,8 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" before _rt/dash@1.js, which provides the claude.ai dashboard API `dash` (dash.data, dash.loader, dash.calc, dash.draw, dash.params)." +
 	" Wrap content in <div id=\"dash-root\">; dash.draw(\"name\", fn) renders into each <div data-draw=\"name\">; dash.data(id) returns {status, data, columns, message}." +
 	" Whiteboard: _rt/whiteboard@1.css + <div id=\"board\"></div> + <script src=\"_rt/whiteboard@1.js\" defer>; the board is live and shared, so its content goes through board_read/board_write, not files;" +
-	" it loads its own core parts (whiteboard-core-model@1.js, whiteboard-core-geometry@1.js, whiteboard-core-draw@1.js, whiteboard-core-board@1.js, whiteboard-core-ui@1.js, whiteboard-core-gestures@1.js, whiteboard-core-live@1.js), modules (whiteboard-shapes@1.js, whiteboard-lines@1.js, whiteboard-images@1.js, whiteboard-props@1.js, whiteboard-layout@1.js, whiteboard-nav@1.js, whiteboard-library@1.js, whiteboard-stencils@1.js, whiteboard-connectors@1.js, whiteboard-records@1.js, whiteboard-sequence@1.js, whiteboard-diagram-parse@1.js, whiteboard-mermaid@1.js, whiteboard-export@1.js, whiteboard-comments@1.js, whiteboard-follow@1.js, whiteboard-retro@1.js, whiteboard-links@1.js" +
-	" and whiteboard-shapes@1.css, whiteboard-lines@1.css, whiteboard-images@1.css, whiteboard-props@1.css, whiteboard-layout@1.css, whiteboard-nav@1.css, whiteboard-library@1.css, whiteboard-stencils@1.css, whiteboard-connectors@1.css, whiteboard-records@1.css, whiteboard-sequence@1.css, whiteboard-diagram-parse@1.css, whiteboard-mermaid@1.css, whiteboard-export@1.css, whiteboard-comments@1.css, whiteboard-follow@1.css, whiteboard-retro@1.css, whiteboard-links@1.css), so pages never include them" +
+	" it loads its own core parts (whiteboard-core-model@1.js, whiteboard-core-geometry@1.js, whiteboard-core-draw@1.js, whiteboard-core-board@1.js, whiteboard-core-ui@1.js, whiteboard-core-gestures@1.js, whiteboard-core-live@1.js), modules (whiteboard-shapes@1.js, whiteboard-lines@1.js, whiteboard-images@1.js, whiteboard-props@1.js, whiteboard-layout@1.js, whiteboard-nav@1.js, whiteboard-library@1.js, whiteboard-stencils@1.js, whiteboard-connectors@1.js, whiteboard-records@1.js, whiteboard-sequence@1.js, whiteboard-diagram-parse@1.js, whiteboard-mermaid@1.js, whiteboard-export@1.js, whiteboard-comments@1.js, whiteboard-follow@1.js, whiteboard-retro@1.js, whiteboard-links@1.js, whiteboard-present@1.js" +
+	" and whiteboard-shapes@1.css, whiteboard-lines@1.css, whiteboard-images@1.css, whiteboard-props@1.css, whiteboard-layout@1.css, whiteboard-nav@1.css, whiteboard-library@1.css, whiteboard-stencils@1.css, whiteboard-connectors@1.css, whiteboard-records@1.css, whiteboard-sequence@1.css, whiteboard-diagram-parse@1.css, whiteboard-mermaid@1.css, whiteboard-export@1.css, whiteboard-comments@1.css, whiteboard-follow@1.css, whiteboard-retro@1.css, whiteboard-links@1.css, whiteboard-present@1.css), so pages never include them" +
 	" (a root board.json {meta, elements:{id:{...}}} seeds an empty board once)." +
 	boardElements + boardDiagrams +
 	" Lead with a title and short summary, one block per thing people move, at most 4 colours each meaning one thing, about 1500x750 with 24 px gaps (64 where arrows run)." +
@@ -111,6 +115,9 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" Task boards: _rt/tasks@1.css + <div id=\"tasks\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/design-comments@1.js\" defer> + <script src=\"_rt/tasks-edit@1.js\" defer> + <script src=\"_rt/tasks@1.js\" defer>, in that order;" +
 	" a kanban of columns and cards people edit together, so its content goes through tasks_read/tasks_write, not files" +
 	" (a root tasks.json {\"columns\":[{title, color?}], \"labels\":[{name, color}], \"cards\":[{column: index, title, desc?, labels?: [names], checklist?: [texts], due?}]} seeds it once)." +
+	" Databases: _rt/db@1.css + <div id=\"db\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/doc-edit@1.js\" defer> + <script src=\"_rt/db-edit@1.js\" defer> + <script src=\"_rt/db-body@1.js\" defer> + <script src=\"_rt/db-ui@1.js\" defer> + <script src=\"_rt/db@1.js\" defer>, in that order;" +
+	" typed properties, rows with a page body and table/board/calendar/gallery views, edited through db_read/db_write, not files" +
+	" (a root db.json {\"props\":[{name, type, options?: [names]}], \"rows\":[{title, values?: {prop name: value}, body?: markdown}], \"views\":[{name, type, group?, date?: prop name}]} seeds it once)." +
 	" Forms: _rt/form@1.css + <div id=\"form\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/form-edit@1.js\" defer> + <script src=\"_rt/form@1.js\" defer>, in that order;" +
 	" questions people answer, edited through form_read/form_write, not files (a root form.json {\"title\", \"description\"?, \"confirm\"?, \"public\"?: bool," +
 	" \"fields\":[{type, label, help?, required?, options?}]} seeds it once); each form gets a linked sheet page with one row per response (read it with sheet_read)."
@@ -130,9 +137,10 @@ type FileIn struct {
 }
 
 type PublishIn struct {
-	Title    string   `json:"title,omitempty" jsonschema:"page title, 1-200 characters; required unless template is given"`
-	Files    []FileIn `json:"files,omitempty" jsonschema:"all files of the page; index.html at the root is required; omit when template is given"`
-	Template string   `json:"template,omitempty" jsonschema:"name of a starter template (see the templates tool) to create the page from instead of files; title then defaults to the template's"`
+	Title    string            `json:"title,omitempty" jsonschema:"page title, 1-200 characters; required unless template is given"`
+	Files    []FileIn          `json:"files,omitempty" jsonschema:"all files of the page; index.html at the root is required; omit when template is given"`
+	Template string            `json:"template,omitempty" jsonschema:"name of a starter template (see the templates tool) to create the page from instead of files; title then defaults to the template's"`
+	Values   map[string]string `json:"values,omitempty" jsonschema:"team templates only: text for each {{placeholder}} the template lists; placeholders left out stay as they are"`
 }
 
 type PublishOut struct {
@@ -296,6 +304,10 @@ type handler struct {
 	users     notify.Namer
 	appOrigin string
 	importer  *importer.Service
+	hooks     *webhooks.Service
+	cal       *calfeed.Service
+	autos     *automations.Service
+	team      *templates.Team
 }
 
 // Option adds an optional service to the /mcp handler.
@@ -319,6 +331,7 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 	h.addManageTools(srv)
 	h.addOrganizeTools(srv)
 	h.addTaskTools(srv)
+	h.addDBTools(srv)
 	h.addFormTools(srv)
 	h.addReviewTools(srv)
 	h.addHistoryTools(srv)
@@ -335,12 +348,21 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 		" {add_tab:name}, {rename_tab:[old, new]}, {delete_tab:name}," +
 		" {chart:{type: bar|line|pie, range, at?, w?, h?, title?}}, {validation:{range, list:[…]}}, {cond_format:{range, rule: gt|lt|between|eq|text|scale, value?, value2?, style: red|orange|yellow|green|blue|purple|gray}}," +
 		" {delete_object:id} (ids from sheet_read objects), {sort:{range, by: column letter, desc?}} (moves whole rows)," +
+		" {name:{name, range}} adds or moves a named range used in formulas ({name:{name, rename}} or {name:{name, delete:true}}; formulas using an old name show #NAME?)," +
+		" {protect:{range, members?: user ids}} (page owner only; others' writes there are refused), {pivot:{range with headers, at?, rows?: [col letters], cols?, values: [{col, fn: sum|count|avg|min|max}], title?}}," +
+		" FILTER, SORT and UNIQUE spill into the cells below and right (#SPILL! when blocked)," +
 		" each with an optional tab. Read first and write only what changes; at most 2,000 record changes per call."}, h.sheetWrite)
 	mcp.AddTool(srv, &mcp.Tool{Name: "design_read", Description: designReadDesc}, h.designRead)
 	mcp.AddTool(srv, &mcp.Tool{Name: "design_write", Description: designWriteDesc}, h.designWrite)
 	mcp.AddTool(srv, &mcp.Tool{Name: "doc_read", Description: docReadDesc}, h.docRead)
 	mcp.AddTool(srv, &mcp.Tool{Name: "doc_write", Description: docWriteDesc}, h.docWrite)
 	mcp.AddTool(srv, &mcp.Tool{Name: "export", Description: exportDesc}, h.export)
+	if h.hooks != nil {
+		h.addWebhookTools(srv)
+	}
+	if h.autos != nil {
+		h.addAutomationTools(srv)
+	}
 	bodyCap := maxBodyBytes(svc.Limits())
 	if h.importer != nil {
 		mcp.AddTool(srv, &mcp.Tool{Name: "import", Description: importDesc}, h.importFile)
@@ -440,6 +462,9 @@ func (h *handler) publish(ctx context.Context, req *mcp.CallToolRequest, in Publ
 	files, err := decodeFiles(in.Files)
 	if err != nil {
 		return nil, PublishOut{}, err
+	}
+	if _, team := templates.TeamID(in.Template); team && h.team != nil {
+		return h.publishTeam(ctx, u, in, len(files))
 	}
 	title, files, err := templates.Apply(in.Template, in.Title, files)
 	if err != nil {
@@ -583,6 +608,7 @@ var liveTools = map[string]struct{ noun, read, write, marker string }{
 	design.Kind.Name: {"design", "design_read", "design_write", design.Kind.Marker},
 	doc.Kind.Name:    {"document", "doc_read", "doc_write", doc.Kind.Marker},
 	tasks.Kind.Name:  {"task board", "tasks_read", "tasks_write", tasks.Kind.Marker},
+	livedb.Kind.Name: {"database", "db_read", "db_write", livedb.Kind.Marker},
 	form.Kind.Name:   {"form", "form_read", "form_write", form.Kind.Marker},
 }
 

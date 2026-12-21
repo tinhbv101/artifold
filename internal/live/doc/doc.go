@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,7 +19,7 @@ import (
 )
 
 var Kind = live.Kind{Name: "doc", Marker: "_rt/doc@1.js", SeedFile: "doc.json", Label: "Tài liệu",
-	Validate: Validate, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, Private: []string{"comments"},
+	Validate: Validate, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, Private: []string{"comments"}, ViewerWrites: true, PublicRecord: publicBlock,
 	Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 8 << 20, MaxRecordBytes: 256 << 10}}
 
 const (
@@ -38,6 +39,11 @@ type Run struct {
 	I int    `json:"i,omitempty"`
 	C int    `json:"c,omitempty"`
 	A string `json:"a,omitempty"`
+	S string `json:"s,omitempty"`
+	K string `json:"k,omitempty"`
+	U int64  `json:"u,omitempty"`
+	N string `json:"n,omitempty"`
+	W int64  `json:"w,omitempty"`
 }
 
 type Block struct {
@@ -69,9 +75,9 @@ type Comment struct {
 
 var (
 	textTypes = map[string]bool{"heading": true, "paragraph": true, "bullet": true, "number": true, "check": true, "quote": true, "code": true}
-	fieldsOf  = map[string][]string{"heading": {"level", "runs"}, "check": {"checked", "runs"}, "table": {"rows"}, "image": {"src", "alt"}, "divider": nil, "embed": {"page", "chart"}}
+	fieldsOf  = map[string][]string{"heading": {"level", "runs"}, "check": {"checked", "runs"}, "table": {"rows"}, "image": {"src", "alt"}, "divider": nil, "embed": {"page", "chart"}, "toc": nil}
 	runKeys   = map[string]bool{"t": true, "b": true, "i": true, "c": true, "a": true}
-	comKeys   = map[string]bool{"block": true, "text": true, "parent": true, "resolved": true, "gone": true, "by": true, "uid": true, "at": true, "guest": true}
+	comKeys   = map[string]bool{"block": true, "text": true, "parent": true, "resolved": true, "gone": true, "by": true, "uid": true, "at": true, "guest": true, "re": true}
 )
 
 func allowedFields(typ string) ([]string, bool) {
@@ -114,7 +120,7 @@ func validBlock(d map[string]json.RawMessage) error {
 		}
 	}
 	if raw, ok := d["runs"]; ok {
-		if err := validRuns(raw); err != nil {
+		if err := validRuns(raw, true); err != nil {
 			return err
 		}
 	}
@@ -159,7 +165,7 @@ func validTable(raw json.RawMessage) error {
 			return fmt.Errorf("mỗi hàng của bảng có 1–%d cột", MaxTableCols)
 		}
 		for _, c := range r {
-			if err := validRuns(c); err != nil {
+			if err := validRuns(c, false); err != nil {
 				return err
 			}
 		}
@@ -167,7 +173,7 @@ func validTable(raw json.RawMessage) error {
 	return nil
 }
 
-func validRuns(raw json.RawMessage) error {
+func validRuns(raw json.RawMessage, suggest bool) error {
 	var runs []map[string]json.RawMessage
 	if json.Unmarshal(raw, &runs) != nil || len(runs) > MaxRuns {
 		return fmt.Errorf("nội dung khối phải là danh sách tối đa %d đoạn chữ", MaxRuns)
@@ -179,8 +185,12 @@ func validRuns(raw json.RawMessage) error {
 			return errors.New("đoạn chữ thiếu nội dung")
 		}
 		total += utf8.RuneCountInString(t)
+		if err := validSuggestion(r, suggest); err != nil {
+			return err
+		}
 		for k, v := range r {
 			switch {
+			case suggestKeys[k]:
 			case !runKeys[k]:
 				return fmt.Errorf("định dạng %s không được hỗ trợ", k)
 			case k == "a":
@@ -215,6 +225,11 @@ func validComment(id string, d map[string]json.RawMessage) error {
 	if !live.ValidID(str(d["block"])) {
 		return errors.New("thiếu mã khối của bình luận")
 	}
+	if raw, ok := d["re"]; ok {
+		if err := live.ValidReactions(raw); err != nil {
+			return err
+		}
+	}
 	var text string
 	if json.Unmarshal(d["text"], &text) != nil || strings.TrimSpace(text) == "" || utf8.RuneCountInString(text) > MaxCommentRunes {
 		return fmt.Errorf("bình luận dài 1–%d ký tự", MaxCommentRunes)
@@ -241,10 +256,20 @@ func validComment(id string, d map[string]json.RawMessage) error {
 }
 
 func Stamp(a live.Author, op live.Op, old, merged map[string]json.RawMessage, now time.Time) (map[string]json.RawMessage, error) {
+	if op.Coll == "blocks" {
+		return stampBlock(a, old, merged, now)
+	}
 	if op.Coll != "comments" {
+		if a.ViewOnly {
+			return nil, errViewOnly
+		}
 		return merged, nil
 	}
-	return live.StampComment(a, old, merged, now, "block", "parent")
+	out, err := live.StampComment(a, old, merged, now, "block", "parent")
+	if err == nil && a.ViewOnly && old != nil && string(old["uid"]) != strconv.FormatInt(a.ID, 10) && !sameValue(old["resolved"], out["resolved"]) {
+		return nil, errViewOnly
+	}
+	return out, err
 }
 
 type Doc struct {
@@ -315,7 +340,7 @@ func Text(recs []live.Record) string {
 	d := Load(recs)
 	var parts []string
 	for _, b := range d.blocks {
-		parts = append(parts, PlainText(b.Runs), b.Alt)
+		parts = append(parts, PlainText(BaseRuns(b.Runs)), b.Alt)
 		for _, row := range b.Rows {
 			for _, c := range row {
 				parts = append(parts, PlainText(c))

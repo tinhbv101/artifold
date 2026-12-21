@@ -21,6 +21,14 @@ func (h pageHandlers) keys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.Keys = list
+	if v.Used, err = h.d.Pages.Usage(r.Context(), v.User.ID); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if v.Quota, err = h.d.Pages.Quota(r.Context(), v.User.ID); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	if err := h.digestSettings(&v, r); err != nil {
 		h.fail(w, r, err)
 		return
@@ -32,7 +40,11 @@ func (h pageHandlers) keys(w http.ResponseWriter, r *http.Request) {
 // createKey shows the plaintext once; the response must not be cached.
 func (h pageHandlers) createKey(w http.ResponseWriter, r *http.Request) {
 	v := h.data(r, "Settings")
-	plain, k, err := h.d.Keys.Create(r.Context(), v.User.ID, r.PostFormValue("name"))
+	scope := ""
+	if r.PostFormValue("scope") == apikey.ScopeClips {
+		scope = apikey.ScopeClips
+	}
+	plain, k, err := h.d.Keys.CreateScoped(r.Context(), v.User.ID, r.PostFormValue("name"), scope)
 	if err != nil {
 		h.fail(w, r, err)
 		return

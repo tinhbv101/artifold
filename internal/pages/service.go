@@ -49,6 +49,7 @@ type Page struct {
 	CreatedAt, UpdatedAt  time.Time
 	DeletedAt             *time.Time
 	MyRole                Role
+	ViewOnly              bool
 	Pinned                bool // by the viewing user
 	Public                bool // a public link is on
 	Shared                bool // shared with at least one email
@@ -103,6 +104,7 @@ type Service struct {
 
 	onGuestComment func(pageID string, c Comment)
 	onReview       func(ReviewEvent)
+	onRetention    func(pageID string, ownerID int64, trashAt time.Time)
 
 	hostsMu     sync.Mutex
 	mappedSlugs map[string]int64
@@ -150,10 +152,11 @@ const pageSelect = `SELECT p.id, p.title, u.email, u.name, p.owner_id, p.team_ac
 	p.created_at, p.updated_at, p.deleted_at, acc.share_rank, acc.team_rank, pin.user_id IS NOT NULL,
 	EXISTS (SELECT 1 FROM page_links l WHERE l.page_id = p.id),
 	EXISTS (SELECT 1 FROM page_shares sh WHERE sh.page_id = p.id) OR EXISTS (SELECT 1 FROM page_group_shares gs WHERE gs.page_id = p.id),
-	p.live_kind, COALESCE(p.workspace_id, 0)
+	p.live_kind, COALESCE(p.workspace_id, 0), COALESCE(acc.view_only, 0)
 	FROM pages p JOIN users u ON u.id = p.owner_id
-	LEFT JOIN (SELECT page_id, max(rank) AS rank, max(CASE via WHEN 'share' THEN rank END) AS share_rank,
-		max(CASE via WHEN 'team' THEN rank END) AS team_rank FROM page_access WHERE user_id = ? GROUP BY page_id) acc ON acc.page_id = p.id
+	LEFT JOIN (SELECT page_id, max(rank) AS rank, max(CASE WHEN via IN ('share', 'guest', 'guest_view') THEN rank END) AS share_rank,
+		max(CASE via WHEN 'team' THEN rank END) AS team_rank, min(via = 'guest_view') AS view_only
+		FROM page_access WHERE user_id = ? GROUP BY page_id) acc ON acc.page_id = p.id
 	LEFT JOIN page_pins pin ON pin.page_id = p.id AND pin.user_id = ? `
 
 // onePageSelect is pageSelect narrowed to one page inside page_access, so a single check never builds the viewer's
@@ -167,12 +170,17 @@ func scanPage(row interface{ Scan(...any) error }, u auth.User) (Page, error) {
 	var created, updated int64
 	var deleted sql.NullInt64
 	if err := row.Scan(&p.ID, &p.Title, &p.OwnerEmail, &p.OwnerName, &p.OwnerID, &team, &p.CurrentVersion,
-		&created, &updated, &deleted, &shareRank, &teamRank, &p.Pinned, &p.Public, &p.Shared, &p.LiveKind, &p.WorkspaceID); err != nil {
+		&created, &updated, &deleted, &shareRank, &teamRank, &p.Pinned, &p.Public, &p.Shared, &p.LiveKind, &p.WorkspaceID, &p.ViewOnly); err != nil {
 		return Page{}, err
 	}
 	p.CreatedAt, p.UpdatedAt = time.Unix(created, 0).UTC(), time.Unix(updated, 0).UTC()
 	p.TeamAccess = roleOrNone(team)
-	p.MyRole = EffectiveRole(p.OwnerID, u.ID, Role(shareRank.Int64), Role(teamRank.Int64))
+	owner := p.OwnerID
+	if u.External {
+		owner, p.OwnerEmail = 0, ""
+	}
+	p.MyRole = EffectiveRole(owner, u.ID, Role(shareRank.Int64), Role(teamRank.Int64))
+	p.ViewOnly = p.ViewOnly && p.MyRole == RoleView
 	if deleted.Valid {
 		t := time.Unix(deleted.Int64, 0).UTC()
 		p.DeletedAt = &t
@@ -228,12 +236,12 @@ func (s *Service) Access(ctx context.Context, userID int64, pageID string) (Page
 	if err != nil {
 		return Page{}, err
 	}
-	// Tokens outlive whitelist removal, so re-check it on every use.
-	ok, err := s.users.IsAllowed(ctx, u.Email)
+	// Tokens outlive whitelist removal and guest invites, so re-check them on every use.
+	member, guest, err := s.users.Admit(ctx, u.Email)
 	if err != nil {
 		return Page{}, err
 	}
-	if !ok {
+	if !member && !guest {
 		return Page{}, ErrNotFound
 	}
 	p, err := s.authorize(ctx, u, pageID, RoleView)
@@ -246,7 +254,7 @@ func (s *Service) Access(ctx context.Context, userID int64, pageID string) (Page
 	return p, nil
 }
 
-// Viewers lists whitelisted users who can view an untrashed page, as page_access decides.
+// Viewers lists whitelisted users and admitted guests who can view an untrashed page, as page_access decides.
 func (s *Service) Viewers(ctx context.Context, pageID string) ([]auth.User, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT a.user_id FROM page_access a JOIN pages p ON p.id = a.page_id
 		WHERE a.page_id = ? AND p.deleted_at IS NULL ORDER BY a.user_id`, pageID)
@@ -273,11 +281,11 @@ func (s *Service) Viewers(ctx context.Context, pageID string) ([]auth.User, erro
 		if err != nil {
 			return nil, err
 		}
-		ok, err := s.users.IsAllowed(ctx, u.Email)
+		member, guest, err := s.users.Admit(ctx, u.Email)
 		if err != nil {
 			return nil, err
 		}
-		if ok {
+		if member || guest {
 			out = append(out, u)
 		}
 	}
@@ -365,11 +373,17 @@ func newID() (string, error) {
 }
 
 func (s *Service) Create(ctx context.Context, u auth.User, title string, files []File) (Page, error) {
+	if u.External {
+		return Page{}, ErrForbidden
+	}
 	title, err := validTitle(title)
 	if err != nil {
 		return Page{}, err
 	}
 	if files, err = NormalizeUpload(files, s.lim); err != nil {
+		return Page{}, err
+	}
+	if err := s.checkQuota(ctx, u.ID, filesBytes(files)); err != nil {
 		return Page{}, err
 	}
 	id, err := newID()
@@ -410,6 +424,9 @@ func (s *Service) NewVersion(ctx context.Context, u auth.User, id string, baseVe
 	if files, err = NormalizeUpload(files, s.lim); err != nil {
 		return Page{}, err
 	}
+	if err := s.checkQuota(ctx, p.OwnerID, filesBytes(files)); err != nil {
+		return Page{}, err
+	}
 	version, now, kind := baseVersion+1, s.now().Unix(), LiveKind(files, s.markers)
 	err = s.storeVersion(ctx, id, version, files, func(tx *sql.Tx) error {
 		var cur int
@@ -442,10 +459,7 @@ func (s *Service) NewVersion(ctx context.Context, u auth.User, id string, baseVe
 
 // insertVersion adds the version row; the primary key turns a lost race into a ConflictError.
 func insertVersion(ctx context.Context, tx *sql.Tx, id string, version int, by, now int64, files []File) error {
-	var size int64
-	for _, f := range files {
-		size += int64(len(f.Data))
-	}
+	size := filesBytes(files)
 	_, err := tx.ExecContext(ctx, `INSERT INTO page_versions(page_id, version, created_by, created_at, size_bytes)
 		VALUES (?, ?, ?, ?, ?)`, id, version, by, now, size)
 	var se *sqlite.Error
@@ -535,6 +549,14 @@ func (s *Service) Delete(ctx context.Context, u auth.User, id string) error {
 	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
 		return err
 	}
+	if err := s.trash(ctx, id); err != nil {
+		return err
+	}
+	s.audit(ctx, u.ID, "delete", id, nil)
+	return nil
+}
+
+func (s *Service) trash(ctx context.Context, id string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -551,11 +573,13 @@ func (s *Service) Delete(ctx context.Context, u auth.User, id string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM page_pins WHERE page_id = ?`, id); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM retention_warnings WHERE page_id = ?`, id); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
 	s.accessChanged(id)
-	s.audit(ctx, u.ID, "delete", id, nil)
 	return nil
 }
 

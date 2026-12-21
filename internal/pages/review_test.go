@@ -215,3 +215,36 @@ func TestReviewListFilter(t *testing.T) {
 		t.Fatalf("bad review filter err = %v", err)
 	}
 }
+
+func TestDecideReviewRoundChecksTheRoundAtomically(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner, a := e.user(t, "owner@x.com"), e.user(t, "a@x.com")
+	p := e.create(t, owner, "Kế hoạch")
+	if err := e.svc.SetTeamAccess(ctx, owner, p.ID, RoleView); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.RequestReview(ctx, owner, p.ID, []string{"a@x.com"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.svc.DecideReviewRound(ctx, a, p.ID, 1, DecisionChanges, "")
+	if err != nil || r.Status != ReviewChanges {
+		t.Fatalf("changes without a note = %q, %v", r.Status, err)
+	}
+	if _, err := e.svc.DecideReview(ctx, a, p.ID, DecisionChanges, ""); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("web changes without a note = %v", err)
+	}
+	if _, err := e.svc.RequestReview(ctx, owner, p.ID, []string{"a@x.com"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.DecideReviewRound(ctx, a, p.ID, 1, DecisionApproved, ""); !errors.Is(err, ErrStaleRound) {
+		t.Fatalf("stale round = %v", err)
+	}
+	r, err = e.svc.ReviewOf(ctx, owner, p.ID)
+	if err != nil || r.Rounds[0].Reviewers[0].DecidedAt != nil {
+		t.Fatalf("stale decision landed on round 2: %+v %v", r.Rounds[0], err)
+	}
+	if r, err = e.svc.DecideReviewRound(ctx, a, p.ID, 2, DecisionApproved, ""); err != nil || r.Status != ReviewApproved {
+		t.Fatalf("current round = %q, %v", r.Status, err)
+	}
+}

@@ -280,7 +280,7 @@
 
     function send(ops) {
       if (!Array.isArray(ops) || !ops.length) return Promise.resolve({ ok: true, refused: [], skipped: [] });
-      if (!me?.canEdit || closed) return Promise.resolve({ ok: false, refused: opIds(ops), skipped: [], error: 'Bạn không có quyền sửa' });
+      if (!writer() || closed) return Promise.resolve({ ok: false, refused: opIds(ops), skipped: [], error: 'Bạn không có quyền sửa' });
       for (const o of ops) {
         if (!colls.has(o.id)) colls.set(o.id, new Set());
         colls.get(o.id).add(o.coll);
@@ -358,8 +358,8 @@
 
     // Access gone without a view-only hello (403 on POST, or the stream refused): same as one.
     function revoke() {
-      if (!me?.canEdit) return;
-      me = { ...me, canEdit: false };
+      if (!writer()) return;
+      me = { ...me, canEdit: false, canSuggest: false };
       lostRights(true);
     }
     function lostRights(wasEditor) {
@@ -373,7 +373,8 @@
 
     // ---- presence ----
     // Only after this stream's hello, so the server knows me.client.
-    const canSend = () => Boolean(me?.canEdit && liveTok && live && !closed);
+    const writer = () => Boolean(me?.canEdit || me?.canSuggest);
+    const canSend = () => Boolean(writer() && liveTok && live && !closed);
     const viewing = () => Boolean(me && !me.canEdit && liveTok && live && !closed && isObj(presBody?.view));
     function post(path, body, signal) {
       // A string body goes as text/plain, so the opaque-origin fetch needs no CORS preflight.
@@ -408,8 +409,8 @@
     }
 
     function hello(h0) {
-      const wasEditor = Boolean(me?.canEdit);
-      me = opts.readOnly && isObj(h0.me) ? { ...h0.me, canEdit: false } : h0.me;
+      const wasEditor = writer();
+      me = opts.readOnly && isObj(h0.me) ? { ...h0.me, canEdit: false, canSuggest: false } : h0.me;
       live = true;
       if (h0.liveToken) liveTok = h0.liveToken;
       retry = 0;
@@ -420,7 +421,7 @@
         changed();
       } else applyRemote(recordsToOps(h0.changes || []), num(h0.seq, 0));
       seq = num(h0.seq, 0);
-      if (!me?.canEdit) lostRights(wasEditor);
+      if (!writer()) lostRights(wasEditor);
       onStatus('');
       // Thumbnail render: the server ends the stream after this snapshot, so stop for good (no reconnect, no traffic).
       if (h0.final) {

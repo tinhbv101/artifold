@@ -45,3 +45,11 @@ height:min(420px,calc(100% - var(--wb-st) - var(--wb-sb) - 102px));box-shadow:0 
 #board.wb-phone .wb-cpanel>.wb-sheet-grip{position:relative;inset:auto;flex:none;height:18px}
 #board.wb-phone .wb-cpop{left:var(--wb-sl);right:var(--wb-sr);top:auto;bottom:calc(var(--wb-sb) + 58px);width:auto;max-width:none;
 max-height:min(420px,calc(100% - var(--wb-st) - var(--wb-sb) - 102px));border-radius:12px 12px 0 0;box-shadow:0 -2px 16px rgb(0 0 0/.14)}
+
+.rx{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:4px;position:relative}
+.rx-chip,.rx-opt{min-height:24px;padding:0 7px;border:1px solid rgba(127,127,127,.35);border-radius:999px;background:none;color:inherit;font:inherit;font-size:12px;cursor:pointer}
+.rx-chip.rx-on{border-color:currentColor;font-weight:600}
+.rx-chip:disabled{cursor:default}
+.rx-pick{display:flex;gap:2px;padding:3px;border:1px solid rgba(127,127,127,.35);border-radius:8px}
+.rx-opt{border:0;font-size:16px}
+.rx-chip:focus-visible,.rx-opt:focus-visible{outline:2px solid currentColor;outline-offset:1px}

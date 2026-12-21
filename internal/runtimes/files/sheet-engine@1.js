@@ -296,7 +296,7 @@
 
   // ---- values ----
   const EMPTY = Object.freeze({ k: 'empty' }), TRUE = Object.freeze({ k: 'bool', v: true }), FALSE = Object.freeze({ k: 'bool', v: false });
-  const ERRORS = ['#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#N/A', '#NUM!', '#CYCLE!'];
+  const ERRORS = ['#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#N/A', '#NUM!', '#CYCLE!', '#SPILL!', '#CALC!'];
   const ERR = Object.fromEntries(ERRORS.map((c) => [c, Object.freeze({ k: 'err', v: c })]));
   const num = (x) => (Number.isFinite(x) ? { k: 'num', v: x } : ERR['#NUM!']);
   const str = (s) => ({ k: 'str', v: s });
@@ -617,7 +617,7 @@
   // A read-only view: tab order and row/column ranks, gone records excluded.
   function loadGrid(src) {
     const st = stateOf(src);
-    const g = { tabs: [], rows: new Map(), cols: new Map(), rowData: new Map(), goneRows: new Map(), goneCols: new Map(), tz: '' };
+    const g = { tabs: [], rows: new Map(), cols: new Map(), rowData: new Map(), goneRows: new Map(), goneCols: new Map(), tz: '', names: new Map() };
     const meta = own(own(st, 'meta'), 'sheet');
     const order = Array.isArray(own(meta, 'tabs')) ? meta.tabs.filter((t) => typeof t === 'string') : [];
     g.tz = strOf(own(meta, 'tz'));
@@ -638,6 +638,7 @@
         if (coll === 'rows') g.rowData.set(id, d);
       }
     }
+    addNames(g, own(st, 'names'));
     const listed = new Set();
     for (const id of order) {
       if (tabs.has(id) && !listed.has(id)) g.tabs.push(tabs.get(id)), listed.add(id);
@@ -649,6 +650,24 @@
       g.cols.set(t.id, newAxis(ents.cols.get(t.id) || []));
     }
     return Object.assign(g, gridMethods);
+  }
+
+  function addNames(g, coll) {
+    const ids = new Map();
+    for (const [id, d] of Object.entries(coll || {})) {
+      if (!isObj(d) || own(d, 'gone') === 1) continue;
+      const key = goUpper(strOf(own(d, 'name')));
+      let toks;
+      try {
+        toks = lex('=' + strOf(own(d, 'range')), true);
+      } catch (_) {
+        continue;
+      }
+      if (toks.length !== 2 || toks[0].kind !== T_REF || toks[0].ref.hasTab) continue;
+      if (ids.has(key) && cmpCP(ids.get(key), id) < 0) continue;
+      ids.set(key, id);
+      g.names.set(key, { ...toks[0].ref, sheet: strOf(own(d, 'tab')), hasTab: true });
+    }
   }
 
   const gridMethods = {
@@ -976,7 +995,7 @@
     build() {
       for (const t of this.g.tabs) {
         const rows = this.g.rows.get(t.id), cols = this.g.cols.get(t.id);
-        const sc = { id: t.id, rowIds: rows.ids, colIds: cols.ids, colRank: cols.rank, cells: new Array(rows.ids.length), formulas: new Set(), single: null, ranges: null };
+        const sc = { id: t.id, rowIds: rows.ids, colIds: cols.ids, colRank: cols.rank, cells: new Array(rows.ids.length), formulas: new Set(), anchors: [], single: null, ranges: null };
         this.sheets.set(t.id, sc);
       }
       for (const sc of this.sheets.values()) {
@@ -1009,6 +1028,7 @@
             this.collect(cell, cell.f);
             cell.state = 0;
             sc.formulas.add(cell);
+            if (isArrayRoot(cell.f)) cell.anchor = true, sc.anchors.push(cell);
           } catch (_) {
             cell.f = null;
             cell.val = ERR['#NAME?'];
@@ -1020,6 +1040,7 @@
 
     // Resolves every reference once; SUMIF's sum_range is widened to range's shape so the cycle check sees it.
     bind(cell, n) {
+      if (n.t === N_NAME && this.g.names?.has(n.v)) Object.assign(n, { t: N_REF, ref: this.g.names.get(n.v), res: null });
       if (n.t === N_REF) {
         const s = resolve(this.g, cell.sc.id, n.ref);
         n.res = { sc: this.sheets.get(s.tab), r0: s.r0 - 1, r1: s.r1 - 1, c0: s.c0 - 1, c1: s.c1 - 1, ok: s.ok };
@@ -1104,7 +1125,7 @@
         for (const c of comp) {
           c.onStack = false;
           if (cyclic) this.setVal(c, ERR['#CYCLE!']);
-          else this.compute(c);
+          else if (c.state !== 2) this.compute(c);
         }
       }
     }
@@ -1122,24 +1143,113 @@
     }
     compute(c) {
       c.state = 1;
-      const v = this.eval(c.f);
+      const v = c.anchor ? this.anchorValue(c) : this.eval(c.f);
       this.setVal(c, v.k === 'empty' ? num(0) : v);
     }
 
     evalAll() {
       this.build();
       for (const sc of this.sheets.values()) {
+        sc.anchors.sort((a, b) => a.r - b.r || a.c - b.c);
+        for (const f of sc.formulas) anchorEdges(f);
         sc.cells.forEach((row, r) => row?.forEach((c) => {
           if (c && !c.f) this.setVal(c, c.val);
         }));
       }
       this.run([...this.sheets.values()].flatMap((sc) => [...sc.formulas]));
+      for (const t of this.g.tabs) this.spills(this.sheets.get(t.id));
       return this.values;
+    }
+    get hasAnchors() {
+      for (const sc of this.sheets.values()) if (sc.anchors.length) return true;
+      return false;
+    }
+
+    anchorValue(c) {
+      const a = this.callArray(c.f);
+      if (a.k) return a;
+      const sc = c.sc;
+      if (c.r + a.rows > sc.rowIds.length || c.c + a.cols > sc.colIds.length) return ERR['#SPILL!'];
+      for (let r = c.r; r < c.r + a.rows; r++) {
+        for (let k = c.c; k < c.c + a.cols; k++) {
+          const d = sc.cells[r]?.[k];
+          if (d && d !== c && (d.f || d.val.k !== 'empty')) return ERR['#SPILL!'];
+        }
+      }
+      c.spill = a;
+      return a.v[0];
+    }
+    spillAt(sc, r, c) {
+      for (const a of sc.anchors) {
+        if (a.r > r) break;
+        if (a.c > c || a.state === 1) continue;
+        if (a.state !== 2) this.compute(a);
+        const s = a.spill;
+        if (s && r < a.r + s.rows && c < a.c + s.cols) return spilled(s.v[(r - a.r) * s.cols + c - a.c]);
+      }
+      return EMPTY;
+    }
+    spills(sc) {
+      const taken = new Set();
+      for (const a of sc.anchors) {
+        const s = a.spill;
+        if (!s) continue;
+        for (let r = 0; r < s.rows; r++) {
+          for (let k = 0; k < s.cols; k++) {
+            const pos = posKey(a.r + r, a.c + k);
+            if ((r === 0 && k === 0) || taken.has(pos)) continue;
+            taken.add(pos);
+            this.values.set(cellKey(sc.id, sc.rowIds[a.r + r], sc.colIds[a.c + k]), spilled(s.v[r * s.cols + k]));
+          }
+        }
+      }
+    }
+    callArray(n) {
+      const fn = ARRAY_FUNCS[n.name];
+      if (n.args.length < fn[0] || n.args.length > fn[1]) return ERR['#VALUE!'];
+      return fn[2](this, n.args);
+    }
+    arr(n) {
+      switch (n.t) {
+        case N_REF: {
+          const rr = n.res;
+          if (!rr.ok) return ERR['#REF!'];
+          const v = [];
+          this.each(rr, (x) => { v.push(x); });
+          return { rows: rows(rr), cols: cols(rr), v };
+        }
+        case N_CALL:
+          if (ARRAY_FUNCS[n.name]) return this.callArray(n);
+          break;
+        case N_BIN: {
+          let l = this.arr(n.args[0]);
+          if (l.k) return l;
+          for (let i = 0; i < n.ops.length; i++) {
+            const r = this.arr(n.args[i + 1]);
+            if (r.k) return r;
+            l = broadcast(n.ops[i], l, r);
+            if (l.k) return l;
+          }
+          return l;
+        }
+        case N_UN: case N_PCT: {
+          const a = this.arr(n.arg);
+          if (a.k) return a;
+          return { rows: a.rows, cols: a.cols, v: a.v.map((x) => unaryValue(n, x)) };
+        }
+      }
+      return { rows: 1, cols: 1, v: [this.eval(n)] };
+    }
+    optBool(args, i) {
+      return i >= args.length || args[i].t === N_MISSING ? false : toBool(this.eval(args[i]));
+    }
+    optInt(args, i, def) {
+      return i >= args.length || args[i].t === N_MISSING ? def : this.int(args[i]);
     }
 
     cellAt(sc, r, c) {
       const cl = sc.cells[r]?.[c];
-      if (!cl) return EMPTY;
+      if (!cl || (!cl.f && cl.val.k === 'empty')) return sc.anchors.length ? this.spillAt(sc, r, c) : EMPTY;
       if (cl.state === 2) return cl.val;
       if (cl.state === 1) return ERR['#CYCLE!']; // unreachable: components are evaluated in dependency order
       this.compute(cl);
@@ -1185,7 +1295,7 @@
         }
         case N_CALL: {
           const fn = FUNCS[n.name];
-          if (!fn) return ERR['#NAME?'];
+          if (!fn) return ARRAY_FUNCS[n.name] ? ERR['#VALUE!'] : ERR['#NAME?'];
           if (n.args.length < fn[0] || (fn[1] >= 0 && n.args.length > fn[1])) return ERR['#VALUE!'];
           return fn[2](this, n.args);
         }
@@ -1216,6 +1326,15 @@
   // SUM-like arguments: references give only their numbers, other arguments are coerced.
   function numbers(ev, args, f) {
     for (const a of args) {
+      if (isArrayRoot(a)) {
+        const arr = ev.callArray(a);
+        if (arr.k) return arr;
+        for (const v of arr.v) {
+          if (v.k === 'num') f(v.v);
+          else if (v.k === 'err') return v;
+        }
+        continue;
+      }
       if (a.t === N_REF) {
         const rr = refArg(a);
         if (isErr(rr)) return rr;
@@ -1441,6 +1560,11 @@
     COUNT: [1, -1, (ev, a) => {
       let n = 0;
       for (const x of a) {
+        if (isArrayRoot(x)) {
+          const arr = ev.callArray(x);
+          if (!arr.k) for (const v of arr.v) if (v.k === 'num') n++;
+          continue;
+        }
         if (x.t === N_REF) {
           if (x.res.ok) ev.each(x.res, (v) => { if (v.k === 'num') n++; });
           continue;
@@ -1453,7 +1577,11 @@
     COUNTA: [1, -1, (ev, a) => {
       let n = 0;
       for (const x of a) {
-        if (x.t !== N_REF) n++;
+        if (isArrayRoot(x)) {
+          const arr = ev.callArray(x);
+          if (arr.k) n++;
+          else for (const v of arr.v) if (v.k !== 'empty') n++;
+        } else if (x.t !== N_REF) n++;
         else if (x.res.ok) ev.each(x.res, (v) => { if (v.k !== 'empty') n++; });
       }
       return num(n);
@@ -1650,6 +1778,299 @@
     DAY: [1, 1, (ev, a) => datePart(ev, a, 'd')],
   };
 
+  const isArrayRoot = (n) => n.t === N_CALL && Boolean(ARRAY_FUNCS[n.name]);
+  const spilled = (v) => (v.k === 'empty' ? num(0) : v);
+
+  function anchorEdges(c) {
+    const seen = new Set(), base = c.refs.length;
+    for (let i = 0; i < base; i++) {
+      const rr = c.refs[i];
+      for (const a of rr.sc.anchors) {
+        if (a.r > rr.r1) break;
+        if (a !== c && a.c <= rr.c1 && !seen.has(a)) {
+          seen.add(a);
+          c.refs.push({ sc: a.sc, r0: a.r, r1: a.r, c0: a.c, c1: a.c, ok: true });
+        }
+      }
+    }
+  }
+
+  function unaryValue(n, v) {
+    if (n.t === N_UN) {
+      if (!n.minus) return v;
+      const x = toNum(v);
+      if (typeof x !== 'number') return x;
+      return num(n.minus % 2 ? -x : x);
+    }
+    let x = toNum(v);
+    if (typeof x !== 'number') return x;
+    for (let i = 1; i < n.p; i++) x = x / 100;
+    return num(x / 100);
+  }
+
+  function broadcast(op, l, r) {
+    let shape = l;
+    if (l.v.length === 1) shape = r;
+    else if (r.v.length !== 1 && (r.rows !== l.rows || r.cols !== l.cols)) return ERR['#VALUE!'];
+    const pick = (a, i) => (a.v.length === 1 ? a.v[0] : a.v[i]);
+    const v = new Array(shape.rows * shape.cols);
+    for (let i = 0; i < v.length; i++) v[i] = binary(op, pick(l, i), pick(r, i));
+    return { rows: shape.rows, cols: shape.cols, v };
+  }
+
+  const pickRows = (a, idx) => ({ rows: idx.length, cols: a.cols, v: idx.flatMap((r) => a.v.slice(r * a.cols, (r + 1) * a.cols)) });
+  function transpose(a) {
+    const v = new Array(a.v.length);
+    for (let r = 0; r < a.rows; r++) for (let c = 0; c < a.cols; c++) v[c * a.rows + r] = a.v[r * a.cols + c];
+    return { rows: a.cols, cols: a.rows, v };
+  }
+  const range = (n) => Array.from({ length: n }, (_, i) => i);
+
+  const VI_ALPHABET = [...'aăâbcdđeêfghijklmnoôơpqrstuưvwxyz'];
+  const VI_TONED = { a: 'aàảãáạ', ă: 'ăằẳẵắặ', â: 'âầẩẫấậ', e: 'eèẻẽéẹ', ê: 'êềểễếệ', i: 'iìỉĩíị', o: 'oòỏõóọ', ô: 'ôồổỗốộ', ơ: 'ơờởỡớợ', u: 'uùủũúụ', ư: 'ưừửữứự', y: 'yỳỷỹýỵ' };
+  const VI_LETTERS = new Map(VI_ALPHABET.map((ch, i) => [ch, [i, 0]]));
+  for (const [base, forms] of Object.entries(VI_TONED)) [...forms].forEach((ch, tone) => { if (ch !== base) VI_LETTERS.set(ch, [VI_LETTERS.get(base)[0], tone]); });
+  function viKey(s) {
+    const k = { primary: [], tone: [], upper: [] };
+    for (const ch of s) {
+      const low = mapCase(ch, false), l = VI_LETTERS.get(low), cp = low.codePointAt(0);
+      let prim = 1000000 + cp, tone = 0;
+      if (l) prim = 3000000 + l[0], tone = l[1];
+      else if (/\p{L}/u.test(low)) prim = 3000100 + cp;
+      else if (/\p{Nd}/u.test(low)) prim = 2000000 + cp;
+      k.primary.push(prim), k.tone.push(tone), k.upper.push(low !== ch ? 1 : 0);
+    }
+    return k;
+  }
+  function cmpInts(a, b) {
+    for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+    return a.length === b.length ? 0 : a.length < b.length ? -1 : 1;
+  }
+  function compareVietnamese(a, b) {
+    if (a === b) return 0;
+    const x = viKey(a), y = viKey(b);
+    return cmpInts(x.primary, y.primary) || cmpInts(x.tone, y.tone) || cmpInts(x.upper, y.upper) || cmpCP(a, b);
+  }
+
+  const SORT_RANK = { num: 0, str: 1, bool: 2, err: 3 };
+  function sortValCmp(a, b, desc) {
+    const ea = a.k === 'empty', eb = b.k === 'empty';
+    if (ea || eb) return ea - eb;
+    let c = SORT_RANK[a.k] - SORT_RANK[b.k];
+    if (c === 0) {
+      if (a.k === 'num') c = a.v < b.v ? -1 : a.v > b.v ? 1 : 0;
+      else if (a.k === 'str') c = compareVietnamese(a.v, b.v);
+      else if (a.k === 'bool') c = +a.v - +b.v;
+      else c = cmpCP(a.v, b.v);
+    }
+    return desc ? -c : c;
+  }
+  function uniqueKey(v) {
+    switch (v.k) {
+      case 'num': return 'n' + String(round15(v.v) + 0);
+      case 'str': return 's' + goLower(v.v);
+      case 'bool': return 'b' + toStr(v);
+      case 'err': return 'e' + v.v;
+    }
+    return 'z';
+  }
+
+  const ARRAY_FUNCS = {
+    FILTER: [2, 3, (ev, a) => {
+      const arr = ev.arr(a[0]);
+      if (arr.k) return arr;
+      const inc = ev.arr(a[1]);
+      if (inc.k) return inc;
+      const byRow = inc.cols === 1 && inc.rows === arr.rows;
+      if (!byRow && (inc.rows !== 1 || inc.cols !== arr.cols)) return ERR['#VALUE!'];
+      const keep = [];
+      for (let i = 0; i < inc.v.length; i++) {
+        const b = toBool(inc.v[i]);
+        if (typeof b !== 'boolean') return b;
+        if (b) keep.push(i);
+      }
+      if (!keep.length) return a.length === 3 && a[2].t !== N_MISSING ? ev.arr(a[2]) : ERR['#CALC!'];
+      return byRow ? pickRows(arr, keep) : transpose(pickRows(transpose(arr), keep));
+    }],
+    SORT: [1, 4, (ev, a) => {
+      let arr = ev.arr(a[0]);
+      if (arr.k) return arr;
+      const idx = ev.optInt(a, 1, 1);
+      if (typeof idx !== 'number') return idx;
+      const order = ev.optInt(a, 2, 1);
+      if (typeof order !== 'number') return order;
+      const byCol = ev.optBool(a, 3);
+      if (typeof byCol !== 'boolean') return byCol;
+      if (byCol) arr = transpose(arr);
+      if (idx < 1 || idx > arr.cols || (order !== 1 && order !== -1)) return ERR['#VALUE!'];
+      const order2 = range(arr.rows).sort((x, y) => sortValCmp(arr.v[x * arr.cols + idx - 1], arr.v[y * arr.cols + idx - 1], order === -1));
+      const out = pickRows(arr, order2);
+      return byCol ? transpose(out) : out;
+    }],
+    UNIQUE: [1, 3, (ev, a) => {
+      let arr = ev.arr(a[0]);
+      if (arr.k) return arr;
+      const byCol = ev.optBool(a, 1);
+      if (typeof byCol !== 'boolean') return byCol;
+      const once = ev.optBool(a, 2);
+      if (typeof once !== 'boolean') return once;
+      if (byCol) arr = transpose(arr);
+      const keys = range(arr.rows).map((r) => arr.v.slice(r * arr.cols, (r + 1) * arr.cols).map((x) => uniqueKey(x) + '\0').join(''));
+      const count = new Map();
+      for (const k of keys) count.set(k, (count.get(k) || 0) + 1);
+      const seen = new Set(), keep = [];
+      keys.forEach((k, r) => {
+        if (!seen.has(k) && (!once || count.get(k) === 1)) keep.push(r);
+        seen.add(k);
+      });
+      if (!keep.length) return ERR['#CALC!'];
+      const out = pickRows(arr, keep);
+      return byCol ? transpose(out) : out;
+    }],
+  };
+
+  function ifs(ev, target, pairs, f) {
+    if (!pairs.length || pairs.length % 2) return ERR['#VALUE!'];
+    let shape = null;
+    if (target) {
+      shape = refArg(target);
+      if (isErr(shape)) return shape;
+    }
+    const ranges = [], tests = [];
+    for (let i = 0; i < pairs.length; i += 2) {
+      const rr = refArg(pairs[i]);
+      if (isErr(rr)) return rr;
+      shape ??= rr;
+      if (rows(rr) !== rows(shape) || cols(rr) !== cols(shape)) return ERR['#VALUE!'];
+      const c = ev.eval(pairs[i + 1]);
+      if (isErr(c)) return c;
+      ranges.push(rr), tests.push(criterion(c));
+    }
+    for (let r = 0; r < rows(shape); r++) {
+      for (let k = 0; k < cols(shape); k++) {
+        if (!ranges.every((rr, i) => tests[i](ev.cellAt(rr.sc, rr.r0 + r, rr.c0 + k)))) continue;
+        const e = f(target ? ev.cellAt(shape.sc, shape.r0 + r, shape.c0 + k) : EMPTY);
+        if (e) return e;
+      }
+    }
+    return null;
+  }
+  const numIn = (add) => (v) => {
+    if (v.k === 'err') return v;
+    if (v.k === 'num') add(v.v);
+    return null;
+  };
+  Object.assign(FUNCS, {
+    SUMIFS: [3, -1, (ev, a) => {
+      let s = 0;
+      return ifs(ev, a[0], a.slice(1), numIn((x) => { s += x; })) || num(s);
+    }],
+    COUNTIFS: [2, -1, (ev, a) => {
+      let n = 0;
+      return ifs(ev, null, a, () => { n++; return null; }) || num(n);
+    }],
+    AVERAGEIFS: [3, -1, (ev, a) => {
+      let s = 0, n = 0;
+      const e = ifs(ev, a[0], a.slice(1), numIn((x) => { s += x; n++; }));
+      return e || (n === 0 ? ERR['#DIV/0!'] : num(s / n));
+    }],
+  });
+
+  const PIVOT_FNS = { sum: 'Tổng', count: 'Số lượng', avg: 'Trung bình', min: 'Nhỏ nhất', max: 'Lớn nhất' };
+  const PIVOT_TOTAL = 'Tổng cộng', PIVOT_BLANK = '(trống)';
+  const keyCell = (v) => (v.k === 'empty' ? str(PIVOT_BLANK) : v);
+  function pivotValue(a, fn) {
+    if (!a || !a.records) return EMPTY;
+    if (fn === 'sum') return num(a.sum);
+    if (fn === 'count') return num(a.filled);
+    if (!a.nums) return EMPTY;
+    return num(fn === 'avg' ? a.sum / a.nums : fn === 'min' ? a.lo : a.hi);
+  }
+  function pivotTable(g, values, d) {
+    const tab = strOf(own(d, 'tab'));
+    let toks;
+    try {
+      toks = lex('=' + strOf(own(d, 'range')), true);
+    } catch (_) {
+      return null;
+    }
+    if (toks.length !== 2 || toks[0].kind !== T_REF) return null;
+    const s = resolve(g, tab, toks[0].ref);
+    if (!s.ok) return null;
+    const inRange = (id) => {
+      const n = g.cols.get(tab).rank.get(id) || 0;
+      return n >= s.c0 && n <= s.c1 ? n : 0;
+    };
+    const fields = (f) => (Array.isArray(own(d, f)) ? own(d, f) : []).map(inRange).filter((n) => n > 0);
+    const rowF = fields('rows'), colF = fields('cols');
+    const valFs = (Array.isArray(own(d, 'vals')) ? own(d, 'vals') : []).map((v) => ({ col: inRange(own(v, 'c')), fn: own(v, 'fn') }))
+      .filter((v) => v.col > 0 && PIVOT_FNS[v.fn]);
+    if (!valFs.length) return null;
+    const at = (r, c) => values.get(cellKey(tab, g.rowId(tab, r), g.colId(tab, c))) || EMPTY;
+    const label = (c) => toStr(at(s.r0, c)) || 'Cột ' + colName(c);
+    const keyOf = (r, cols) => {
+      const vals = cols.map((c) => at(r, c));
+      return { key: vals.map((v) => uniqueKey(v) + '\0').join(''), vals };
+    };
+    const rowKeys = new Map(), colKeys = new Map(), accs = new Map();
+    const acc = (rk, ck, vi) => {
+      const k = rk + '\x01' + ck + '\x01' + vi;
+      if (!accs.has(k)) accs.set(k, { records: 0, filled: 0, nums: 0, sum: 0, lo: 0, hi: 0 });
+      return accs.get(k);
+    };
+    for (let r = s.r0 + 1; r <= s.r1; r++) {
+      let blank = true;
+      for (let c = s.c0; c <= s.c1 && blank; c++) blank = at(r, c).k === 'empty';
+      if (blank) continue;
+      const rk = keyOf(r, rowF), ck = keyOf(r, colF);
+      rowKeys.set(rk.key, rk), colKeys.set(ck.key, ck);
+      valFs.forEach((v, vi) => {
+        const x = at(r, v.col);
+        for (const rkey of [rk.key, '*']) {
+          for (const ckey of [ck.key, '*']) {
+            const a = acc(rkey, ckey, vi);
+            a.records++;
+            if (x.k !== 'empty') a.filled++;
+            if (x.k === 'num') {
+              if (!a.nums) a.lo = a.hi = x.v;
+              a.nums++, a.sum += x.v, a.lo = Math.min(a.lo, x.v), a.hi = Math.max(a.hi, x.v);
+            }
+          }
+        }
+      });
+    }
+    const sorted = (m, limit) => [...m.values()].sort((a, b) => {
+      for (let i = 0; i < a.vals.length; i++) {
+        const c = sortValCmp(a.vals[i], b.vals[i], false);
+        if (c) return c;
+      }
+      return cmpCP(a.key, b.key);
+    }).slice(0, limit);
+    const rks = rowF.length ? sorted(rowKeys, 1000) : [{ key: '*', vals: [] }];
+    const cks = colF.length ? sorted(colKeys, 50) : [{ key: '', vals: [] }];
+    const valLabel = (v) => PIVOT_FNS[v.fn] + ' ' + label(v.col);
+    const header = rowF.map((c) => str(label(c))), columns = [];
+    for (const ck of cks) {
+      valFs.forEach((v, vi) => {
+        let name = valLabel(v);
+        if (colF.length) {
+          name = ck.vals.map((x) => toStr(keyCell(x))).join(' / ');
+          if (valFs.length > 1) name += ' · ' + valLabel(v);
+        }
+        header.push(str(name)), columns.push([ck.key, vi]);
+      });
+    }
+    if (colF.length) {
+      valFs.forEach((v, vi) => {
+        header.push(str(PIVOT_TOTAL + (valFs.length > 1 ? ' · ' + valLabel(v) : ''))), columns.push(['*', vi]);
+      });
+    }
+    const line = (lead, rk) => [...lead, ...columns.map(([ck, vi]) => pivotValue(accs.get(rk + '\x01' + ck + '\x01' + vi), valFs[vi].fn))];
+    const out = [header, ...rks.map((rk) => line(rk.vals.map(keyCell), rk.key))];
+    if (rowF.length) out.push(line([str(PIVOT_TOTAL), ...rowF.slice(1).map(() => EMPTY)], '*'));
+    return out;
+  }
+
   function extreme(ev, a, sign) {
     let best = 0, seen = false;
     const e = numbers(ev, a, (x) => {
@@ -1741,6 +2162,18 @@
   const posKey = (r, c) => r * 65536 + c;
   const RANGE_WORK = 5e5;
 
+  function addsArray(state, edits) {
+    return edits.some(([rowId, colId]) => {
+      const v = own(own(own(own(state, 'rows'), rowId), colId), 'in');
+      if (typeof v !== 'string' || v[0] !== '=') return false;
+      try {
+        return isArrayRoot(parse(v, true).node);
+      } catch (_) {
+        return false;
+      }
+    });
+  }
+
   // Keeps values for a live state; cell edits recompute only the edited cells and the formulas that depend on
   // them (transitively), anything structural recomputes everything. update() returns the cellKeys that changed.
   class Recalc {
@@ -1810,7 +2243,7 @@
       this.scanWork = 0;
       const nowChanged = now !== undefined && now.getTime() !== this.now.getTime();
       if (nowChanged) this.now = this.eng.now = now;
-      if (!edits) return this.refull(state, before, new Set());
+      if (!edits || this.eng.hasAnchors || addsArray(state, edits)) return this.refull(state, before, new Set());
       this.state = state;
       const eng = this.eng, g = eng.g, changed = new Set();
       for (const [rowId, colId] of edits) {
@@ -2004,6 +2437,6 @@
     parseInput, parseNumber, cellInput, nfc,
     loadGrid, toIdForm, toA1Form, colName, cellKey,
     evalAll, Recalc, format, numFmtCode, formatText, fmtGeneral,
-    parsePaste, shiftFormula,
+    parsePaste, shiftFormula, compareVietnamese, pivotTable,
   };
 })();

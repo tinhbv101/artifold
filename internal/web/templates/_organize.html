@@ -126,6 +126,27 @@
   </div>
   <ul id="quick-list" role="listbox" aria-label="Trang" class="max-h-80 overflow-auto p-1"></ul>
   <p class="border-t border-line px-4 py-2 text-xs text-muted">↑ ↓ để chọn · Enter để mở · Esc để đóng</p>
+  <div class="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2" data-semantic-tools hidden>
+    <button type="button" id="quick-sem" class="btn btn-ghost btn-sm" aria-pressed="false">Tìm theo ý nghĩa</button>
+    <button type="button" id="quick-ask" class="btn btn-ghost btn-sm">Hỏi</button>
+    <span class="text-xs text-muted" id="quick-sem-hint" hidden>Nhấn Enter để tìm bằng khoá AI của bạn</span>
+  </div>
+</dialog>
+<dialog id="ask" class="dialog max-w-2xl p-0" aria-labelledby="ask-title">
+  <form id="ask-form" class="space-y-3 p-4">
+    <h2 id="ask-title" class="font-serif text-lg">Hỏi các trang của bạn</h2>
+    <label class="block">
+      <span class="sr-only">Câu hỏi</span>
+      <textarea id="ask-q" class="input min-h-20" maxlength="2000" required placeholder="Ví dụ: kế hoạch tuyển dụng quý tới là gì?"></textarea>
+    </label>
+    <p class="text-xs text-muted">Câu hỏi và các đoạn trích liên quan được gửi tới nhà cung cấp AI bằng khoá của bạn. Chỉ dùng trang bạn đang xem được.</p>
+    <div class="flex gap-2">
+      <button type="submit" class="btn btn-primary btn-sm" id="ask-send">Hỏi</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="ask-close">Đóng</button>
+    </div>
+    <div id="ask-answer" class="whitespace-pre-wrap text-sm" aria-live="polite"></div>
+    <ol id="ask-sources" class="list-decimal space-y-1 pl-5 text-sm" aria-label="Nguồn"></ol>
+  </form>
 </dialog>
 {{end}}
 

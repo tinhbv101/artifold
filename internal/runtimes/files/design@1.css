@@ -196,3 +196,11 @@ border:1px solid var(--dz-line);border-radius:10px;box-shadow:0 8px 24px rgb(0 0
 .dz-mopt{padding:6px 8px;border-radius:6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dz-mopt:hover,.dz-mopt[aria-selected=true]{background:var(--dz-hl)}
 .dz-card.dz-cur .mention{background:var(--dz-card)}
+
+.rx{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:4px;position:relative}
+.rx-chip,.rx-opt{min-height:24px;padding:0 7px;border:1px solid rgba(127,127,127,.35);border-radius:999px;background:none;color:inherit;font:inherit;font-size:12px;cursor:pointer}
+.rx-chip.rx-on{border-color:currentColor;font-weight:600}
+.rx-chip:disabled{cursor:default}
+.rx-pick{display:flex;gap:2px;padding:3px;border:1px solid rgba(127,127,127,.35);border-radius:8px}
+.rx-opt{border:0;font-size:16px}
+.rx-chip:focus-visible,.rx-opt:focus-visible{outline:2px solid currentColor;outline-offset:1px}

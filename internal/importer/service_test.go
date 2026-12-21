@@ -15,6 +15,7 @@ import (
 	"teampages/internal/auth"
 	"teampages/internal/db"
 	"teampages/internal/live"
+	livedb "teampages/internal/live/db"
 	"teampages/internal/live/doc"
 	"teampages/internal/live/sheet"
 	"teampages/internal/pages"
@@ -53,7 +54,7 @@ func newEnvFile(t *testing.T, lim Limits, maxFile int64) env {
 	}
 	t.Cleanup(func() { d.Close() })
 	store := auth.NewStore(d, "admin@example.com", time.Hour, time.Now)
-	kinds := []live.Kind{live.Board, sheet.Kind, doc.Kind}
+	kinds := []live.Kind{live.Board, sheet.Kind, doc.Kind, livedb.Kind}
 	ps := pages.NewService(d, store, filepath.Join(dir, "data"), pages.Limits{MaxFileBytes: maxFile, MaxVersionBytes: 8 << 20, MaxFiles: 20}, live.Markers(kinds), time.Now)
 	ls := live.NewServer(live.NewStore(d, time.Now), live.NewHub(), access{ps, store}, []byte("0123456789abcdef0123456789abcdef"), kinds, time.Now)
 	return env{New(Deps{Pages: ps, Live: ls, AppOrigin: testOrigin, Limits: lim}), ps, ls, store}

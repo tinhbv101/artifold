@@ -14,7 +14,7 @@
       <input type="search" name="q" value="{{.Query}}" placeholder="Tìm tên, nội dung, bình luận, thẻ…" aria-label="Tìm trang" class="input search h-9"
         hx-get="/" hx-trigger="input changed delay:300ms, search" hx-target="#rows" hx-include="closest form" hx-indicator="#rows">
     </form>
-    {{if .ImportMax}}{{template "import-dialog" .}}{{end}}
+    {{if and .ImportMax (not .User.External)}}{{template "import-dialog" .}}{{end}}
     <div x-data="viewMode" class="flex items-center gap-1" role="group" aria-label="Layout">
       <button type="button" class="btn-icon view-btn" x-on:click="grid" x-bind:aria-pressed="isGrid" aria-label="Grid view" title="Grid view">{{template "icon-grid"}}</button>
       <button type="button" class="btn-icon view-btn" x-on:click="list" x-bind:aria-pressed="isList" aria-label="List view" title="List view">{{template "icon-list"}}</button>
@@ -36,6 +36,7 @@
       <span class="font-medium" id="import-picked">Chọn tệp</span>
       <span class="text-xs text-muted" id="import-limit"></span>
     </label>
+    <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="as" value="db" id="import-as-db"> Nhập CSV thành cơ sở dữ liệu (thay vì bảng tính)</label>
     <div id="import-progress" class="space-y-2" hidden>
       <progress id="import-bar" class="w-full" max="1" value="0" aria-label="Tiến độ nhập"></progress>
       <p id="import-state" class="text-sm" role="status" aria-live="polite"></p>

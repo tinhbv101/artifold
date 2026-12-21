@@ -733,6 +733,11 @@
         toast('Bạn chỉ có quyền xem');
         return false;
       }
+      const locked = ext?.refuse?.(ops);
+      if (locked) {
+        toast(locked);
+        return false;
+      }
       const bad = X.check(state, ops);
       if (bad) {
         toast(bad);

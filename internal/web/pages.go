@@ -21,6 +21,7 @@ import (
 	"teampages/internal/content"
 	"teampages/internal/export"
 	"teampages/internal/live"
+	livedb "teampages/internal/live/db"
 	"teampages/internal/live/design"
 	"teampages/internal/live/sheet"
 	"teampages/internal/livedata"
@@ -62,7 +63,8 @@ var assetVersion = func() string {
 
 // tmpl maps a page template to a set holding the layout and partials.
 var tmpl = func() map[string]*template.Template {
-	funcs := template.FuncMap{"ago": func(t time.Time) string { return ago(time.Now(), t) }, "size": size, "reviewLabel": pages.ReviewLabel}
+	funcs := template.FuncMap{"ago": func(t time.Time) string { return ago(time.Now(), t) }, "size": size, "reviewLabel": pages.ReviewLabel,
+		"bytes": pages.HumanBytes, "quotaMB": func(n int64) int64 { return n >> 20 }}
 	base := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/_page_rows.html", "templates/_organize.html"))
 	out := map[string]*template.Template{}
 	sets := map[string][]string{
@@ -72,6 +74,7 @@ var tmpl = func() map[string]*template.Template {
 		"public": {"public.html"}, "data-sources": {"_data_sources_dialog.html"}, "activity": {"activity.html"},
 		"status": {"status.html"}, "channels": {"channels.html"}, "audit": {"audit.html"}, "stats": {"stats.html"},
 		"ai": {"ai.html"}, "unsubscribe": {"unsubscribe.html"}, "groups": {"groups.html"}, "workspaces": {"workspaces.html"},
+		"save-template": {"_save_template_dialog.html"}, "externals": {"externals.html"}, "storage": {"storage.html"},
 	}
 	for name, files := range sets {
 		set := template.Must(base.Clone())
@@ -123,6 +126,7 @@ type viewData struct {
 	Live                          bool // full-screen live frame on phones
 	TrustedRuntime                bool
 	ExportURL                     string // .xlsx download for sheet pages
+	ExportCSV                     string
 	Exports                       []exportLink
 	ExportPNG                     string // design artboard PNG base URL, set only when the frame may request it
 	LiveLabels                    map[string]string
@@ -132,6 +136,7 @@ type viewData struct {
 	Audit                         *auditView
 	Channels                      []channels.Channel
 	Templates                     []templates.Template
+	TeamTemplates                 []templates.TeamTemplate
 	Organize                      *organizeView
 	Review                        *pages.Review
 	Reviewers                     []auth.User
@@ -143,6 +148,15 @@ type viewData struct {
 	GroupShares                   []pages.GroupShare
 	Workspaces                    []pages.Workspace
 	WorkspaceName                 string
+	Guests                        []pages.GuestInvite
+	GuestRoles                    []string
+	GuestDates                    [2]string
+	CanInvite                     bool
+	Logins                        []*auth.Flow
+	Usages                        []pages.UserUsage
+	TrashDays, TrashDefault       int
+	Used, Quota                   int64
+	Retentions                    map[int64]pages.Retention
 }
 
 type pageHandlers struct{ d Deps }
@@ -204,13 +218,17 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	v.Tabs, v.Tab, v.Query = tabs, string(f.Tab), f.Query
+	v.Tabs = tabs
+	if v.User.External {
+		f, v.Tabs = pages.ListFilter{Tab: pages.TabShared, Query: f.Query}, tabs[1:2]
+	}
+	v.Tab, v.Query = string(f.Tab), f.Query
 	list, err := h.d.Pages.List(r.Context(), v.User, f)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	if r.Header.Get("HX-Request") != "true" {
+	if r.Header.Get("HX-Request") != "true" && !v.User.External {
 		if v.Organize, err = h.listFacets(r, v.User, f); err != nil {
 			h.fail(w, r, err)
 			return
@@ -240,6 +258,13 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 func (h pageHandlers) newPage(w http.ResponseWriter, r *http.Request) {
 	v := h.data(r, "New page")
 	v.Templates = templates.List()
+	if h.d.TeamTemplates != nil {
+		var err error
+		if v.TeamTemplates, err = h.d.TeamTemplates.List(r.Context(), v.User); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+	}
 	render(w, "new", "layout", http.StatusOK, v)
 }
 
@@ -274,16 +299,18 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 			log.Printf("visit %s: %v", p.ID, err)
 		}
 	}
-	if v.Organize, err = h.pageFacets(r, v.User, p); err != nil {
-		h.fail(w, r, err)
-		return
-	}
 	if version != p.CurrentVersion {
 		v.Version = version
 	}
-	if err = h.loadReview(r, &v); err != nil {
-		h.fail(w, r, err)
-		return
+	if !v.User.External {
+		if v.Organize, err = h.pageFacets(r, v.User, p); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		if err = h.loadReview(r, &v); err != nil {
+			h.fail(w, r, err)
+			return
+		}
 	}
 	if v.Comments, err = h.d.Pages.ListComments(r.Context(), v.User, p.ID); err != nil {
 		h.fail(w, r, err)
@@ -295,6 +322,7 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	}
 	// A trashed page takes no writes but the owner's restore from trash.
 	v.CanEdit, v.IsOwner = p.MyRole >= pages.RoleEdit && p.DeletedAt == nil, p.MyRole == pages.RoleOwner
+	v.CanInvite = v.CanEdit && !v.User.External
 	v.RefreshMs = refreshMs(h.d.Cfg.ContentTokenTTL)
 	if p.LiveKind != "" && h.d.Hub != nil {
 		v.Online = h.d.Hub.Online(p.ID)
@@ -304,6 +332,9 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	v.TrustedRuntime = v.Live && h.d.Pages.TrustedRuntime(p)
 	if p.LiveKind == sheet.Kind.Name && p.DeletedAt == nil {
 		v.ExportURL = "/a/" + p.ID + "/export.xlsx"
+	}
+	if p.LiveKind == livedb.Kind.Name && p.DeletedAt == nil {
+		v.ExportURL, v.ExportCSV = "/a/"+p.ID+"/export.xlsx", "/a/"+p.ID+"/export.csv"
 	}
 	// Exports render the current version, so an old version or a trashed page offers none.
 	if h.d.Export.Enabled() && p.DeletedAt == nil && v.Version == 0 {
@@ -367,6 +398,11 @@ func (h pageHandlers) exportFile(format string) http.HandlerFunc {
 func (h pageHandlers) export(w http.ResponseWriter, r *http.Request) {
 	u, _ := auth.UserFrom(r.Context())
 	err := sheet.ServeExport(w, r, h.d.Live, u.ID, r.PathValue("id"))
+	var notLive *live.NotLiveError
+	if errors.As(err, &notLive) && notLive.Kind == livedb.Kind.Name {
+		h.serveDBExport(w, r, u, "xlsx")
+		return
+	}
 	switch {
 	case errors.Is(err, sheet.ErrBusy):
 		w.Header().Set("Retry-After", "10")
@@ -463,10 +499,12 @@ func (h pageHandlers) restore(r *http.Request, u auth.User, id string) (string, 
 }
 
 // loginPage is public, so it gets no user or CSRF token.
-func loginPage(w http.ResponseWriter, r *http.Request) {
-	v := viewData{Title: "Sign in"}
-	if next := auth.SafeNext(r.URL.Query().Get("next")); next != "/" {
-		v.Next = next
+func loginPage(logins []*auth.Flow) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		v := viewData{Title: "Sign in", Logins: logins}
+		if next := auth.SafeNext(r.URL.Query().Get("next")); next != "/" {
+			v.Next = next
+		}
+		render(w, "login", "layout", http.StatusOK, v)
 	}
-	render(w, "login", "layout", http.StatusOK, v)
 }

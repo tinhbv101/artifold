@@ -60,5 +60,14 @@
       {"type": "paragraph", "runs": [{"t": "Đọc "}, {"t": "tại đây", "b": 1, "a": "https://example.test/x"}]}
     ],
     "markdown": "## Hai\n\n### Ba\n\n**a*b***\n\nĐọc **[tại đây](https://example.test/x)**\n"
+  },
+  {
+    "name": "table of contents",
+    "blocks": [
+      {"type": "toc"},
+      {"type": "heading", "level": 1, "runs": [{"t": "Một"}]},
+      {"type": "paragraph", "runs": [{"t": "[TOC]"}]}
+    ],
+    "markdown": "[TOC]\n\n# Một\n\n\\[TOC\\]\n"
   }
 ]

@@ -33,9 +33,18 @@ type Config struct {
 	TrustedProxies []netip.Prefix
 	// AIAllowPrivate (TP_AI_ALLOW_PRIVATE=1) lets custom AI endpoints resolve to private, loopback or link-local addresses.
 	AIAllowPrivate bool
+	// WebhooksAllowPrivate (TP_WEBHOOKS_ALLOW_PRIVATE=1) lets outgoing webhooks and self-hosted GitLab reach private
+	// networks; loopback, link-local and metadata addresses stay blocked.
+	WebhooksAllowPrivate bool
 	// SiteHosts maps a lower-case custom host (TP_SITE_HOSTS) to the slug of the published site it serves at "/".
-	SiteHosts map[string]string
-	SMTP      SMTP
+	SiteHosts                                            map[string]string
+	SMTP                                                 SMTP
+	MSClientID, MSClientSecret, MSTenant                 string
+	GitHubClientID, GitHubClientSecret                   string
+	OIDCIssuer, OIDCClientID, OIDCClientSecret, OIDCName string
+	// *AllowedDomains (TP_<PROVIDER>_ALLOWED_DOMAINS, comma-separated) limit a provider to emails in those domains;
+	// nil allows any domain the whitelist or a guest invite admits.
+	GoogleAllowedDomains, MSAllowedDomains, GitHubAllowedDomains, OIDCAllowedDomains []string
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -115,10 +124,14 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 	c.AIAllowPrivate = getenv("TP_AI_ALLOW_PRIVATE") == "1"
+	c.WebhooksAllowPrivate = getenv("TP_WEBHOOKS_ALLOW_PRIVATE") == "1"
 	if c.SiteHosts, err = parseSiteHosts(getenv("TP_SITE_HOSTS"), c.AppOrigin, c.ContentOrigin); err != nil {
 		return Config{}, err
 	}
 	if c.SMTP, err = loadSMTP(getenv); err != nil {
+		return Config{}, err
+	}
+	if err := loadSignIn(getenv, &c); err != nil {
 		return Config{}, err
 	}
 	return c, nil

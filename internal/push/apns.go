@@ -58,15 +58,26 @@ func (a *APNs) Send(ctx context.Context, d Device, m Message) error {
 		Body  string `json:"body"`
 	}
 	type aps struct {
-		Alert alert  `json:"alert"`
-		Sound string `json:"sound"`
-		Badge int    `json:"badge"`
+		Alert    alert  `json:"alert"`
+		Sound    string `json:"sound"`
+		Badge    int    `json:"badge"`
+		Category string `json:"category,omitempty"`
+	}
+	category := ""
+	switch {
+	case m.Round > 0:
+		category = "REVIEW_REQUEST"
+	case m.Card != "":
+		category = "TASK"
 	}
 	body, err := json.Marshal(struct {
 		APS    aps    `json:"aps"`
 		PageID string `json:"page_id"`
 		Ref    string `json:"ref"`
-	}{aps{alert{m.Title, m.Body}, "default", m.Badge}, m.PageID, m.Ref})
+		Kind   string `json:"kind,omitempty"`
+		Round  int    `json:"round,omitempty"`
+		Card   string `json:"card,omitempty"`
+	}{aps{alert{m.Title, m.Body}, "default", m.Badge, category}, m.PageID, m.Ref, m.Kind, m.Round, m.Card})
 	if err != nil {
 		return err
 	}

@@ -22,6 +22,7 @@ type User struct {
 	Name      string
 	AvatarURL string
 	IsAdmin   bool
+	External  bool
 }
 
 type AllowedEmail struct {
@@ -57,6 +58,18 @@ func (s *Store) IsAllowed(ctx context.Context, email string) (bool, error) {
 	}
 	return n > 0, nil
 }
+
+// Admit reports whether email may sign in: as a whitelisted member, or as a guest holding a live invite to an untrashed page.
+func (s *Store) Admit(ctx context.Context, email string) (member, guest bool, err error) {
+	if member, err = s.IsAllowed(ctx, email); member || err != nil {
+		return member, false, err
+	}
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM page_guests g JOIN pages p ON p.id = g.page_id
+		WHERE g.email = ? AND g.expires_at > unixepoch() AND p.deleted_at IS NULL)`, NormalizeEmail(email)).Scan(&guest)
+	return false, guest, err
+}
+
+const isGuestSQL = `EXISTS (SELECT 1 FROM guest_users g WHERE g.user_id = u.id)`
 
 func (s *Store) AddAllowed(ctx context.Context, email string) error {
 	email = NormalizeEmail(email)
@@ -144,7 +157,8 @@ func (s *Store) UpsertUser(ctx context.Context, email, name, avatarURL string) (
 
 func (s *Store) UserByID(ctx context.Context, id int64) (User, error) {
 	u := User{ID: id}
-	err := s.db.QueryRowContext(ctx, `SELECT email, name, avatar_url FROM users WHERE id = ?`, id).Scan(&u.Email, &u.Name, &u.AvatarURL)
+	err := s.db.QueryRowContext(ctx, `SELECT email, name, avatar_url, `+isGuestSQL+` FROM users u WHERE id = ?`, id).
+		Scan(&u.Email, &u.Name, &u.AvatarURL, &u.External)
 	if err != nil {
 		return User{}, fmt.Errorf("user %d: %w", id, err)
 	}
@@ -154,7 +168,8 @@ func (s *Store) UserByID(ctx context.Context, id int64) (User, error) {
 
 func (s *Store) UserByEmail(ctx context.Context, email string) (User, error) {
 	u := User{Email: NormalizeEmail(email)}
-	err := s.db.QueryRowContext(ctx, `SELECT id, name, avatar_url FROM users WHERE email = ?`, u.Email).Scan(&u.ID, &u.Name, &u.AvatarURL)
+	err := s.db.QueryRowContext(ctx, `SELECT id, name, avatar_url, `+isGuestSQL+` FROM users u WHERE email = ?`, u.Email).
+		Scan(&u.ID, &u.Name, &u.AvatarURL, &u.External)
 	if err != nil {
 		return User{}, fmt.Errorf("user %s: %w", u.Email, err)
 	}
@@ -182,7 +197,8 @@ func (s *Store) CreateSession(ctx context.Context, userID int64) (string, error)
 	return token, nil
 }
 
-// SessionUser also re-checks the whitelist, so a removed email fails even if a session row survived.
+// SessionUser also re-checks the whitelist or a guest's invites, so a removed email or a guest whose invites all
+// expired or were revoked fails even if a session row survived.
 func (s *Store) SessionUser(ctx context.Context, token string) (User, error) {
 	var u User
 	err := s.db.QueryRowContext(ctx, `
@@ -195,14 +211,14 @@ func (s *Store) SessionUser(ctx context.Context, token string) (User, error) {
 	if err != nil {
 		return User{}, err
 	}
-	ok, err := s.IsAllowed(ctx, u.Email)
+	member, guest, err := s.Admit(ctx, u.Email)
 	if err != nil {
 		return User{}, err
 	}
-	if !ok {
+	if !member && !guest {
 		return User{}, ErrNoSession
 	}
-	u.IsAdmin = u.Email == s.adminEmail
+	u.IsAdmin, u.External = u.Email == s.adminEmail, guest
 	return u, nil
 }
 

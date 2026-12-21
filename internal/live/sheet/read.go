@@ -79,6 +79,7 @@ func Read(ctx context.Context, g *Grid, tabName, rng string, now time.Time) (Rea
 	if err != nil {
 		return ReadResult{Tabs: res.Tabs, Cells: []CellOut{}, Objects: res.Objects}, err
 	}
+	g.pivotTables(vals, res.Objects)
 	for r := r0; r <= r1; r++ {
 		rowID, _ := g.RowID(t.ID, r)
 		var row map[string]json.RawMessage
@@ -86,21 +87,41 @@ func Read(ctx context.Context, g *Grid, tabName, rng string, now time.Time) (Rea
 		for col := c0; col <= c1; col++ {
 			colID, _ := g.ColID(t.ID, col)
 			var cell map[string]any
+			v, computed := vals[CellKey{t.ID, rowID, colID}]
 			if raw, ok := row[colID]; !ok || json.Unmarshal(raw, &cell) != nil {
+				if computed {
+					res.Cells = append(res.Cells, CellOut{A1: a1(r, col), Value: jsonValue(v), Error: v.Kind == KindErr})
+				}
 				continue
 			}
-			v := vals[CellKey{t.ID, rowID, colID}]
 			out := CellOut{A1: a1(r, col), Input: cell["in"], Value: jsonValue(v), Error: v.Kind == KindErr}
 			if s, ok := out.Input.(string); ok {
 				out.Input = ToA1Form(g, t.ID, s)
 			}
 			out.Fmt, _ = cell["fmt"].(map[string]any)
-			if out.Input != nil || out.Fmt != nil {
+			if out.Input != nil || out.Fmt != nil || computed && v.Kind != KindEmpty {
 				res.Cells = append(res.Cells, out)
 			}
 		}
 	}
 	return res, nil
+}
+
+func (g *Grid) pivotTables(vals map[CellKey]Value, objs []ObjectOut) {
+	for i := range objs {
+		if objs[i].Kind != "pivot" {
+			continue
+		}
+		var d map[string]json.RawMessage
+		_ = json.Unmarshal(g.raw[rkey{"pivots", objs[i].ID}], &d)
+		for _, row := range g.PivotTable(vals, d) {
+			out := make([]any, len(row))
+			for j, v := range row {
+				out[j] = jsonValue(v)
+			}
+			objs[i].Table = append(objs[i].Table, out)
+		}
+	}
 }
 
 // used is the last row and column rank holding an input; 0, 0 for an empty tab.

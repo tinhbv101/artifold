@@ -119,7 +119,8 @@
       fd.append("file", f, f.name);
       submit.disabled = true;
       try {
-        render(await call("POST", "/import", fd));
+        var asDb = document.getElementById("import-as-db");
+        render(await call("POST", asDb && asDb.checked ? "/import?as=db" : "/import", fd));
       } catch (err) {
         submit.disabled = false;
         toast(err.message);

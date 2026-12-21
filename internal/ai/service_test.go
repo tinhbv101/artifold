@@ -131,6 +131,7 @@ func TestRunTasks(t *testing.T) {
 		{Task{Kind: "shorten", Input: "Đoạn đầu"}, "Rút gọn"},
 		{Task{Kind: "translate", Input: "Đoạn đầu", Lang: "English"}, "English"},
 		{Task{Kind: "formula", Input: "tổng cột B"}, "công thức"},
+		{Task{Kind: "cluster", Input: "1. Chậm\n2. Lỗi đăng nhập"}, `"groups"`},
 		{Task{Kind: "ask", Input: "Mục tiêu là gì?"}, "Mục tiêu là gì?"},
 	} {
 		fp.reqs = nil
@@ -150,7 +151,7 @@ func TestRunTasks(t *testing.T) {
 }
 
 func TestNeedsEdit(t *testing.T) {
-	for k, want := range map[string]bool{"summary": false, "ask": false, "board": true, "continue": true, "rewrite": true, "shorten": true, "translate": true, "formula": true} {
+	for k, want := range map[string]bool{"summary": false, "ask": false, "board": true, "continue": true, "rewrite": true, "shorten": true, "translate": true, "formula": true, "cluster": true} {
 		if NeedsEdit(k) != want {
 			t.Errorf("%s", k)
 		}

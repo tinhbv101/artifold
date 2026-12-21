@@ -105,3 +105,67 @@ func TestRestoreRunsTheKindGuards(t *testing.T) {
 		t.Fatalf("restore assigning a stranger = %v, want refused", err)
 	}
 }
+
+func TestProtectedReadsCommittedRecordsAndLetsTheOwnerPass(t *testing.T) {
+	e := newHTTPEnv(t)
+	k := Board
+	k.Validate = nil
+	k.Protected = func(uid int64, read func(coll string) ([]Record, error), ops []Op) error {
+		locks, err := read("lock")
+		if err != nil {
+			return err
+		}
+		for _, o := range ops {
+			if o.Coll == "el" && len(locks) > 0 {
+				return refuse(o.ID, "vùng được bảo vệ")
+			}
+		}
+		return nil
+	}
+	e.srv.Register(k)
+	ctx := context.Background()
+	owner, editor := Author{ID: e.owner.ID, Name: "owner"}, Author{ID: e.viewer.ID, Name: "viewer"}
+	el := []Op{{Op: "set", Coll: "el", ID: "a", Data: json.RawMessage(`{"v":1}`)}}
+	if _, err := e.srv.write(ctx, e.page.ID, "board", editor, el); err != nil {
+		t.Fatalf("no lock yet: %v", err)
+	}
+	if _, err := e.srv.write(ctx, e.page.ID, "board", owner, []Op{{Op: "set", Coll: "lock", ID: "x", Data: json.RawMessage(`{}`)}}); err != nil {
+		t.Fatal(err)
+	}
+	var refused *RefusedError
+	if _, err := e.srv.write(ctx, e.page.ID, "board", editor, el); !errors.As(err, &refused) || refused.IDs[0] != "a" {
+		t.Fatalf("editor = %v, want refused", err)
+	}
+	if _, err := e.srv.write(ctx, e.page.ID, "board", owner, el); err != nil {
+		t.Fatalf("owner = %v", err)
+	}
+}
+
+func TestProtectedRunsUnderTheWriteLock(t *testing.T) {
+	e := newHTTPEnv(t)
+	k := Board
+	k.Validate = nil
+	calls, unlocked := 0, 0
+	k.Protected = func(uid int64, read func(coll string) ([]Record, error), ops []Op) error {
+		calls++
+		if e.srv.writeMu.TryLock() {
+			unlocked++
+			e.srv.writeMu.Unlock()
+		}
+		return nil
+	}
+	e.srv.Register(k)
+	ctx := context.Background()
+	editor := Author{ID: e.editor.ID, Name: "editor"}
+	if _, err := e.srv.write(ctx, e.page.ID, "board", editor, []Op{{Op: "set", Coll: "el", ID: "a", Data: json.RawMessage(`{}`)}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.srv.Update(ctx, e.editor.ID, e.page.ID, "board", MaxOps, func(int64, []Record) ([]Op, error) {
+		return []Op{{Op: "set", Coll: "el", ID: "b", Data: json.RawMessage(`{}`)}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if calls == 0 || unlocked != 0 {
+		t.Fatalf("Protected ran %d times, %d outside the write lock", calls, unlocked)
+	}
+}

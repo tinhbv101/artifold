@@ -45,8 +45,11 @@ type A1Op struct {
 	Chart        *ChartSpec     `json:"chart,omitempty" jsonschema:"add a chart drawn from a range: first column labels, other columns series, first row series names when it holds text"`
 	Validation   *ListSpec      `json:"validation,omitempty" jsonschema:"add a dropdown list to the cells of a range"`
 	CondFormat   *CondSpec      `json:"cond_format,omitempty" jsonschema:"add a conditional colour rule to a range"`
-	DeleteObject string         `json:"delete_object,omitempty" jsonschema:"id of a chart, dropdown list or colour rule to remove, from sheet_read objects"`
+	DeleteObject string         `json:"delete_object,omitempty" jsonschema:"id of a chart, dropdown list, colour rule, named range, protection or pivot to remove, from sheet_read objects"`
 	Sort         *SortSpec      `json:"sort,omitempty" jsonschema:"sort whole rows of a range by one column, rewriting the data for everyone"`
+	Name         *NameSpec      `json:"name,omitempty" jsonschema:"add, move, rename or delete a named range used in formulas by its name"`
+	Protect      *ProtectSpec   `json:"protect,omitempty" jsonschema:"protect a range so only the page owner and the listed members can change it (page owner only)"`
+	Pivot        *PivotSpec     `json:"pivot,omitempty" jsonschema:"add a pivot table summarising a range whose first row holds headers"`
 }
 
 // Span is a run of rows or columns by 1-based position.
@@ -164,7 +167,7 @@ func (e *expander) id() (string, error) {
 			continue
 		}
 		taken := false
-		for _, coll := range []string{"tabs", "rows", "cols", "charts", "validations", "condfmts"} {
+		for _, coll := range []string{"tabs", "rows", "cols", "charts", "validations", "condfmts", "names", "protections", "pivots"} {
 			_, inGrid := e.g.raw[rkey{coll, id}]
 			_, inBatch := e.data[rkey{coll, id}]
 			taken = taken || inGrid || inBatch
@@ -202,13 +205,14 @@ func (e *expander) apply(op A1Op) error {
 	n := 0
 	for _, has := range []bool{op.Set != "", op.Clear != "", op.Format != "", op.InsertRows != nil, op.DeleteRows != nil,
 		op.InsertCols != nil, op.DeleteCols != nil, op.AddTab != "", op.RenameTab != nil, op.DeleteTab != "", op.Width != "",
-		op.Chart != nil, op.Validation != nil, op.CondFormat != nil, op.DeleteObject != "", op.Sort != nil} {
+		op.Chart != nil, op.Validation != nil, op.CondFormat != nil, op.DeleteObject != "", op.Sort != nil,
+		op.Name != nil, op.Protect != nil, op.Pivot != nil} {
 		if has {
 			n++
 		}
 	}
 	if n != 1 {
-		return errors.New("mỗi thao tác cần đúng một lệnh: set, clear, format, width, insert_rows, delete_rows, insert_cols, delete_cols, add_tab, rename_tab, delete_tab, chart, validation, cond_format, delete_object hoặc sort")
+		return errors.New("mỗi thao tác cần đúng một lệnh: set, clear, format, width, insert_rows, delete_rows, insert_cols, delete_cols, add_tab, rename_tab, delete_tab, chart, validation, cond_format, delete_object, sort, name, protect hoặc pivot")
 	}
 	switch {
 	case op.DeleteObject != "":
@@ -241,6 +245,12 @@ func (e *expander) apply(op A1Op) error {
 		return e.addCondFmt(t.ID, *op.CondFormat)
 	case op.Sort != nil:
 		return e.sortRows(t.ID, *op.Sort)
+	case op.Name != nil:
+		return e.name(t.ID, *op.Name)
+	case op.Protect != nil:
+		return e.protect(t.ID, *op.Protect)
+	case op.Pivot != nil:
+		return e.addPivot(t.ID, *op.Pivot)
 	case op.InsertRows != nil:
 		return e.insertSpan(t.ID, "rows", *op.InsertRows)
 	case op.DeleteRows != nil:

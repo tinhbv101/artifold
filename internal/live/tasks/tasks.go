@@ -38,10 +38,14 @@ const (
 	DateLayout     = "2006-01-02"
 )
 
+const segment = `[A-Za-z0-9_][A-Za-z0-9_.-]*`
+
 var (
-	Colors  = []string{"yellow", "peach", "pink", "green", "blue", "purple", "white"}
-	pageRe  = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	allowed = map[string][]string{
+	Colors   = []string{"yellow", "peach", "pink", "green", "blue", "purple", "white"}
+	pageRe   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	githubRe = regexp.MustCompile(`^https://github\.com/` + segment + `/` + segment + `/pull/[0-9]{1,9}$`)
+	gitlabRe = regexp.MustCompile(`^https://[a-z0-9.-]+(:[0-9]{1,5})?(/` + segment + `){2,}/-/merge_requests/[0-9]{1,9}$`)
+	allowed  = map[string][]string{
 		"columns": {"at", "title", "color", "done"},
 		"cards":   {"column", "at", "title", "desc", "assignees", "due", "labels", "checklist", "links"},
 		"labels":  {"name", "color"},
@@ -69,9 +73,11 @@ type Check struct {
 	Done int    `json:"done,omitempty"`
 }
 
+// Link is a page link (ID and Title) or a GitHub pull request or GitLab merge request (URL).
 type Link struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
+	ID    string `json:"id,omitempty"`
+	Title string `json:"title,omitempty"`
+	URL   string `json:"url,omitempty"`
 }
 
 type Card struct {
@@ -237,6 +243,12 @@ func validLinks(raw json.RawMessage) error {
 		return fmt.Errorf("thẻ có tối đa %d liên kết trang", MaxLinks)
 	}
 	for _, l := range links {
+		if len(l) == 1 && l["url"] != nil {
+			if u := str(l["url"]); len(u) > MaxLinkRunes || strings.Contains(u, "..") || !(githubRe.MatchString(u) || gitlabRe.MatchString(u) && !strings.HasPrefix(u, "https://github.com/")) {
+				return errors.New("liên kết PR/MR phải là https://…/pull/số hoặc https://…/-/merge_requests/số")
+			}
+			continue
+		}
 		if len(l) != 2 || !pageRe.MatchString(str(l["id"])) {
 			return errors.New("liên kết trang cần id trang và tiêu đề")
 		}

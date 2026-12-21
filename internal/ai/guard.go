@@ -43,7 +43,19 @@ func blocked(a netip.Addr) bool {
 // Guard keeps provider calls off private networks unless AllowPrivate (TP_AI_ALLOW_PRIVATE=1) is set.
 type Guard struct {
 	AllowPrivate bool
-	Resolve      func(ctx context.Context, host string) ([]netip.Addr, error)
+	// KeepLocalBlocked refuses loopback, link-local (cloud metadata) and unspecified addresses even with AllowPrivate.
+	KeepLocalBlocked bool
+	Resolve          func(ctx context.Context, host string) ([]netip.Addr, error)
+}
+
+var localOnly = netip.MustParsePrefix("0.0.0.0/8")
+
+func (g Guard) refused(a netip.Addr) bool {
+	if !g.AllowPrivate {
+		return blocked(a)
+	}
+	a = a.Unmap()
+	return g.KeepLocalBlocked && (a.IsLoopback() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsUnspecified() || localOnly.Contains(a))
 }
 
 func (g Guard) resolve(ctx context.Context, host string) ([]netip.Addr, error) {
@@ -59,7 +71,7 @@ func (g Guard) CheckURL(ctx context.Context, raw string) error {
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return blockedErr("Địa chỉ phải là https://máy-chủ/đường-dẫn, không kèm tài khoản hay tham số.")
 	}
-	if g.AllowPrivate {
+	if g.AllowPrivate && !g.KeepLocalBlocked {
 		return nil
 	}
 	host := u.Hostname()
@@ -70,7 +82,7 @@ func (g Guard) CheckURL(ctx context.Context, raw string) error {
 		return blockedErr("Không phân giải được tên máy chủ này.")
 	}
 	for _, a := range addrs {
-		if blocked(a) {
+		if g.refused(a) {
 			return blockedErr("Máy chủ này nằm trong mạng nội bộ nên không được phép.")
 		}
 	}
@@ -80,11 +92,8 @@ func (g Guard) CheckURL(ctx context.Context, raw string) error {
 // Client checks the address actually dialled, so DNS rebinding and redirects cannot reach a private host.
 func (g Guard) Client(timeout time.Duration) *http.Client {
 	d := &net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
-		if g.AllowPrivate {
-			return nil
-		}
 		ap, err := netip.ParseAddrPort(address)
-		if err != nil || blocked(ap.Addr()) {
+		if err != nil || g.refused(ap.Addr()) {
 			return blockedErr("")
 		}
 		return nil

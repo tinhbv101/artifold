@@ -96,7 +96,7 @@ func TestWorkerDelivers(t *testing.T) {
 	if len(calls) != 4 {
 		t.Fatalf("sends = %+v", calls)
 	}
-	want := Message{Title: "Kế hoạch", Body: "Alice nhắc bạn", PageID: f.page.ID, Ref: "c7", Collapse: f.page.ID, Badge: 1}
+	want := Message{Title: "Kế hoạch", Body: "Alice nhắc bạn", PageID: f.page.ID, Ref: "c7", Collapse: f.page.ID, Badge: 1, Kind: "mention"}
 	for _, c := range calls {
 		if c.msg != want {
 			t.Errorf("message = %+v, want %+v", c.msg, want)

@@ -126,3 +126,15 @@ test('comments: the view page opens a thread from #thread= and supplies people f
   const { mentionParts } = env.window.WhiteboardComments;
   assert.equal(JSON.stringify(mentionParts('xin @an nhé', [{ token: '@an' }]).map((p) => Boolean(p.m))), '[false,true,false]');
 });
+
+test('comments: reactions show counts and toggle my own emoji', async () => {
+  const env = board({ t1: { ...T1, re: { '👍': [2] } } });
+  click(pinFor(env, 't1'));
+  const chip = byLabel(env, '👍 1 người')[0];
+  assert.equal(chip.attrs['aria-pressed'], 'false');
+  click(chip);
+  click(byLabel(env, 'Thả 🎉')[0]);
+  await env.tick(200);
+  const ops = opsSent(env);
+  assert.deepEqual(ops, [{ op: 'patch', coll: 'comments', id: 't1', fields: { re: { '👍': [2, 1], '🎉': [1] } } }]);
+});

@@ -1,0 +1,191 @@
+{{define "content"}}
+<div class="mx-auto max-w-3xl space-y-10">
+  <a href="/keys" class="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-ink">{{template "icon-arrow-left"}} Settings</a>
+  <div>
+    <h1 class="page-title">Webhook và lịch</h1>
+    <p class="mt-2 text-sm text-muted">Webhook nhận ghi dữ liệu từ hệ thống khác vào bảng tính hoặc bảng việc dưới tên bạn. Webhook gửi báo sự kiện tới máy chủ https của bạn. Lịch đưa hạn chót của việc vào ứng dụng lịch.</p>
+  </div>
+  {{with .Error}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{.}}</p>{{end}}
+  {{with .NewURL}}
+  <div class="card space-y-2" role="status">
+    <p class="text-sm font-medium">Địa chỉ bí mật của webhook (chỉ hiện lần này, hãy sao chép ngay):</p>
+    <code class="block break-all font-mono text-[12px]">{{.}}</code>
+    <p class="text-xs text-muted">Gửi POST với nội dung JSON tối đa 64 KB. Ai có địa chỉ này đều ghi được vào trang.</p>
+  </div>
+  {{end}}
+  {{with .NewSecret}}
+  <div class="card space-y-2" role="status">
+    <p class="text-sm font-medium">Khoá ký của webhook gửi (chỉ hiện lần này):</p>
+    <code class="block break-all font-mono text-[12px]">{{.}}</code>
+    <p class="text-xs text-muted">Mỗi yêu cầu có X-Artifold-Timestamp và X-Artifold-Signature = sha256=HMAC-SHA256(khoá, "&lt;timestamp&gt;.&lt;nội dung&gt;"). Hãy so chữ ký và bỏ qua yêu cầu có timestamp cũ hơn 5 phút.</p>
+  </div>
+  {{end}}
+  {{with .CalURL}}
+  <div class="card space-y-2" role="status">
+    <p class="text-sm font-medium">Địa chỉ lịch của bạn (chỉ hiện lần này):</p>
+    <code class="block break-all font-mono text-[12px]">{{.}}</code>
+    <p class="text-xs text-muted">Thêm vào Google Calendar, Outlook hoặc Lịch bằng "Đăng ký theo URL". Ai có địa chỉ này đều xem được việc của bạn.</p>
+  </div>
+  {{end}}
+  {{if .LogTitle}}
+  <section class="space-y-3" aria-labelledby="log-title">
+    <h2 id="log-title" class="font-serif text-xl">{{.LogTitle}}</h2>
+    {{if .Log}}
+    <ul class="sheet">
+      {{range .Log}}
+      <li class="sheet-row">
+        <span class="badge{{if .OK}} badge-ok{{end}}">{{if .Status}}{{.Status}}{{else}}lỗi{{end}}</span>
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-sm">{{.Event}} · {{.Detail}}</p>
+          <p class="text-xs text-muted">{{.At.Format "2006-01-02 15:04:05"}} UTC · {{.Attempts}} lần thử</p>
+        </div>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}<p class="text-sm text-muted">Chưa có lần gửi nào.</p>{{end}}
+  </section>
+  {{end}}
+
+  <section class="space-y-4" aria-labelledby="in-title">
+    <div>
+      <h2 id="in-title" class="font-serif text-xl">Webhook nhận</h2>
+      <p class="mt-1 text-sm text-muted">Mỗi yêu cầu thêm một dòng vào bảng tính hoặc một thẻ vào bảng việc. Đường dẫn dạng <code class="font-mono">order.items.0.name</code>. Giá trị luôn được ghi dạng chữ, không thành công thức. Nếu bạn mất quyền sửa trang, webhook tự tạm dừng.</p>
+    </div>
+    {{if .Targets}}
+    <form method="post" action="/settings/webhooks/in" class="card grid gap-3 sm:grid-cols-2" aria-label="Tạo webhook nhận">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label class="block">
+        <span class="text-sm font-medium">Trang đích</span>
+        <select name="page_id" required class="input mt-1">
+          {{range .Targets}}<option value="{{.ID}}">{{.Title}} ({{index $.LiveLabels .LiveKind}})</option>{{end}}
+        </select>
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Tên</span>
+        <input name="name" required maxlength="100" autocomplete="off" placeholder="Cửa hàng trực tuyến" class="input mt-1">
+      </label>
+      <label class="block sm:col-span-2">
+        <span class="text-sm font-medium">Bảng tính: mỗi dòng một cột "A = đường.dẫn"</span>
+        <textarea name="columns" rows="3" class="input mt-1 font-mono" placeholder="A = order.id&#10;B = customer.name"></textarea>
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Bảng tính: trang tính (để trống là trang đầu)</span>
+        <input name="tab" maxlength="100" autocomplete="off" class="input mt-1">
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Bảng việc: cột (tên hoặc mã)</span>
+        <input name="column" maxlength="100" autocomplete="off" placeholder="Cần làm" class="input mt-1">
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Bảng việc: tên việc</span>
+        <input name="title" maxlength="200" autocomplete="off" placeholder="ticket.subject" class="input mt-1 font-mono">
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Mô tả</span>
+        <input name="desc" maxlength="200" autocomplete="off" placeholder="ticket.body" class="input mt-1 font-mono">
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Email người được giao</span>
+        <input name="assignee" maxlength="200" autocomplete="off" placeholder="ticket.assignee" class="input mt-1 font-mono">
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Hạn chót</span>
+        <input name="due" maxlength="200" autocomplete="off" placeholder="ticket.due" class="input mt-1 font-mono">
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Nhãn</span>
+        <input name="labels" maxlength="200" autocomplete="off" placeholder="ticket.tags" class="input mt-1 font-mono">
+      </label>
+      <div class="sm:col-span-2"><button class="btn btn-primary">Tạo webhook nhận</button></div>
+    </form>
+    {{else}}<p class="text-sm text-muted">Bạn chưa có bảng tính hay bảng việc nào sửa được.</p>{{end}}
+    {{if .Incoming}}
+    <ul class="sheet">
+      {{range .Incoming}}
+      <li class="sheet-row flex-wrap">
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-[15px] font-medium">{{.Name}} → <a href="/a/{{.PageID}}" class="underline">{{.PageTitle}}</a></p>
+          {{if .Paused}}<p class="text-xs text-danger" role="status">Tạm dừng: {{.Paused}}</p>{{else}}<p class="text-xs text-muted">Tạo {{.CreatedAt.Format "2006-01-02"}}</p>{{end}}
+        </div>
+        <a href="/settings/webhooks/in/{{.ID}}/log" class="btn btn-ghost btn-sm" aria-label="Nhật ký của {{.Name}}">Nhật ký</a>
+        {{if .Paused}}
+        <form method="post" action="/settings/webhooks/in/{{.ID}}/resume"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn btn-ghost btn-sm" aria-label="Chạy lại {{.Name}}">Chạy lại</button></form>
+        {{end}}
+        <form method="post" action="/settings/webhooks/in/{{.ID}}/rotate"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn btn-ghost btn-sm" aria-label="Đổi địa chỉ của {{.Name}}">Đổi địa chỉ</button></form>
+        <form method="post" action="/settings/webhooks/in/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn btn-ghost btn-sm text-danger" aria-label="Xoá {{.Name}}">Xoá</button></form>
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+  </section>
+
+  <section class="space-y-4" aria-labelledby="out-title">
+    <div>
+      <h2 id="out-title" class="font-serif text-xl">Webhook gửi</h2>
+      <p class="mt-1 text-sm text-muted">Gửi JSON có chữ ký tới địa chỉ https khi có sự kiện trên một trang hoặc trong một không gian. Nội dung chỉ gồm mã, tiêu đề và đường dẫn, không gửi nội dung trang. Thử lại 3 lần nếu máy nhận lỗi.</p>
+    </div>
+    <form method="post" action="/settings/webhooks/out" class="card grid gap-3 sm:grid-cols-2" aria-label="Tạo webhook gửi">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label class="block sm:col-span-2">
+        <span class="text-sm font-medium">Địa chỉ nhận (https)</span>
+        <input name="url" type="url" required maxlength="500" pattern="https://.*" autocomplete="off" placeholder="https://hooks.example.test/artifold" class="input mt-1">
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Trang (mã hoặc đường dẫn)</span>
+        <input name="page_id" maxlength="300" autocomplete="off" class="input mt-1">
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">hoặc không gian</span>
+        <select name="workspace_id" class="input mt-1">
+          <option value="">—</option>
+          {{range .Workspaces}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+        </select>
+      </label>
+      <fieldset class="sm:col-span-2">
+        <legend class="text-sm font-medium">Sự kiện</legend>
+        <div class="mt-1 flex flex-wrap gap-3">
+          {{range .Events}}<label class="inline-flex items-center gap-1.5 text-sm"><input type="checkbox" name="events" value="{{.ID}}"> {{.Label}}</label>{{end}}
+        </div>
+      </fieldset>
+      <div class="sm:col-span-2"><button class="btn btn-primary">Tạo webhook gửi</button></div>
+    </form>
+    {{if .Outgoing}}
+    <ul class="sheet">
+      {{range .Outgoing}}
+      <li class="sheet-row flex-wrap">
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-[15px] font-medium" title="{{.URL}}">{{.URL}}</p>
+          <p class="text-xs text-muted">{{if .PageID}}Trang {{.PageTitle}}{{else}}Không gian {{.WorkspaceName}}{{end}} · {{range $i, $e := .Events}}{{if $i}}, {{end}}{{$e}}{{end}}</p>
+        </div>
+        <a href="/settings/webhooks/out/{{.ID}}/log" class="btn btn-ghost btn-sm" aria-label="Nhật ký gửi tới {{.URL}}">Nhật ký</a>
+        <form method="post" action="/settings/webhooks/out/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn btn-ghost btn-sm text-danger" aria-label="Xoá webhook gửi tới {{.URL}}">Xoá</button></form>
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+  </section>
+
+  <section id="calendar" class="space-y-4" aria-labelledby="cal-title">
+    <div>
+      <h2 id="cal-title" class="font-serif text-xl">Lịch việc (ICS)</h2>
+      <p class="mt-1 text-sm text-muted">Một địa chỉ bí mật liệt kê hạn chót của các việc giao cho bạn. Quyền xem bảng được kiểm tra lại mỗi lần ứng dụng lịch tải.</p>
+    </div>
+    <div class="card space-y-3">
+      {{if .Feed.On}}
+      <p class="text-sm">Đang bật từ {{.Feed.CreatedAt.Format "2006-01-02"}}. Địa chỉ chỉ hiện khi tạo; đổi địa chỉ nếu bạn cần lại.</p>
+      <form method="post" action="/settings/calendar/pinned" class="flex items-center gap-2">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input type="hidden" name="on" value="{{if .Feed.PinnedBoards}}0{{else}}1{{end}}">
+        <button class="btn btn-ghost btn-sm">{{if .Feed.PinnedBoards}}Bỏ thẻ của bảng đã ghim{{else}}Thêm mọi thẻ có hạn của bảng đã ghim{{end}}</button>
+      </form>
+      <div class="flex flex-wrap gap-2">
+        <form method="post" action="/settings/calendar/rotate"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-ghost btn-sm">Đổi địa chỉ</button></form>
+        <form method="post" action="/settings/calendar/delete"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-ghost btn-sm text-danger">Tắt lịch</button></form>
+      </div>
+      {{else}}
+      <form method="post" action="/settings/calendar/rotate"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-primary">Tạo địa chỉ lịch</button></form>
+      {{end}}
+    </div>
+  </section>
+</div>
+{{end}}

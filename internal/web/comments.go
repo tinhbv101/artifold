@@ -41,3 +41,11 @@ func (h pageHandlers) deleteComment(r *http.Request, u auth.User, id string) err
 	}
 	return h.d.Pages.DeleteComment(r.Context(), u, id, cid)
 }
+
+func (h pageHandlers) reactComment(r *http.Request, u auth.User, id string) error {
+	cid, err := strconv.ParseInt(r.PathValue("cid"), 10, 64)
+	if err != nil {
+		return pages.ErrNotFound
+	}
+	return h.d.Pages.ToggleReaction(r.Context(), u, id, cid, r.PostFormValue("emoji"))
+}

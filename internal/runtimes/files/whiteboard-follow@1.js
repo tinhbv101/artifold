@@ -3,7 +3,7 @@
     const { h, isObj, num, clamp, str } = api;
     const MINZ = 0.1, MAXZ = 4, MAX_XY = 1e6, IDLE_MS = 500, EPS = 0.5;
     const views = new Map(), followers = new Set();
-    let lead = null, expect = null, final = false, idleTimer = 0, lastKey = '';
+    let lead = null, expect = null, final = false, idleTimer = 0, lastKey = '', presenting = null;
 
     const bar = h('div', 'wb-ui wb-follow-bar', api.root);
     bar.setAttribute('role', 'status');
@@ -23,6 +23,7 @@
         z: Math.round(v.z * 1000) / 1000,
       };
       if (lead) out.follow = lead;
+      if (presenting) out.artboard = presenting;
       return out;
     }
     function send() {
@@ -66,6 +67,15 @@
       pill.textContent = followers.size > 1 ? `Bạn đang được theo dõi · ${followers.size}` : 'Bạn đang được theo dõi';
     }
 
+    api.follow = {
+      get lead() { return lead; },
+      start(client) { if (client !== lead) follow(client); },
+      stop,
+      present(id) {
+        presenting = id || null;
+        send();
+      },
+    };
     api.on('avatar', follow);
     api.on('presence', (p) => {
       if (!p?.client) return;

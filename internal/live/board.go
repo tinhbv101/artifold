@@ -56,18 +56,26 @@ func validMeta(id string, d map[string]json.RawMessage) error {
 	if id != "board" {
 		return errors.New(`nhóm meta chỉ có bản ghi "board"`)
 	}
-	raw, ok := d["order"]
-	if !ok {
+	for _, field := range []string{"order", "present"} {
+		if err := validIDList(field, d[field]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validIDList(field string, raw json.RawMessage) error {
+	if raw == nil {
 		return nil
 	}
-	var order []any
-	if json.Unmarshal(raw, &order) != nil || order == nil {
-		return errors.New("order phải là danh sách mã phần tử")
+	var ids []any
+	if json.Unmarshal(raw, &ids) != nil || ids == nil {
+		return errors.New(field + " phải là danh sách mã phần tử")
 	}
-	for _, x := range order {
+	for _, x := range ids {
 		s, ok := x.(string)
 		if !ok || !idRe.MatchString(s) || strings.Trim(s, ".") == "" {
-			return errors.New("order chứa mã phần tử không hợp lệ")
+			return errors.New(field + " chứa mã phần tử không hợp lệ")
 		}
 	}
 	return nil
@@ -370,6 +378,9 @@ func (s *Server) Write(ctx context.Context, userID int64, pageID string, ops []O
 	}
 	a, err := s.author(ctx, userID)
 	if err != nil {
+		return 0, err
+	}
+	if err := s.quota(ctx, pageID, a, ops); err != nil {
 		return 0, err
 	}
 	ctx = apiWrite(ctx)

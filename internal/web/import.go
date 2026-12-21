@@ -29,7 +29,7 @@ func (h pageHandlers) importStart(w http.ResponseWriter, r *http.Request) {
 		writeImport(w, 0, importer.Status{}, err)
 		return
 	}
-	st, err := h.d.Import.Start(u, name, data)
+	st, err := h.d.Import.StartAs(u, name, data, r.URL.Query().Get("as"))
 	writeImport(w, http.StatusAccepted, st, err)
 }
 

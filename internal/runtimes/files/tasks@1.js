@@ -57,6 +57,8 @@
     let state = {}, me = null, ready = false, final = false, people = [], view = 'board', idN = 0;
     let filter = { assignee: '', label: '', due: '' }, openId = null, panelDirty = false, drag = null, pendingRender = false;
     let wantCard = location.hash.startsWith('#card=') ? decodeURIComponent(location.hash.slice(6)) : null, wantThread = null;
+    let forge = {}, forgeAsked = false;
+    const base = location.pathname.split('/').slice(0, 3).join('/');
     const now = new Date();
     let month = { y: now.getFullYear(), m: now.getMonth() + 1 };
     const prefix = Math.random().toString(36).slice(2, 8);
@@ -171,7 +173,12 @@
       if (items.length) h('span', 'tk-count', meta, `☑ ${items.filter((i) => i.done === 1).length}/${items.length}`).title = 'Danh sách kiểm';
       const nc = Object.values(isObj(state.comments) ? state.comments : {}).filter((m) => isObj(m) && m.card === c.id && m.gone !== 1).length;
       if (nc) h('span', 'tk-count', meta, `💬 ${nc}`).title = `${nc} bình luận`;
-      if (list(c.links).length) h('span', 'tk-count', meta, `🔗 ${c.links.length}`).title = 'Liên kết trang';
+      const pageLinks = list(c.links).filter((l) => isObj(l) && l.id);
+      if (pageLinks.length) h('span', 'tk-count', meta, `🔗 ${pageLinks.length}`).title = 'Liên kết trang';
+      for (const fl of prLinks(c)) {
+        const b = T.forgeBadge(forge[fl.url]);
+        h('span', 'tk-pr tk-pr-' + (b.tone || 'none'), meta, fl.label + ' · ' + b.text).title = fl.url;
+      }
       const who = h('span', 'tk-avatars', meta);
       for (const id of list(c.assignees)) h('span', 'tk-avatar', who, initials(person(id)?.name)).title = person(id)?.name || 'Thành viên';
       el.setAttribute('aria-label', [c.title, c.due ? 'hạn ' + fmtDate(c.due) : '', ...ls.map((l) => 'nhãn ' + l.name)].filter(Boolean).join(', '));
@@ -408,8 +415,18 @@
       if (undated) h('p', 'tk-note', main, `${undated} việc chưa có hạn chót không hiện trên lịch.`);
     }
 
+    const prLinks = (c) => list(c?.links).filter((l) => isObj(l) && l.url).map((l) => T.forgeLink(l.url)).filter(Boolean);
+    function loadForge(cardId) {
+      if (!member()) return;
+      const req = cardId ? fetch(base + '/_live/forge', { method: 'POST', body: JSON.stringify({ card: cardId }) }) : fetch(base + '/_live/forge');
+      req.then((r) => (r.ok ? r.json() : null)).then((d) => {
+        if (isObj(d) && isObj(d.statuses)) forge = d.statuses, render();
+      }).catch(() => {});
+    }
+
     function openCard(id) {
       if (!card(id)) return;
+      if (prLinks(card(id)).length) loadForge(id);
       openId = id;
       panelDirty = true;
       paintPanel(true);
@@ -474,6 +491,7 @@
       else if (ro) h('p', 'tk-note', descF, 'Chưa có mô tả.');
       paintChecklist(c, ro);
       paintLinks(c, ro);
+      paintForge(c, ro);
       if (member()) paintComments(c);
       if (!ro) {
         const del = button('tk-btn tk-danger', panel, 'Xoá thẻ');
@@ -564,16 +582,16 @@
     }
 
     function paintLinks(c, ro) {
-      const f = field(panel, 'Liên kết trang'), links = list(c.links).filter(isObj);
-      links.forEach((l, i) => {
+      const f = field(panel, 'Liên kết trang'), all = list(c.links).filter(isObj), links = all.filter((l) => l.id);
+      links.forEach((l) => {
         const row = h('div', 'tk-row', f);
         button('tk-link', row, '↗ ' + l.title, 'Mở trang ' + l.title).addEventListener('click', () => window.parent.postMessage({ k: 'open-page', id: l.id }, '*'));
         if (!ro) button('tk-x', row, '×', 'Bỏ liên kết').addEventListener('click', () => {
-          const next = links.filter((_, j) => j !== i);
+          const next = all.filter((x) => x !== l);
           patch(c.id, { links: next.length ? next : null });
         });
       });
-      if (ro || links.length >= 20) return;
+      if (ro || all.length >= 20) return;
       const add = h('div', 'tk-row', f), url = h('input', 'tk-input', add), name = h('input', 'tk-input', add);
       Object.assign(url, { placeholder: 'Dán liên kết trang Artifold' });
       Object.assign(name, { placeholder: 'Tiêu đề', maxLength: 200 });
@@ -582,7 +600,37 @@
       button('tk-btn', add, 'Thêm').addEventListener('click', () => {
         const id = T.pageId(url.value);
         if (!id) return toast('Liên kết không chứa mã trang Artifold');
-        patch(c.id, { links: [...links, { id, title: (name.value.trim() || 'Trang').slice(0, 200) }] });
+        patch(c.id, { links: [...all, { id, title: (name.value.trim() || 'Trang').slice(0, 200) }] });
+      });
+    }
+
+    function paintForge(c, ro) {
+      const all = list(c.links).filter(isObj), prs = all.filter((l) => l.url);
+      if (ro && !prs.length) return;
+      const f = field(panel, 'Pull request / Merge request');
+      for (const l of prs) {
+        const fl = T.forgeLink(l.url);
+        if (!fl) continue;
+        const row = h('div', 'tk-row', f);
+        const a = Object.assign(h('a', 'tk-link', row, '↗ ' + fl.label), { href: fl.url, target: '_blank', rel: 'noopener noreferrer' });
+        a.setAttribute('aria-label', 'Mở ' + fl.label + ' trong thẻ mới');
+        const b = T.forgeBadge(forge[fl.url]);
+        h('span', 'tk-pr tk-pr-' + (b.tone || 'none'), row, b.text).title = forge[fl.url]?.error || forge[fl.url]?.title || '';
+        if (!ro) button('tk-x', row, '×', 'Bỏ liên kết ' + fl.label).addEventListener('click', () => {
+          const next = all.filter((x) => x !== l);
+          patch(c.id, { links: next.length ? next : null });
+        });
+      }
+      if (!prs.length) h('p', 'tk-note', f, 'Trạng thái đọc bằng khoá GitHub/GitLab trong Settings của bạn.');
+      if (ro || all.length >= 20) return;
+      const add = h('div', 'tk-row', f), url = h('input', 'tk-input', add);
+      Object.assign(url, { placeholder: 'Dán liên kết PR GitHub hoặc MR GitLab', maxLength: 200 });
+      url.setAttribute('aria-label', 'Liên kết pull request hoặc merge request');
+      button('tk-btn', add, 'Thêm').addEventListener('click', () => {
+        const fl = T.forgeLink(url.value);
+        if (!fl) return toast('Cần liên kết dạng https://github.com/…/pull/số hoặc https://…/-/merge_requests/số');
+        if (prs.some((l) => T.forgeLink(l.url)?.url === fl.url)) return toast('Thẻ đã có liên kết này');
+        patch(c.id, { links: [...all, { url: fl.url }] }).then((r) => { if (r.ok) loadForge(c.id); });
       });
     }
 
@@ -644,6 +692,7 @@
           const item = h('div', 'tk-comment', th);
           h('div', 'tk-cmeta', item, (m.by || (m.guest === 1 ? 'Khách' : 'Bạn')) + (m.at ? ' · ' + new Date(m.at * 1000).toLocaleString('vi-VN') : ''));
           commentText(item, m.text);
+          C?.reactRow?.(item, m.re, me.id, can, (e) => send(C.reactOps(m.id, m.re, e, me.id)));
           if (can && m.uid === me.id) button('tk-x', item, '×', 'Xoá bình luận').addEventListener('click', () => send([{ op: 'patch', coll: 'comments', id: m.id, fields: { gone: 1 } }]));
         }
         if (!can) continue;
@@ -690,6 +739,7 @@
       ready = true;
       render();
       goWanted();
+      if (!forgeAsked && Object.values(isObj(state.cards) ? state.cards : {}).some((c) => prLinks(c).length)) forgeAsked = true, loadForge();
     }
     const live = window.Live.connect({
       onHello,

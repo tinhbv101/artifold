@@ -63,7 +63,7 @@ func blockMarkdown(b Block, n int) string {
 	case "quote":
 		return "> " + strings.ReplaceAll(text, "\n", "\n> ")
 	case "code":
-		return "```\n" + PlainText(b.Runs) + "\n```"
+		return "```\n" + PlainText(BaseRuns(b.Runs)) + "\n```"
 	case "table":
 		return tableMarkdown(b.Rows)
 	case "image":
@@ -72,6 +72,8 @@ func blockMarkdown(b Block, n int) string {
 		return "---"
 	case "embed":
 		return "[Trang nhúng](/a/" + b.Page + ")"
+	case "toc":
+		return tocMarker
 	}
 	if strings.ContainsAny(text[:min(1, len(text))], "#>-+|") {
 		return `\` + text
@@ -123,7 +125,7 @@ func codeSpan(s string) string {
 func Inline(runs []Run) string {
 	var out strings.Builder
 	bold, ital := false, false
-	for _, r := range runs {
+	for _, r := range BaseRuns(runs) {
 		if r.T == "" {
 			continue
 		}
@@ -203,6 +205,8 @@ func parseBlock(lines []string, i int) (Block, int, bool) {
 		return b, j + 1, true
 	case dividerRe.MatchString(t):
 		return Block{Type: "divider"}, i + 1, true
+	case t == tocMarker:
+		return Block{Type: "toc"}, i + 1, true
 	}
 	if m := headingRe.FindStringSubmatch(t); m != nil {
 		return Block{Type: "heading", Level: min(len(m[1]), 3), Runs: ParseInline(m[2])}, i + 1, true
@@ -417,7 +421,7 @@ func Normalize(runs []Run) []Run {
 		}
 		if n := len(out); n > 0 {
 			last := out[n-1]
-			if last.B == r.B && last.I == r.I && last.C == r.C && last.A == r.A {
+			if sameFormat(last, r) {
 				out[n-1].T += r.T
 				continue
 			}

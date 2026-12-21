@@ -8,6 +8,7 @@ import (
 	"hash/fnv"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -100,6 +101,8 @@ type Server struct {
 	guest guestState
 
 	form formState
+
+	forgeFn ForgeFunc
 }
 
 type seedKey struct {
@@ -152,6 +155,10 @@ func (s *Server) ServeLive(w http.ResponseWriter, r *http.Request, rawTok, rest 
 		s.importFile(w, r, rawTok)
 	case rest == "embeds":
 		s.embeds(w, r, rawTok)
+	case rest == "forge":
+		s.forge(w, r, rawTok)
+	case rest == "refs":
+		s.refs(w, r, rawTok)
 	case method == "":
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	case r.Method == http.MethodOptions:
@@ -198,6 +205,25 @@ func (s *Server) authorizeTitled(ctx context.Context, pageID string, uid int64, 
 	return kind, canEdit, title, 0
 }
 
+func (s *Server) quota(ctx context.Context, pageID string, a Author, ops []Op) error {
+	q, ok := s.pages.(interface {
+		CheckLiveQuota(ctx context.Context, pageID string) error
+	})
+	if !ok || a.System() || !slices.ContainsFunc(ops, func(o Op) bool { return o.Op != "delete" }) {
+		return nil
+	}
+	err := q.CheckLiveQuota(ctx, pageID)
+	if qe := (*pages.QuotaError)(nil); errors.As(err, &qe) {
+		return fmt.Errorf("%w: %s", ErrLimit, qe.Error())
+	}
+	return err
+}
+
+func (s *Server) viewOnly(ctx context.Context, pageID string, uid int64) bool {
+	p, err := s.pages.Access(ctx, uid, pageID)
+	return err != nil || p.ViewOnly
+}
+
 var statusText = map[int]string{
 	http.StatusForbidden:           "không có quyền truy cập",
 	http.StatusNotFound:            ErrNotLive.Error(),
@@ -210,12 +236,13 @@ func (s *Server) author(ctx context.Context, uid int64) (Author, error) {
 }
 
 type self struct {
-	ID      int64  `json:"id"`
-	Name    string `json:"name"`
-	Color   string `json:"color"`
-	CanEdit bool   `json:"canEdit"`
-	Owner   bool   `json:"owner,omitempty"`
-	Client  string `json:"client"`
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	Color      string `json:"color"`
+	CanEdit    bool   `json:"canEdit"`
+	CanSuggest bool   `json:"canSuggest,omitempty"`
+	Owner      bool   `json:"owner,omitempty"`
+	Client     string `json:"client"`
 }
 
 type hello struct {
@@ -328,7 +355,8 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 		log.Printf("live seed %s: %v", pageID, err)
 	}
 	c := NewClient(a, canEdit, public)
-	h.Me = self{ID: a.ID, Name: a.Name, Color: colorFor(a.ID), CanEdit: canEdit, Client: c.ID}
+	h.Me = self{ID: a.ID, Name: a.Name, Color: colorFor(a.ID), CanEdit: canEdit, Client: c.ID,
+		CanSuggest: !canEdit && h.LiveToken != "" && s.kinds[kind].ViewerWrites && !s.viewOnly(ctx, pageID, uid)}
 	if !public && a.ID != 0 {
 		if owner, _, err := s.pages.OwnerVersion(r.Context(), pageID); err == nil {
 			h.Me.Owner = owner == a.ID
@@ -488,6 +516,9 @@ func (s *Server) write(ctx context.Context, pageID, kind string, a Author, ops [
 	if err := s.guard(ctx, pageID, k, a, ops); err != nil {
 		return Result{}, err
 	}
+	if err := s.quota(ctx, pageID, a, ops); err != nil {
+		return Result{}, err
+	}
 	s.beforeCommit(ctx, pageID, k, a, len(ops))
 	res, err := s.lockedCommit(ctx, pageID, a, ops, k, MaxOps)
 	if s.reclaim(ctx, pageID, k, ops, err) {
@@ -504,6 +535,9 @@ func (s *Server) lockedCommit(ctx context.Context, pageID string, a Author, ops 
 
 // commit applies and broadcasts one batch under the kind's rules; the caller holds writeMu.
 func (s *Server) commit(ctx context.Context, pageID string, a Author, ops []Op, k Kind, maxOps int) (Result, error) {
+	if err := s.protected(ctx, pageID, k, a, ops); err != nil {
+		return Result{}, err
+	}
 	res, err := s.store.apply(ctx, pageID, a, ops, k, maxOps)
 	if err != nil || len(res.Applied) == 0 {
 		return res, err
@@ -640,7 +674,7 @@ func (s *Server) ops(w http.ResponseWriter, r *http.Request, rawTok string) {
 	if !ok {
 		return
 	}
-	if !canEdit {
+	if !canEdit && (!s.kinds[kind].ViewerWrites || s.viewOnly(r.Context(), lt.PageID, lt.UserID)) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "bạn chỉ có quyền xem"})
 		return
 	}
@@ -661,6 +695,7 @@ func (s *Server) ops(w http.ResponseWriter, r *http.Request, rawTok string) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
 		return
 	}
+	a.ViewOnly = !canEdit
 	res, err := s.write(r.Context(), lt.PageID, kind, a, body.Ops)
 	var refused *RefusedError
 	var conflict *ConflictError

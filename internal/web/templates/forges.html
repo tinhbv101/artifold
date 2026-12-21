@@ -1,0 +1,95 @@
+{{define "content"}}
+<div class="mx-auto max-w-3xl space-y-10">
+  <a href="/keys" class="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-ink">{{template "icon-arrow-left"}} Settings</a>
+  <div>
+    <h1 class="page-title">GitHub và GitLab</h1>
+    <p class="mt-2 text-sm text-muted">Dán liên kết PR hoặc MR vào thẻ việc để thấy trạng thái, CI và số lượt duyệt. Artifold chỉ đọc bằng khoá của bạn, không bao giờ ghi lên GitHub hay GitLab. Khoá chỉ gửi tới đúng máy chủ của nó.</p>
+  </div>
+  {{with .Error}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{.}}</p>{{end}}
+  {{if .NewURL}}
+  <div class="card space-y-2" role="status">
+    <p class="text-sm font-medium">Địa chỉ webhook (chỉ hiện lần này):</p>
+    <code class="block break-all font-mono text-[12px]">{{.NewURL}}</code>
+    <p class="text-sm font-medium">Khoá bí mật:</p>
+    <code class="block break-all font-mono text-[12px]">{{.NewSecret}}</code>
+    <p class="text-xs text-muted">GitHub: Settings → Webhooks, Content type application/json, Secret là khoá trên, chọn sự kiện Pull requests. GitLab: Settings → Webhooks, Secret token là khoá trên, chọn Merge request events.</p>
+  </div>
+  {{end}}
+
+  <section class="space-y-4" aria-labelledby="tokens-title">
+    <div>
+      <h2 id="tokens-title" class="font-serif text-xl">Khoá truy cập cá nhân</h2>
+      <p class="mt-1 text-sm text-muted">Chỉ cần quyền đọc (GitHub: Pull requests và Commit statuses chỉ đọc; GitLab: read_api). Khoá được mã hoá và không bao giờ hiện lại.</p>
+    </div>
+    {{if .Tokens}}
+    <ul class="sheet">
+      {{range .Tokens}}
+      <li class="sheet-row">
+        <div class="min-w-0 flex-1">
+          <p class="text-[15px] font-medium">{{if eq .Provider "github"}}GitHub{{else}}GitLab{{end}} <span class="font-mono text-xs text-muted">{{.Hint}}</span></p>
+          <p class="truncate text-xs text-muted">{{.BaseURL}} · cập nhật {{.UpdatedAt.Format "2006-01-02"}}</p>
+        </div>
+        <form method="post" action="/settings/forges/token/{{.Provider}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn btn-ghost btn-sm text-danger" aria-label="Xoá khoá {{.Provider}}">Xoá</button></form>
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+    <form method="post" action="/settings/forges/token" class="card grid gap-3 sm:grid-cols-2" aria-label="Lưu khoá truy cập">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label class="block">
+        <span class="text-sm font-medium">Dịch vụ</span>
+        <select name="provider" class="input mt-1">
+          <option value="github">GitHub</option>
+          <option value="gitlab">GitLab</option>
+        </select>
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Khoá truy cập</span>
+        <input name="token" type="password" required maxlength="255" autocomplete="off" class="input mt-1">
+      </label>
+      <label class="block sm:col-span-2">
+        <span class="text-sm font-medium">Địa chỉ GitLab tự cài (để trống là gitlab.com)</span>
+        <input name="base_url" type="url" maxlength="300" autocomplete="off" placeholder="https://git.congty.example" class="input mt-1">
+      </label>
+      <div class="sm:col-span-2"><button class="btn btn-primary">Lưu khoá</button></div>
+    </form>
+  </section>
+
+  <section class="space-y-4" aria-labelledby="fhooks-title">
+    <div>
+      <h2 id="fhooks-title" class="font-serif text-xl">Tự chuyển thẻ khi PR/MR được gộp</h2>
+      <p class="mt-1 text-sm text-muted">Webhook nhận sự kiện từ GitHub hoặc GitLab, kiểm chữ ký, rồi chuyển các thẻ có liên kết PR/MR đó sang cột bạn chọn dưới tên bạn. Nếu bạn mất quyền sửa bảng, webhook tự tạm dừng.</p>
+    </div>
+    {{if .Boards}}
+    <form method="post" action="/settings/forges/hooks" class="card grid gap-3 sm:grid-cols-2" aria-label="Tạo webhook GitHub/GitLab">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label class="block">
+        <span class="text-sm font-medium">Bảng việc</span>
+        <select name="page_id" required class="input mt-1">
+          {{range .Boards}}<option value="{{.ID}}">{{.Title}}</option>{{end}}
+        </select>
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Chuyển tới cột (tên hoặc mã)</span>
+        <input name="column" required maxlength="100" autocomplete="off" placeholder="Xong" class="input mt-1">
+      </label>
+      <div class="sm:col-span-2"><button class="btn btn-primary">Tạo webhook</button></div>
+    </form>
+    {{else}}<p class="text-sm text-muted">Bạn chưa có bảng việc nào sửa được.</p>{{end}}
+    {{if .Hooks}}
+    <ul class="sheet">
+      {{range .Hooks}}
+      <li class="sheet-row flex-wrap">
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-[15px] font-medium"><a href="/a/{{.PageID}}" class="underline">{{.PageTitle}}</a> → {{.ColumnTitle}}</p>
+          {{if .Paused}}<p class="text-xs text-danger" role="status">Tạm dừng: {{.Paused}}</p>{{else}}<p class="text-xs text-muted">Tạo {{.CreatedAt.Format "2006-01-02"}}</p>{{end}}
+        </div>
+        {{if .Paused}}<form method="post" action="/settings/forges/hooks/{{.ID}}/resume"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn btn-ghost btn-sm" aria-label="Chạy lại webhook của {{.PageTitle}}">Chạy lại</button></form>{{end}}
+        <form method="post" action="/settings/forges/hooks/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn btn-ghost btn-sm text-danger" aria-label="Xoá webhook của {{.PageTitle}}">Xoá</button></form>
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+  </section>
+</div>
+{{end}}

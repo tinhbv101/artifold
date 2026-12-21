@@ -15,7 +15,7 @@ import (
 // Kind is the spreadsheet live kind.
 var Kind = live.Kind{Name: "sheet", Marker: "_rt/sheet@1.js", SeedFile: "sheet.json", Label: "Bảng tính",
 	Validate: Validate, Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 8 << 20}, Check: Check, ParseSeed: parseSeed,
-	Reclaim: reclaimOps, Text: Text, Import: Import}
+	Reclaim: reclaimOps, Text: Text, Import: Import, OwnerOnly: OwnerOnly, Protected: Protected}
 
 // ErrOutside means an address is well formed but beyond the tab's extent.
 var ErrOutside = errors.New("ô nằm ngoài phạm vi trang tính")
@@ -38,16 +38,21 @@ func nameKey(name string) string { return strings.ToLower(name) }
 
 // Check enforces the page-level sheet rules on the merged batch; it reads only collections the batch touches.
 func Check(read func(coll string) ([]live.Record, error), ops []live.Op) error {
-	colOps, tabOps := map[string]bool{}, map[string]bool{}
+	colOps, tabOps, nameOps := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, o := range ops {
 		switch o.Coll {
 		case "tabs":
 			tabOps[o.ID] = true
 		case "cols":
 			colOps[o.ID] = true
+		case "names":
+			nameOps[o.ID] = true
 		}
 	}
 	if err := checkObjectCaps(read, ops); err != nil {
+		return err
+	}
+	if err := checkNames(read, nameOps); err != nil {
 		return err
 	}
 	if len(tabOps) > 0 {
@@ -96,6 +101,30 @@ func Check(read func(coll string) ([]live.Record, error), ops []live.Op) error {
 	return nil
 }
 
+func checkNames(read func(coll string) ([]live.Record, error), nameOps map[string]bool) error {
+	if len(nameOps) == 0 {
+		return nil
+	}
+	recs, err := read("names")
+	if err != nil {
+		return err
+	}
+	seen := map[string]string{}
+	for _, r := range recs {
+		var d map[string]json.RawMessage
+		if r.Deleted || json.Unmarshal(r.Data, &d) != nil || isOne(d["gone"]) {
+			continue
+		}
+		name := str(d["name"])
+		key := strings.ToUpper(name)
+		if other, dup := seen[key]; dup {
+			return &live.RefusedError{IDs: batchIDs(nameOps, other, r.ID), Reason: fmt.Sprintf("tên vùng %q đã có", name)}
+		}
+		seen[key] = r.ID
+	}
+	return nil
+}
+
 // batchIDs keeps the ids the batch wrote, so the client rolls back only its own ops.
 func batchIDs(inBatch map[string]bool, ids ...string) []string {
 	out := slices.DeleteFunc(ids, func(id string) bool { return !inBatch[id] })
@@ -119,6 +148,8 @@ type Grid struct {
 	goneRows, goneCols map[string]entry          // kept so a range can shrink past them
 	tz                 string
 	raw                map[rkey]json.RawMessage // every live record's data, for edits
+	names              map[string]*refTok
+	nameIDs            map[string]string
 }
 
 type rkey struct{ coll, id string }
@@ -138,7 +169,8 @@ func Load(records []live.Record) *Grid {
 	tabs := map[string]Tab{}
 	ents := map[string]map[string][]entry{"rows": {}, "cols": {}}
 	g := &Grid{rows: map[string]*axis{}, cols: map[string]*axis{}, inputs: map[string]map[string]any{},
-		goneRows: map[string]entry{}, goneCols: map[string]entry{}, raw: map[rkey]json.RawMessage{}}
+		goneRows: map[string]entry{}, goneCols: map[string]entry{}, raw: map[rkey]json.RawMessage{},
+		names: map[string]*refTok{}, nameIDs: map[string]string{}}
 	gone := map[string]map[string]entry{"rows": g.goneRows, "cols": g.goneCols}
 	for _, r := range records {
 		if r.Deleted {
@@ -156,6 +188,8 @@ func Load(records []live.Record) *Grid {
 			if p := decode(r); !p.gone {
 				tabs[r.ID] = Tab{ID: r.ID, Name: p.name, Frozen: p.frozen}
 			}
+		case "names":
+			g.addName(r)
 		case "rows", "cols":
 			p := decode(r)
 			if p.gone {
@@ -187,6 +221,25 @@ func Load(records []live.Record) *Grid {
 		g.cols[t.ID] = newAxis(ents["cols"][t.ID])
 	}
 	return g
+}
+
+// addName keeps the lowest record id when two live names collide.
+func (g *Grid) addName(r live.Record) {
+	var d map[string]json.RawMessage
+	if json.Unmarshal(r.Data, &d) != nil || isOne(d["gone"]) {
+		return
+	}
+	key := strings.ToUpper(str(d["name"]))
+	toks, err := lex("="+str(d["range"]), true)
+	if err != nil || len(toks) != 2 || toks[0].kind != tRef || toks[0].ref.hasTab {
+		return
+	}
+	if id, ok := g.nameIDs[key]; ok && id < r.ID {
+		return
+	}
+	ref := toks[0].ref
+	ref.sheet, ref.hasTab = str(d["tab"]), true
+	g.names[key], g.nameIDs[key] = ref, r.ID
 }
 
 // newAxis ranks by at, ties broken by id.

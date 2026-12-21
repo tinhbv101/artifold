@@ -1,0 +1,17 @@
+:root { color-scheme: light dark; font: 14px/1.45 system-ui, sans-serif; }
+body { margin: 0; padding: 14px; min-width: 320px; }
+h1 { font-size: 16px; margin: 0 0 10px; }
+fieldset { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 8px; margin: 0 0 12px; padding: 8px 10px; }
+legend { padding: 0 4px; font-weight: 600; }
+label { display: block; margin: 4px 0; }
+input[type="url"], input[type="password"], input[type="search"], select { box-sizing: border-box; width: 100%; padding: 6px 8px; font: inherit; border-radius: 6px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); }
+select { margin-top: 6px; }
+.actions { display: grid; gap: 6px; }
+button { font: inherit; padding: 8px 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); background: Canvas; color: CanvasText; cursor: pointer; text-align: left; }
+button.primary { background: #2357d6; color: #fff; border-color: #2357d6; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #2357d6; outline-offset: 2px; }
+.status { min-height: 1.4em; margin-top: 10px; }
+.status.error { color: #c62828; }
+.hint { font-size: 12px; opacity: .75; margin: 4px 0 0; }
+[hidden] { display: none !important; }

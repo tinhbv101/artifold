@@ -41,3 +41,28 @@ func TestGuestCommentsGroupedPerPage(t *testing.T) {
 		t.Errorf("after reading, a new guest comment gives unread %d, batches %d; want 1, 2", n, len(*got))
 	}
 }
+
+type mapUsers map[int64]auth.User
+
+func (m mapUsers) UserByID(_ context.Context, id int64) (auth.User, error) {
+	if u, ok := m[id]; ok {
+		return u, nil
+	}
+	return auth.User{}, sql.ErrNoRows
+}
+
+func TestFeedHidesActorEmailFromGuests(t *testing.T) {
+	s, st, _ := newTestService(t, uA, uB, uO)
+	ctx := context.Background()
+	s.PageComment(ctx, "p1", uA, 1, "xin chào")
+	guestO := uO
+	guestO.External = true
+	items, _, err := st.Feed(ctx, fakeViewers{uO}, mapUsers{uA.ID: uA, uO.ID: guestO}, uO.ID, 0, 10)
+	if err != nil || len(items) != 1 || items[0].ActorName != "Thành viên" {
+		t.Fatalf("guest feed = %+v %v", items, err)
+	}
+	items, _, _ = st.Feed(ctx, fakeViewers{uO}, mapUsers{uA.ID: uA, uO.ID: uO}, uO.ID, 0, 10)
+	if len(items) != 1 || items[0].ActorName != uA.Email {
+		t.Fatalf("member feed = %+v", items)
+	}
+}

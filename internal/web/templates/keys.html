@@ -1,6 +1,11 @@
 {{define "content"}}
 <div class="mx-auto max-w-3xl space-y-10">
   <h1 class="page-title">Settings</h1>
+  <section class="space-y-2" aria-labelledby="usage-title">
+    <h2 id="usage-title" class="font-serif text-xl">Dung lượng</h2>
+    <p class="text-sm">Đã dùng <strong class="font-medium">{{bytes .Used}}</strong>{{if .Quota}} trên <strong class="font-medium">{{bytes .Quota}}</strong> được cấp{{else}}, không giới hạn{{end}}.</p>
+    <p class="text-xs text-muted">Tính trên các trang của bạn chưa vào thùng rác: mọi phiên bản đã đăng cộng dữ liệu trực tiếp.</p>
+  </section>
   <section class="space-y-4" aria-labelledby="keys-title">
   <div>
     <h2 id="keys-title" class="font-serif text-xl">API keys</h2>
@@ -10,6 +15,10 @@
     <label class="block flex-1">
       <span class="text-sm font-medium">Key name</span>
       <input name="name" required maxlength="100" placeholder="Work laptop" class="input mt-1" autocomplete="off">
+    </label>
+    <label class="flex items-center gap-2 text-sm">
+      <input type="checkbox" name="scope" value="clips">
+      <span>Extension only (Lưu vào Artifold)</span>
     </label>
     <button class="btn btn-primary">Create key</button>
   </form>
@@ -29,6 +38,21 @@
       <p class="mt-1 text-sm text-muted">Dùng Claude, GPT, Gemini, OpenRouter hoặc máy chủ tương thích OpenAI bằng khoá API của chính bạn.</p>
     </div>
     <a href="/settings/ai" class="btn btn-ghost">Quản lý khoá AI</a>
+  </section>
+  <section class="space-y-4" aria-labelledby="hooks-title">
+    <div>
+      <h2 id="hooks-title" class="font-serif text-xl">Webhook và lịch</h2>
+      <p class="mt-1 text-sm text-muted">Nhận dữ liệu từ hệ thống khác, gửi sự kiện ra ngoài, hoặc đưa hạn chót công việc vào ứng dụng lịch.</p>
+    </div>
+    <a href="/settings/webhooks" class="btn btn-ghost">Quản lý webhook và lịch</a>
+  </section>
+  <section class="space-y-4" aria-labelledby="autos-title">
+    <div>
+      <h2 id="autos-title" class="font-serif text-xl">Tự động hoá và GitHub/GitLab</h2>
+      <p class="mt-1 text-sm text-muted">Quy tắc "khi … thì …" trên trang hoặc không gian, và khoá truy cập để thẻ việc hiện trạng thái PR/MR.</p>
+    </div>
+    <a href="/automations" class="btn btn-ghost">Tự động hoá</a>
+    <a href="/settings/forges" class="btn btn-ghost">GitHub và GitLab</a>
   </section>
   {{with .Digest}}
   <section class="space-y-4" aria-labelledby="digest-title">
@@ -99,7 +123,7 @@
   {{range .Keys}}
   <li class="sheet-row{{if .RevokedAt}} opacity-60{{end}}">
     <div class="min-w-0 flex-1">
-      <p class="truncate text-[15px] font-medium" title="{{.Name}}">{{.Name}}</p>
+      <p class="truncate text-[15px] font-medium" title="{{.Name}}">{{.Name}}{{if eq .Scope "clips"}} <span class="badge">Extension only</span>{{end}}</p>
       <p class="mt-0.5 text-xs text-muted">
         <code class="font-mono text-[12px]">tp_{{.Prefix}}_…</code> · created {{.CreatedAt.Format "2006-01-02"}} ·
         {{with .LastUsedAt}}last used {{.Format "2006-01-02 15:04"}} UTC{{else}}never used{{end}}

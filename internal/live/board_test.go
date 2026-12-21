@@ -55,6 +55,9 @@ func TestBoardValidator(t *testing.T) {
 		{"meta", "board", `{"order":["e1",2]}`, false},
 		{"meta", "board", `{"order":["bad id!"]}`, false},
 		{"meta", "board", `{"order":[".."]}`, false},
+		{"meta", "board", `{"present":["s1","f2"]}`, true},
+		{"meta", "board", `{"present":"s1"}`, false},
+		{"meta", "board", `{"present":["bad id!"]}`, false},
 	}
 	for i, tc := range tests {
 		var m map[string]json.RawMessage

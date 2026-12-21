@@ -131,6 +131,16 @@ background:var(--sh-card);box-shadow:0 4px 14px rgb(0 0 0/.1);overflow:hidden;us
 .sx-chead{flex:none;display:flex;align-items:center;gap:6px;height:28px;padding:0 4px 0 10px;cursor:grab;touch-action:none;font-weight:600}
 .sx-ctitle{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sx-chart svg{flex:1;display:block}
+.sx-lock{position:absolute;z-index:2;box-sizing:border-box;border:1.5px dashed var(--sh-muted);background:rgb(127 127 127/.06);pointer-events:none}
+.sx-lock.sx-mine{border-color:var(--sh-line);background:none}
+.sx-lockicon{position:absolute;top:1px;right:2px;font-size:11px;line-height:1}
+.sx-pivot{position:absolute;z-index:3;box-sizing:border-box;min-width:160px;max-width:720px;max-height:480px;display:flex;flex-direction:column;
+border:1px solid var(--sh-line);border-radius:8px;background:var(--sh-card);box-shadow:0 4px 14px rgb(0 0 0/.1);overflow:hidden}
+.sx-pbody2{overflow:auto}
+.sx-ptable{border-collapse:collapse;font-size:12px}
+.sx-ptable th,.sx-ptable td{padding:3px 8px;border-top:1px solid var(--sh-grid);text-align:left;white-space:nowrap}
+.sx-ptable td+td,.sx-ptable th+th{text-align:right}
+.sx-ptable .sx-phead2 th{background:var(--sh-hl);font-weight:600}
 .sx-grid{stroke:var(--sh-grid);stroke-width:1}
 .sx-tick{fill:var(--sh-muted);font-size:11px}
 .sx-line{stroke-width:2;stroke-linejoin:round}
@@ -145,6 +155,8 @@ border:1px solid var(--sh-line);border-radius:12px;background:var(--sh-card);box
 .sx-pbody{display:flex;flex-direction:column;gap:10px;padding:12px 14px 14px}
 .sx-field{display:flex;flex-direction:column;gap:4px;color:var(--sh-muted);font-size:12px}
 .sx-field:has(input[type=checkbox]){flex-direction:row-reverse;justify-content:flex-end;align-items:center;gap:8px}
+.sx-who{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;color:var(--sh-muted);font-size:12px;max-height:180px;overflow:auto}
+.sx-check{display:flex;align-items:center;gap:8px;color:inherit}
 .sx-in{box-sizing:border-box;width:100%;min-height:32px;padding:5px 8px;border:1px solid var(--sh-line);border-radius:6px;background:var(--sh-paper);
 color:var(--sh-ink);font:inherit;font-size:13px}
 .sx-in:focus-visible{outline:2px solid var(--sh-sel);outline-offset:1px}

@@ -60,9 +60,43 @@ type ObjectOut struct {
 	Value  any      `json:"value,omitempty"`
 	Value2 any      `json:"value2,omitempty"`
 	Style  string   `json:"style,omitempty"`
+
+	Name      string         `json:"name,omitempty" jsonschema:"named range: its name"`
+	Members   []int64        `json:"members,omitempty" jsonschema:"protection: user ids allowed to change the range besides the owner"`
+	PivotRows []string       `json:"rows,omitempty" jsonschema:"pivot: row field columns"`
+	PivotCols []string       `json:"cols,omitempty" jsonschema:"pivot: column field columns"`
+	Values    []PivotValSpec `json:"values,omitempty" jsonschema:"pivot: value fields"`
+	Table     [][]any        `json:"table,omitempty" jsonschema:"pivot: the computed table, header row first"`
 }
 
-var objectKinds = map[string]string{"charts": "chart", "validations": "validation", "condfmts": "cond_format"}
+type NameSpec struct {
+	Name   string `json:"name" jsonschema:"the name formulas use, such as Doanh_thu"`
+	Range  string `json:"range,omitempty" jsonschema:"cells such as B2:B40; adds the name or moves it"`
+	Rename string `json:"rename,omitempty" jsonschema:"new name; formulas using the old name show #NAME?"`
+	Delete bool   `json:"delete,omitempty" jsonschema:"remove the name; formulas using it show #NAME?"`
+}
+
+type ProtectSpec struct {
+	Range   string  `json:"range" jsonschema:"cells such as A1:D20"`
+	Members []int64 `json:"members,omitempty" jsonschema:"user ids allowed to change it besides the page owner"`
+}
+
+type PivotSpec struct {
+	Range  string         `json:"range" jsonschema:"source cells with headers in the first row, such as A1:D200"`
+	At     string         `json:"at,omitempty" jsonschema:"top-left cell of the table; default two columns right of the range"`
+	Rows   []string       `json:"rows,omitempty" jsonschema:"column letters grouped into rows, up to 4"`
+	Cols   []string       `json:"cols,omitempty" jsonschema:"column letters grouped into columns, up to 4"`
+	Values []PivotValSpec `json:"values" jsonschema:"1-8 value fields"`
+	Title  string         `json:"title,omitempty"`
+}
+
+type PivotValSpec struct {
+	Col string `json:"col" jsonschema:"column letter"`
+	Fn  string `json:"fn" jsonschema:"sum, count, avg, min or max"`
+}
+
+var objectKinds = map[string]string{"charts": "chart", "validations": "validation", "condfmts": "cond_format",
+	"names": "name", "protections": "protection", "pivots": "pivot"}
 
 func (e *expander) cellRef(tab, s string, rangeOK bool) (string, int, int, error) {
 	r0, c0, r1, c1, err := parseRange(s)
@@ -144,7 +178,127 @@ func (e *expander) deleteObject(id string) error {
 			return e.put(coll, id, m)
 		}
 	}
-	return fmt.Errorf("không có biểu đồ, danh sách hay quy tắc nào mã %q", id)
+	return fmt.Errorf("không có đối tượng nào mã %q", id)
+}
+
+func (e *expander) findName(name string) string {
+	key := strings.ToUpper(name)
+	for k := range e.data {
+		if k.coll == "names" {
+			if m := e.get("names", k.id); !isOne(m["gone"]) && strings.ToUpper(str(m["name"])) == key {
+				return k.id
+			}
+		}
+	}
+	for k := range e.g.raw {
+		if k.coll == "names" {
+			if m := e.get("names", k.id); !isOne(m["gone"]) && strings.ToUpper(str(m["name"])) == key {
+				return k.id
+			}
+		}
+	}
+	return ""
+}
+
+func (e *expander) name(tab string, sp NameSpec) error {
+	id := e.findName(sp.Name)
+	switch {
+	case sp.Delete || sp.Rename != "":
+		if id == "" {
+			return fmt.Errorf("không có vùng tên %q", sp.Name)
+		}
+		m := e.get("names", id)
+		if sp.Delete {
+			m["gone"] = js(1)
+		} else {
+			m["name"] = js(sp.Rename)
+		}
+		if err := validObject("names", m); err != nil {
+			return err
+		}
+		return e.put("names", id, m)
+	case sp.Range == "":
+		return errors.New("name cần range, rename hoặc delete")
+	}
+	rng, _, _, err := e.cellRef(tab, sp.Range, true)
+	if err != nil {
+		return err
+	}
+	m := map[string]json.RawMessage{"tab": js(tab), "range": js(rng), "name": js(sp.Name)}
+	if id == "" {
+		return e.addObject("names", m)
+	}
+	if err := validObject("names", m); err != nil {
+		return err
+	}
+	return e.put("names", id, m)
+}
+
+func (e *expander) protect(tab string, sp ProtectSpec) error {
+	rng, _, _, err := e.cellRef(tab, sp.Range, true)
+	if err != nil {
+		return err
+	}
+	return e.addObject("protections", map[string]json.RawMessage{"tab": js(tab), "range": js(rng), "members": js(append([]int64{}, sp.Members...))})
+}
+
+func (e *expander) addPivot(tab string, sp PivotSpec) error {
+	_, c0, _, c1, err := parseRange(sp.Range)
+	if err != nil {
+		return err
+	}
+	rng, r0, _, err := e.cellRef(tab, sp.Range, true)
+	if err != nil {
+		return err
+	}
+	col := func(letter string) (string, error) {
+		n, row, ok := parseEnd(strings.TrimSpace(letter))
+		id, inside := e.g.ColID(tab, n)
+		if !ok || row != 0 || !inside || n < c0 || n > c1 {
+			return "", fmt.Errorf("cột %q không nằm trong vùng %s", letter, sp.Range)
+		}
+		return id, nil
+	}
+	cols := func(ls []string) ([]string, error) {
+		out := []string{}
+		for _, l := range ls {
+			id, err := col(l)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, id)
+		}
+		return out, nil
+	}
+	rows, err := cols(sp.Rows)
+	if err != nil {
+		return err
+	}
+	colIDs, err := cols(sp.Cols)
+	if err != nil {
+		return err
+	}
+	vals := []map[string]string{}
+	for _, v := range sp.Values {
+		id, err := col(v.Col)
+		if err != nil {
+			return err
+		}
+		vals = append(vals, map[string]string{"c": id, "fn": v.Fn})
+	}
+	at := sp.At
+	if at == "" {
+		at = a1(r0, c1+2)
+	}
+	atID, _, _, err := e.cellRef(tab, at, false)
+	if err != nil {
+		return err
+	}
+	m := map[string]json.RawMessage{"tab": js(tab), "range": js(rng), "at": js(atID), "rows": js(rows), "cols": js(colIDs), "vals": js(vals)}
+	if sp.Title != "" {
+		m["title"] = js(sp.Title)
+	}
+	return e.addObject("pivots", m)
 }
 
 func (g *Grid) objects() []ObjectOut {
@@ -173,10 +327,36 @@ func (g *Grid) objects() []ObjectOut {
 		_ = json.Unmarshal(d["list"], &o.List)
 		_ = json.Unmarshal(d["a"], &o.Value)
 		_ = json.Unmarshal(d["b"], &o.Value2)
+		_ = json.Unmarshal(d["members"], &o.Members)
+		o.Name = str(d["name"])
+		if k.coll == "pivots" {
+			g.pivotFields(tab, d, &o)
+		}
 		out = append(out, o)
 	}
 	slices.SortFunc(out, func(a, b ObjectOut) int { return cmp.Or(strings.Compare(a.Kind, b.Kind), strings.Compare(a.ID, b.ID)) })
 	return out
+}
+
+func (g *Grid) pivotFields(tab string, d map[string]json.RawMessage, o *ObjectOut) {
+	letter := func(id string) string {
+		if n := g.cols[tab].rank[id]; n > 0 {
+			return colName(n)
+		}
+		return "#REF!"
+	}
+	for f, dst := range map[string]*[]string{"rows": &o.PivotRows, "cols": &o.PivotCols} {
+		var ids []string
+		_ = json.Unmarshal(d[f], &ids)
+		for _, id := range ids {
+			*dst = append(*dst, letter(id))
+		}
+	}
+	var vals []struct{ C, Fn string }
+	_ = json.Unmarshal(d["vals"], &vals)
+	for _, v := range vals {
+		o.Values = append(o.Values, PivotValSpec{Col: letter(v.C), Fn: v.Fn})
+	}
 }
 
 var rowRefRe = regexp.MustCompile(`([{,]r:)([^,}]+)`)

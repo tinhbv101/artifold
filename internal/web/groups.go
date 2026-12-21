@@ -65,6 +65,10 @@ func (h pageHandlers) adminWorkspaces(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	if v.Retentions, err = h.d.Pages.Retentions(r.Context()); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	render(w, "workspaces", "layout", http.StatusOK, v)
 }
 

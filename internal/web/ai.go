@@ -29,7 +29,10 @@ type aiRow struct {
 	Key *ai.KeyInfo
 }
 
-type aiView struct{ Rows []aiRow }
+type aiView struct {
+	Rows     []aiRow
+	Semantic *semanticView
+}
 
 func (h pageHandlers) aiData(r *http.Request) (viewData, error) {
 	v := h.data(r, "Settings")
@@ -46,6 +49,11 @@ func (h pageHandlers) aiData(r *http.Request) (viewData, error) {
 			}
 		}
 		view.Rows = append(view.Rows, row)
+	}
+	if h.d.Semantic != nil {
+		if view.Semantic, err = h.semanticData(r, v.User.ID, keys); err != nil {
+			return v, err
+		}
 	}
 	v.AI = view
 	return v, nil

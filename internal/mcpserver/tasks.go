@@ -56,6 +56,7 @@ type TaskCheck struct {
 type TaskLink struct {
 	ID    string `json:"id" jsonschema:"Artifold page id"`
 	Title string `json:"title"`
+	URL   string `json:"url,omitempty" jsonschema:"a GitHub pull request or GitLab merge request address, sent alone instead of id and title"`
 }
 
 type TaskCardOut struct {

@@ -9,6 +9,7 @@ import (
 
 	"teampages/internal/importer"
 	"teampages/internal/live"
+	livedb "teampages/internal/live/db"
 	"teampages/internal/live/doc"
 	"teampages/internal/live/sheet"
 )
@@ -16,7 +17,7 @@ import (
 func newImportEnv(t *testing.T) *env {
 	t.Helper()
 	e := newEnv(t)
-	boards := live.NewServer(e.live, e.hub, liveAccess{e.pages, e.store}, []byte("test signing key"), []live.Kind{live.Board, sheet.Kind, doc.Kind}, time.Now)
+	boards := live.NewServer(e.live, e.hub, liveAccess{e.pages, e.store}, []byte("test signing key"), []live.Kind{live.Board, sheet.Kind, doc.Kind, livedb.Kind}, time.Now)
 	svc := importer.New(importer.Deps{Pages: e.pages, Live: boards, AppOrigin: appOrigin})
 	srv := httptest.NewServer(New(e.keys, e.pages, e.data, boards, nil, e.notes, e.store, appOrigin, WithImporter(svc)))
 	t.Cleanup(srv.Close)
@@ -42,6 +43,10 @@ func TestImportTool(t *testing.T) {
 	}
 	if msg := call(t, e.session(t, otherKey), "import", map[string]any{}, &st); !strings.Contains(msg, "chưa có lượt nhập") {
 		t.Fatalf("other user sees the job: %q", msg)
+	}
+	csv := base64.StdEncoding.EncodeToString([]byte("Tên,Điểm\nAn,3\n"))
+	if msg := call(t, cs, "import", map[string]any{"filename": "việc.csv", "data": csv, "as": "db"}, &st); msg != "" || len(st.Created) != 1 || st.Created[0].Kind != "db" {
+		t.Fatalf("csv as db: %q %+v", msg, st)
 	}
 	if msg := call(t, cs, "import", map[string]any{"filename": "a.md", "data": "@@not base64"}, &st); !strings.Contains(msg, "base64") {
 		t.Fatalf("bad base64: %q", msg)

@@ -19,7 +19,7 @@ const (
 	quickMax    = 20
 )
 
-var kindOptions = []tab{{"board", "bảng trắng"}, {"sheet", "bảng tính"}, {"design", "thiết kế"}, {"doc", "tài liệu"}, {"tasks", "bảng việc"}, {"form", "biểu mẫu"}, {"plain", "trang HTML"}}
+var kindOptions = []tab{{"board", "bảng trắng"}, {"sheet", "bảng tính"}, {"design", "thiết kế"}, {"doc", "tài liệu"}, {"tasks", "bảng việc"}, {"form", "biểu mẫu"}, {"db", "cơ sở dữ liệu"}, {"plain", "trang HTML"}}
 
 type organizeView struct {
 	Filter      pages.ListFilter

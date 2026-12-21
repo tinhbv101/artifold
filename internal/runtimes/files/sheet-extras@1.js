@@ -288,9 +288,64 @@
     return X.order([...add, ...X.pasteOps(c2, tabId, { t: 0, b: 0, l: 0, r: 0 }, X.textClip(safe))]);
   }
 
+  const PROTECTED = 'Vùng ô được bảo vệ — chỉ chủ trang và người được cấp quyền mới sửa được';
+  function lockedBoxes(g, st, me) {
+    if (!me || me.owner) return [];
+    return Object.values(own(st, 'protections') || {})
+      .filter((p) => isObj(p) && own(p, 'gone') !== 1 && !(own(p, 'members') || []).includes(me.id))
+      .map((p) => ({ tab: own(p, 'tab'), b: boxOf(g, own(p, 'tab'), own(p, 'range')) })).filter((x) => x.b);
+  }
+  function protectWho(people, ids) {
+    if (!ids.length) return 'chỉ chủ trang';
+    return 'cho phép ' + ids.map((id) => people.find((p) => p.id === id)?.name || '#' + id).join(', ');
+  }
+  function protectedHit(g, st, me, ops) {
+    const boxes = lockedBoxes(g, st, me);
+    if (!boxes.length) return null;
+    const after = (prev, o) => {
+      if (o.op === 'set') return o.data || {};
+      if (o.op !== 'patch') return { gone: 1 };
+      const next = { ...prev };
+      for (const [k, v] of Object.entries(o.fields || {})) if (v === null) delete next[k]; else next[k] = v;
+      return next;
+    };
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    for (const o of ops) {
+      if (o.coll === 'tabs') {
+        if ((o.op === 'delete' || own(after(own(st.tabs, o.id), o), 'gone') === 1) && boxes.some((x) => x.tab === o.id)) return PROTECTED;
+        continue;
+      }
+      if (o.coll !== 'rows' && o.coll !== 'cols') continue;
+      const prev = own(own(st, o.coll), o.id), tab = own(prev, 'tab'), i = (g[o.coll].get(tab)?.rank.get(o.id) || 0) - 1;
+      if (!isObj(prev) || i < 0) continue;
+      const next = after(prev, o), mine = boxes.filter((x) => x.tab === tab);
+      const lane = (x) => (o.coll === 'rows' ? i >= x.b.t && i <= x.b.b : i >= x.b.l && i <= x.b.r);
+      if (own(next, 'gone') === 1 || !same(own(prev, 'at'), own(next, 'at')) || !same(own(prev, 'tab'), own(next, 'tab'))) {
+        if (mine.some(lane)) return PROTECTED;
+        continue;
+      }
+      if (o.coll === 'cols') continue;
+      for (const k of new Set([...Object.keys(prev), ...Object.keys(next)])) {
+        const c = (g.cols.get(tab)?.rank.get(k) || 0) - 1;
+        if (ROW_FIELDS.has(k) || c < 0 || same(prev[k], next[k])) continue;
+        if (mine.some((x) => inBox(x.b, i, c))) return PROTECTED;
+      }
+    }
+    return null;
+  }
+  function pivotRows(g, values, rec) {
+    const t = E.pivotTable(g, values, rec);
+    return t && t.map((row) => row.map(textOf));
+  }
+
   const NS = 'http://www.w3.org/2000/svg', CHART_HEAD = 28;
   function attachUI(S) {
     if (S.extras) return;
+    let people = [];
+    addEventListener('message', (e) => {
+      if (e.source !== window.parent || window.parent === window || !isObj(e.data) || e.data.k !== 'people' || !Array.isArray(e.data.list)) return;
+      people = e.data.list.filter((p) => isObj(p) && Number.isInteger(p.id) && p.id > 0 && typeof p.name === 'string');
+    });
     const U = window.SheetUI, views = new Map(), charts = new Map();
     let cache = {}, viewedState = null, pendingTab = null, panelEl = null;
     const px = (n) => n + 'px';
@@ -336,6 +391,7 @@
         return viewGrid(data, views, valueOf, cellText);
       },
       viewing,
+      refuse: (ops) => protectedHit(S.data, S.state, S.me, ops),
       style(tab, rowId, colId) {
         const cf = rules(tab).cf(rowId, colId);
         if (cf) return cf;
@@ -353,6 +409,8 @@
           Promise.resolve().then(() => S.switchTab(t.id));
         }
         paintCharts();
+        paintLocks();
+        paintPivots();
         paintDropdown();
         badge.hidden = !viewing();
         banner.hidden = !(viewing() && S.me?.canEdit && !S.thumb);
@@ -434,6 +492,66 @@
         if (n.sig !== sig) n.sig = sig, draw(n, c, d);
       }
       for (const [id, n] of charts) if (!seen.has(id)) n.box.remove(), charts.delete(id);
+    }
+
+    const locks = new Map(), pivots = new Map();
+    const boxStyle = (tab, b) => ({ left: px(S.colOff[b.l]), top: px(S.rowOff[b.t]), width: px(S.colOff[b.r + 1] - S.colOff[b.l]), height: px(S.rowOff[b.b + 1] - S.rowOff[b.t]) });
+    function paintLocks() {
+      const tab = S.tab, seen = new Set();
+      for (const [id, p] of tab ? live(S.state, 'protections', tab) : []) {
+        const b = boxOf(S.data, tab, own(p, 'range'));
+        if (!b || !S.colOff[b.r + 1] || !S.rowOff[b.b + 1]) continue;
+        seen.add(id);
+        let n = locks.get(id);
+        if (!n) {
+          n = el('div', 'sx-lock', S.cells);
+          el('span', 'sx-lockicon', n, '🔒').setAttribute('aria-hidden', 'true');
+          n.setAttribute('role', 'note');
+          locks.set(id, n);
+        }
+        const allowed = S.me?.owner || (own(p, 'members') || []).includes(S.me?.id);
+        n.classList.toggle('sx-mine', Boolean(allowed));
+        n.title = allowed ? 'Vùng được bảo vệ — bạn được phép sửa' : 'Vùng được bảo vệ — bạn không sửa được';
+        n.setAttribute('aria-label', n.title);
+        Object.assign(n.style, boxStyle(tab, b));
+      }
+      for (const [id, n] of locks) if (!seen.has(id)) n.remove(), locks.delete(id);
+    }
+    function paintPivots() {
+      const tab = S.tab, seen = new Set();
+      for (const [id, p] of tab ? live(S.state, 'pivots', tab) : []) {
+        const at = anchorIds(own(p, 'at')), ri = (S.grid.rows.get(tab)?.rank.get(at?.row) || 0) - 1, ci = (S.grid.cols.get(tab)?.rank.get(at?.col) || 0) - 1;
+        if (ri < 0 || ci < 0) continue;
+        seen.add(id);
+        let n = pivots.get(id);
+        if (!n) {
+          const box = el('div', 'sx-pivot', S.cells), head = el('div', 'sx-chead', box), title = el('span', 'sx-ctitle', head);
+          const del = btn(head, '✕', 'Xoá bảng tổng hợp', 'sx-x'), body = el('div', 'sx-pbody2', box);
+          box.setAttribute('role', 'region');
+          stop(box);
+          del.addEventListener('click', () => removeObject('pivots', id));
+          pivots.set(id, n = { box, title, del, body, sig: '' });
+        }
+        n.del.hidden = !editable();
+        Object.assign(n.box.style, { left: px(S.colOff[ci]), top: px(S.rowOff[ri]) });
+        const rows = S.recalc ? pivotRows(S.data, S.recalc.values, p) : null, name = String(own(p, 'title') || 'Bảng tổng hợp');
+        const sig = JSON.stringify([name, rows]);
+        if (n.sig === sig) continue;
+        n.sig = sig;
+        n.title.textContent = name;
+        n.box.setAttribute('aria-label', name);
+        n.body.replaceChildren();
+        if (!rows) {
+          el('p', 'sx-note', n.body, 'Vùng dữ liệu không còn');
+          continue;
+        }
+        const table = el('table', 'sx-ptable', n.body);
+        rows.forEach((row, i) => {
+          const tr = el('tr', i === 0 ? 'sx-phead2' : '', table);
+          for (const text of row) el(i === 0 ? 'th' : 'td', '', tr, text);
+        });
+      }
+      for (const [id, n] of pivots) if (!seen.has(id)) n.box.remove(), pivots.delete(id);
     }
 
     const dd = btn(S.cells, '▾', 'Chọn từ danh sách', 'sx-dd');
@@ -547,6 +665,68 @@
       existing(body, 'condfmts', (d) => `${names[d.rule]} ${d.a ?? ''}${d.b !== undefined ? ' – ' + d.b : ''} → ${colours[d.style]}`);
       rule.focus();
     }
+    function namePanel() {
+      const { body, close } = panel('Đặt tên vùng');
+      const name = field(body, 'Tên (dùng trong công thức)', input('', 60)), rng = field(body, 'Vùng', input(selLabel(), 30));
+      btn(body, 'Thêm tên', '', 'sx-ok').addEventListener('click', () => {
+        const n = name.value.trim();
+        if (!/^[\p{L}_][\p{L}\p{N}_.]*$/u.test(n) || /^[A-Za-z]{1,3}[0-9]{1,7}$/.test(n) || /^(true|false)$/i.test(n)) return S.toast('Tên bắt đầu bằng chữ hoặc _, không có dấu cách và không giống địa chỉ ô');
+        const range = tryRange(rng.value);
+        if (range) addObject('names', { tab: S.tab, range, name: n }), close();
+      });
+      existing(body, 'names', (d) => own(d, 'name'));
+      el('p', 'sx-note', body, 'Đổi tên hay xoá tên không sửa công thức: công thức dùng tên cũ sẽ báo #NAME?.');
+      name.focus();
+    }
+    function protectPanel() {
+      if (!S.me?.owner) return S.toast('Chỉ chủ trang mới đặt vùng bảo vệ');
+      const { body, close } = panel('Bảo vệ vùng ô');
+      const rng = field(body, 'Vùng', input(selLabel(), 30));
+      const others = people.filter((p) => p.id !== S.me.id), boxes = [];
+      const fs = el('fieldset', 'sx-who', body);
+      el('legend', '', fs, 'Ai được sửa vùng này (ngoài chủ trang)');
+      if (!others.length) el('p', 'sx-note', fs, 'Chưa có thành viên nào khác xem được trang.');
+      for (const p of others) {
+        const l = el('label', 'sx-check', fs), box = el('input', '', l);
+        Object.assign(box, { type: 'checkbox', value: String(p.id) });
+        el('span', '', l, p.name);
+        boxes.push(box);
+      }
+      btn(body, 'Bảo vệ', '', 'sx-ok').addEventListener('click', () => {
+        const members = boxes.filter((b) => b.checked).map((b) => Number(b.value));
+        const range = tryRange(rng.value);
+        if (range) addObject('protections', { tab: S.tab, range, members }), close();
+      });
+      existing(body, 'protections', (d) => protectWho(people, own(d, 'members') || []));
+      rng.focus();
+    }
+    function pivotPanel() {
+      const { body, close } = panel('Bảng tổng hợp');
+      const rng = field(body, 'Vùng dữ liệu (dòng đầu là tiêu đề)', input(selLabel(), 30));
+      const rowsIn = field(body, 'Nhóm theo dòng (cột, ví dụ A)', input('A', 20)), colsIn = field(body, 'Nhóm theo cột (tuỳ chọn)', input('', 20));
+      const valIn = field(body, 'Cột giá trị', input('B', 4)), fn = field(body, 'Phép tính', select([['sum', 'Tổng'], ['count', 'Đếm'], ['avg', 'Trung bình'], ['min', 'Nhỏ nhất'], ['max', 'Lớn nhất']]));
+      const title = field(body, 'Tiêu đề', input());
+      btn(body, 'Thêm bảng tổng hợp', '', 'sx-ok').addEventListener('click', () => {
+        const range = tryRange(rng.value), b = range && boxOf(S.data, S.tab, range);
+        if (!b) return;
+        const colOf = (letter) => {
+          const t = letter.trim().toUpperCase();
+          if (!/^[A-Z]{1,3}$/.test(t)) return null;
+          const c = [...t].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+          return c >= b.l && c <= b.r ? S.data.colId(S.tab, c + 1) : null;
+        };
+        const list = (text) => text.split(',').map((x) => x.trim()).filter(Boolean).map(colOf);
+        const rows = list(rowsIn.value), cols = list(colsIn.value), val = colOf(valIn.value);
+        if ([...rows, ...cols, val].some((x) => !x)) return S.toast('Các cột phải nằm trong vùng dữ liệu');
+        if (rows.length > 4 || cols.length > 4) return S.toast('Tối đa 4 cột mỗi nhóm');
+        const [, nc] = S.data.extent(S.tab), col = Math.min(b.r + 2, nc - 1);
+        const data = { tab: S.tab, range, at: `{r:${S.data.rowId(S.tab, b.t + 1)},c:${S.data.colId(S.tab, col + 1)}}`, rows, cols, vals: [{ c: val, fn: fn.value }] };
+        if (title.value.trim()) data.title = title.value.trim();
+        addObject('pivots', data);
+        close();
+      });
+      rng.focus();
+    }
     function viewPanel() {
       const { body, close } = panel('Lọc và sắp xếp riêng');
       el('p', 'sx-note', body, 'Chỉ mình bạn thấy, dữ liệu không đổi. Bảng chỉ xem cho đến khi tắt.');
@@ -629,6 +809,9 @@
     btn(grp, 'Biểu đồ', 'Thêm biểu đồ từ vùng chọn').addEventListener('click', chartPanel);
     btn(grp, 'Danh sách', 'Danh sách thả xuống').addEventListener('click', listPanel);
     btn(grp, 'Tô màu', 'Tô màu theo điều kiện').addEventListener('click', cfPanel);
+    btn(grp, 'Tổng hợp', 'Thêm bảng tổng hợp (pivot)').addEventListener('click', pivotPanel);
+    btn(grp, 'Đặt tên', 'Đặt tên cho vùng ô để dùng trong công thức').addEventListener('click', namePanel);
+    btn(grp, 'Bảo vệ', 'Bảo vệ vùng ô (chủ trang)').addEventListener('click', protectPanel);
     btn(grp, 'Sắp xếp', 'Sắp xếp dữ liệu cho mọi người').addEventListener('click', (e) => sortData(e.clientX, e.clientY));
     btn(grp, 'Nhập tệp', 'Nhập CSV hoặc XLSX thành trang tính mới').addEventListener('click', () => picker.click());
     btn(grp, 'Công thức AI', 'Tạo công thức bằng AI từ mô tả').addEventListener('click', formulaPanel);
@@ -700,7 +883,7 @@
     return `Ô cần điền: ${E.colName(ci + 1)}${ri + 1}\nDòng tiêu đề (dòng 1): ${heads.join('; ') || 'không có'}\nYêu cầu: ${description}`;
   }
 
-  const pure = { aiFormulaOps, aiFormulaPrompt, PALETTE, toIdRange, boxOf, anchorIds, chartData, chartShapes, cfMatch, cfStyles, listFor, listOk, viewIds, viewActive, viewGrid, sortOps, parseCSV, csvImportOps, compare };
+  const pure = { protectedHit, protectWho, pivotRows, aiFormulaOps, aiFormulaPrompt, PALETTE, toIdRange, boxOf, anchorIds, chartData, chartShapes, cfMatch, cfStyles, listFor, listOk, viewIds, viewActive, viewGrid, sortOps, parseCSV, csvImportOps, compare };
   window.SheetExtras = { ...pure, attach: attachUI };
   if (window.SheetUI?.sheet) attachUI(window.SheetUI.sheet);
 })();

@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Lưu vào Artifold",
+  "version": "1.0.0",
+  "description": "Lưu trang, đoạn chọn hoặc ảnh chụp màn hình vào tài liệu hay bảng trắng Artifold.",
+  "permissions": ["activeTab", "storage", "scripting"],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
+  "action": { "default_title": "Lưu vào Artifold", "default_popup": "popup.html" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; img-src 'self' data:; connect-src https: http://localhost:* http://127.0.0.1:*"
+  }
+}

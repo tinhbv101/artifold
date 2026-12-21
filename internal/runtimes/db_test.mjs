@@ -1,0 +1,147 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const read = (f) => readFileSync(new URL('./files/' + f, import.meta.url), 'utf8');
+const window = {};
+const ctx = { window, document: { readyState: 'loading', addEventListener() {} } };
+vm.createContext(ctx);
+for (const f of ['live@1.js', 'sheet-engine@1.js', 'doc-edit@1.js', 'db-edit@1.js']) vm.runInContext(read(f), ctx);
+const B = window.DbEdit, E = window.SheetEngine, L = window.Live;
+const keys = { keyBetween: E.keyBetween, rekey: E.rekey };
+const plain = (v) => JSON.parse(JSON.stringify(v));
+const eq = (a, b, m) => assert.deepEqual(plain(a), plain(b), m);
+const apply = (st, ops) => L.applyOps(st, ops).state;
+const TARGET = '0f8fad5b-d9cb-469f-a165-70867728950e';
+
+function sample() {
+  const ks = E.rekey(5);
+  return {
+    props: {
+      st: { at: ks[0], name: 'Trạng thái', type: 'select', options: [{ id: 'o1', name: 'Mới', color: 'blue' }, { id: 'o2', name: 'Xong', color: 'green' }] },
+      pts: { at: ks[1], name: 'Điểm', type: 'number' },
+      due: { at: ks[2], name: 'Hạn', type: 'date' },
+      ok: { at: ks[3], name: 'Xong', type: 'checkbox' },
+      pr: { at: ks[4], name: 'Dự án', type: 'relation', target: TARGET },
+      sum: { at: ks[4] + 'V', name: 'Tổng', type: 'rollup', rollup: { rel: 'pr', prop: 'cost', fn: 'sum' } },
+    },
+    rows: {
+      r1: { at: ks[0], title: 'Gamma', st: 'o1', pts: 3, due: '2026-12-05' },
+      r2: { at: ks[1], title: 'alpha', st: 'o2', pts: 10, ok: 1, pr: ['x1', 'x2'] },
+      r3: { at: ks[2], title: 'Beta', pts: 1, due: '2026-12-05' },
+    },
+    views: { v1: { at: ks[0], name: 'Bảng', type: 'table' } },
+    body: {
+      b2: { at: ks[1], row: 'r1', type: 'paragraph', runs: [{ t: 'hai' }] },
+      b1: { at: ks[0], row: 'r1', type: 'heading', level: 1, runs: [{ t: 'một' }] },
+      b9: { at: ks[0], row: 'gone', type: 'paragraph' },
+    },
+  };
+}
+const refs = (ok = true) => new Map([[TARGET, ok ? B.refModel([
+  { coll: 'rows', id: 'x1', data: { at: 'a0', title: 'Web', cost: 10 } },
+  { coll: 'rows', id: 'x2', data: { at: 'a1', title: 'App', cost: 5 } },
+  { coll: 'secret', id: 's', data: { at: 'a0' } },
+]) : null]]);
+const ctxOf = (st, ok = true) => ({ props: B.model(st).props, refs: refs(ok), people: [{ id: 3, name: 'An' }] });
+const titles = (rows) => rows.map((r) => r.title);
+
+test('model orders props, rows and views and keeps bodies of live rows only', () => {
+  const m = B.model(sample());
+  eq(m.props.map((p) => p.id), ['st', 'pts', 'due', 'ok', 'pr', 'sum']);
+  eq(titles(m.rows), ['Gamma', 'alpha', 'Beta']);
+  eq(m.body.get('r1').map((b) => b.id), ['b1', 'b2']);
+  assert.equal(m.body.has('gone'), false);
+});
+
+test('cells show choices, relations, rollups and no access', () => {
+  const st = sample(), m = B.model(st), c = ctxOf(st);
+  const p = (id) => m.props.find((x) => x.id === id);
+  const [r1, r2] = m.rows;
+  assert.equal(B.cell(p('st'), r2, c).text, 'Xong');
+  assert.equal(B.cell(p('pr'), r2, c).text, 'Web, App');
+  eq(B.cell(p('sum'), r2, c), { text: '15', num: 15 });
+  eq(B.cell(p('sum'), r1, c), { text: '0', num: 0 });
+  assert.equal(B.cell(p('ok'), r2, c).on, true);
+  const denied = ctxOf(st, false);
+  assert.equal(B.cell(p('pr'), r2, denied).text, 'Không có quyền');
+  assert.equal(B.cell(p('sum'), r2, denied).text, 'Không có quyền');
+  eq(B.rollup('avg', [], 0), null);
+  eq(B.rollup('max', [1, 7, 3], 3), 7);
+});
+
+test('filters and sorts', () => {
+  const st = sample(), m = B.model(st), c = ctxOf(st);
+  const q = (view) => titles(B.query(m.rows, view, m.props, c));
+  eq(q({ filters: [{ prop: 'st', op: 'eq', val: 'o1' }] }), ['Gamma']);
+  eq(q({ filters: [{ prop: 'st', op: 'empty' }] }), ['Beta']);
+  eq(q({ filters: [{ prop: 'pts', op: 'gt', val: 2 }] }), ['Gamma', 'alpha']);
+  eq(q({ filters: [{ prop: 'title', op: 'contains', val: 'ET' }] }), ['Beta']);
+  eq(q({ filters: [{ prop: 'ok', op: 'checked' }] }), ['alpha']);
+  eq(q({ filters: [{ prop: 'pr', op: 'eq', val: 'x1' }] }), ['alpha']);
+  eq(q({ filters: [{ prop: 'due', op: 'eq', val: '2026-12-05' }, { prop: 'pts', op: 'lt', val: 2 }] }), ['Beta']);
+  eq(q({ sorts: [{ prop: 'title', dir: 'asc' }] }), ['alpha', 'Beta', 'Gamma']);
+  eq(q({ sorts: [{ prop: 'pts', dir: 'desc' }] }), ['alpha', 'Gamma', 'Beta']);
+  eq(q({ sorts: [{ prop: 'due', dir: 'asc' }, { prop: 'title', dir: 'desc' }] }), ['alpha', 'Gamma', 'Beta']);
+  eq(q({ sorts: [{ prop: 'st', dir: 'asc' }] }), ['Gamma', 'alpha', 'Beta']);
+  eq(B.visible({ props: ['pts'] }, m.props).map((p) => p.id), ['title', 'pts']);
+  eq(B.visible({}, m.props).length, 7);
+});
+
+test('board groups by select and moves rows between groups', () => {
+  let st = sample();
+  const m = B.model(st), p = m.props.find((x) => x.id === 'st');
+  const gs = B.groups(m.rows, p);
+  eq(gs.map((g) => [g.id, titles(g.rows)]), [['', ['Beta']], ['o1', ['Gamma']], ['o2', ['alpha']]]);
+  const ops = B.moveOps(m.rows, gs[2].rows, 'r1', p, 'o2', 0, keys);
+  st = apply(st, ops);
+  const after = B.groups(B.model(st).rows, p);
+  eq(after.map((g) => [g.id, titles(g.rows)]), [['', ['Beta']], ['o1', []], ['o2', ['Gamma', 'alpha']]]);
+  st = apply(st, B.moveOps(B.model(st).rows, after[2].rows, 'r1', p, '', null, keys));
+  assert.equal(st.rows.r1.st, undefined);
+  eq(B.moveOps(B.model(st).rows, after[0].rows, 'r3', p, '', 0, keys), []);
+});
+
+test('moves rekey when keys tie', () => {
+  let st = sample();
+  st.rows.r2.at = st.rows.r1.at;
+  const m = B.model(st), p = m.props.find((x) => x.id === 'st');
+  const group = [m.rows[0], m.rows[1]];
+  const ops = B.moveOps(m.rows, group, 'r3', p, 'o1', 1, keys);
+  st = apply(st, ops);
+  eq(titles(B.model(st).rows), ['Gamma', 'Beta', 'alpha']);
+  assert.equal(st.rows.r3.st, 'o1');
+});
+
+test('inline edits parse by type and skip no-ops', () => {
+  const st = sample(), m = B.model(st), p = (id) => m.props.find((x) => x.id === id), r1 = m.rows[0];
+  eq(B.editOp(r1, p('pts'), '4,5').ops, [{ op: 'patch', coll: 'rows', id: 'r1', fields: { pts: 4.5 } }]);
+  eq(B.editOp(r1, p('pts'), '').ops[0].fields, { pts: null });
+  assert.equal(B.editOp(r1, p('pts'), 'nhiều').ok, false);
+  eq(B.editOp(r1, p('due'), '7/1/2027').ops[0].fields, { due: '2027-01-07' });
+  assert.equal(B.editOp(r1, p('due'), '2027-13-40').ok, false);
+  eq(B.editOp(r1, B.TITLE, 'Gamma').ops, []);
+  eq(B.editOp(r1, B.TITLE, 'Mới').ops[0].fields, { title: 'Mới' });
+  eq(B.toggleOp(r1, p('ok')).fields, { ok: 1 });
+  eq(B.toggleOp(r1, p('st'), 'o1').fields, { st: null });
+  const added = B.addOptionOps(p('st'), 'Đang làm', 'o3');
+  assert.equal(added.id, 'o3');
+  assert.equal(added.ops[0].fields.options.length, 3);
+  assert.equal(B.addOptionOps(p('st'), 'mới', 'o4').id, 'o1');
+});
+
+test('new rows append, month grid and body ops', () => {
+  let st = sample();
+  st = apply(st, B.newRowOps(B.model(st).rows, 'r4', { title: 'Cuối' }, keys));
+  eq(titles(B.model(st).rows).at(-1), 'Cuối');
+  const m = B.model(st), due = m.props.find((x) => x.id === 'due');
+  const grid = B.monthGrid(2026, 12, m.rows, due);
+  const day = grid.flat().find((d) => d.date === '2026-12-05');
+  eq(titles(day.rows), ['Gamma', 'Beta']);
+  assert.equal(grid[0][0].date, '2026-11-30');
+  eq(B.bodyOps([{ op: 'set', coll: 'blocks', id: 'b', data: { at: 'a0', type: 'paragraph' } }, { op: 'patch', coll: 'blocks', id: 'c', fields: { runs: [] } }], 'r1'),
+    [{ op: 'set', coll: 'body', id: 'b', data: { at: 'a0', type: 'paragraph', row: 'r1' } }, { op: 'patch', coll: 'body', id: 'c', fields: { runs: [] } }]);
+  eq(B.targets(m.props), [TARGET]);
+  assert.equal(B.pageId('https://x.test/a/' + TARGET), TARGET);
+});

@@ -146,6 +146,12 @@ func noteLine(it notify.Item) (string, string) {
 		return actor + " đã phản hồi yêu cầu duyệt " + title, "#review"
 	case notify.KindAssign:
 		return actor + " giao việc cho bạn trong " + title, card
+	case notify.KindSuggest:
+		return actor + " đề xuất sửa " + title, ""
+	case notify.KindAutomation:
+		return "Tự động hoá: " + it.Ref[min(1, len(it.Ref)):], ""
+	case notify.KindRetention:
+		return title + " lâu không được sửa và sẽ vào thùng rác từ ngày " + it.Ref, ""
 	}
 	return actor + " bình luận trong " + title, ""
 }

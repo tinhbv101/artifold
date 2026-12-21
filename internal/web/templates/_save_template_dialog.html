@@ -1,0 +1,37 @@
+{{define "save-template-dialog"}}
+<form hx-post="/a/{{.Page.ID}}/save-template" hx-target="this" hx-swap="outerHTML" class="space-y-5">
+  <div class="flex items-start justify-between gap-4">
+    <h2 class="dialog-title">Lưu làm mẫu</h2>
+    <button type="button" class="btn-icon" x-on:click="close" aria-label="Đóng">{{template "icon-x"}}</button>
+  </div>
+  <p class="text-sm text-muted">Sao chép nội dung hiện tại của trang thành một mẫu để cả nhóm tạo trang mới. Bình luận và lịch sử không được sao chép. Viết <code>{{"{{"}}tên{{"}}"}}</code> trong nội dung để người dùng mẫu điền vào khi tạo trang.</p>
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label class="block">
+    <span class="text-sm font-medium">Tên mẫu</span>
+    <input name="name" value="{{.Page.Title}}" required maxlength="100" class="input mt-1" autocomplete="off">
+  </label>
+  <label class="block">
+    <span class="text-sm font-medium">Mô tả</span>
+    <input name="description" maxlength="300" class="input mt-1" autocomplete="off">
+  </label>
+  <label class="block">
+    <span class="text-sm font-medium">Ai được dùng</span>
+    <select name="workspace" class="select mt-1 w-full">
+      {{$locked := and .Page.WorkspaceID (not .User.IsAdmin)}}
+      {{if or .User.IsAdmin (and (not $locked) (eq .Page.MyRole.String "owner"))}}<option value="0">Cả đội</option>{{end}}
+      {{range .Workspaces}}{{if or (not $locked) (eq .ID $.Page.WorkspaceID)}}<option value="{{.ID}}"{{if eq .ID $.Page.WorkspaceID}} selected{{end}}>Không gian {{.Name}}</option>{{end}}{{end}}
+    </select>
+  </label>
+  <div class="flex justify-end gap-2">
+    <button type="button" class="btn btn-ghost" x-on:click="close">Huỷ</button>
+    <button class="btn btn-primary">Lưu mẫu</button>
+  </div>
+</form>
+{{end}}
+{{define "save-template-done"}}
+<div class="space-y-5" role="status">
+  <h2 class="dialog-title">Đã lưu mẫu</h2>
+  <p class="text-sm">Đã lưu mẫu “{{.Msg}}”. Mẫu có trong mục Mẫu của nhóm ở <a href="/new" class="underline">Trang mới</a>.</p>
+  <div class="flex justify-end"><button type="button" class="btn btn-primary" x-on:click="close">Xong</button></div>
+</div>
+{{end}}

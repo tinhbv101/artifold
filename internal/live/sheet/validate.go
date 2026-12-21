@@ -58,7 +58,7 @@ func Validate(coll, id string, d map[string]json.RawMessage) error {
 		return validSize(d, "w")
 	case "rows":
 		return validRow(d)
-	case "charts", "validations", "condfmts":
+	case "charts", "validations", "condfmts", "names", "protections", "pivots":
 		return validObject(coll, d)
 	}
 	return errors.New("nhóm không thuộc bảng tính")

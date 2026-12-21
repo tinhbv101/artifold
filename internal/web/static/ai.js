@@ -1,6 +1,6 @@
 (function () {
   "use strict";
-  var FRAME_TASKS = ["board", "continue", "rewrite", "shorten", "translate", "formula", "ask"];
+  var FRAME_TASKS = ["board", "continue", "rewrite", "shorten", "translate", "formula", "ask", "cluster"];
   var MAX_INPUT = 20000, MAX_INFLIGHT = 2;
   var CANCELLED = "Đã huỷ yêu cầu AI.";
 
@@ -148,6 +148,7 @@
     shorten: "Rút gọn đoạn văn này:",
     translate: "Dịch đoạn văn này:",
     formula: "Viết công thức bảng tính cho yêu cầu này:",
+    cluster: "Gom các ghi chú đã chọn thành nhóm theo chủ đề:",
     ask: "Trả lời câu hỏi @ai mới nhất của bạn trong luồng bình luận:",
   };
 

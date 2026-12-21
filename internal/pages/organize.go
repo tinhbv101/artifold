@@ -24,7 +24,7 @@ const (
 	dateLayout     = time.DateOnly
 )
 
-var Kinds = []string{"board", "sheet", "design", "doc", "tasks", "form", "plain"}
+var Kinds = []string{"board", "sheet", "design", "doc", "tasks", "form", "db", "plain"}
 
 func ParseFilter(q url.Values) (ListFilter, error) {
 	f := ListFilter{Tab: Tab(cmp.Or(q.Get("tab"), string(TabMine))), Query: strings.TrimSpace(q.Get("q")),
@@ -303,6 +303,9 @@ func validFolderName(n string) (string, error) {
 }
 
 func (s *Service) Folders(ctx context.Context, u auth.User) ([]Folder, error) {
+	if u.External {
+		return nil, nil
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id, COALESCE(parent_id, 0), name, created_by, COALESCE(workspace_id, 0) FROM folders
 		WHERE workspace_id IS NULL OR workspace_id IN (SELECT workspace_id FROM workspace_users WHERE user_id = ?)
 		ORDER BY name, id`, u.ID)

@@ -40,6 +40,7 @@ type Service struct {
 	text        TextFunc
 	limit       *ratelimit.Limiter
 	NewProvider func(Cred) (Provider, error)
+	NewEmbedder func(Cred) (Embedder, error)
 	mu          sync.Mutex
 	inflight    map[int64]int
 }
@@ -75,7 +76,7 @@ func (s *Service) running(uid int64) int {
 
 func NewService(st *Store, g Guard, text TextFunc, now func() time.Time) *Service {
 	s := &Service{Store: st, guard: g, client: g.Client(headTimeout), text: text, limit: ratelimit.New(PerMinute, time.Minute, now)}
-	s.NewProvider = s.provider
+	s.NewProvider, s.NewEmbedder = s.provider, s.embedder
 	return s
 }
 
@@ -118,6 +119,10 @@ var tasks = map[string]taskSpec{
 	}},
 	"formula": {edit: true, input: true, maxTokens: 400, system: func(Task) string {
 		return "Bạn viết công thức bảng tính kiểu Excel (hàm tiếng Anh như SUM, IF, VLOOKUP; dấu phẩy ngăn tham số; tham chiếu dạng A1). Trả về DUY NHẤT một công thức bắt đầu bằng =, trên một dòng, không giải thích." + dataRule
+	}},
+	"cluster": {edit: true, input: true, maxTokens: 2000, system: func(Task) string {
+		return "Bạn gom các ghi chú dán trên bảng trắng thành nhóm theo chủ đề. Ghi chú được đánh số 1, 2, 3… Trả về DUY NHẤT một đối tượng JSON dạng {\"groups\":[{\"title\":\"tên nhóm ngắn\",\"items\":[1,3]}]}, không giải thích, không bọc trong ```." +
+			" Mỗi số chỉ thuộc một nhóm, tối đa 12 nhóm, tên nhóm tối đa 60 ký tự, dùng ngôn ngữ của các ghi chú." + dataRule
 	}},
 }
 
@@ -203,6 +208,31 @@ func (s *Service) Run(ctx context.Context, uid int64, pageID string, t Task, emi
 	if err != nil {
 		return err
 	}
+	return s.stream(ctx, c, req, emit)
+}
+
+// Begin admits one request the user started, under the same in-flight cap and per-minute limit as Run; call done when it ends.
+func (s *Service) Begin(uid int64) (done func(), err error) {
+	if !s.enter(uid) {
+		return nil, &Error{Kind: KindRate}
+	}
+	if !s.limit.Allow(strconv.FormatInt(uid, 10)) {
+		s.leave(uid)
+		return nil, &Error{Kind: KindRate}
+	}
+	return func() { s.leave(uid) }, nil
+}
+
+// Chat streams req with uid's default key and model; callers admit it with Begin first.
+func (s *Service) Chat(ctx context.Context, uid int64, req Request, emit func(string) error) error {
+	c, err := s.Store.Credential(ctx, uid, "")
+	if err != nil {
+		return err
+	}
+	return s.stream(ctx, c, req, emit)
+}
+
+func (s *Service) stream(ctx context.Context, c Cred, req Request, emit func(string) error) error {
 	p, err := s.NewProvider(c)
 	if err != nil {
 		return err

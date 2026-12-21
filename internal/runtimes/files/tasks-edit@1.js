@@ -219,8 +219,32 @@
   const isDone = (col) => (col.done === 0 || col.done === 1 ? col.done === 1 : String(col.title || '').trim().toLowerCase() === 'xong');
   const doneOps = (col) => [{ op: 'patch', coll: 'columns', id: col.id, fields: { done: isDone(col) ? 0 : 1 } }];
 
+  const SEG = '[A-Za-z0-9_][A-Za-z0-9_.-]*';
+  const GH_PATH = new RegExp('^/(' + SEG + '/' + SEG + ')/pull/([0-9]{1,9})$');
+  const GL_PATH = new RegExp('^/((?:' + SEG + '/)+' + SEG + ')/-/merge_requests/([0-9]{1,9})$');
+  function forgeLink(text) {
+    let u;
+    try { u = new URL(String(text || '').trim()); } catch (_) { return null; }
+    if (u.protocol !== 'https:' || u.username || u.password || !u.host) return null;
+    const host = u.host.toLowerCase(), path = u.pathname.replace(/\/$/, '');
+    const m = (host === 'github.com' ? GH_PATH : GL_PATH).exec(path);
+    if (!m || m[1].includes('..')) return null;
+    return { url: 'https://' + host + path, label: m[1] + (host === 'github.com' ? '#' : '!') + m[2] };
+  }
+  const FORGE_STATE = { open: 'Đang mở', merged: 'Đã gộp', closed: 'Đã đóng' };
+  const FORGE_CI = { success: 'CI ✓', failure: 'CI ✗', pending: 'CI …' };
+  function forgeBadge(st) {
+    if (!isObj(st)) return { text: 'Chưa có trạng thái', tone: '' };
+    if (st.error && !st.state) return { text: 'Không đọc được', tone: 'err' };
+    const parts = [FORGE_STATE[st.state] || 'Không rõ'];
+    if (FORGE_CI[st.ci]) parts.push(FORGE_CI[st.ci]);
+    if (st.approvals > 0) parts.push(st.approvals + ' duyệt');
+    const tone = st.state === 'merged' ? 'merged' : st.state === 'closed' ? 'closed' : st.ci === 'failure' ? 'fail' : 'open';
+    return { text: parts.join(' · '), tone };
+  }
+
   window.TasksEdit = {
     ordered, findCard, moveCardOps, stepOps, moveColumnOps, newColumnOps, newCardOps, monthGrid, dueState, filterCards,
-    addDays, localToday, parseInline, inlineMd, validHref, pageId, isDone, doneOps,
+    addDays, localToday, parseInline, inlineMd, validHref, pageId, isDone, doneOps, forgeLink, forgeBadge,
   };
 })();

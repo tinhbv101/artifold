@@ -1,0 +1,24 @@
+{
+  "props": [
+    {"name": "Trạng thái", "type": "select", "options": ["Chưa bắt đầu", "Đang làm", "Xong"]},
+    {"name": "Mức ưu tiên", "type": "select", "options": ["Cao", "Vừa", "Thấp"]},
+    {"name": "Hạn", "type": "date"},
+    {"name": "Người phụ trách", "type": "person"},
+    {"name": "Ước lượng (giờ)", "type": "number"},
+    {"name": "Nhãn", "type": "multi", "options": ["Thiết kế", "Kỹ thuật", "Nội dung"]},
+    {"name": "Đã duyệt", "type": "checkbox"},
+    {"name": "Ghi chú", "type": "text"}
+  ],
+  "rows": [
+    {"title": "Lên kế hoạch quý", "values": {"Trạng thái": "Đang làm", "Mức ưu tiên": "Cao", "Hạn": "2027-01-15", "Ước lượng (giờ)": 6, "Nhãn": ["Nội dung"], "Ghi chú": "Họp cùng cả nhóm"},
+     "body": "# Mục tiêu\n\n- Chốt ba mục tiêu chính\n- Giao người phụ trách từng mục\n\nGhi lại quyết định ngay trong trang này."},
+    {"title": "Thiết kế trang chủ", "values": {"Trạng thái": "Chưa bắt đầu", "Mức ưu tiên": "Vừa", "Hạn": "2027-01-22", "Ước lượng (giờ)": 12, "Nhãn": ["Thiết kế"]},
+     "body": "Phác thảo bố cục và màu sắc."},
+    {"title": "Viết tài liệu hướng dẫn", "values": {"Trạng thái": "Xong", "Mức ưu tiên": "Thấp", "Hạn": "2027-01-08", "Ước lượng (giờ)": 4, "Nhãn": ["Nội dung", "Kỹ thuật"], "Đã duyệt": true}}
+  ],
+  "views": [
+    {"name": "Theo trạng thái", "type": "board", "group": "Trạng thái"},
+    {"name": "Lịch", "type": "calendar", "date": "Hạn"},
+    {"name": "Thư viện", "type": "gallery"}
+  ]
+}

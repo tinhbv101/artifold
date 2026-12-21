@@ -1,10 +1,12 @@
 package sheet
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"unicode/utf8"
 
 	"teampages/internal/live"
@@ -14,6 +16,12 @@ const (
 	MaxCharts      = 30
 	MaxValidations = 100
 	MaxCondFmts    = 100
+	MaxNames       = 200
+	MaxProtections = 50
+	MaxPivots      = 20
+	maxMembers     = 100
+	maxPivotFields = 4
+	maxPivotVals   = 8
 	maxChartTitle  = 100
 	maxListItems   = 100
 	maxListRunes   = 100
@@ -23,17 +31,24 @@ const (
 )
 
 var (
-	objectCaps  = map[string]int{"charts": MaxCharts, "validations": MaxValidations, "condfmts": MaxCondFmts}
+	objectCaps = map[string]int{"charts": MaxCharts, "validations": MaxValidations, "condfmts": MaxCondFmts,
+		"names": MaxNames, "protections": MaxProtections, "pivots": MaxPivots}
 	chartTypes  = map[string]bool{"bar": true, "line": true, "pie": true}
 	cfRules     = map[string]bool{"gt": true, "lt": true, "between": true, "eq": true, "text": true, "scale": true}
 	cfPalette   = map[string]bool{"red": true, "orange": true, "yellow": true, "green": true, "blue": true, "purple": true, "gray": true}
 	chartKeys   = map[string]bool{"tab": true, "type": true, "range": true, "at": true, "w": true, "h": true, "title": true, "gone": true}
 	listKeys    = map[string]bool{"tab": true, "range": true, "list": true, "gone": true}
 	condFmtKeys = map[string]bool{"tab": true, "range": true, "rule": true, "a": true, "b": true, "style": true, "gone": true}
+	nameKeys    = map[string]bool{"tab": true, "range": true, "name": true, "gone": true}
+	protectKeys = map[string]bool{"tab": true, "range": true, "members": true, "gone": true}
+	pivotKeys   = map[string]bool{"tab": true, "range": true, "at": true, "rows": true, "cols": true, "vals": true, "title": true, "gone": true}
+	pivotFns    = map[string]bool{"sum": true, "count": true, "avg": true, "min": true, "max": true}
+	pivotVal    = map[string]bool{"c": true, "fn": true}
 )
 
 func validObject(coll string, d map[string]json.RawMessage) error {
-	keys := map[string]map[string]bool{"charts": chartKeys, "validations": listKeys, "condfmts": condFmtKeys}[coll]
+	keys := map[string]map[string]bool{"charts": chartKeys, "validations": listKeys, "condfmts": condFmtKeys,
+		"names": nameKeys, "protections": protectKeys, "pivots": pivotKeys}[coll]
 	for k := range d {
 		if !keys[k] {
 			return fmt.Errorf("trường %s không hợp lệ", k)
@@ -54,8 +69,79 @@ func validObject(coll string, d map[string]json.RawMessage) error {
 		return validChart(d)
 	case "validations":
 		return validList(d)
+	case "names":
+		if !ValidName(str(d["name"])) {
+			return fmt.Errorf("tên vùng dài 1–%d ký tự, bắt đầu bằng chữ hoặc _, không có dấu cách và không giống địa chỉ ô", maxNameRunes)
+		}
+		return nil
+	case "protections":
+		return validMembers(d["members"])
+	case "pivots":
+		return validPivot(d)
 	}
 	return validCondFmt(d)
+}
+
+// ValidName is the named-range rule: a formula identifier that is not an address or TRUE/FALSE.
+func ValidName(name string) bool {
+	if n := utf8.RuneCountInString(name); n < 1 || n > maxNameRunes {
+		return false
+	}
+	switch strings.ToUpper(name) {
+	case "TRUE", "FALSE":
+		return false
+	}
+	toks, err := lex("="+name, false)
+	return err == nil && len(toks) == 2 && toks[0].kind == tIdent && toks[0].text == name
+}
+
+func validMembers(raw json.RawMessage) error {
+	var ids []json.Number
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if raw == nil || dec.Decode(&ids) != nil || ids == nil || len(ids) > maxMembers {
+		return fmt.Errorf("danh sách người được sửa cần tối đa %d mã thành viên", maxMembers)
+	}
+	for _, n := range ids {
+		if id, err := n.Int64(); err != nil || id < 1 {
+			return errors.New("mã thành viên phải là số nguyên dương")
+		}
+	}
+	return nil
+}
+
+func validPivot(d map[string]json.RawMessage) error {
+	if !validRef(str(d["at"]), false) {
+		return errors.New("ô đặt bảng tổng hợp không hợp lệ")
+	}
+	for _, f := range []string{"rows", "cols"} {
+		var ids []string
+		if json.Unmarshal(d[f], &ids) != nil || ids == nil || len(ids) > maxPivotFields {
+			return fmt.Errorf("%s cần tối đa %d cột", f, maxPivotFields)
+		}
+		for _, id := range ids {
+			if !live.ValidID(id) {
+				return errors.New("mã cột không hợp lệ")
+			}
+		}
+	}
+	var vals []json.RawMessage
+	if json.Unmarshal(d["vals"], &vals) != nil || len(vals) < 1 || len(vals) > maxPivotVals {
+		return fmt.Errorf("cần 1–%d giá trị tổng hợp", maxPivotVals)
+	}
+	for _, raw := range vals {
+		v, ok := object(raw, pivotVal)
+		if !ok || !live.ValidID(str(v["c"])) || !pivotFns[str(v["fn"])] {
+			return errors.New("giá trị tổng hợp cần cột và phép sum, count, avg, min hoặc max")
+		}
+	}
+	if raw, ok := d["title"]; ok {
+		var s string
+		if json.Unmarshal(raw, &s) != nil || utf8.RuneCountInString(s) > maxChartTitle {
+			return fmt.Errorf("tiêu đề tối đa %d ký tự", maxChartTitle)
+		}
+	}
+	return nil
 }
 
 func validRef(s string, rangeOK bool) bool {
@@ -163,7 +249,8 @@ func checkObjectCaps(read func(coll string) ([]live.Record, error), ops []live.O
 	return nil
 }
 
-var objectNames = map[string]string{"charts": "biểu đồ", "validations": "danh sách thả xuống", "condfmts": "quy tắc tô màu"}
+var objectNames = map[string]string{"charts": "biểu đồ", "validations": "danh sách thả xuống", "condfmts": "quy tắc tô màu",
+	"names": "vùng được đặt tên", "protections": "vùng được bảo vệ", "pivots": "bảng tổng hợp"}
 
 func objectRefs(d map[string]json.RawMessage, refs map[string]bool) {
 	for _, f := range []string{"range", "at"} {

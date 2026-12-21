@@ -1,5 +1,5 @@
 {{define "content"}}
-<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{if not (or .Version .Page.DeletedAt)}} data-ai="/a/{{.Page.ID}}/ai"{{end}}{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live{{end}}{{if and .Live (or (eq .Page.LiveKind "design") (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc") (eq .Page.LiveKind "tasks"))}} data-people="/a/{{.Page.ID}}/people"{{end}}{{if and .Live (eq .Page.LiveKind "form")}} data-form{{end}}{{if .TrustedRuntime}} data-ai-frame{{if .CanEdit}} data-page-search{{end}}{{if or (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc")}} data-embeds{{end}}{{end}} class="space-y-5{{if .Live}} board-full{{end}}">
+<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{if not (or .Version .Page.DeletedAt)}} data-ai="/a/{{.Page.ID}}/ai"{{end}}{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live{{end}}{{if and .Live (or (eq .Page.LiveKind "design") (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc") (eq .Page.LiveKind "tasks") (eq .Page.LiveKind "db") (eq .Page.LiveKind "sheet"))}} data-people="/a/{{.Page.ID}}/people"{{end}}{{if and .Live (eq .Page.LiveKind "form")}} data-form{{end}}{{if .TrustedRuntime}} data-ai-frame{{if .CanEdit}} data-page-search{{end}}{{if or (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc")}} data-embeds{{end}}{{end}} class="space-y-5{{if .Live}} board-full{{end}}">
   {{if .Page.DeletedAt}}
   <div class="flex items-center justify-between gap-4 rounded-2xl border border-line bg-clay-soft px-5 py-3 text-sm text-clay-ink">
     <span>This page is in the trash.</span>
@@ -28,13 +28,15 @@
     <div class="min-w-0">
       <h1 class="page-title truncate" title="{{.Page.Title}}">{{.Page.Title}}</h1>
       <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
+        {{if .User.External}}<span class="badge">v{{.Page.CurrentVersion}}</span>{{else}}
         <span x-data="modal">
           <button type="button" class="badge badge-button" x-on:click="open" hx-get="/a/{{.Page.ID}}/versions" hx-target="#versions-body" title="Version history">{{template "icon-history"}} v{{.Page.CurrentVersion}}</button>
           <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="Version history">
             <div id="versions-body">{{template "dialog-skeleton"}}</div>
           </dialog>
         </span>
-        {{if .Live}}
+        {{end}}
+        {{if and .Live (not .User.External)}}
         <span x-data="modal">
           <button type="button" class="badge badge-button" x-on:click="open" hx-get="/a/{{.Page.ID}}/history" hx-target="#history-body" aria-label="Lịch sử bản lưu">{{template "icon-history"}} Lịch sử</button>
           <dialog x-ref="dlg" class="dialog max-w-2xl" aria-label="Lịch sử">
@@ -59,8 +61,9 @@
       </form>
       {{end}}
       <button type="button" class="btn btn-ghost btn-sm" x-on:click="openFull">{{template "icon-external"}} Open in new tab</button>
-      {{if not (or .Version .Page.DeletedAt)}}<button type="button" class="btn btn-ghost btn-sm" data-ai-summary aria-controls="ai-panel" aria-expanded="false">Tóm tắt AI</button>{{end}}
+      {{if not (or .Version .Page.DeletedAt .User.External)}}<button type="button" class="btn btn-ghost btn-sm" data-ai-summary aria-controls="ai-panel" aria-expanded="false">Tóm tắt AI</button>{{end}}
       {{with .ExportURL}}<a href="{{.}}" class="btn btn-ghost btn-sm" download>Tải .xlsx</a>{{end}}
+      {{with .ExportCSV}}<a href="{{.}}" class="btn btn-ghost btn-sm" download>Tải .csv</a>{{end}}
       {{with .Exports}}
       <details class="relative">
         <summary class="btn btn-ghost btn-sm">Tải về</summary>
@@ -94,6 +97,14 @@
         <span class="text-[13px] text-muted">{{len .}} đang xem<span class="sr-only">: {{range $i, $a := .}}{{if $i}}, {{end}}{{$a.Name}}{{end}}</span></span>
       </span>
       {{end}}
+      {{if .CanInvite}}
+      <div x-data="modal">
+        <button type="button" class="btn btn-ghost btn-sm" x-on:click="open" hx-get="/a/{{.Page.ID}}/guests" hx-target="#guests-body">Mời khách</button>
+        <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="Mời khách">
+          <div id="guests-body">{{template "dialog-skeleton"}}</div>
+        </dialog>
+      </div>
+      {{end}}
       {{if .IsOwner}}
       <div x-data="modal">
         <button type="button" class="btn btn-primary btn-sm" x-on:click="open" hx-get="/a/{{.Page.ID}}/share" hx-target="#share-body">{{template "icon-team"}} Share</button>
@@ -121,6 +132,14 @@
               </form>
             </dialog>
           </div>
+          {{if not (or .Page.DeletedAt .User.External)}}
+          <div x-data="modal">
+            <button type="button" class="menu-item" x-on:click="open" hx-get="/a/{{.Page.ID}}/save-template" hx-target="#save-template-body">Lưu làm mẫu</button>
+            <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="Lưu làm mẫu">
+              <div id="save-template-body">{{template "dialog-skeleton"}}</div>
+            </dialog>
+          </div>
+          {{end}}
           {{end}}
           {{if and .IsOwner (not .Page.DeletedAt)}}
           <div x-data="modal">
@@ -238,6 +257,15 @@
         {{end}}
       </div>
       <p class="mt-1 text-sm break-words whitespace-pre-wrap" data-mentions="/a/{{$.Page.ID}}/people">{{.Body}}</p>
+      {{if not $.Page.DeletedAt}}
+      <form method="post" action="/a/{{$.Page.ID}}/comments/{{.ID}}/react" hx-post="/a/{{$.Page.ID}}/comments/{{.ID}}/react" hx-target="#comments" class="mt-1 flex flex-wrap items-center gap-1" aria-label="Cảm xúc">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        {{range .Reactions}}{{if .Count}}<button name="emoji" value="{{.Emoji}}" aria-pressed="{{if .Mine}}true{{else}}false{{end}}" aria-label="{{.Emoji}} {{.Count}} người" class="rounded-full border px-2 text-xs{{if .Mine}} border-clay bg-clay-soft{{else}} border-line{{end}}">{{.Emoji}} {{.Count}}</button>{{end}}{{end}}
+        <details class="relative"><summary class="cursor-pointer rounded-full border border-line px-2 text-xs text-muted" aria-label="Thêm cảm xúc">☺+</summary>
+          <div class="absolute mt-1 flex gap-1 rounded-lg border border-line bg-paper p-1 shadow">{{range .Reactions}}<button name="emoji" value="{{.Emoji}}" aria-label="Thả {{.Emoji}}" class="rounded px-1 hover:bg-sunk">{{.Emoji}}</button>{{end}}</div>
+        </details>
+      </form>
+      {{end}}
     </div>
   </li>
   {{end}}{{end}}

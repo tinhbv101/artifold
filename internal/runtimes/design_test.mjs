@@ -1025,6 +1025,7 @@ test('mentions: only tokens of listed people are marked; the rest stays plain te
   ]);
   assert.deepEqual(plain(C.mentionParts('@<b>', folk)), [{ t: '@<b>' }]);
   assert.deepEqual(plain(C.mentionParts('không có', [])), [{ t: 'không có' }]);
+  assert.deepEqual(plain(C.mentionParts('chào @~12, nhé', [{ name: 'Thành viên', token: '@~12' }])), [{ t: 'chào ' }, { t: '@~12', m: true }, { t: ', nhé' }]);
 });
 
 const meE = { id: 5, name: 'Tôi', canEdit: true, client: 'k5' };

@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const read = (f) => readFileSync(new URL('./files/' + f, import.meta.url), 'utf8');
 const window = {};
-const ctx = { window, document: { readyState: 'loading', addEventListener() {} } };
+const ctx = { window, URL, document: { readyState: 'loading', addEventListener() {} } };
 vm.createContext(ctx);
 for (const f of ['live@1.js', 'sheet-engine@1.js', 'tasks-edit@1.js']) vm.runInContext(read(f), ctx);
 const T = window.TasksEdit, E = window.SheetEngine, L = window.Live;
@@ -151,4 +151,20 @@ test('tasks: a column is done by its flag, or by default when titled Xong; the t
   assert.equal(T.isDone({ title: 'Cần làm' }), false);
   eq(T.doneOps({ id: 'c1', title: 'Cần làm' }), [{ op: 'patch', coll: 'columns', id: 'c1', fields: { done: 1 } }]);
   eq(T.doneOps({ id: 'c2', title: 'Xong' }), [{ op: 'patch', coll: 'columns', id: 'c2', fields: { done: 0 } }]);
+});
+
+test('forgeLink accepts pull and merge request addresses and normalizes them', () => {
+  eq(T.forgeLink(' https://GitHub.com/acme/app/pull/12/ '), { url: 'https://github.com/acme/app/pull/12', label: 'acme/app#12' });
+  eq(T.forgeLink('https://git.example.test/grp/sub/svc/-/merge_requests/3'), { url: 'https://git.example.test/grp/sub/svc/-/merge_requests/3', label: 'grp/sub/svc!3' });
+  for (const bad of ['http://github.com/a/b/pull/1', 'https://github.com/a/b/issues/1', 'javascript:alert(1)//pull/1', 'https://u@github.com/a/b/pull/1', '']) {
+    assert.equal(T.forgeLink(bad), null, bad);
+  }
+});
+
+test('forgeBadge summarizes state, CI and approvals', () => {
+  eq(T.forgeBadge({ state: 'merged', ci: 'success', approvals: 2 }), { text: 'Đã gộp · CI ✓ · 2 duyệt', tone: 'merged' });
+  eq(T.forgeBadge({ state: 'open', ci: 'failure', approvals: 0 }), { text: 'Đang mở · CI ✗', tone: 'fail' });
+  eq(T.forgeBadge({ state: 'closed', ci: 'pending', approvals: 1 }), { text: 'Đã đóng · CI … · 1 duyệt', tone: 'closed' });
+  eq(T.forgeBadge({ error: 'máy chủ trả về 404' }), { text: 'Không đọc được', tone: 'err' });
+  eq(T.forgeBadge(undefined), { text: 'Chưa có trạng thái', tone: '' });
 });

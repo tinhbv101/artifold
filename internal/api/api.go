@@ -12,6 +12,8 @@ import (
 
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
+	"teampages/internal/automations"
+	"teampages/internal/calfeed"
 	"teampages/internal/config"
 	"teampages/internal/content"
 	"teampages/internal/export"
@@ -20,6 +22,7 @@ import (
 	"teampages/internal/notify"
 	"teampages/internal/pages"
 	"teampages/internal/push"
+	"teampages/internal/webhooks"
 )
 
 type Deps struct {
@@ -39,6 +42,11 @@ type Deps struct {
 	}
 	// Import turns uploaded exports into pages in the background; nil turns it off.
 	Import *importer.Service
+	// Webhooks and Calendar serve the webhook and calendar feed settings; nil turns each off.
+	Webhooks *webhooks.Service
+	Calendar *calfeed.Service
+	// Automations serves the rule editor's API; nil turns it off.
+	Automations *automations.Service
 }
 
 type api struct{ d Deps }
@@ -124,6 +132,17 @@ func New(d Deps) http.Handler {
 	mux.Handle("POST /api/v1/admin/whitelist", j(adminOnly(a.addAllowed)))
 	mux.Handle("DELETE /api/v1/admin/whitelist/{email}", j(adminOnly(a.removeAllowed)))
 	a.siteRoutes(mux, j)
+	if d.Webhooks != nil {
+		a.webhookRoutes(mux, j)
+	}
+	if d.Calendar != nil {
+		a.calendarRoutes(mux, j)
+	}
+	if d.Automations != nil {
+		a.automationRoutes(mux, j)
+	}
+	a.clipRoutes(mux)
+	a.quickActionRoutes(mux, j)
 	if d.Import != nil {
 		mux.Handle("POST /api/v1/import", authed(d.Import.MaxUpload()+1<<20, a.startImport))
 		mux.Handle("GET /api/v1/import", j(a.importStatus))
@@ -153,7 +172,7 @@ func (a api) bearer(next http.Handler) http.Handler {
 		}
 		tok := strings.TrimSpace(h[7:])
 		u, err := a.d.Auth.SessionUser(r.Context(), tok)
-		if errors.Is(err, auth.ErrNoSession) {
+		if errors.Is(err, auth.ErrNoSession) || (err == nil && u.External) {
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}

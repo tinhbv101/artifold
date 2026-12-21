@@ -176,6 +176,9 @@ func (s *Service) MoveToWorkspace(ctx context.Context, u auth.User, id string, w
 		WHERE id = ?`, ws, ws, id); err != nil {
 		return err
 	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM retention_warnings WHERE page_id = ?`, id); err != nil {
+		return err
+	}
 	s.accessChanged(id)
 	s.audit(ctx, u.ID, "workspace_move", id, map[string]any{"from": p.WorkspaceID, "to": wsID})
 	return nil

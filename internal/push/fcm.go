@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -85,12 +86,28 @@ func (f *FCM) Send(ctx context.Context, d Device, m Message) error {
 	type tag struct {
 		Tag string `json:"tag"`
 	}
-	body, err := json.Marshal(map[string]any{"message": map[string]any{
+	data := map[string]string{"page_id": m.PageID, "ref": m.Ref}
+	msg := map[string]any{
 		"token":        d.Token,
 		"notification": note{m.Title, m.Body},
-		"data":         map[string]string{"page_id": m.PageID, "ref": m.Ref},
+		"data":         data,
 		"android":      map[string]any{"notification": tag{m.Collapse}},
-	}})
+	}
+	if m.Kind != "" {
+		data["kind"] = m.Kind
+	}
+	if m.actionable() {
+		delete(msg, "notification")
+		msg["android"] = map[string]any{"priority": "HIGH"}
+		data["title"], data["body"] = m.Title, m.Body
+		if m.Round > 0 {
+			data["round"] = strconv.Itoa(m.Round)
+		}
+		if m.Card != "" {
+			data["card"] = m.Card
+		}
+	}
+	body, err := json.Marshal(map[string]any{"message": msg})
 	if err != nil {
 		return err
 	}

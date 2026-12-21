@@ -40,6 +40,16 @@
       a.append(n);
       n = a;
     }
+    const sg = D.runView(r);
+    if (sg) {
+      const w = document.createElement(sg.tag);
+      w.className = 'dc-sg';
+      w.dataset.s = r.s;
+      w.dataset.k = r.k;
+      w.title = sg.label;
+      w.append(n);
+      n = w;
+    }
     return n;
   }
   const paintRuns = (el, runs) => el.replaceChildren(...D.normalize(runs).map(runNode));
@@ -82,10 +92,15 @@
     if (!root || !D || !E) return;
     root.classList.add('dc-on');
     let state = {}, me = null, ready = false, final = false, focusId = null, idN = 0, panelBlock = null, people = [], lastSel = null;
+    let sgOn = false, sgOpen = false, forward = false;
     const prefix = Math.random().toString(36).slice(2, 8);
     const nodes = new Map(), peers = new Map(), drafts = new Map();
     const canEdit = () => Boolean(me?.canEdit && !final);
     const member = () => Boolean(me && me.id > 0 && !final);
+    const canSuggest = () => Boolean(me?.canSuggest && !final);
+    const canWrite = () => canEdit() || canSuggest();
+    const canComment = () => member() && canWrite();
+    const suggesting = () => canSuggest() || (canEdit() && sgOn);
     const newId = () => `${me?.client || prefix}:${prefix}${++idN}`.slice(0, 40).replace(/[^A-Za-z0-9_.~:@+-]/g, '');
     const blocks = () => D.ordered(state);
     const block = (id) => (isObj(state.blocks?.[id]) ? { ...state.blocks[id], id } : null);
@@ -106,11 +121,16 @@
     const imBtn = button('dc-tb', tools, 'Ảnh', 'Chèn ảnh');
     const hrBtn = button('dc-tb', tools, 'Đường kẻ', 'Chèn đường kẻ');
     const emBtn = button('dc-tb', tools, 'Nhúng trang', 'Nhúng một trang khác');
+    const tocBtn = button('dc-tb', tools, 'Mục lục', 'Chèn mục lục tự động từ các tiêu đề');
     const fileIn = h('input', '', tools);
     Object.assign(fileIn, { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml', hidden: true });
     const side = h('div', 'dc-side', bar);
     const statusEl = h('span', 'dc-status', side);
     const roEl = h('span', 'dc-status', side, 'Chỉ xem');
+    const sgBtn = button('dc-tb', side, 'Đề xuất', 'Chế độ đề xuất: thay đổi thành đề xuất để người sửa duyệt');
+    const sgList = button('dc-tb', side, 'Đề xuất (0)', 'Danh sách đề xuất');
+    sgBtn.setAttribute('aria-pressed', 'false');
+    sgBtn.hidden = sgList.hidden = true;
     const mdBtn = button('dc-tb', side, 'Tải Markdown', 'Tải về dạng Markdown');
     statusEl.hidden = roEl.hidden = true;
     const page = h('main', 'dc-page', root);
@@ -120,6 +140,9 @@
     const panel = h('aside', 'dc-panel', root);
     panel.hidden = true;
     panel.setAttribute('aria-label', 'Bình luận');
+    const sgPanel = h('aside', 'dc-panel', root);
+    sgPanel.hidden = true;
+    sgPanel.setAttribute('aria-label', 'Đề xuất');
     const toastEl = h('div', 'dc-toast', root);
     toastEl.setAttribute('role', 'status');
     toastEl.hidden = true;
@@ -136,7 +159,7 @@
     }
 
     function send(ops) {
-      if (!canEdit() || !ops.length) return Promise.resolve({ ok: false });
+      if (!canWrite() || !ops.length) return Promise.resolve({ ok: false });
       const p = live.send(ops);
       render(live.state);
       return p;
@@ -145,10 +168,17 @@
       read: (id) => (textEl(id) ? D.domToRuns(textEl(id)) : []),
       current: (id) => block(id)?.runs || [],
       send, delay: 300, setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (t) => clearTimeout(t),
+      suggest: () => (suggesting() && me ? { uid: me.id, sid: newId() } : null),
+      repaint: (id, runs, caret) => {
+        const el = textEl(id);
+        if (!el) return;
+        paintRuns(el, runs);
+        select(el, caret);
+      },
     });
     function apply(ops, focus) {
       session.flush();
-      if (!canEdit()) return;
+      if (!canWrite()) return;
       const ids = new Set(ops.map((o) => o.id));
       for (const id of ids) nodes.delete(id);
       focusId = null;
@@ -256,8 +286,9 @@
     function build(b, num, open) {
       const el = h('div', `dc-block dc-${b.type}` + (b.type === 'heading' ? ` dc-h${b.level}` : ''));
       el.dataset.id = b.id;
+      if (b.type === 'heading') el.id = 'h-' + b.id;
       const gut = h('div', 'dc-gut', el);
-      if (member() && (canEdit() || open)) {
+      if (member() && (canComment() || open)) {
         const cb = button('dc-cbtn', gut, open ? String(open) : '+', open ? `${open} bình luận` : 'Bình luận khối này');
         cb.dataset.act = 'comments';
         if (open) cb.classList.add('dc-has');
@@ -273,7 +304,7 @@
         if (b.type === 'number') h('span', 'dc-mark', body, num + '.');
         if (b.type === 'bullet') h('span', 'dc-mark', body, '•');
         const tx = h(b.type === 'code' ? 'pre' : 'div', 'dc-text', body);
-        tx.contentEditable = canEdit() ? 'true' : 'false';
+        tx.contentEditable = canWrite() ? 'true' : 'false';
         tx.spellcheck = b.type !== 'code';
         tx.setAttribute('role', 'textbox');
         tx.setAttribute('aria-multiline', 'true');
@@ -284,6 +315,7 @@
       else if (b.type === 'image') buildImage(b, body);
       else if (b.type === 'table') buildTable(b, body);
       else if (b.type === 'embed') buildEmbed(b, body);
+      else if (b.type === 'toc') buildToc(body);
       h('div', 'dc-who', el);
       return el;
     }
@@ -296,6 +328,21 @@
         Object.assign(alt, { type: 'text', value: str(b.alt), placeholder: 'Mô tả ảnh', maxLength: 300 });
         alt.setAttribute('aria-label', 'Mô tả ảnh');
       } else if (b.alt) h('div', 'dc-cap', body, b.alt);
+    }
+    function buildToc(body) {
+      const nav = h('nav', 'dc-toc', body), items = D.tocItems(blocks());
+      nav.setAttribute('aria-label', 'Mục lục');
+      h('strong', '', nav, 'Mục lục');
+      if (!items.length) return void h('p', 'dc-toc-empty', nav, 'Thêm tiêu đề để mục lục tự hiện ra');
+      const ol = h('ol', '', nav);
+      for (const it of items) {
+        const a = h('a', '', h('li', 'dc-l' + it.level, ol), it.text || 'Tiêu đề trống');
+        a.href = '#h-' + it.id;
+        a.addEventListener('click', (e) => {
+          e.preventDefault();
+          nodes.get(it.id)?.el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        });
+      }
     }
     function buildEmbed(b, body) {
       const box = h('div', 'dc-embed', body);
@@ -362,7 +409,8 @@
 
     function render(next, force) {
       state = isObj(next) ? next : {};
-      const counts = openCounts(), editKey = `${canEdit()}|${member()}`, all = blocks(), seen = new Set(all.map((b) => b.id));
+      const counts = openCounts(), editKey = `${canEdit()}|${member()}|${canWrite()}`, all = blocks(), seen = new Set(all.map((b) => b.id));
+      const tocKey = JSON.stringify(D.tocItems(all));
       for (const [id, n] of nodes) {
         if (seen.has(id)) continue;
         if (id === focusId) toast('Khối bạn đang sửa vừa bị người khác xoá');
@@ -372,7 +420,7 @@
       let num = 0, cur = list.firstChild;
       for (const b of all) {
         num = b.type === 'number' ? num + 1 : 0;
-        const key = JSON.stringify(b) + '|' + num + '|' + (counts.get(b.id) || 0) + '|' + editKey;
+        const key = JSON.stringify(b) + '|' + num + '|' + (counts.get(b.id) || 0) + '|' + editKey + (b.type === 'toc' ? tocKey : '');
         let n = nodes.get(b.id);
         if (!n || force || (n.key !== key && b.id !== focusId)) {
           const el = build(b, num, counts.get(b.id) || 0);
@@ -391,6 +439,7 @@
       emptyBtn.hidden = !canEdit() || all.length > 0;
       paintWho();
       if (panelBlock) paintPanel();
+      paintSuggest();
     }
 
     function paintWho() {
@@ -512,19 +561,19 @@
       if (pick && pick.ui.key(e)) return;
       const id = blockOf(e.target), tx = e.target.closest?.('.dc-text');
       if (id && e.key === 'Enter' && e.target.closest?.('.dc-cell')) return e.preventDefault();
-      if (!id || !tx || !canEdit()) return;
-      const mod = e.ctrlKey || e.metaKey;
+      if (!id || !tx || !canWrite()) return;
+      const mod = e.ctrlKey || e.metaKey, sg = suggesting();
       if (mod && !e.shiftKey && !e.altKey && ['b', 'i', 'e', 'k'].includes(e.key.toLowerCase())) {
         e.preventDefault();
-        return toggle({ b: 'b', i: 'i', e: 'c', k: 'a' }[e.key.toLowerCase()]);
+        return sg ? undefined : toggle({ b: 'b', i: 'i', e: 'c', k: 'a' }[e.key.toLowerCase()]);
       }
       if (e.altKey && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         e.preventDefault();
-        return moveBlock(id, e.key === 'ArrowUp' ? -1 : 1);
+        return sg ? undefined : moveBlock(id, e.key === 'ArrowUp' ? -1 : 1);
       }
       if (!session.blocksKey(e)) return;
       const c = caretIn(tx);
-      if (e.key === 'Enter' && e.shiftKey) {
+      if (e.key === 'Enter' && (e.shiftKey || sg)) {
         e.preventDefault();
         document.execCommand('insertText', false, '\n');
       } else if (e.key === 'Enter') {
@@ -532,7 +581,7 @@
         enter(id);
       } else if (e.key === 'Backspace' && c && c.start === 0 && c.end === 0) {
         e.preventDefault();
-        backspace(id);
+        if (!sg) backspace(id);
       } else if (e.key === 'ArrowUp' && c && c.start === 0 && c.end === 0) {
         if (focusNear(id, -1)) e.preventDefault();
       } else if (e.key === 'ArrowDown' && c && c.start === D.lengthOf(D.domToRuns(tx)) && c.start === c.end) {
@@ -545,13 +594,15 @@
       if (e.inputType === 'insertFromDrop' || e.inputType === 'insertFromPasteAsQuotation') return e.preventDefault();
       if (tx.classList.contains('dc-cell') && (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak')) return e.preventDefault();
       if (!tx.classList.contains('dc-text') || e.isComposing || session.composing) return;
+      const sg = suggesting();
+      forward = /Forward$/.test(e.inputType);
       if (e.inputType === 'formatBold' || e.inputType === 'formatItalic') {
         e.preventDefault();
-        return toggle(e.inputType === 'formatBold' ? 'b' : 'i');
+        return sg ? undefined : toggle(e.inputType === 'formatBold' ? 'b' : 'i');
       }
       if (e.inputType === 'insertParagraph') {
         e.preventDefault();
-        return enter(id);
+        return sg ? void document.execCommand('insertText', false, '\n') : enter(id);
       }
       if (e.inputType === 'insertLineBreak') {
         e.preventDefault();
@@ -560,7 +611,7 @@
       const c = caretIn(tx);
       if (e.inputType === 'deleteContentBackward' && c && c.start === 0 && c.end === 0) {
         e.preventDefault();
-        backspace(id);
+        if (!sg) backspace(id);
       }
     });
     list.addEventListener('compositionstart', () => session.compositionStart());
@@ -570,7 +621,7 @@
         session.compositionEnd(null);
         return id && tableInput(id);
       }
-      if (id) session.compositionEnd(id) && shortcutCheck(id);
+      if (id) session.compositionEnd(id) && !suggesting() && shortcutCheck(id);
       else session.compositionEnd(null);
     });
     function shortcutCheck(id) {
@@ -581,11 +632,13 @@
     }
     list.addEventListener('input', (e) => {
       const id = blockOf(e.target);
-      if (!id || !canEdit()) return;
-      if (e.target.closest?.('.dc-cell')) return void (!(session.composing || e.isComposing) && tableInput(id));
-      if (e.target.classList?.contains('dc-alt')) return void altInput(id, e.target);
-      if (session.input(id, e.isComposing)) shortcutCheck(id);
-      if (!e.isComposing) linkCheck(id);
+      if (!id || !canWrite()) return;
+      if (e.target.closest?.('.dc-cell')) return void (canEdit() && !(session.composing || e.isComposing) && tableInput(id));
+      if (e.target.classList?.contains('dc-alt')) return void (canEdit() && altInput(id, e.target));
+      const sg = suggesting();
+      if (session.input(id, e.isComposing, forward) && !sg) shortcutCheck(id);
+      forward = false;
+      if (!e.isComposing && !sg) linkCheck(id);
     });
     const altTimers = new Map();
     function altInput(id, inp) {
@@ -596,9 +649,10 @@
       const id = blockOf(e.target), tx = e.target.closest?.('.dc-text, .dc-cell, .dc-alt');
       if (!id || !tx || tx.classList.contains('dc-alt')) return;
       e.preventDefault();
-      if (!canEdit()) return;
       const text = e.clipboardData?.getData('text/plain') || '';
-      if (!text) return;
+      if (!text || !canWrite()) return;
+      if (suggesting()) return void (tx.classList.contains('dc-text') && document.execCommand('insertText', false, text));
+      if (!canEdit()) return;
       const b = block(id);
       if (tx.classList.contains('dc-cell') || b?.type === 'code' || !text.includes('\n')) {
         return void document.execCommand('insertText', false, tx.classList.contains('dc-cell') ? text.replace(/\s*\n\s*/g, ' ') : text);
@@ -653,7 +707,15 @@
       typeSel.disabled = !D.isText(b.type);
     }
 
-    for (const b of [bBtn, iBtn, cBtn, aBtn, tBtn, imBtn, hrBtn, emBtn, mdBtn]) b.addEventListener('pointerdown', (e) => e.preventDefault());
+    for (const b of [bBtn, iBtn, cBtn, aBtn, tBtn, imBtn, hrBtn, emBtn, tocBtn, mdBtn, sgBtn]) b.addEventListener('pointerdown', (e) => e.preventDefault());
+    tocBtn.addEventListener('click', () => insertBlock({ type: 'toc' }));
+    sgBtn.addEventListener('click', () => {
+      if (!canEdit()) return;
+      session.flush();
+      sgOn = !sgOn;
+      syncMode();
+    });
+    sgList.addEventListener('click', () => (sgOpen ? closeSuggest() : openSuggest()));
     bBtn.addEventListener('click', () => toggle('b'));
     iBtn.addEventListener('click', () => toggle('i'));
     cBtn.addEventListener('click', () => toggle('c'));
@@ -719,7 +781,70 @@
       return '';
     }
 
+    function syncMode() {
+      const sg = suggesting();
+      root.classList.toggle('dc-suggesting', sg);
+      sgBtn.hidden = !canWrite();
+      sgBtn.disabled = !canEdit();
+      sgBtn.setAttribute('aria-pressed', String(sg));
+      roEl.textContent = canSuggest() ? 'Chỉ đề xuất' : 'Chỉ xem';
+      roEl.hidden = canEdit() || final;
+      tools.hidden = !canEdit() || sg;
+    }
+    function openSuggest() {
+      closePanel();
+      sgOpen = true;
+      sgPanel.hidden = false;
+      root.classList.add('dc-paneled');
+      paintSuggest();
+    }
+    function closeSuggest() {
+      sgOpen = false;
+      sgPanel.hidden = true;
+      if (!panelBlock) root.classList.remove('dc-paneled');
+    }
+    function settle(sid, ok) {
+      session.flush();
+      const ops = D.settleOps(blocks(), sid, ok);
+      if (!ops.length) return;
+      if (ops.some((o) => o.id === focusId)) focusId = null;
+      for (const o of ops) nodes.delete(o.id);
+      send(ops);
+    }
+    const quoteOf = (t) => '“' + (t.length > 160 ? t.slice(0, 160) + '…' : t) + '”';
+    function paintSuggest() {
+      const list = D.suggestions(blocks());
+      sgList.textContent = `Đề xuất (${list.length})`;
+      sgList.hidden = !list.length && !sgOpen;
+      if (!sgOpen) return;
+      sgPanel.replaceChildren();
+      const head = h('div', 'dc-phead', sgPanel);
+      h('strong', '', head, 'Đề xuất');
+      button('dc-tb', head, '×', 'Đóng danh sách đề xuất').addEventListener('click', closeSuggest);
+      if (canEdit() && list.length) {
+        const all = h('div', 'dc-sgacts', sgPanel);
+        button('dc-link', all, 'Chấp nhận tất cả').addEventListener('click', () => settle(null, true));
+        button('dc-link', all, 'Từ chối tất cả').addEventListener('click', () => settle(null, false));
+      }
+      const box = h('div', 'dc-sgl', sgPanel);
+      if (!list.length) h('p', 'dc-toc-empty', box, 'Chưa có đề xuất nào.');
+      for (const sg of list) {
+        const it = h('div', 'dc-sgi', box);
+        h('div', 'dc-by', it, `${sg.by || 'Ai đó'}${sg.at ? ' · ' + new Date(sg.at * 1000).toLocaleString('vi-VN') : ''}`);
+        h('div', '', it, sg.kind === 'insert' ? 'Thêm ' + quoteOf(sg.inserted) : sg.kind === 'delete' ? 'Xoá ' + quoteOf(sg.deleted)
+          : 'Thay ' + quoteOf(sg.deleted) + ' bằng ' + quoteOf(sg.inserted));
+        const acts = h('div', 'dc-sgacts', it);
+        button('dc-link', acts, 'Xem').addEventListener('click', () => nodes.get(sg.block)?.el.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+        if (canEdit()) {
+          button('dc-link', acts, 'Chấp nhận', 'Chấp nhận đề xuất của ' + (sg.by || 'Ai đó')).addEventListener('click', () => settle(sg.id, true));
+          button('dc-link', acts, 'Từ chối', 'Từ chối đề xuất của ' + (sg.by || 'Ai đó')).addEventListener('click', () => settle(sg.id, false));
+        } else if (canSuggest() && (sg.uid === me.id || sg.uid == null)) {
+          button('dc-link', acts, 'Rút lại', 'Rút lại đề xuất của bạn').addEventListener('click', () => settle(sg.id, false));
+        }
+      }
+    }
     function openPanel(id) {
+      closeSuggest();
       panelBlock = id;
       panel.hidden = false;
       root.classList.add('dc-paneled');
@@ -788,17 +913,20 @@
           const row = h('div', 'dc-com', th);
           h('div', 'dc-by', row, `${str(c.by) || 'Khách'} · ${c.at ? new Date(c.at * 1000).toLocaleString('vi-VN') : ''}`);
           h('div', 'dc-ctext', row).append(...mentionText(str(c.text)));
-          if (canEdit() && (c.uid === me.id || (c.uid === 0 && c.guest !== 1))) {
+          C?.reactRow?.(row, c.re, me?.id, canComment(), (e) => send(C.reactOps(c.id, c.re, e, me.id)));
+          if (c.uid === me.id ? canComment() : canEdit() && c.uid === 0 && c.guest !== 1) {
             const del = button('dc-link', row, 'Xoá');
             del.addEventListener('click', () => send([{ op: 'patch', coll: 'comments', id: c.id, fields: { gone: 1 } }]));
           }
         }
-        if (!canEdit()) continue;
-        const res = button('dc-link', th, t.resolved === 1 ? 'Mở lại' : 'Đã xong');
-        res.addEventListener('click', () => send([{ op: 'patch', coll: 'comments', id: t.id, fields: { resolved: t.resolved === 1 ? null : 1 } }]));
+        if (!canComment()) continue;
+        if (canEdit() || t.uid === me.id) {
+          const res = button('dc-link', th, t.resolved === 1 ? 'Mở lại' : 'Đã xong');
+          res.addEventListener('click', () => send([{ op: 'patch', coll: 'comments', id: t.id, fields: { resolved: t.resolved === 1 ? null : 1 } }]));
+        }
         composer(th, 'r:' + t.id, 'Trả lời…', (text) => send([{ op: 'set', coll: 'comments', id: newId(), data: { block: b.id, parent: t.id, text } }]));
       }
-      if (canEdit()) composer(panel, 'n:' + b.id, 'Viết bình luận… (@ để nhắc tên)', (text) => send([{ op: 'set', coll: 'comments', id: newId(), data: { block: b.id, text } }]));
+      if (canComment()) composer(panel, 'n:' + b.id, 'Viết bình luận… (@ để nhắc tên)', (text) => send([{ op: 'set', coll: 'comments', id: newId(), data: { block: b.id, text } }]));
       const ta = keep ? panel.querySelector(`[data-key="${CSS.escape(keep)}"]`) : focus ? panel.querySelector('[data-key^="n:"]') : null;
       ta?.focus();
     }
@@ -809,7 +937,15 @@
       openPanel(blockId);
       nodes.get(blockId).el.scrollIntoView({ block: 'center' });
     }
-    let wantThread = null;
+    let wantThread = null, wantBlock = null;
+    function goBlock() {
+      const n = wantBlock && nodes.get(wantBlock);
+      if (!n) return;
+      wantBlock = null;
+      n.el.scrollIntoView({ block: 'center' });
+      n.el.classList.add('dc-flash');
+      n.el.addEventListener('animationend', () => n.el.classList.remove('dc-flash'), { once: true });
+    }
     addEventListener('message', (e) => {
       if (e.source !== window.parent || window.parent === window || !isObj(e.data)) return;
       if (e.data.k === 'people' && Array.isArray(e.data.list)) {
@@ -817,6 +953,9 @@
       } else if (e.data.k === 'open-thread' && typeof e.data.id === 'string') {
         wantThread = e.data.id;
         if (ready) goThread(wantThread);
+      } else if (e.data.k === 'open-block' && typeof e.data.id === 'string') {
+        wantBlock = e.data.id;
+        if (ready) goBlock();
       }
     });
 
@@ -826,10 +965,10 @@
       root.classList.toggle('dc-final', final);
       ready = true;
       peers.clear();
-      roEl.hidden = canEdit() || final;
-      tools.hidden = !canEdit();
+      syncMode();
       render(st, true);
       if (wantThread) goThread(wantThread);
+      if (wantBlock) goBlock();
       sendPresence();
     }
     const live = window.Live.connect({
@@ -842,8 +981,7 @@
       onNotice: toast,
       onGone: () => {
         me = live.me;
-        roEl.hidden = canEdit();
-        tools.hidden = !canEdit();
+        syncMode();
         render(live.state, true);
       },
     });

@@ -85,7 +85,33 @@ prototypes, one-off tools. One Go binary, one SQLite file.
 - **Groups and workspaces**: admins create member groups and workspaces; share a page with a group, and
   keep a workspace's pages, folders and channels to its members.
 - **Email digest**: optional daily or weekly summary by email (`TP_SMTP_*`, see [deploy](docs/deploy.md)).
-- **Google sign-in** with an email whitelist managed by the admin.
+- **Automations** ("Tự động hoá", `/automations`, API and MCP): "khi <trigger> thì <action>" rules per page or
+  workspace (form response, card created/moved/assigned/due, review requested/decided, page created/versioned,
+  comment keyword, daily/weekly schedule → create/move card, label, tag, notify, post to a channel, send a
+  webhook, append a sheet row), run as their owner with access re-checked each run, loop-protected and capped
+  at 50 runs an hour, with a 30-day run log. Form rules of the form's owner/editors can use `{{answer_1}}`….
+- **Webhooks** (`/settings/webhooks`): incoming secret URLs that append a sheet row or create a card from JSON,
+  and outgoing HMAC-signed event subscriptions with retries and a delivery log.
+- **Calendar feed**: a personal secret ICS URL with your cards' due dates (and optionally pinned boards).
+- **GitHub/GitLab links on cards**: PR/MR state, CI and approvals read with your own token (each person sees
+  only what their token fetched), plus a per-board forge webhook that moves cards when a PR/MR merges.
+- **Databases** ("Cơ sở dữ liệu"): typed properties, relations and rollups, table/board/calendar/gallery
+  views, a doc-like body per row, CSV import and CSV/XLSX export.
+- **Sheet power features**: pivot tables, protected ranges (owner plus listed members), named ranges,
+  FILTER/SORT/UNIQUE spilling arrays (also inside SUM, COUNT…), SUMIFS/COUNTIFS/AVERAGEIFS.
+- **Doc suggestions**: suggestion mode for everyone who can view a doc (editors accept or reject), comment
+  reactions everywhere, and a table-of-contents block. Public links show accepted text only.
+- **Board presentation** with presenter follow, and "Gom nhóm bằng AI" for selected stickies.
+- **Team templates**: save a page as a template for the team (page owner or admin) or a workspace, with
+  `{{tên}}` placeholders filled when creating from it.
+- **Semantic search and "Hỏi"**: an opt-in personal index built with your own AI key; answers cite pages
+  (and doc blocks) you can view now.
+- **Guest accounts**: invite an outside email to specific pages with an expiry; guests see only those pages.
+- **Sign-in** with Google, Microsoft, GitHub or a generic OIDC provider, all behind the email whitelist
+  (optionally limited to email domains); per-user storage quotas, trash auto-purge and workspace retention.
+- **Browser extension "Lưu vào Artifold"** (`extension/`): clip a page, a selection or a screenshot into a doc
+  or board with an extension-only API key.
+- **App quick actions**: approve/request changes and mark cards done from push notifications.
 - **Native apps** for [iOS](https://github.com/tinhbv101/artifold-ios) and
   [Android](https://github.com/tinhbv101/artifold-android) on a JSON API with PKCE sign-in.
 

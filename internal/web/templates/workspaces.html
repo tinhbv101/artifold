@@ -75,6 +75,20 @@
       </form>
       {{end}}
     </div>
+    {{$pol := index $.Retentions .ID}}
+    <form method="post" action="/admin/workspaces/{{.ID}}/retention" class="flex flex-wrap items-end gap-2" aria-label="Chính sách lưu giữ của {{.Name}}">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <label class="block">
+        <span class="text-sm font-medium">Dọn trang không sửa sau (ngày)</span>
+        <input name="days" type="number" min="0" max="3650" value="{{$pol.Days}}" class="input mt-1 w-28">
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Báo trước (ngày)</span>
+        <input name="grace" type="number" min="0" max="3650" value="{{$pol.GraceDays}}" class="input mt-1 w-28">
+      </label>
+      <button class="btn btn-ghost">Lưu chính sách</button>
+      <p class="w-full text-xs text-muted">0 là tắt. Chủ trang được báo trước, sau thời gian chờ trang chỉ được chuyển vào thùng rác, không bị xoá ngay.</p>
+    </form>
   </section>
   {{else}}
   <p class="text-sm text-muted">Chưa có không gian nào.</p>

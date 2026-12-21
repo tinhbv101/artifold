@@ -47,7 +47,9 @@ func post(ctx context.Context, c *http.Client, endpoint string, header http.Head
 	}
 	req.Header = header
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "text/event-stream")
+	if req.Header.Get("Accept") == "" {
+		req.Header.Set("Accept", "text/event-stream")
+	}
 	res, err := c.Do(req)
 	if err != nil {
 		return nil, mapTransport(ctx, err)

@@ -16,6 +16,10 @@ func (h pageHandlers) createFromTemplate(w http.ResponseWriter, r *http.Request)
 		h.fail(w, r, fmt.Errorf("%w: chọn một mẫu", pages.ErrInvalid))
 		return
 	}
+	if _, team := templates.TeamID(name); team && h.d.TeamTemplates != nil {
+		h.createFromTeamTemplate(w, r, u, name)
+		return
+	}
 	title, files, err := templates.Apply(name, r.PostFormValue("title"), nil)
 	if err != nil {
 		h.fail(w, r, err)

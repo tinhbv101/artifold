@@ -4,7 +4,7 @@
     PUBLIC_TTL, MAX_RETRY, hitTest, arrowPoints, pathMid, rowBoxOf, TYPES, inBox, drawEl, clamp, MINZ, MAXZ, SHAPES, DECOR, HIT_FRAMES,
     moveSet, shifted, colorOf, fontPx, strokePoints, nearLine, dims, FILLS, STROKES, invert, Outbox, netSkipped, viewportContent, dupEls,
     orderWith, placeBar, layoutText, routeArrow, parseInline, zOrder, boxOf, routeConnector, SELF, plugins } = K;
-  const MODULES = ['shapes', 'lines', 'images', 'props', 'layout', 'nav', 'library', 'stencils', 'connectors', 'records', 'sequence', 'diagram-parse', 'mermaid', 'export', 'comments', 'follow', 'retro', 'links'], MODULE_WAIT_MS = 2000;
+  const MODULES = ['shapes', 'lines', 'images', 'props', 'layout', 'nav', 'library', 'stencils', 'connectors', 'records', 'sequence', 'diagram-parse', 'mermaid', 'export', 'comments', 'follow', 'retro', 'links', 'present'], MODULE_WAIT_MS = 2000;
   let pluginApi = null;
   K.board.push((C) => {
     const { selected, pointers, view, peers, cursorLayer, selLayer, knobGestures, elBox, placeActions, handleHooks, resizable, boxed,

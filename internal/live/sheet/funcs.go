@@ -19,44 +19,47 @@ var funcs map[string]function
 // init fills funcs; a literal would be an initialization cycle through eval.
 func init() {
 	funcs = map[string]function{
-		"SUM":       {1, -1, fnSum},
-		"AVERAGE":   {1, -1, fnAverage},
-		"MIN":       {1, -1, func(ev *evaluator, a []*node) Value { return ev.extreme(a, -1) }},
-		"MAX":       {1, -1, func(ev *evaluator, a []*node) Value { return ev.extreme(a, 1) }},
-		"COUNT":     {1, -1, fnCount},
-		"COUNTA":    {1, -1, fnCountA},
-		"COUNTIF":   {2, 2, fnCountIf},
-		"SUMIF":     {2, 3, fnSumIf},
-		"IF":        {2, 3, fnIf},
-		"IFERROR":   {2, 2, fnIfError},
-		"AND":       {1, -1, func(ev *evaluator, a []*node) Value { return ev.logical(a, true) }},
-		"OR":        {1, -1, func(ev *evaluator, a []*node) Value { return ev.logical(a, false) }},
-		"NOT":       {1, 1, fnNot},
-		"ROUND":     {2, 2, func(ev *evaluator, a []*node) Value { return ev.round(a, roundHalf) }},
-		"ROUNDUP":   {2, 2, func(ev *evaluator, a []*node) Value { return ev.round(a, roundUp) }},
-		"ROUNDDOWN": {2, 2, func(ev *evaluator, a []*node) Value { return ev.round(a, roundDown) }},
-		"ABS":       {1, 1, func(ev *evaluator, a []*node) Value { return ev.math1(a, math.Abs) }},
-		"INT":       {1, 1, func(ev *evaluator, a []*node) Value { return ev.math1(a, math.Floor) }},
-		"MOD":       {2, 2, fnMod},
-		"VLOOKUP":   {3, 4, fnVLookup},
-		"XLOOKUP":   {3, 4, fnXLookup},
-		"MATCH":     {2, 3, fnMatch},
-		"INDEX":     {2, 3, fnIndex},
-		"CONCAT":    {1, -1, fnConcat},
-		"LEN":       {1, 1, fnLen},
-		"LEFT":      {1, 2, func(ev *evaluator, a []*node) Value { return ev.cut(a, 'L') }},
-		"RIGHT":     {1, 2, func(ev *evaluator, a []*node) Value { return ev.cut(a, 'R') }},
-		"MID":       {3, 3, func(ev *evaluator, a []*node) Value { return ev.cut(a, 'M') }},
-		"UPPER":     {1, 1, func(ev *evaluator, a []*node) Value { return ev.text1(a, strings.ToUpper) }},
-		"LOWER":     {1, 1, func(ev *evaluator, a []*node) Value { return ev.text1(a, strings.ToLower) }},
-		"TRIM":      {1, 1, func(ev *evaluator, a []*node) Value { return ev.text1(a, trimSpaces) }},
-		"TEXT":      {2, 2, fnText},
-		"TODAY":     {0, 0, func(ev *evaluator, _ []*node) Value { return numV(serialOf(ev.now)) }},
-		"NOW":       {0, 0, fnNow},
-		"DATE":      {3, 3, fnDate},
-		"YEAR":      {1, 1, func(ev *evaluator, a []*node) Value { return ev.datePart(a, 'Y') }},
-		"MONTH":     {1, 1, func(ev *evaluator, a []*node) Value { return ev.datePart(a, 'M') }},
-		"DAY":       {1, 1, func(ev *evaluator, a []*node) Value { return ev.datePart(a, 'D') }},
+		"SUM":        {1, -1, fnSum},
+		"AVERAGE":    {1, -1, fnAverage},
+		"MIN":        {1, -1, func(ev *evaluator, a []*node) Value { return ev.extreme(a, -1) }},
+		"MAX":        {1, -1, func(ev *evaluator, a []*node) Value { return ev.extreme(a, 1) }},
+		"COUNT":      {1, -1, fnCount},
+		"COUNTA":     {1, -1, fnCountA},
+		"COUNTIF":    {2, 2, fnCountIf},
+		"SUMIF":      {2, 3, fnSumIf},
+		"SUMIFS":     {3, -1, fnSumIfs},
+		"COUNTIFS":   {2, -1, fnCountIfs},
+		"AVERAGEIFS": {3, -1, fnAverageIfs},
+		"IF":         {2, 3, fnIf},
+		"IFERROR":    {2, 2, fnIfError},
+		"AND":        {1, -1, func(ev *evaluator, a []*node) Value { return ev.logical(a, true) }},
+		"OR":         {1, -1, func(ev *evaluator, a []*node) Value { return ev.logical(a, false) }},
+		"NOT":        {1, 1, fnNot},
+		"ROUND":      {2, 2, func(ev *evaluator, a []*node) Value { return ev.round(a, roundHalf) }},
+		"ROUNDUP":    {2, 2, func(ev *evaluator, a []*node) Value { return ev.round(a, roundUp) }},
+		"ROUNDDOWN":  {2, 2, func(ev *evaluator, a []*node) Value { return ev.round(a, roundDown) }},
+		"ABS":        {1, 1, func(ev *evaluator, a []*node) Value { return ev.math1(a, math.Abs) }},
+		"INT":        {1, 1, func(ev *evaluator, a []*node) Value { return ev.math1(a, math.Floor) }},
+		"MOD":        {2, 2, fnMod},
+		"VLOOKUP":    {3, 4, fnVLookup},
+		"XLOOKUP":    {3, 4, fnXLookup},
+		"MATCH":      {2, 3, fnMatch},
+		"INDEX":      {2, 3, fnIndex},
+		"CONCAT":     {1, -1, fnConcat},
+		"LEN":        {1, 1, fnLen},
+		"LEFT":       {1, 2, func(ev *evaluator, a []*node) Value { return ev.cut(a, 'L') }},
+		"RIGHT":      {1, 2, func(ev *evaluator, a []*node) Value { return ev.cut(a, 'R') }},
+		"MID":        {3, 3, func(ev *evaluator, a []*node) Value { return ev.cut(a, 'M') }},
+		"UPPER":      {1, 1, func(ev *evaluator, a []*node) Value { return ev.text1(a, strings.ToUpper) }},
+		"LOWER":      {1, 1, func(ev *evaluator, a []*node) Value { return ev.text1(a, strings.ToLower) }},
+		"TRIM":       {1, 1, func(ev *evaluator, a []*node) Value { return ev.text1(a, trimSpaces) }},
+		"TEXT":       {2, 2, fnText},
+		"TODAY":      {0, 0, func(ev *evaluator, _ []*node) Value { return numV(serialOf(ev.now)) }},
+		"NOW":        {0, 0, fnNow},
+		"DATE":       {3, 3, fnDate},
+		"YEAR":       {1, 1, func(ev *evaluator, a []*node) Value { return ev.datePart(a, 'Y') }},
+		"MONTH":      {1, 1, func(ev *evaluator, a []*node) Value { return ev.datePart(a, 'M') }},
+		"DAY":        {1, 1, func(ev *evaluator, a []*node) Value { return ev.datePart(a, 'D') }},
 	}
 }
 
@@ -88,6 +91,21 @@ func refArg(n *node) (*rangeRef, Value) {
 // numbers feeds SUM-like arguments to f: references give only their numbers, other arguments are coerced.
 func (ev *evaluator) numbers(args []*node, f func(float64)) Value {
 	for _, a := range args {
+		if isArrayCall(a) {
+			arr, e := ev.callArray(a)
+			if isErr(e) {
+				return e
+			}
+			for _, v := range arr.v {
+				switch v.Kind {
+				case KindNum:
+					f(v.Num)
+				case KindErr:
+					return v
+				}
+			}
+			continue
+		}
 		if a.kind == nRef {
 			rr, e := refArg(a)
 			if isErr(e) {
@@ -154,6 +172,16 @@ func (ev *evaluator) extreme(args []*node, sign float64) Value {
 func fnCount(ev *evaluator, args []*node) Value {
 	n := 0
 	for _, a := range args {
+		if isArrayCall(a) {
+			if arr, e := ev.callArray(a); !isErr(e) {
+				for _, v := range arr.v {
+					if v.Kind == KindNum {
+						n++
+					}
+				}
+			}
+			continue
+		}
 		if a.kind == nRef {
 			if a.res.ok {
 				ev.each(a.res, func(v Value) bool {
@@ -178,6 +206,19 @@ func fnCount(ev *evaluator, args []*node) Value {
 func fnCountA(ev *evaluator, args []*node) Value {
 	n := 0
 	for _, a := range args {
+		if isArrayCall(a) {
+			arr, e := ev.callArray(a)
+			if isErr(e) {
+				n++
+				continue
+			}
+			for _, v := range arr.v {
+				if v.Kind != KindEmpty {
+					n++
+				}
+			}
+			continue
+		}
 		if a.kind != nRef {
 			n++
 			continue

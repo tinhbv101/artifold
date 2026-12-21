@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -23,6 +24,7 @@ type Comment struct {
 	Guest       bool
 	Hidden      bool
 	Bot         string
+	Reactions   []Reaction
 }
 
 // ListComments returns the page's comments, oldest first.
@@ -46,10 +48,23 @@ func (s *Service) ListComments(ctx context.Context, u auth.User, id string) ([]C
 		}
 		c.CreatedAt = time.Unix(created, 0).UTC()
 		c.CanDelete = author == u.ID || p.MyRole == RoleOwner
+		if u.External && author != u.ID {
+			c.AuthorEmail = cmp.Or(c.AuthorName, "Thành viên")
+		}
 		out = append(out, c)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	reacts, err := s.commentReactions(ctx, u.ID, id)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Reactions = reacts[out[i].ID]
+		if out[i].Reactions == nil {
+			out[i].Reactions = emptyReactions()
+		}
 	}
 	guests, err := s.guestComments(ctx, id, true)
 	if err != nil {
@@ -75,6 +90,9 @@ func (s *Service) AddComment(ctx context.Context, u auth.User, id, body string) 
 	}
 	if p.DeletedAt != nil {
 		return Comment{}, ErrNotFound
+	}
+	if p.ViewOnly {
+		return Comment{}, ErrForbidden
 	}
 	body = strings.TrimSpace(body)
 	if n := utf8.RuneCountInString(body); n == 0 || n > maxCommentRunes {

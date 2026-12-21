@@ -288,6 +288,16 @@ func applyOp(r *row, o Op, k Kind, by Author, now time.Time) error {
 	return nil
 }
 
+// collection returns a collection's live records.
+func (s *Store) collection(ctx context.Context, pageID, coll string) ([]Record, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	return readColl(ctx, tx, pageID, coll)
+}
+
 // Snapshot returns the page seq and every live record.
 func (s *Store) Snapshot(ctx context.Context, pageID string) (int64, []Record, error) {
 	seq, _, recs, err := s.query(ctx, pageID, `SELECT coll, id, data, seq, deleted, updated_at FROM live_records

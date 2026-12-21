@@ -259,6 +259,17 @@ func (s *Server) isAdmin(ctx context.Context, uid int64) bool {
 	return admin && err == nil
 }
 
+func (s *Server) isExternal(ctx context.Context, uid int64) bool {
+	a, ok := s.pages.(interface {
+		IsExternal(ctx context.Context, id int64) (bool, error)
+	})
+	if !ok {
+		return false
+	}
+	ext, err := a.IsExternal(ctx, uid)
+	return ext || err != nil
+}
+
 func (s *Server) library(w http.ResponseWriter, r *http.Request, rawTok, rest string) {
 	allow := map[string]string{"library": "GET, POST", "library/item": "GET", "library/delete": "POST"}[rest]
 	want := r.Method
@@ -272,7 +283,11 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request, rawTok, rest st
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": statusText[http.StatusForbidden]})
 		return
 	}
-	if _, _, status := s.authorize(r.Context(), lt.PageID, lt.UserID, false); status != 0 {
+	_, _, status := s.authorize(r.Context(), lt.PageID, lt.UserID, false)
+	if status == 0 && s.isExternal(r.Context(), lt.UserID) {
+		status = http.StatusForbidden
+	}
+	if status != 0 {
 		writeJSON(w, status, map[string]string{"error": statusText[status]})
 		return
 	}

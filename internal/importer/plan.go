@@ -112,6 +112,8 @@ func convert(a *archive, it item, lim Limits) ([]output, error) {
 		return convertMarkdown(a, it.path, lim)
 	case "csv":
 		return convertCSV(a, it.path, lim)
+	case "csvdb":
+		return convertCSVDB(a, it.path, lim)
 	case "html":
 		return convertHTML(a, it.path, lim)
 	case "docx":

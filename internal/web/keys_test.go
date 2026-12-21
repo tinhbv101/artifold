@@ -59,3 +59,19 @@ func TestKeysPage(t *testing.T) {
 		t.Fatalf("bad id = %d", w.Code)
 	}
 }
+
+func TestExtensionOnlyKey(t *testing.T) {
+	e := newTestEnv(t)
+	u := e.login(t, "owner@x.com")
+	w := u.form("/keys", url.Values{"name": {"Tiện ích"}, "scope": {"clips"}})
+	key := plaintextKey.FindString(w.Body.String())
+	if w.Code != http.StatusOK || key == "" {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	if _, err := e.keys.Verify(context.Background(), key); err == nil {
+		t.Fatal("extension-only key works on MCP")
+	}
+	if !strings.Contains(u.get("/keys").Body.String(), "Extension only") {
+		t.Error("list does not mark the extension-only key")
+	}
+}
