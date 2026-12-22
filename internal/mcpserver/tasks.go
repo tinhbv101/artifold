@@ -20,14 +20,16 @@ import (
 const maxTaskOps = 200
 
 const tasksReadDesc = "Read a task board (kanban) page: columns in order with their cards (title, description as inline Markdown, assignees," +
-	" due date, labels, checklist, page links), the board's labels, the members who can be assigned, comment threads per card and who is editing now." +
+	" start and due date, dependencies, milestone flag, repeat rule, labels, checklist, page links), the board's labels, the members who can be assigned, comment threads per card and who is editing now." +
 	" Any member who can view the page may read."
 
 const tasksWriteDesc = "Change a task board page (edit access needed); people watching see it at once under your name. Ops run in order and atomically:" +
 	" {add_column:{title, color?, done?, after?: column id | first?: true}}, {update_column:{id, title?, color?, done?}} (done: cards there are finished, no due reminders; a column titled Xong is done unless set false), {move_column:{id, after?|first?}}," +
 	" {delete_column:id} (only when it has no cards)," +
-	" {add_card:{column, title, desc?, assignees?: [emails], due?: YYYY-MM-DD, labels?: [label ids or names], checklist?: [texts], links?: [{id: page id, title}], after?: card id | first?}} (default: end of the column)," +
-	" {update_card:{id, title?, desc?, assignees?, due? (\"\" clears), labels?, checklist?: [{text, done}], links?}} (a given list replaces the old one)," +
+	" {add_card:{column, title, desc?, assignees?: [emails], due?: YYYY-MM-DD, labels?: [label ids or names], checklist?: [texts], links?: [{id: page id, title}], start?: YYYY-MM-DD, deps?: [card ids or titles], milestone?: bool," +
+	" recur?: {every: daily|weekly|monthly, interval: 1–365, weekday?: 1 Monday…7 Sunday (weekly), day?: 1–31 (monthly)}, after?: card id | first?}} (default: end of the column)," +
+	" deps are finish-to-start and may not form a cycle; when a repeating card reaches a done column the server adds its next occurrence with dates advanced," +
+	" {update_card:{id, title?, desc?, assignees?, due? (\"\" clears), start? (\"\" clears), deps?, milestone?, recur? ({every:\"\"} clears), labels?, checklist?: [{text, done}], links?}} (a given list replaces the old one)," +
 	" {move_card:{id, column?, after?|first?}}, {delete_card:id}, {add_label:{name, color}}, {update_label:{id, name?, color?}}, {delete_label:id} (also removed from cards)," +
 	" {comment:{card, text}}, {reply:{thread, text}}, {resolve:thread}. Colours: yellow, peach, pink, green, blue, purple, white." +
 	" desc is inline Markdown: **bold**, *italic*, `code`, [link](https://…). Assignees must be members who can view the page (see members). At most 200 ops per call."
@@ -68,6 +70,10 @@ type TaskCardOut struct {
 	Labels    []TaskLabelOut `json:"labels"`
 	Checklist []TaskCheck    `json:"checklist"`
 	Links     []TaskLink     `json:"links"`
+	Start     string         `json:"start,omitempty"`
+	Deps      []string       `json:"deps,omitempty" jsonschema:"ids of cards that must finish before this one starts"`
+	Milestone bool           `json:"milestone,omitempty"`
+	Recur     *tasks.Recur   `json:"recur,omitempty"`
 }
 
 type TaskColumnOut struct {
@@ -114,27 +120,35 @@ type TaskColumnUpdate struct {
 }
 
 type TaskCardIn struct {
-	Column    string     `json:"column"`
-	Title     string     `json:"title"`
-	Desc      string     `json:"desc,omitempty"`
-	Assignees []string   `json:"assignees,omitempty"`
-	Due       string     `json:"due,omitempty"`
-	Labels    []string   `json:"labels,omitempty"`
-	Checklist []string   `json:"checklist,omitempty"`
-	Links     []TaskLink `json:"links,omitempty"`
-	After     string     `json:"after,omitempty"`
-	First     bool       `json:"first,omitempty"`
+	Column    string       `json:"column"`
+	Title     string       `json:"title"`
+	Desc      string       `json:"desc,omitempty"`
+	Assignees []string     `json:"assignees,omitempty"`
+	Due       string       `json:"due,omitempty"`
+	Labels    []string     `json:"labels,omitempty"`
+	Checklist []string     `json:"checklist,omitempty"`
+	Links     []TaskLink   `json:"links,omitempty"`
+	Start     string       `json:"start,omitempty"`
+	Deps      []string     `json:"deps,omitempty" jsonschema:"card ids or titles this card waits for (finish-to-start)"`
+	Milestone bool         `json:"milestone,omitempty"`
+	Recur     *tasks.Recur `json:"recur,omitempty"`
+	After     string       `json:"after,omitempty"`
+	First     bool         `json:"first,omitempty"`
 }
 
 type TaskCardUpdate struct {
-	ID        string      `json:"id"`
-	Title     *string     `json:"title,omitempty"`
-	Desc      *string     `json:"desc,omitempty"`
-	Assignees []string    `json:"assignees,omitempty"`
-	Due       *string     `json:"due,omitempty"`
-	Labels    []string    `json:"labels,omitempty"`
-	Checklist []TaskCheck `json:"checklist,omitempty"`
-	Links     []TaskLink  `json:"links,omitempty"`
+	ID        string       `json:"id"`
+	Title     *string      `json:"title,omitempty"`
+	Desc      *string      `json:"desc,omitempty"`
+	Assignees []string     `json:"assignees,omitempty"`
+	Due       *string      `json:"due,omitempty"`
+	Labels    []string     `json:"labels,omitempty"`
+	Checklist []TaskCheck  `json:"checklist,omitempty"`
+	Links     []TaskLink   `json:"links,omitempty"`
+	Start     *string      `json:"start,omitempty"`
+	Deps      []string     `json:"deps,omitempty"`
+	Milestone *bool        `json:"milestone,omitempty"`
+	Recur     *tasks.Recur `json:"recur,omitempty" jsonschema:"every \"\" clears"`
 }
 
 type TaskMove struct {
@@ -243,7 +257,7 @@ func (h *handler) tasksRead(ctx context.Context, req *mcp.CallToolRequest, in Ta
 
 func cardOut(b *tasks.Board, c tasks.Card, byID map[int64]TaskMember) TaskCardOut {
 	o := TaskCardOut{ID: c.ID, Title: c.Title, Desc: doc.Inline(c.Desc), Due: c.Due, Assignees: []TaskMember{}, Labels: []TaskLabelOut{},
-		Checklist: []TaskCheck{}, Links: []TaskLink{}}
+		Checklist: []TaskCheck{}, Links: []TaskLink{}, Start: c.Start, Deps: c.Deps, Milestone: c.Milestone == 1, Recur: c.Recur}
 	for _, id := range c.Assignees {
 		m, ok := byID[id]
 		if !ok {
@@ -353,6 +367,10 @@ func newTaskEdit(recs []live.Record, ids func() string, members []TaskMember) *t
 			})
 			e.cards[c.ID] = c
 		}
+	}
+	for id, c := range e.cards {
+		c.Deps = slices.DeleteFunc(c.Deps, func(d string) bool { _, ok := e.cards[d]; return !ok })
+		e.cards[id] = c
 	}
 	for _, l := range b.Labels() {
 		e.labels[l.ID] = l
@@ -636,8 +654,12 @@ func (e *taskEdit) cardOp(o TaskOp) error {
 		if _, err := e.colIndex(in.Column); err != nil {
 			return err
 		}
-		c := tasks.Card{ID: e.ids(), Column: in.Column, Title: in.Title, Desc: doc.ParseInline(in.Desc), Due: in.Due, Links: links(in.Links)}
+		c := tasks.Card{ID: e.ids(), Column: in.Column, Title: in.Title, Desc: doc.ParseInline(in.Desc), Due: in.Due, Links: links(in.Links),
+			Start: in.Start, Milestone: flag(in.Milestone), Recur: in.Recur}
 		var err error
+		if c.Deps, err = e.depIDs(in.Deps); err != nil {
+			return err
+		}
 		if c.Assignees, err = e.assignees(in.Assignees); err != nil {
 			return err
 		}
@@ -669,7 +691,36 @@ func (e *taskEdit) cardOp(o TaskOp) error {
 	}
 	delete(e.cards, o.DeleteCard)
 	e.remove("cards", o.DeleteCard)
+	for id, c := range e.cards {
+		if slices.Contains(c.Deps, o.DeleteCard) {
+			c.Deps = slices.DeleteFunc(c.Deps, func(d string) bool { return d == o.DeleteCard })
+			e.cards[id] = c
+			e.touch("cards", id, c)
+		}
+	}
 	return nil
+}
+
+func (e *taskEdit) depIDs(refs []string) ([]string, error) {
+	var out []string
+	for _, r := range refs {
+		id := r
+		if _, ok := e.cards[r]; !ok {
+			id = ""
+			for _, c := range e.cards {
+				if strings.EqualFold(c.Title, r) {
+					id = c.ID
+				}
+			}
+		}
+		if id == "" {
+			return nil, fmt.Errorf("không có thẻ %q để phụ thuộc", r)
+		}
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out, nil
 }
 
 func (e *taskEdit) updateCard(up TaskCardUpdate) error {
@@ -699,6 +750,21 @@ func (e *taskEdit) updateCard(up TaskCardUpdate) error {
 	}
 	if up.Links != nil {
 		c.Links = links(up.Links)
+	}
+	c.Start = derefOr(up.Start, c.Start)
+	if up.Deps != nil {
+		if c.Deps, err = e.depIDs(up.Deps); err != nil {
+			return err
+		}
+	}
+	if up.Milestone != nil {
+		c.Milestone = flag(*up.Milestone)
+	}
+	if up.Recur != nil {
+		c.Recur = up.Recur
+		if up.Recur.Every == "" {
+			c.Recur = nil
+		}
 	}
 	e.cards[c.ID] = c
 	e.touch("cards", c.ID, c)

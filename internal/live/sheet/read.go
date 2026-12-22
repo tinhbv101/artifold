@@ -35,6 +35,36 @@ type ReadResult struct {
 // Read lists a tab's cells with values computed now; the default range is A1 to the last cell with input.
 // A workbook too heavy to compute gives ErrHeavy.
 func Read(ctx context.Context, g *Grid, tabName, rng string, now time.Time) (ReadResult, error) {
+	return NewBook(g, now).Read(ctx, tabName, rng)
+}
+
+// Book reads one grid several times with values computed at now, once; it is not safe for concurrent use.
+type Book struct {
+	g    *Grid
+	now  time.Time
+	vals map[CellKey]Value
+}
+
+// NewBook prepares g for reading; nothing is computed until the first Read that needs a value.
+func NewBook(g *Grid, now time.Time) *Book { return &Book{g: g, now: now} }
+
+// Tabs lists the workbook's tabs as Grid.Tabs does.
+func (b *Book) Tabs() []Tab { return b.g.Tabs() }
+
+func (b *Book) values(ctx context.Context) (map[CellKey]Value, error) {
+	if b.vals != nil {
+		return b.vals, nil
+	}
+	vals, err := evalBudget(ctx, b.g, b.now)
+	if err == nil {
+		b.vals = vals
+	}
+	return vals, err
+}
+
+// Read is the package's Read on the book's grid.
+func (b *Book) Read(ctx context.Context, tabName, rng string) (ReadResult, error) {
+	g := b.g
 	res := ReadResult{Tabs: []TabInfo{}, Cells: []CellOut{}, Objects: g.objects()}
 	for _, t := range g.tabs {
 		r, c := g.Extent(t.ID)
@@ -75,7 +105,7 @@ func Read(ctx context.Context, g *Grid, tabName, rng string, now time.Time) (Rea
 		r1, res.Truncated = r0+MaxReadCells/width-1, true
 	}
 	res.Range = a1(r0, c0) + ":" + a1(r1, c1)
-	vals, err := evalBudget(ctx, g, now)
+	vals, err := b.values(ctx)
 	if err != nil {
 		return ReadResult{Tabs: res.Tabs, Cells: []CellOut{}, Objects: res.Objects}, err
 	}

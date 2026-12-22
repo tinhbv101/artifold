@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"teampages/internal/i18n"
 
 	"teampages/internal/auth"
 	"teampages/internal/live"
@@ -30,9 +31,9 @@ func (h pageHandlers) serveDBExport(w http.ResponseWriter, r *http.Request, u au
 	switch {
 	case errors.Is(err, sheet.ErrReadBusy):
 		w.Header().Set("Retry-After", "10")
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		http.Error(w, i18n.LocalizePage(err, reqLang(r)), http.StatusServiceUnavailable)
 	case errors.Is(err, livedb.ErrTooBig), errors.Is(err, sheet.ErrHeavy):
-		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		http.Error(w, i18n.LocalizePage(err, reqLang(r)), http.StatusUnprocessableEntity)
 	case errors.Is(err, live.ErrNotLive):
 		h.fail(w, r, pages.ErrNotFound)
 	case err != nil:

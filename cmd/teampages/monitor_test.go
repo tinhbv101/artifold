@@ -75,6 +75,8 @@ func healthOf(t *testing.T, a app, host string) (int, map[string]any) {
 }
 
 func TestHealthzChromeState(t *testing.T) {
+	statfs = func(string) (uint64, uint64, error) { return 50, 100, nil }
+	t.Cleanup(func() { statfs = nil })
 	off := monitorApp(t, func(*config.Config) {})
 	if code, body := healthOf(t, off, "127.0.0.1:18640"); code != http.StatusOK || body["chrome"] != "off" {
 		t.Fatalf("chrome off: %d %v", code, body)

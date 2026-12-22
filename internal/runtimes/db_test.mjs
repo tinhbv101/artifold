@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { boot } from './testdata/fakedom.mjs';
+import { walk } from './testdata/whiteboard.mjs';
 
 const read = (f) => readFileSync(new URL('./files/' + f, import.meta.url), 'utf8');
 const window = {};
@@ -144,4 +146,37 @@ test('new rows append, month grid and body ops', () => {
     [{ op: 'set', coll: 'body', id: 'b', data: { at: 'a0', type: 'paragraph', row: 'r1' } }, { op: 'patch', coll: 'body', id: 'c', fields: { runs: [] } }]);
   eq(B.targets(m.props), [TARGET]);
   assert.equal(B.pageId('https://x.test/a/' + TARGET), TARGET);
+});
+
+test('a click on the row panel survives the repaint its own blur causes', async () => {
+  const files = ['live@1.js', 'sheet-engine@1.js', 'doc-edit@1.js', 'db-edit@1.js', 'db-body@1.js', 'db-ui@1.js', 'db@1.js'].map(read);
+  const e = boot(files, 'db', { fetch: async () => ({ ok: true, status: 200, json: async () => ({ seq: 2 }) }) });
+  e.window.parent = { postMessage() {} };
+  const st = sample(), snapshot = Object.entries(st).flatMap(([coll, m]) => Object.entries(m).map(([id, data]) => ({ coll, id, seq: 1, data })));
+  e.streams[0].emit('hello', { seq: 1, me: { id: 1, name: 'An', canEdit: true, client: 'c' }, snapshot, liveToken: 'lt' });
+  await e.tick(300);
+  const byClass = (cls) => { const out = []; walk(e.root, (n) => { if (n.classList?.contains(cls)) out.push(n); }); return out; };
+  byClass('db-open')[0].fire('click', { stopPropagation() {} });
+  const panel = byClass('db-panel')[0], close = byClass('db-ibtn')[0], title = byClass('db-ptitle')[0];
+  panel.fire('pointerdown', { target: { closest: () => close } });
+  title.value = 'Tên mới';
+  title.fire('change');
+  e.streams[0].emit('batch', { seq: 2, from: { client: 'other' }, ops: [{ op: 'patch', coll: 'rows', id: 'r1', fields: { title: 'Tên mới' }, seq: 2 }] });
+  await e.tick(300);
+  assert.equal(byClass('db-ibtn')[0], close);
+});
+
+test('the "+ Dòng mới" button under the table sends a row with a title and an order key only', async () => {
+  const files = ['live@1.js', 'sheet-engine@1.js', 'doc-edit@1.js', 'db-edit@1.js', 'db-body@1.js', 'db-ui@1.js', 'db@1.js'].map(read);
+  const e = boot(files, 'db', { fetch: async () => ({ ok: true, status: 200, json: async () => ({ seq: 2 }) }) });
+  e.window.parent = { postMessage() {} };
+  const st = sample(), snapshot = Object.entries(st).flatMap(([coll, m]) => Object.entries(m).map(([id, data]) => ({ coll, id, seq: 1, data })));
+  e.streams[0].emit('hello', { seq: 1, me: { id: 1, name: 'An', canEdit: true, client: 'c' }, snapshot, liveToken: 'lt' });
+  await e.tick(300);
+  const adds = [];
+  walk(e.root, (n) => { if (n.className === 'db-add') adds.push(n); });
+  adds[0].fire('click', { isTrusted: true });
+  await e.tick(500);
+  const ops = e.posts.filter((p) => p.url.endsWith('/_live/ops')).flatMap((p) => JSON.parse(p.init.body).ops);
+  assert.deepEqual(ops.map((o) => [o.op, o.coll, Object.keys(o.data).sort()]), [['set', 'rows', ['at', 'title']]]);
 });

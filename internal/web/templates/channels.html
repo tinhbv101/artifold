@@ -1,70 +1,70 @@
 {{define "content"}}
 <div class="mx-auto max-w-3xl space-y-6">
   <div>
-    <h1 class="page-title">Kênh thông báo</h1>
-    <p class="mt-1 text-sm text-muted">Các kênh này nhận bình luận, nhắc tên, trả lời và chia sẻ trên những trang đã mở cho cả nhóm, gộp lại mỗi phút. Trang riêng tư hoặc chỉ chia sẻ cho từng người không bao giờ được gửi, và nội dung bình luận cũng không.</p>
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "common.notification_channels"}}</h1>{{template "help-link" "admin-channels"}}</div>
+    <p class="mt-1 text-sm text-muted">{{t "channels.these_channels_receive_comments_mentions"}}</p>
   </div>
   {{with .Msg}}<p class="card text-sm" role="status">{{.}}</p>{{end}}
   <div class="grid gap-4 sm:grid-cols-2">
     <form method="post" action="/admin/channels" class="card space-y-3" aria-labelledby="slack-title">
-      <h2 id="slack-title" class="font-medium">Thêm kênh Slack</h2>
+      <h2 id="slack-title" class="font-medium">{{t "channels.add_slack_channel"}}</h2>
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="kind" value="slack">
       <label class="block">
-        <span class="text-sm font-medium">Tên kênh</span>
+        <span class="text-sm font-medium">{{t "channels.channel_name"}}</span>
         <input name="name" required maxlength="60" class="input mt-1" autocomplete="off">
       </label>
       <label class="block">
-        <span class="text-sm font-medium">Incoming webhook URL</span>
+        <span class="text-sm font-medium">{{t "channels.incoming_webhook_url"}}</span>
         <input name="webhook_url" type="password" required placeholder="https://hooks.slack.com/services/…" class="input mt-1" autocomplete="off">
       </label>
       {{template "channel-workspace" $}}
-      <button class="btn btn-primary">Thêm</button>
+      <button class="btn btn-primary">{{t "common.add"}}</button>
     </form>
     <form method="post" action="/admin/channels" class="card space-y-3" aria-labelledby="telegram-title">
-      <h2 id="telegram-title" class="font-medium">Thêm kênh Telegram</h2>
+      <h2 id="telegram-title" class="font-medium">{{t "channels.add_telegram_channel"}}</h2>
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="kind" value="telegram">
       <label class="block">
-        <span class="text-sm font-medium">Tên kênh</span>
+        <span class="text-sm font-medium">{{t "channels.channel_name"}}</span>
         <input name="name" required maxlength="60" class="input mt-1" autocomplete="off">
       </label>
       <label class="block">
-        <span class="text-sm font-medium">Bot token</span>
+        <span class="text-sm font-medium">{{t "common.bot_token"}}</span>
         <input name="bot_token" type="password" required class="input mt-1" autocomplete="off">
       </label>
       <label class="block">
-        <span class="text-sm font-medium">Chat id</span>
-        <input name="chat_id" required placeholder="-100… hoặc @ten_kenh" class="input mt-1" autocomplete="off">
+        <span class="text-sm font-medium">{{t "common.chat_id"}}</span>
+        <input name="chat_id" required placeholder="{{t "channels.100_or_channel_name"}}" class="input mt-1" autocomplete="off">
       </label>
       {{template "channel-workspace" $}}
-      <button class="btn btn-primary">Thêm</button>
+      <button class="btn btn-primary">{{t "common.add"}}</button>
     </form>
   </div>
   <section class="space-y-2" aria-labelledby="channels-title">
-    <h2 id="channels-title" class="font-medium">Kênh đang dùng</h2>
+    <h2 id="channels-title" class="font-medium">{{t "channels.active_channels"}}</h2>
     {{if .Channels}}
     <ul class="sheet">
       {{range .Channels}}
       <li class="sheet-row">
         <div class="min-w-0 flex-1">
           <p class="truncate text-sm">{{.Name}}</p>
-          <p class="text-xs text-muted">{{.Hint}} · thêm {{.CreatedAt.Format "2006-01-02"}}{{$ws := .WorkspaceID}}{{if $ws}}{{range $.Workspaces}}{{if eq .ID $ws}} · không gian {{.Name}}{{end}}{{end}}{{else}} · cả nhóm{{end}}</p>
+          <p class="text-xs text-muted">{{t "channels.0_added" .Hint}} {{day .CreatedAt}}{{$ws := .WorkspaceID}}{{if $ws}}{{range $.Workspaces}}{{if eq .ID $ws}} {{t "channels.workspace_0" .Name}}{{end}}{{end}}{{else}} {{t "channels.whole_team"}}{{end}}</p>
         </div>
         <form method="post" action="/admin/channels/{{.ID}}/test">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
-          <button class="btn btn-ghost btn-sm" aria-label="Gửi thử tới {{.Name}}">Gửi thử</button>
+          <button class="btn btn-ghost btn-sm" aria-label="{{t "channels.send_test_0" .Name}}">{{t "channels.send_test"}}</button>
         </form>
         <div x-data="modal">
-          <button type="button" class="btn btn-ghost btn-sm" x-on:click="open" aria-label="Xoá {{.Name}}">Xoá</button>
+          <button type="button" class="btn btn-ghost btn-sm" x-on:click="open" aria-label="{{t "common.delete_0" .Name}}">{{t "common.delete"}}</button>
           <dialog x-ref="dlg" class="dialog">
             <form method="post" action="/admin/channels/{{.ID}}/delete" class="space-y-5">
-              <h2 class="dialog-title">Xoá kênh {{.Name}}?</h2>
-              <p class="text-sm text-muted">Kênh sẽ không nhận thông báo nữa. Muốn dùng lại phải nhập lại webhook hoặc bot token.</p>
+              <h2 class="dialog-title">{{t "channels.delete_channel_0" .Name}}</h2>
+              <p class="text-sm text-muted">{{t "channels.channel_will_stop_receiving_notifications"}}</p>
               <input type="hidden" name="csrf" value="{{$.CSRF}}">
               <div class="flex justify-end gap-2">
-                <button type="button" class="btn btn-ghost" x-on:click="close">Huỷ</button>
-                <button class="btn btn-danger">Xoá</button>
+                <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+                <button class="btn btn-danger">{{t "common.delete"}}</button>
               </div>
             </form>
           </dialog>
@@ -73,7 +73,7 @@
       {{end}}
     </ul>
     {{else}}
-    <p class="text-sm text-muted">Chưa có kênh nào.</p>
+    <p class="text-sm text-muted">{{t "channels.no_channels_yet"}}</p>
     {{end}}
   </section>
 </div>
@@ -81,10 +81,10 @@
 
 {{define "channel-workspace"}}{{if .Workspaces}}
       <label class="block">
-        <span class="text-sm font-medium">Nhận hoạt động của</span>
+        <span class="text-sm font-medium">{{t "channels.receive_activity_from"}}</span>
         <select name="workspace" class="select mt-1 w-full">
-          <option value="">Trang của cả nhóm (ngoài các không gian)</option>
-          {{range .Workspaces}}<option value="{{.ID}}">Không gian {{.Name}}</option>{{end}}
+          <option value="">{{t "channels.team_pages_outside_workspaces"}}</option>
+          {{range .Workspaces}}<option value="{{.ID}}">{{t "common.workspace_0" .Name}}</option>{{end}}
         </select>
       </label>
 {{end}}{{end}}

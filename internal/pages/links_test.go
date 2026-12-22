@@ -76,7 +76,7 @@ func TestPublicLink(t *testing.T) {
 		t.Errorf("trashed page err = %v", err)
 	}
 	// Trash revokes the link for good, and a trashed page cannot get a new one.
-	if err := e.svc.Restore(ctx, owner, p.ID); err != nil {
+	if err := e.svc.Restore(ctx, owner, p.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.svc.PublicPage(ctx, tok3); !errors.Is(err, ErrNotFound) {

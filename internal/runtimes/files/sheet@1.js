@@ -1,6 +1,7 @@
 // Artifold Sheet runtime: renders and edits the live sheet in <div id="sheet"> over _rt/live@1.js (sync),
 // _rt/sheet-engine@1.js (formulas) and _rt/sheet-edit@1.js (edit ops).
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const SELF = document.currentScript?.src || '';
   const EMBEDDED = /^#embed(&|$)/.test(globalThis.location?.hash || '');
   const ROW_H = 24, COL_W = 100, HEAD_H = 24, ROWHEAD_W = 48, OVER = 4, MAX_SIZE = 2000, ADD_ROWS = 50, ADD_H = 52;
@@ -101,6 +102,15 @@
     return s;
   }
 
+  function readable(st) {
+    if (st.background && !st.color) {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(st.background.slice(i, i + 2), 16));
+      return { ...st, color: 0.299 * r + 0.587 * g + 0.114 * b < 115 ? '#ffffff' : '#2b2622' };
+    }
+    const lift = st.color && !st.background && globalThis.CSS?.supports?.('color', 'oklch(from #000 max(l, .5) c h)');
+    return lift ? { ...st, color: `oklch(from ${st.color} max(l, var(--tp-min-l)) c h)` } : st;
+  }
+
   const cellOf = (row, colId) => {
     const c = own(row, colId);
     return isObj(c) ? c : null;
@@ -145,13 +155,13 @@
 
   // Cell menu as [key, label] ('' is a separator); touch adds what a phone has no keys for.
   function menuSpec(nr, nc, { touch, clip } = {}) {
-    const clipItems = touch ? [['copy', 'Sao chép'], ['cut', 'Cắt'], ...(clip ? [['paste', 'Dán']] : []), ['']] : [];
+    const clipItems = touch ? [['copy', loc('Sao chép')], ['cut', loc('Cắt')], ...(clip ? [['paste', loc('Dán')]] : []), ['']] : [];
     return [
       ...clipItems,
-      ['rowsAbove', `Chèn ${nr} dòng phía trên`], ['rowsBelow', `Chèn ${nr} dòng phía dưới`],
-      ['colsLeft', `Chèn ${nc} cột bên trái`], ['colsRight', `Chèn ${nc} cột bên phải`], [''],
-      ['delRows', `Xoá ${nr} dòng`], ['delCols', `Xoá ${nc} cột`], ['clear', 'Xoá nội dung'],
-      ...(touch ? [[''], ['format', 'Định dạng…']] : []),
+      ['rowsAbove', loc(`Chèn {0} dòng phía trên`, nr)], ['rowsBelow', loc(`Chèn {0} dòng phía dưới`, nr)],
+      ['colsLeft', loc(`Chèn {0} cột bên trái`, nc)], ['colsRight', loc(`Chèn {0} cột bên phải`, nc)], [''],
+      ['delRows', loc(`Xoá {0} dòng`, nr)], ['delCols', loc(`Xoá {0} cột`, nc)], ['clear', loc('Xoá nội dung')],
+      ...(touch ? [[''], ['format', loc('Định dạng…')]] : []),
     ];
   }
 
@@ -191,14 +201,14 @@
     if (CHART_ONLY) root.classList.add('sh-chart-only');
     // Defer scripts run in order, so a missing global means the shell left a script out.
     if (!window.Live || !E || !X) {
-      root.textContent = 'Thiếu _rt/live@1.js, _rt/sheet-engine@1.js hoặc _rt/sheet-edit@1.js';
+      root.textContent = loc('Thiếu _rt/live@1.js, _rt/sheet-engine@1.js hoặc _rt/sheet-edit@1.js');
       return;
     }
     // Top-level only (a frame ignores it): reach under a notch, and no iOS zoom on focusing the 13 px editor.
     const vp = document.querySelector('meta[name=viewport]');
     if (vp && !/maximum-scale/.test(vp.content)) vp.content += ', viewport-fit=cover, maximum-scale=1';
     root.classList.add('sh-on');
-    root.setAttribute('aria-label', 'Bảng tính');
+    root.setAttribute('aria-label', loc('Bảng tính'));
     root.replaceChildren();
 
     // Toolbar (editors), then one row: address, formula, connection state and who is online.
@@ -208,12 +218,12 @@
     const barEl = h('textarea', 'sh-input', bar), side = h('div', 'sh-side', bar);
     barEl.rows = 1;
     barEl.spellcheck = false;
-    barEl.setAttribute('aria-label', 'Nội dung ô');
+    barEl.setAttribute('aria-label', loc('Nội dung ô'));
     const statusEl = h('div', 'sh-status', side), roEl = h('div', 'sh-status sh-ro', side), people = h('div', 'sh-people', side);
-    roEl.textContent = 'Chỉ xem';
+    roEl.textContent = loc('Chỉ xem');
     roEl.hidden = statusEl.hidden = true;
     const scroller = h('div', 'sh-scroll', root);
-    scroller.setAttribute('aria-label', 'Lưới ô');
+    scroller.setAttribute('aria-label', loc('Lưới ô'));
     const space = h('div', 'sh-space', scroller), colHead = h('div', 'sh-colhead', space), corner = h('div', 'sh-corner', colHead);
     const rowHead = h('div', 'sh-rowhead', space), cells = h('div', 'sh-cells', space);
     const peerLayer = h('div', 'sh-peers', cells), selEl = h('div', 'sh-sel', cells);
@@ -222,7 +232,7 @@
     const ed = h('textarea', 'sh-ed', space);
     ed.rows = 1;
     ed.spellcheck = false;
-    ed.setAttribute('aria-label', 'Sửa ô');
+    ed.setAttribute('aria-label', loc('Sửa ô'));
     // Phone keyboards would capitalise or "correct" data and formulas.
     for (const n of [ed, barEl]) for (const a of ['autocapitalize', 'autocorrect', 'autocomplete']) n.setAttribute(a, 'off');
     // Touch handles to extend the selection (44 px targets around a small knob).
@@ -235,7 +245,7 @@
     const guide = h('div', 'sh-guide', space);
     const moreBtn = h('button', 'sh-more', cells);
     moreBtn.type = 'button';
-    moreBtn.textContent = 'Thêm 50 dòng';
+    moreBtn.textContent = loc('Thêm 50 dòng');
     const emptyEl = h('div', 'sh-empty', scroller);
     const tabsEl = h('div', 'sh-tabs', root);
     const toastEl = h('div', 'sh-toast', root);
@@ -277,10 +287,10 @@
         // The text floats in a read-only box so it can still be copied.
         Object.assign(edit, { dead: true, orphan: true });
         ed.classList.add('sh-orphan');
-        toast('Trang tính đang sửa vừa bị xoá — nội dung chưa lưu vẫn còn để bạn sao chép (Esc để đóng)', 8000);
+        toast(loc('Trang tính đang sửa vừa bị xoá — nội dung chưa lưu vẫn còn để bạn sao chép (Esc để đóng)'), 8000);
       }
       if (tab && !grid.rows.has(tab)) {
-        if (ready && !edit?.orphan) toast('Trang tính bạn đang xem vừa bị xoá');
+        if (ready && !edit?.orphan) toast(loc('Trang tính bạn đang xem vừa bị xoá'));
         tab = null;
       }
       const switched = !tab;
@@ -316,7 +326,7 @@
       moreBtn.hidden = !edits;
       moreBtn.style.top = px(H + 10);
       emptyEl.hidden = !ready || Boolean(tab);
-      emptyEl.textContent = 'Bảng tính chưa có trang tính nào';
+      emptyEl.textContent = loc('Bảng tính chưa có trang tính nào');
       space.hidden = !tab;
       tools.hidden = !canEdit();
       barEl.readOnly = !canEdit();
@@ -421,10 +431,10 @@
         const menu = (x, y) => {
           switchTab(t.id);
           openMenu(x, y, [
-            ['Đổi tên', () => renameTab(t.id, [...tabsEl.children].find((n) => n.textContent === t.name))],
-            ['Chuyển sang trái', () => act(X.moveTabOps(ctx(), t.id, -1), { undo: true })],
-            ['Chuyển sang phải', () => act(X.moveTabOps(ctx(), t.id, 1), { undo: true })],
-            ['Xoá trang tính', () => deleteTab(t.id)],
+            [loc('Đổi tên'), () => renameTab(t.id, [...tabsEl.children].find((n) => n.textContent === t.name))],
+            [loc('Chuyển sang trái'), () => act(X.moveTabOps(ctx(), t.id, -1), { undo: true })],
+            [loc('Chuyển sang phải'), () => act(X.moveTabOps(ctx(), t.id, 1), { undo: true })],
+            [loc('Xoá trang tính'), () => deleteTab(t.id)],
           ]);
         };
         b.addEventListener('contextmenu', (e) => {
@@ -433,7 +443,7 @@
         });
         b.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') hold(e, () => menu(e.clientX, e.clientY)); });
       }
-      if (canEdit() && grid.tabs.length) button(tabsEl, '+', 'Thêm trang tính', 'sh-tab sh-addtab').addEventListener('click', addTab);
+      if (canEdit() && grid.tabs.length) button(tabsEl, '+', loc('Thêm trang tính'), 'sh-tab sh-addtab').addEventListener('click', addTab);
       tabsEl.hidden = !grid.tabs.length;
     }
 
@@ -473,7 +483,7 @@
     function rowCells(rowId, c0, c1) {
       const row = own(rowsOf(), rowId), list = [];
       for (let c = c0; c <= c1; c++) {
-        const cell = cellOf(row, colIds[c]), d = display(recalc?.values.get(E.cellKey(tab, rowId, colIds[c])), cell), st = { ...cellStyle(cell), ...ext?.style(tab, rowId, colIds[c], cell) };
+        const cell = cellOf(row, colIds[c]), d = display(recalc?.values.get(E.cellKey(tab, rowId, colIds[c])), cell), st = readable({ ...cellStyle(cell), ...ext?.style(tab, rowId, colIds[c], cell) });
         list.push({ ...d, st, align: st.textAlign, w: colOff[c + 1] - colOff[c], font: `${st.fontStyle || ''} ${st.fontWeight || ''}` });
       }
       const fit = fitRow(list, (text, i) => measure(text, list[i].font));
@@ -585,7 +595,7 @@
 
     // ---- presence ----
     const peerColor = (p) => (HEX.test(p.by?.color) ? p.by.color : '#7a6f63');
-    const peerName = (p) => str(p.by?.name) || 'Thành viên';
+    const peerName = (p) => str(p.by?.name) || loc('Thành viên');
     function paintPeers() {
       peerLayer.replaceChildren();
       if (!tab) return;
@@ -621,7 +631,7 @@
         const a = h('div', 'sh-avatar', people), name = peerName(p);
         a.style.background = peerColor(p);
         a.textContent = ([...name.trim()][0] || '?').toUpperCase();
-        a.title = p.self ? name + ' (bạn)' : name;
+        a.title = p.self ? name + loc(' (bạn)') : name;
       }
       if (list.length > 6) h('div', 'sh-avatar sh-more-av', people).textContent = '+' + (list.length - 6);
     }
@@ -658,7 +668,7 @@
     function setStatus(text) {
       statusEl.textContent = text;
       statusEl.hidden = !text;
-      statusEl.classList.toggle('sh-lost', text !== '' && text !== 'Đang kết nối…');
+      statusEl.classList.toggle('sh-lost', text !== '' && text !== loc('Đang kết nối…'));
     }
 
     function changed(next, refs) {
@@ -696,7 +706,7 @@
       undoSt.length = redoSt.length = 0;
       if (edit) {
         edit.dead = true;
-        toast('Bạn không còn quyền sửa — nội dung đang gõ vẫn còn để bạn sao chép (Esc để đóng)', 8000);
+        toast(loc('Bạn không còn quyền sửa — nội dung đang gõ vẫn còn để bạn sao chép (Esc để đóng)'), 8000);
       }
     }
 
@@ -727,10 +737,10 @@
     const ctx = () => ({ state, grid, id: newId });
 
     // One user action: limits checked, undo recorded, every chunk queued at once, applied on screen once.
-    async function act(ops, { undo = true, unit = 'bản ghi', lostOut } = {}) {
+    async function act(ops, { undo = true, unit = loc('bản ghi'), lostOut } = {}) {
       if (!ops.length) return true;
       if (!canEdit()) {
-        toast('Bạn chỉ có quyền xem');
+        toast(loc('Bạn chỉ có quyền xem'));
         return false;
       }
       const locked = ext?.refuse?.(ops);
@@ -750,13 +760,13 @@
         redoSt.length = 0;
       }
       // With unit 'dòng' only row records count, so new columns don't inflate the figure.
-      const counts = (o) => unit !== 'dòng' || o.coll === 'rows';
+      const counts = (o) => unit !== loc('dòng') || o.coll === 'rows';
       const parts = X.chunks(ops), total = ops.filter(counts).length;
       let saved = 0;
       const sends = parts.map((p) => live.send(p).then((r) => {
         const bad = new Set([...r.refused, ...r.skipped]);
         saved += p.filter((o) => counts(o) && !bad.has(o.id)).length;
-        if (parts.length > 1) toast(`Đang lưu… ${saved}/${total} ${unit}`, 20000);
+        if (parts.length > 1) toast(loc(`Đang lưu… {0}/{1} {2}`, saved, total, unit), 20000);
         return r;
       }));
       changed(live.state, refsOf(ops));
@@ -766,7 +776,7 @@
       if (entry && lost.length) entry.changes = X.forget(entry, lost).changes;
       const err = results.find((r) => r.error)?.error;
       if (parts.length > 1) {
-        toast(lost.length ? `Đã lưu ${saved}/${total} ${unit}; ${total - saved || lost.length} không lưu được${err ? ': ' + err : ''}` : `Đã lưu ${total} ${unit}`, lost.length ? 10000 : 3000);
+        toast(lost.length ? loc(`Đã lưu {0}/{1} {2}; {3} không lưu được{4}`, saved, total, unit, total - saved || lost.length, err ? ': ' + err : '') : loc(`Đã lưu {0} {1}`, total, unit), lost.length ? 10000 : 3000);
       }
       return !lost.length;
     }
@@ -789,7 +799,7 @@
       const { ops, skipped, note } = X.revert(entry, state, dir);
       to.push(entry);
       if (entry.tab !== tab && grid.rows.has(entry.tab)) switchTab(entry.tab);
-      if (note || skipped) toast(note || `${skipped} ô đã được người khác sửa sau bạn nên giữ nguyên`);
+      if (note || skipped) toast(note || loc(`{0} ô đã được người khác sửa sau bạn nên giữ nguyên`, skipped));
       if (entry.tab === tab) setSel(entry.sel);
       // The refused part of an undo (redo) stays where it was, to be tried again; the applied part moves on.
       const lost = [];
@@ -811,7 +821,7 @@
       const at = edit ? { r: rankOf(grid.rows.get(edit.tab), edit.row), c: rankOf(grid.cols.get(edit.tab), edit.col) } : sel ? { r: selIdx.r1, c: selIdx.c1 } : null;
       if (!at || (edit && edit.tab !== tab)) return;
       if (at.r < 0 || at.c < 0) {
-        if (edit && !edit.lost) toast('Ô đang sửa vừa bị người khác xoá — nội dung chưa lưu, hãy sao chép nếu cần', 8000);
+        if (edit && !edit.lost) toast(loc('Ô đang sửa vừa bị người khác xoá — nội dung chưa lưu, hãy sao chép nếu cần'), 8000);
         if (edit) edit.lost = true;
         return;
       }
@@ -863,7 +873,7 @@
       if (edit.dead) return false;
       const ra = grid.rows.get(edit.tab), ca = grid.cols.get(edit.tab), ri = rankOf(ra, edit.row), ci = rankOf(ca, edit.col);
       if (ri < 0 || ci < 0) {
-        toast('Ô này vừa bị người khác xoá — không lưu được; hãy sao chép nội dung rồi bấm Esc', 8000);
+        toast(loc('Ô này vừa bị người khác xoá — không lưu được; hãy sao chép nội dung rồi bấm Esc'), 8000);
         return false;
       }
       const text = ed.value !== edit.orig ? ed.value : null, tr = ri + dr, tc = ci + dc;
@@ -956,13 +966,13 @@
       ed.value = '';
       ed.inputMode = im;
       if (!had) ed.blur();
-      toast(ok ? 'Đã sao chép' : 'Đã sao chép để dán trong bảng tính này');
+      toast(ok ? loc('Đã sao chép') : loc('Đã sao chép để dán trong bảng tính này'));
     }
     function onPaste(e) {
       if (edit) return; // pasted into the text being edited
       e.preventDefault();
       if (!sel) return;
-      if (!canEdit()) return toast('Bạn chỉ có quyền xem');
+      if (!canEdit()) return toast(loc('Bạn chỉ có quyền xem'));
       const text = e.clipboardData.getData('text/plain'), html = e.clipboardData.getData('text/html');
       let c = null;
       if (clip && text === clip.text) c = clip;
@@ -982,7 +992,7 @@
           clip = null;
         }
         return ops;
-      }, { unit: 'dòng' });
+      }, { unit: loc('dòng') });
     }
     ed.addEventListener('copy', (e) => onCopy(e, false));
     ed.addEventListener('cut', (e) => onCopy(e, true));
@@ -1009,14 +1019,14 @@
     }
     function deleteTab(id) {
       const name = grid.tabs.find((t) => t.id === id)?.name;
-      run(() => X.deleteTabOps(ctx(), id))?.then((ok) => ok && toast(`Đã xoá "${name}" — Ctrl+Z để hoàn tác`));
+      run(() => X.deleteTabOps(ctx(), id))?.then((ok) => ok && toast(loc(`Đã xoá "{0}" — Ctrl+Z để hoàn tác`, name)));
     }
     function renameTab(id, btn) {
       if (!btn || !canEdit()) return;
       const inp = document.createElement('input');
       inp.className = 'sh-tabname';
       inp.value = btn.textContent;
-      inp.setAttribute('aria-label', 'Tên trang tính');
+      inp.setAttribute('aria-label', loc('Tên trang tính'));
       btn.replaceWith(inp);
       inp.focus();
       inp.select();
@@ -1037,15 +1047,15 @@
     }
 
     // ---- toolbar ----
-    const FMTS = [['', 'Chung'], ['num', 'Số'], ['cur:VND', 'Tiền ₫'], ['cur:USD', 'Tiền $'], ['cur:EUR', 'Tiền €'], ['pct', 'Phần trăm'], ['date', 'Ngày'], ['text', 'Chữ']];
+    const FMTS = [['', 'Chung'], ['num', loc('Số')], ['cur:VND', loc('Tiền ₫')], ['cur:USD', loc('Tiền $')], ['cur:EUR', loc('Tiền €')], ['pct', loc('Phần trăm')], ['date', loc('Ngày')], ['text', loc('Chữ')]];
     (function toolbar() {
       const grp = () => h('div', 'sh-grp', tools);
       let g = grp();
-      button(g, '↶', 'Hoàn tác (Ctrl+Z)').addEventListener('click', () => undoRedo('undo'));
-      button(g, '↷', 'Làm lại (Ctrl+Y)').addEventListener('click', () => undoRedo('redo'));
+      button(g, '↶', loc('Hoàn tác (Ctrl+Z)')).addEventListener('click', () => undoRedo('undo'));
+      button(g, '↷', loc('Làm lại (Ctrl+Y)')).addEventListener('click', () => undoRedo('redo'));
       g = grp();
       const fmtSel = h('select', 'sh-fmt', g);
-      fmtSel.setAttribute('aria-label', 'Định dạng số');
+      fmtSel.setAttribute('aria-label', loc('Định dạng số'));
       for (const [v, t] of FMTS) {
         const o = h('option', '', fmtSel);
         o.value = v;
@@ -1057,10 +1067,10 @@
         focusGrid();
       });
       const decOf = (c) => (typeof c.in === 'number' ? (E.fmtGeneral(c.in * (c.fmt?.k === 'pct' ? 100 : 1)).split(',')[1] || '').length : 0);
-      button(g, '.0←', 'Giảm số thập phân').addEventListener('click', () => restyle(() => X.style.decimals(-1, decOf)));
-      button(g, '.00→', 'Tăng số thập phân').addEventListener('click', () => restyle(() => X.style.decimals(1, decOf)));
+      button(g, '.0←', loc('Giảm số thập phân')).addEventListener('click', () => restyle(() => X.style.decimals(-1, decOf)));
+      button(g, '.00→', loc('Tăng số thập phân')).addEventListener('click', () => restyle(() => X.style.decimals(1, decOf)));
       g = grp();
-      const bold = button(g, 'B', 'Đậm (Ctrl+B)', 'sh-tb sh-b'), ital = button(g, 'I', 'Nghiêng (Ctrl+I)', 'sh-tb sh-i');
+      const bold = button(g, 'B', loc('Đậm (Ctrl+B)'), 'sh-tb sh-b'), ital = button(g, 'I', loc('Nghiêng (Ctrl+I)'), 'sh-tb sh-i');
       bold.addEventListener('click', () => restyle(() => X.style.toggle(ctx(), tab, curBox(), 'b')));
       ital.addEventListener('click', () => restyle(() => X.style.toggle(ctx(), tab, curBox(), 'i')));
       const colour = (field, label, title) => {
@@ -1072,20 +1082,20 @@
         inp.addEventListener('change', () => restyle(() => X.style.set(field, inp.value)));
         return inp;
       };
-      colour('color', 'A', 'Màu chữ');
-      colour('bg', '▧', 'Màu nền');
-      button(g, '⌫', 'Bỏ màu').addEventListener('click', () => restyle(() => (c) => X.style.set('bg', '')(X.style.set('color', '')(c))));
+      colour('color', 'A', loc('Màu chữ'));
+      colour('bg', '▧', loc('Màu nền'));
+      button(g, '⌫', loc('Bỏ màu')).addEventListener('click', () => restyle(() => (c) => X.style.set('bg', '')(X.style.set('color', '')(c))));
       g = grp();
-      const al = [['left', '⇤', 'Căn trái'], ['center', '↔', 'Căn giữa'], ['right', '⇥', 'Căn phải']].map(([a, t, title]) => {
+      const al = [['left', '⇤', loc('Căn trái')], ['center', '↔', loc('Căn giữa')], ['right', '⇥', loc('Căn phải')]].map(([a, t, title]) => {
         const b = button(g, t, title);
         b.addEventListener('click', () => restyle(() => X.style.set('align', a)));
         return [a, b];
       });
       g = grp();
-      button(g, '+ Dòng', 'Chèn dòng phía trên').addEventListener('click', () => insertAt('rows', false));
-      button(g, '− Dòng', 'Xoá dòng đã chọn').addEventListener('click', () => removeSel('rows'));
-      button(g, '+ Cột', 'Chèn cột bên trái').addEventListener('click', () => insertAt('cols', false));
-      button(g, '− Cột', 'Xoá cột đã chọn').addEventListener('click', () => removeSel('cols'));
+      button(g, loc('+ Dòng'), loc('Chèn dòng phía trên')).addEventListener('click', () => insertAt('rows', false));
+      button(g, loc('− Dòng'), loc('Xoá dòng đã chọn')).addEventListener('click', () => removeSel('rows'));
+      button(g, loc('+ Cột'), loc('Chèn cột bên trái')).addEventListener('click', () => insertAt('cols', false));
+      button(g, loc('− Cột'), loc('Xoá cột đã chọn')).addEventListener('click', () => removeSel('cols'));
       // Toolbar presses keep focus in the grid; a pending edit is committed on click, so panning the toolbar never ends it.
       tools.addEventListener('pointerdown', (e) => {
         if (!e.target.closest('select,input')) e.preventDefault();
@@ -1143,10 +1153,10 @@
     }
     function formatMenu(x, y) {
       openMenu(x, y, [
-        ['Đậm', () => restyle(() => X.style.toggle(ctx(), tab, curBox(), 'b'))],
-        ['Nghiêng', () => restyle(() => X.style.toggle(ctx(), tab, curBox(), 'i'))],
+        [loc('Đậm'), () => restyle(() => X.style.toggle(ctx(), tab, curBox(), 'b'))],
+        [loc('Nghiêng'), () => restyle(() => X.style.toggle(ctx(), tab, curBox(), 'i'))],
         [''],
-        ...FMTS.map(([v, t]) => ['Kiểu số: ' + t, () => restyle(() => X.style.fmt(...v.split(':')))]),
+        ...FMTS.map(([v, t]) => [loc('Kiểu số: ') + t, () => restyle(() => X.style.fmt(...v.split(':')))]),
       ]);
     }
     // Selects what was pressed (unless inside the selection) and opens the cell menu, as a right-click does.
@@ -1457,7 +1467,7 @@
     window.SheetExtras?.attach(window.SheetUI.sheet);
   }
 
-  window.SheetUI = { offsets, indexAt, span, anchor, restore, display, barText, rangeLabel, selOut, selIn, cellStyle, cellOf, structural, recalcOps, fitRow, htmlRows, menuSpec, handleSel, vvBox };
+  window.SheetUI = { offsets, indexAt, span, anchor, restore, display, barText, rangeLabel, selOut, selIn, cellStyle, readable, cellOf, structural, recalcOps, fitRow, htmlRows, menuSpec, handleSel, vvBox };
   const dir = /^(.*\/)sheet@1\.js(?:[?#].*)?$/.exec(SELF)?.[1];
   if (dir && !window.SheetExtras) {
     const js = document.createElement('script');

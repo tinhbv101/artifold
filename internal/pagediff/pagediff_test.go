@@ -40,7 +40,7 @@ func newEnv(t *testing.T) *env {
 	c := &clock{time.Unix(1_800_000_000, 0)}
 	store := auth.NewStore(d, "admin@example.com", time.Hour, c.now)
 	board := live.Board
-	board.Validate = nil
+	board.Validate, board.Colls = nil, nil
 	kinds := []live.Kind{board, doc.Kind}
 	ps := pages.NewService(d, store, t.TempDir(), pages.Limits{MaxFileBytes: 1 << 20, MaxVersionBytes: 2 << 20, MaxFiles: 10}, live.Markers(kinds), c.now)
 	ls := live.NewServer(live.NewStore(d, c.now), live.NewHub(), liveAccess{ps}, []byte("k"), kinds, c.now)

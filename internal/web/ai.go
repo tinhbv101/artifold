@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"teampages/internal/i18n"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -35,7 +36,7 @@ type aiView struct {
 }
 
 func (h pageHandlers) aiData(r *http.Request) (viewData, error) {
-	v := h.data(r, "Settings")
+	v := h.data(r, "nav.settings")
 	keys, err := h.d.AI.Store.List(r.Context(), v.User.ID)
 	if err != nil {
 		return v, err
@@ -112,7 +113,7 @@ func (h pageHandlers) aiTest(w http.ResponseWriter, r *http.Request) {
 		h.aiFail(w, r, err)
 		return
 	}
-	setToast(w, "Khoá hoạt động tốt.")
+	setToast(w, i18n.Phrase(reqLang(r), "Khoá hoạt động tốt."))
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -162,7 +163,7 @@ func (h pageHandlers) aiFail(w http.ResponseWriter, r *http.Request, err error) 
 		h.fail(w, r, err)
 		return
 	}
-	http.Error(w, e.Error(), aiStatusCode(e.Kind))
+	http.Error(w, i18n.LocalizeText(e.Error(), reqLang(r)), aiStatusCode(e.Kind))
 }
 
 // aiRun streams one AI task for a member as NDJSON lines {"t":…}, then {"done":true} or {"error":…}.
@@ -174,7 +175,7 @@ func (h pageHandlers) aiRun(w http.ResponseWriter, r *http.Request) {
 	u, _ := auth.UserFrom(r.Context())
 	var t ai.Task
 	if err := json.NewDecoder(io.LimitReader(r.Body, aiBodyLimit)).Decode(&t); err != nil {
-		http.Error(w, "Yêu cầu AI không hợp lệ.", http.StatusBadRequest)
+		http.Error(w, i18n.Phrase(reqLang(r), "Yêu cầu AI không hợp lệ."), http.StatusBadRequest)
 		return
 	}
 	p, err := h.d.Pages.Get(r.Context(), u, r.PathValue("id"))
@@ -213,7 +214,7 @@ func (h pageHandlers) aiRun(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	if err != nil {
-		enc.Encode(map[string]string{"error": ai.UserMessage(err)})
+		enc.Encode(map[string]string{"error": i18n.LocalizeText(ai.UserMessage(err), reqLang(r))})
 		return
 	}
 	enc.Encode(map[string]bool{"done": true})
@@ -255,7 +256,7 @@ func (h pageHandlers) postComment(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 		if !ai.HasKey(r.Context(), h.d.AI, u.ID) {
-			setToast(w, aiNoKeyToast)
+			setToast(w, i18n.Phrase(reqLang(r), aiNoKeyToast))
 			return nil
 		}
 		c, err := h.d.Pages.AddBotComment(r.Context(), u, id, ai.BotName(cmp.Or(u.Name, u.Email)), ai.Placeholder)

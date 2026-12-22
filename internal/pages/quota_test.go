@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -65,5 +67,75 @@ func TestStorageQuota(t *testing.T) {
 	}
 	if _, err := e.svc.Usages(ctx, owner); !errors.Is(err, ErrForbidden) {
 		t.Errorf("non-admin Usages = %v", err)
+	}
+}
+
+func TestDraftsCountAgainstThePageOwnersQuota(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner, ed := e.user(t, "owner@x.com"), e.user(t, "ed@x.com")
+	p := e.create(t, owner, "p")
+	before, err := e.svc.Usage(ctx, owner.ID)
+	must(t, err)
+	if _, err := e.svc.db.Exec(`INSERT INTO live_drafts (page_id, user_id, base_seq, base, records, created_at, used_at) VALUES (?, ?, 0, 'đđ', '12345', 0, 0)`, p.ID, ed.ID); err != nil {
+		t.Fatal(err)
+	}
+	after, err := e.svc.Usage(ctx, owner.ID)
+	must(t, err)
+	if after-before != 9 {
+		t.Errorf("usage grew by %d, want 9 bytes", after-before)
+	}
+	if n, _ := e.svc.Usage(ctx, ed.ID); n != 0 {
+		t.Errorf("the draft's author is charged %d", n)
+	}
+}
+
+func TestTurningTheLinkOffClosesPublicFiles(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner := e.user(t, "owner@x.com")
+	for name, off := range map[string]func(id string) error{
+		"link off": func(id string) error { return e.svc.DisablePublicLink(ctx, owner, id) },
+		"trash": func(id string) error {
+			return errors.Join(e.svc.Delete(ctx, owner, id), e.svc.Restore(ctx, owner, id, ""))
+		},
+		"owner removed": func(string) error { return e.users.RemoveAllowed(ctx, owner.Email) },
+	} {
+		must(t, e.users.AddAllowed(ctx, owner.Email))
+		p := e.create(t, owner, "p")
+		_, err := e.svc.EnablePublicLink(ctx, owner, p.ID)
+		must(t, err)
+		must(t, e.svc.SetAttachmentsPublic(ctx, owner, p.ID, true))
+		must(t, off(p.ID))
+		if on, err := e.svc.AttachmentsPublic(ctx, p.ID); err != nil || on {
+			t.Errorf("%s: files still public = %v %v", name, on, err)
+		}
+	}
+}
+
+func TestUploadsAtOnceStayWithinTheQuota(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	admin, owner := e.user(t, "admin@example.com"), e.user(t, "owner@x.com")
+	p := e.create(t, owner, "p")
+	used, err := e.svc.Usage(ctx, owner.ID)
+	must(t, err)
+	body := strings.Repeat("x", 1000)
+	must(t, e.svc.SetQuota(ctx, admin, owner.ID, used+1500))
+	var wg sync.WaitGroup
+	var stored atomic.Int32
+	for range 12 {
+		wg.Go(func() {
+			_, err := e.svc.AddAttachment(ctx, owner, p.ID, "a.txt", strings.NewReader(body))
+			if err == nil {
+				stored.Add(1)
+			} else if !errors.Is(err, ErrQuota) {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if stored.Load() != 1 {
+		t.Errorf("%d uploads fit in the room for one", stored.Load())
 	}
 }

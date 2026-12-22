@@ -34,6 +34,8 @@ func activityHref(n notify.Item) string {
 		return href + "#thread=" + n.Ref[1:]
 	case strings.HasPrefix(n.Ref, "c"):
 		return href + "#comments"
+	case strings.HasPrefix(n.Ref, "f"):
+		return href + "/attachments/" + n.Ref[1:]
 	}
 	return href
 }
@@ -74,8 +76,16 @@ func (h pageHandlers) activity(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	v := h.data(r, "Hoạt động")
+	snoozed, err := h.d.Notify.SnoozedFeed(r.Context(), h.d.Pages, h.d.Auth, u.ID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	v := h.data(r, "common.activity")
 	v.Activity = list
+	for _, n := range snoozed {
+		v.Snoozed = append(v.Snoozed, activityItem{n, activityHref(n)})
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	render(w, "activity", "layout", http.StatusOK, v)
 }

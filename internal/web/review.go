@@ -55,7 +55,7 @@ type statsView struct {
 
 // pageStats shows the owner who viewed the page and daily counts; nobody else sees who viewed.
 func (h pageHandlers) pageStats(w http.ResponseWriter, r *http.Request) {
-	v := h.data(r, "Lượt xem")
+	v := h.data(r, "common.views")
 	p, err := h.d.Pages.Get(r.Context(), v.User, r.PathValue("id"))
 	if err != nil {
 		h.fail(w, r, err)

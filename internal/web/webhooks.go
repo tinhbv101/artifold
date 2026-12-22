@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"teampages/internal/i18n"
 
 	"teampages/internal/auth"
 	"teampages/internal/calfeed"
@@ -17,7 +18,9 @@ import (
 	"teampages/internal/webhooks"
 )
 
-var hooksTmpl = template.Must(template.Must(tmpl["error"].Clone()).ParseFS(templateFS, "templates/webhooks.html"))
+var hooksTmpl = perLang(func(lang string) *template.Template {
+	return template.Must(template.Must(tmpl[lang]["error"].Clone()).ParseFS(templateFS, "templates/webhooks.html"))
+})
 
 var eventLabels = map[string]string{
 	events.PageCreated: "Trang mới", events.PageVersioned: "Phiên bản mới", events.FormResponse: "Câu trả lời biểu mẫu",
@@ -66,7 +69,7 @@ func (h hookHandlers) routes(mux *http.ServeMux, read, write func(http.HandlerFu
 }
 
 func (h hookHandlers) view(r *http.Request) (hooksView, error) {
-	v := hooksView{viewData: h.data(r, "Webhook và lịch")}
+	v := hooksView{viewData: h.data(r, "common.webhooks_calendar")}
 	v.AssetVersion = assetVersion
 	ctx, u := r.Context(), v.User
 	var err error
@@ -87,7 +90,7 @@ func (h hookHandlers) view(r *http.Request) (hooksView, error) {
 		return v, err
 	}
 	for _, ev := range events.Types {
-		v.Events = append(v.Events, eventOpt{ev, eventLabels[ev]})
+		v.Events = append(v.Events, eventOpt{ev, i18n.Phrase(v.Lang, eventLabels[ev])})
 	}
 	if h.d.Calendar != nil {
 		v.Feed, err = h.d.Calendar.Feed(ctx, u.ID)
@@ -99,7 +102,7 @@ func renderHooks(w http.ResponseWriter, status int, v hooksView) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	if err := hooksTmpl.ExecuteTemplate(w, "layout", v); err != nil {
+	if err := hooksTmpl.For(v.Lang).ExecuteTemplate(w, "layout", v); err != nil {
 		log.Printf("render webhooks: %v", err)
 	}
 }
@@ -125,7 +128,7 @@ func (h hookHandlers) failForm(w http.ResponseWriter, r *http.Request, err error
 		h.fail(w, r, verr)
 		return
 	}
-	v.Error = strings.TrimPrefix(err.Error(), pages.ErrInvalid.Error()+": ")
+	v.Error = strings.TrimPrefix(i18n.LocalizePage(err, v.Lang), pages.ErrInvalid.Error()+": ")
 	renderHooks(w, http.StatusBadRequest, v)
 }
 
@@ -253,7 +256,7 @@ func (h hookHandlers) deliveries(w http.ResponseWriter, r *http.Request) {
 	if kind == "out" {
 		title = "Nhật ký webhook gửi"
 	}
-	h.show(w, r, func(v *hooksView) { v.Log, v.LogTitle = list, title })
+	h.show(w, r, func(v *hooksView) { v.Log, v.LogTitle = list, i18n.Phrase(v.Lang, title) })
 }
 
 func (h hookHandlers) rotateCalendar(w http.ResponseWriter, r *http.Request) {

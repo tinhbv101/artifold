@@ -1,10 +1,11 @@
 window.Whiteboard.register((api) => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const HEX = /^#[0-9a-fA-F]{6}$/;
   const ROTATES = new Set(['shape', 'text', 'image']);
   const HIGHLIGHT_OPACITY = 0.35;
   const STYLES = ['solid', 'dashed', 'dotted'], HEADS = ['none', 'arrow', 'dot'], WIDTHS = [1, 2, 4, 8];
-  const MORE_HEADS = [['open', 'mũi tên mở'], ['triangle', 'tam giác rỗng'], ['diamond', 'thoi đặc'], ['diamond-open', 'thoi rỗng'], ['circle-open', 'tròn rỗng'],
-    ['bar', 'vạch'], ['crow-one', 'chân gà một'], ['crow-many', 'chân gà nhiều'], ['crow-one-many', 'chân gà một hoặc nhiều'], ['crow-zero-many', 'chân gà không hoặc nhiều'], ['crow-zero-one', 'chân gà không hoặc một']];
+  const MORE_HEADS = [['open', loc('mũi tên mở')], ['triangle', loc('tam giác rỗng')], ['diamond', loc('thoi đặc')], ['diamond-open', loc('thoi rỗng')], ['circle-open', loc('tròn rỗng')],
+    ['bar', loc('vạch')], ['crow-one', loc('chân gà một')], ['crow-many', loc('chân gà nhiều')], ['crow-one-many', loc('chân gà một hoặc nhiều')], ['crow-zero-many', loc('chân gà không hoặc nhiều')], ['crow-zero-one', loc('chân gà không hoặc một')]];
   const ARROW_HEADS = [...HEADS, ...MORE_HEADS.map(([v]) => v)];
   const MSG_HEAD = { sync: 'arrow', async: 'open', return: 'open', create: 'open' };
   const LINE = ['stroke', 'width', 'lineStyle', 'opacity', 'heads'];
@@ -17,13 +18,13 @@ window.Whiteboard.register((api) => {
     arrow: LINE,
     line: LINE,
   };
-  const KINDS = [['rect', 'Chữ nhật'], ['rounded', 'Bo góc'], ['ellipse', 'Elip'], ['diamond', 'Thoi'], ['pill', 'Viên thuốc'], ['triangle', 'Tam giác'],
-    ['hexagon', 'Lục giác'], ['star', 'Ngôi sao'], ['parallelogram', 'Hình bình hành'], ['cylinder', 'Hình trụ'], ['cloud', 'Đám mây'], ['callout', 'Khung thoại']];
-  const SIZES = [['small', 'Nhỏ'], ['body', 'Vừa'], ['large', 'Lớn'], ['title', 'Tiêu đề'], ['huge', 'Rất lớn']];
-  const FILLS = [['yellow', 'vàng'], ['peach', 'cam đào'], ['pink', 'hồng'], ['green', 'xanh lá'], ['blue', 'xanh dương'], ['purple', 'tím'], ['white', 'trắng'],
-    ['#ffd8a8', 'cam'], ['#f8c4c4', 'đỏ nhạt'], ['#c3ece6', 'xanh ngọc'], ['#e6e3df', 'xám'], ['#3d3a36', 'than']];
-  const STROKES = [['ink', 'mực'], ['terracotta', 'đất nung'], ['blue', 'xanh dương'], ['green', 'xanh lá'], ['purple', 'tím'],
-    ['#c0392b', 'đỏ'], ['#d9822b', 'cam'], ['#2a8c82', 'xanh ngọc'], ['#8a8580', 'xám'], ['#000000', 'đen']];
+  const KINDS = [['rect', loc('Chữ nhật')], ['rounded', loc('Bo góc')], ['ellipse', 'Elip'], ['diamond', 'Thoi'], ['pill', loc('Viên thuốc')], ['triangle', loc('Tam giác')],
+    ['hexagon', loc('Lục giác')], ['star', loc('Ngôi sao')], ['parallelogram', loc('Hình bình hành')], ['cylinder', loc('Hình trụ')], ['cloud', loc('Đám mây')], ['callout', loc('Khung thoại')]];
+  const SIZES = [['small', loc('Nhỏ')], ['body', loc('Vừa')], ['large', loc('Lớn')], ['title', loc('Tiêu đề')], ['huge', loc('Rất lớn')]];
+  const FILLS = [['yellow', loc('vàng')], ['peach', loc('cam đào')], ['pink', loc('hồng')], ['green', loc('xanh lá')], ['blue', loc('xanh dương')], ['purple', loc('tím')], ['white', loc('trắng')],
+    ['#ffd8a8', 'cam'], ['#f8c4c4', loc('đỏ nhạt')], ['#c3ece6', loc('xanh ngọc')], ['#e6e3df', loc('xám')], ['#3d3a36', 'than']];
+  const STROKES = [['ink', loc('mực')], ['terracotta', loc('đất nung')], ['blue', loc('xanh dương')], ['green', loc('xanh lá')], ['purple', loc('tím')],
+    ['#c0392b', loc('đỏ')], ['#d9822b', 'cam'], ['#2a8c82', loc('xanh ngọc')], ['#8a8580', loc('xám')], ['#000000', loc('đen')]];
 
   const rotationOf = (el) => (ROTATES.has(el.type) ? api.num(el.rotation, 0) % 360 : 0);
 
@@ -177,7 +178,7 @@ window.Whiteboard.register((api) => {
 
   const bar = api.h('div', 'wb-props');
   bar.setAttribute('role', 'toolbar');
-  bar.setAttribute('aria-label', 'Định dạng phần đã chọn');
+  bar.setAttribute('aria-label', loc('Định dạng phần đã chọn'));
   const groups = new Map(), painters = [];
   const group = (key, cls) => {
     const g = api.h('div', 'wb-pg' + (cls ? ' ' + cls : ''), bar);
@@ -232,8 +233,8 @@ window.Whiteboard.register((api) => {
     }
     const pick = api.h('input', 'wb-pcustom', row);
     pick.type = 'color';
-    pick.title = `${title} tuỳ chọn`;
-    pick.setAttribute('aria-label', `${title} tuỳ chọn`);
+    pick.title = loc(`{0} tuỳ chọn`, title);
+    pick.setAttribute('aria-label', loc(`{0} tuỳ chọn`, title));
     pick.addEventListener('input', () => { if (HEX.test(pick.value)) preview(fields(pick.value), key); });
     pick.addEventListener('change', () => settle(HEX.test(pick.value) ? fields(pick.value) : null, key));
     pick.addEventListener('blur', () => settle());
@@ -246,21 +247,21 @@ window.Whiteboard.register((api) => {
     });
   }
 
-  colorGroup('fill', 'Nền', FILLS, fillFields, (el) => (el.hollow ? '' : el.color));
-  colorGroup('stroke', 'Màu nét', STROKES, strokeFields, (el) => (el.type === 'shape' ? el.stroke : el.color));
+  colorGroup('fill', loc('Nền'), FILLS, fillFields, (el) => (el.hollow ? '' : el.color));
+  colorGroup('stroke', loc('Màu nét'), STROKES, strokeFields, (el) => (el.type === 'shape' ? el.stroke : el.color));
   const widthG = group('width');
-  for (const w of WIDTHS) button(widthG, `Độ dày ${w}`, String(w), () => apply(() => ({ strokeWidth: w })), (el) => el.strokeWidth === w);
+  for (const w of WIDTHS) button(widthG, loc(`Độ dày {0}`, w), String(w), () => apply(() => ({ strokeWidth: w })), (el) => el.strokeWidth === w);
   const styleG = group('lineStyle');
   const styleOf = (el) => (STYLES.includes(el.lineStyle) ? el.lineStyle : el.dash || el.msg === 'return' || el.msg === 'create' ? 'dashed' : 'solid');
-  for (const [v, label, glyph] of [['solid', 'Nét liền', '—'], ['dashed', 'Nét đứt', '┄'], ['dotted', 'Nét chấm', '⋯']]) {
+  for (const [v, label, glyph] of [['solid', loc('Nét liền'), '—'], ['dashed', loc('Nét đứt'), '┄'], ['dotted', loc('Nét chấm'), '⋯']]) {
     button(styleG, label, glyph, () => apply((el) => (el.type === 'arrow' ? { lineStyle: v, dash: null } : { lineStyle: v })), (el) => styleOf(el) === v);
   }
   const headG = group('heads', 'wb-pcolors');
-  for (const [end, side] of [[0, 'Đầu'], [1, 'Cuối']]) {
-    for (const [v, name, glyph] of [['none', 'không', '—'], ['arrow', 'mũi tên', end ? '→' : '←'], ['dot', 'chấm', '●']]) {
+  for (const [end, side] of [[0, loc('Đầu')], [1, loc('Cuối')]]) {
+    for (const [v, name, glyph] of [['none', loc('không'), '—'], ['arrow', loc('mũi tên'), end ? '→' : '←'], ['dot', loc('chấm'), '●']]) {
       button(headG, `${side}: ${name}`, glyph, () => apply(headFields(end, v)), (el) => headsOf(el)[end] === v);
     }
-    const toggle = button(headG, `${side}: kiểu khác`, '⋯', () => { row.hidden = !row.hidden; });
+    const toggle = button(headG, loc(`{0}: kiểu khác`, side), '⋯', () => { row.hidden = !row.hidden; });
     const row = api.h('div', 'wb-prow', headG);
     row.hidden = true;
     for (const [v, name] of MORE_HEADS) {
@@ -279,24 +280,24 @@ window.Whiteboard.register((api) => {
   }
   const opG = group('opacity');
   const op = api.h('input', 'wb-prange', opG);
-  Object.assign(op, { type: 'range', min: '10', max: '100', step: '5', title: 'Độ mờ' });
-  op.setAttribute('aria-label', 'Độ mờ');
+  Object.assign(op, { type: 'range', min: '10', max: '100', step: '5', title: loc('Độ mờ') });
+  op.setAttribute('aria-label', loc('Độ mờ'));
   const opValue = () => api.clamp(Math.round(Number(op.value)) || 100, 10, 100) / 100;
   op.addEventListener('input', () => preview(opacityFields(opValue())));
   op.addEventListener('change', () => settle(opacityFields(opValue())));
   const opacityOf = (el) => (Number.isFinite(el.opacity) ? api.clamp(el.opacity, 0.1, 1) : el.type === 'stroke' && el.highlight ? HIGHLIGHT_OPACITY : 1);
   painters.push((el) => { op.value = String(Math.round((el ? opacityOf(el) : 1) * 100)); });
-  choice(group('size'), 'Cỡ chữ', SIZES, (v) => () => ({ size: v }), (el) => (SIZES.some(([k]) => k === el.size) ? el.size : ''));
+  choice(group('size'), loc('Cỡ chữ'), SIZES, (v) => () => ({ size: v }), (el) => (SIZES.some(([k]) => k === el.size) ? el.size : ''));
   const toggleBold = () => {
     const all = picked().every(([, el]) => el.bold === true);
     apply(() => ({ bold: all ? null : true }));
   };
-  button(group('bold'), 'Chữ đậm', 'B', toggleBold, (el) => el.bold === true).classList.add('wb-pbold');
+  button(group('bold'), loc('Chữ đậm'), 'B', toggleBold, (el) => el.bold === true).classList.add('wb-pbold');
   const alignG = group('align');
-  for (const [v, label, glyph] of [['left', 'Chữ căn trái', '⇤'], ['center', 'Chữ căn giữa', '↔'], ['right', 'Chữ căn phải', '⇥']]) {
+  for (const [v, label, glyph] of [['left', loc('Chữ căn trái'), '⇤'], ['center', loc('Chữ căn giữa'), '↔'], ['right', loc('Chữ căn phải'), '⇥']]) {
     button(alignG, label, glyph, () => apply(() => ({ textAlign: v })), (el) => el.textAlign === v);
   }
-  choice(group('kind'), 'Đổi hình', KINDS, (v) => () => ({ kind: v }), (el) => (KINDS.some(([k]) => k === el.kind) ? el.kind : 'rounded'));
+  choice(group('kind'), loc('Đổi hình'), KINDS, (v) => () => ({ kind: v }), (el) => (KINDS.some(([k]) => k === el.kind) ? el.kind : 'rounded'));
 
   let shown = new Set();
   api.addPanel(bar, (ids, tool) => {

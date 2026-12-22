@@ -32,8 +32,9 @@ Firefox:
 
 ## Set up
 
-1. In Artifold, open Settings and create an API key with "Extension only" ticked: such a key works only on
-   `/api/v1/clips*` and is refused by MCP and every other API route. The address must be https (plain http is
+1. In Artifold, open Settings and create an API key with the scope "Chỉ tiện ích Lưu vào Artifold" (`clips`):
+   such a key works only on `/api/v1/clips*` and is refused by MCP and every other API route. A `full` key also
+   works but gives the extension far more access than it needs; a `read` key cannot save. The address must be https (plain http is
    accepted only for `localhost` and `127.0.0.1`).
 2. Open the extension's options page, enter the Artifold address and the key, and click
    "Lưu và kiểm tra". The browser asks for access to that one address; the key is checked with

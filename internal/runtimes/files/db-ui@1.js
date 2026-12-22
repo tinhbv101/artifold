@@ -1,6 +1,7 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const B = window.DbEdit;
-  const COLOR_NAMES = { gray: 'Xám', yellow: 'Vàng', peach: 'Cam đào', pink: 'Hồng', green: 'Xanh lá', blue: 'Xanh dương', purple: 'Tím' };
+  const COLOR_NAMES = { gray: loc('Xám'), yellow: loc('Vàng'), peach: loc('Cam đào'), pink: loc('Hồng'), green: loc('Xanh lá'), blue: loc('Xanh dương'), purple: loc('Tím') };
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const list = (v) => (Array.isArray(v) ? v : []);
   const fold = (s) => String(s || '').toLocaleLowerCase('vi');
@@ -33,7 +34,7 @@
   }
 
   function create(app) {
-    let openId = null, body = null, bodyRow = null, pop = null, dirty = false;
+    let openId = null, body = null, bodyRow = null, pop = null, dirty = false, pressing = false, pressEnd = 0;
     const { panel } = app;
 
     function closePop() {
@@ -59,8 +60,8 @@
     addEventListener('pointerdown', (e) => { if (pop && !pop.el.contains(e.target)) closePop(); }, true);
 
     function pick(row, p, anchor) {
-      const el = popover(anchor, 'Chọn ' + p.name);
-      const q = input(el, 'Tìm', '', { placeholder: 'Tìm hoặc tạo…' });
+      const el = popover(anchor, loc('Chọn ') + p.name);
+      const q = input(el, loc('Tìm'), '', { placeholder: loc('Tìm hoặc tạo…') });
       const ul = h('ul', 'db-picks', el);
       ul.setAttribute('role', 'listbox');
       ul.setAttribute('aria-multiselectable', String(p.type !== 'select'));
@@ -69,7 +70,7 @@
         if (p.type === 'relation') {
           const ref = app.refs.get(p.target);
           if (ref === null) return null;
-          return [...(ref?.rows.values() || [])].map((r) => ({ id: r.id, name: r.title || 'Không tên' }));
+          return [...(ref?.rows.values() || [])].map((r) => ({ id: r.id, name: r.title || loc('Không tên') }));
         }
         return list(p.options).filter(isObj);
       };
@@ -92,7 +93,7 @@
         }
         const name = q.value.trim();
         if ((p.type === 'select' || p.type === 'multi') && name && !opts.some((o) => fold(o.name) === fold(name)) && app.canEdit()) {
-          const li = h('li', 'db-pick db-create', ul, `+ Tạo “${name}”`);
+          const li = h('li', 'db-pick db-create', ul, loc(`+ Tạo “{0}”`, name));
           li.tabIndex = 0;
           li.setAttribute('role', 'option');
           const make = () => {
@@ -106,7 +107,7 @@
           li.addEventListener('click', make);
           li.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(), make(); });
         }
-        if (!ul.childElementCount) h('li', 'db-note', ul, 'Không có lựa chọn.');
+        if (!ul.childElementCount) h('li', 'db-note', ul, loc('Không có lựa chọn.'));
       };
       q.addEventListener('input', paint);
       q.addEventListener('keydown', (e) => {
@@ -123,9 +124,9 @@
 
     function editProp(id, anchor) {
       const m = app.m(), old = id ? m.props.find((p) => p.id === id) : null;
-      const el = popover(anchor, old ? 'Sửa thuộc tính' : 'Thuộc tính mới');
-      const name = input(el, 'Tên thuộc tính', old?.name || '', { maxLength: 100, placeholder: 'Tên thuộc tính' });
-      const type = select('db-sel', el, 'Loại thuộc tính', B.TYPES, old?.type || 'text');
+      const el = popover(anchor, old ? loc('Sửa thuộc tính') : loc('Thuộc tính mới'));
+      const name = input(el, loc('Tên thuộc tính'), old?.name || '', { maxLength: 100, placeholder: loc('Tên thuộc tính') });
+      const type = select('db-sel', el, loc('Loại thuộc tính'), B.TYPES, old?.type || 'text');
       const extra = h('div', 'db-propextra', el);
       let options = list(old?.options).filter(isObj).map((o) => ({ ...o }));
       const paintExtra = () => {
@@ -134,13 +135,13 @@
         if (t === 'select' || t === 'multi') {
           options.forEach((o, i) => {
             const row = h('div', 'db-row', extra);
-            const n = input(row, 'Tên lựa chọn', o.name, { maxLength: 100 });
+            const n = input(row, loc('Tên lựa chọn'), o.name, { maxLength: 100 });
             n.addEventListener('change', () => { options[i] = { ...o, name: n.value.trim() || o.name }; });
-            const c = select('db-sel db-small', row, 'Màu', Object.entries(COLOR_NAMES), o.color);
+            const c = select('db-sel db-small', row, loc('Màu'), Object.entries(COLOR_NAMES), o.color);
             c.addEventListener('change', () => { options[i] = { ...options[i], color: c.value }; });
-            button('db-x', row, '×', 'Xoá lựa chọn ' + o.name).addEventListener('click', () => { options.splice(i, 1); paintExtra(); });
+            button('db-x', row, '×', loc('Xoá lựa chọn ') + o.name).addEventListener('click', () => { options.splice(i, 1); paintExtra(); });
           });
-          const add = input(extra, 'Thêm lựa chọn', '', { placeholder: '+ Lựa chọn, Enter để thêm', maxLength: 100 });
+          const add = input(extra, loc('Thêm lựa chọn'), '', { placeholder: loc('+ Lựa chọn, Enter để thêm'), maxLength: 100 });
           add.addEventListener('keydown', (e) => {
             if (e.key !== 'Enter' || !add.value.trim()) return;
             e.preventDefault();
@@ -149,14 +150,16 @@
             extra.querySelector('input:last-of-type')?.focus();
           });
         } else if (t === 'relation') {
-          const target = input(extra, 'Liên kết cơ sở dữ liệu đích', old?.target || '', { placeholder: 'Dán liên kết trang cơ sở dữ liệu' });
+          const target = input(extra, loc('Liên kết cơ sở dữ liệu đích'), old?.target || '', { placeholder: loc('Dán liên kết trang cơ sở dữ liệu') });
           target.dataset.f = 'target';
-          h('p', 'db-note', extra, 'Chỉ liên kết tới cơ sở dữ liệu bạn xem được.');
+          const here = app.selfPage;
+          if (here) button('db-btn db-small', extra, loc('Chính cơ sở dữ liệu này'), loc('Quan hệ giữa các dòng của trang này, dùng làm phụ thuộc trên dòng thời gian')).addEventListener('click', () => { target.value = here; });
+          h('p', 'db-note', extra, loc('Chỉ liên kết tới cơ sở dữ liệu bạn xem được.'));
         } else if (t === 'rollup') {
           const rels = app.m().props.filter((p) => p.type === 'relation');
-          const rel = select('db-sel', extra, 'Thuộc tính quan hệ', rels.map((p) => [p.id, p.name]), old?.rollup?.rel || rels[0]?.id);
-          const prop = select('db-sel', extra, 'Thuộc tính đích', [], '');
-          const fn = select('db-sel', extra, 'Cách tính', B.FNS, old?.rollup?.fn || 'count');
+          const rel = select('db-sel', extra, loc('Thuộc tính quan hệ'), rels.map((p) => [p.id, p.name]), old?.rollup?.rel || rels[0]?.id);
+          const prop = select('db-sel', extra, loc('Thuộc tính đích'), [], '');
+          const fn = select('db-sel', extra, loc('Cách tính'), B.FNS, old?.rollup?.fn || 'count');
           rel.dataset.f = 'rel';
           prop.dataset.f = 'prop';
           fn.dataset.f = 'fn';
@@ -167,25 +170,25 @@
           };
           rel.addEventListener('change', fill);
           fill();
-          if (!rels.length) h('p', 'db-note', extra, 'Cần một thuộc tính quan hệ trước.');
+          if (!rels.length) h('p', 'db-note', extra, loc('Cần một thuộc tính quan hệ trước.'));
         }
       };
       type.addEventListener('change', paintExtra);
       paintExtra();
       const acts = h('div', 'db-row', el);
-      button('db-btn db-main', acts, old ? 'Lưu' : 'Thêm').addEventListener('click', () => {
+      button('db-btn db-main', acts, old ? loc('Lưu') : loc('Thêm')).addEventListener('click', () => {
         const n = name.value.trim(), t = type.value;
         if (!n) return name.focus();
         const data = { name: n, type: t };
         if (t === 'select' || t === 'multi') data.options = options.filter((o) => o.name);
         if (t === 'relation') {
           const pid = B.pageId(extra.querySelector('[data-f=target]').value);
-          if (!pid) return app.toast('Liên kết không chứa mã trang');
+          if (!pid) return app.toast(loc('Liên kết không chứa mã trang'));
           data.target = pid;
         }
         if (t === 'rollup') {
           const f = (k) => extra.querySelector(`[data-f=${k}]`)?.value;
-          if (!f('rel') || !f('prop')) return app.toast('Chọn thuộc tính quan hệ và thuộc tính đích');
+          if (!f('rel') || !f('prop')) return app.toast(loc('Chọn thuộc tính quan hệ và thuộc tính đích'));
           data.rollup = { rel: f('rel'), prop: f('prop'), fn: f('fn') };
         }
         if (old) {
@@ -198,21 +201,21 @@
         }
         closePop();
       });
-      if (old) button('db-btn db-danger', acts, 'Xoá thuộc tính').addEventListener('click', () => {
-        if (!confirm(`Xoá thuộc tính “${old.name}”? Giá trị trong các dòng sẽ bị ẩn.`)) return;
+      if (old) button('db-btn db-danger', acts, loc('Xoá thuộc tính')).addEventListener('click', () => {
+        if (!confirm(loc(`Xoá thuộc tính “{0}”? Giá trị trong các dòng sẽ bị ẩn.`, old.name))) return;
         app.send([{ op: 'delete', coll: 'props', id: old.id }]);
         closePop();
       });
     }
 
     function newView(anchor) {
-      const el = popover(anchor, 'Chế độ xem mới');
-      const name = input(el, 'Tên chế độ xem', '', { maxLength: 100, placeholder: 'Tên chế độ xem' });
-      const type = select('db-sel', el, 'Kiểu', B.VIEW_TYPES, 'table');
+      const el = popover(anchor, loc('Chế độ xem mới'));
+      const name = input(el, loc('Tên chế độ xem'), '', { maxLength: 100, placeholder: loc('Tên chế độ xem') });
+      const type = select('db-sel', el, loc('Kiểu'), B.VIEW_TYPES, 'table');
       const row = h('label', 'db-check', el), mine = h('input', '', row);
       Object.assign(mine, { type: 'checkbox', checked: !app.canEdit(), disabled: !app.canEdit() });
-      h('span', '', row, 'Chỉ mình tôi thấy');
-      button('db-btn db-main', el, 'Tạo').addEventListener('click', () => {
+      h('span', '', row, loc('Chỉ mình tôi thấy'));
+      button('db-btn db-main', el, loc('Tạo')).addEventListener('click', () => {
         const label = B.VIEW_TYPES.find(([v]) => v === type.value)[1];
         app.addView(type.value, name.value.trim() || label, mine.checked);
         closePop();
@@ -221,63 +224,75 @@
 
     function editView(anchor) {
       const v = app.current(), props = app.m().props, all = [B.TITLE, ...props];
-      const el = popover(anchor, 'Bộ lọc và sắp xếp');
+      const el = popover(anchor, loc('Bộ lọc và sắp xếp'));
       const shared = !v.personal && app.canEdit();
-      h('p', 'db-note', el, v.personal ? 'Chế độ xem riêng của bạn.' : shared ? 'Thay đổi áp dụng cho mọi người.' : 'Thay đổi chỉ áp dụng cho bạn.');
+      h('p', 'db-note', el, v.personal ? loc('Chế độ xem riêng của bạn.') : shared ? loc('Thay đổi áp dụng cho mọi người.') : loc('Thay đổi chỉ áp dụng cho bạn.'));
       if (v.personal || shared) {
-        const name = input(el, 'Tên chế độ xem', v.name, { maxLength: 100 });
+        const name = input(el, loc('Tên chế độ xem'), v.name, { maxLength: 100 });
         name.addEventListener('change', () => { if (name.value.trim()) app.setView({ name: name.value.trim() }); });
-        const type = select('db-sel', el, 'Kiểu', B.VIEW_TYPES, v.type);
+        const type = select('db-sel', el, loc('Kiểu'), B.VIEW_TYPES, v.type);
         type.addEventListener('change', () => { app.setView({ type: type.value }); editView(anchor); });
       }
       if (v.type === 'board') {
-        const g = select('db-sel', el, 'Nhóm theo', props.filter((p) => p.type === 'select').map((p) => [p.id, 'Nhóm theo ' + p.name]), v.group || '');
+        const g = select('db-sel', el, loc('Nhóm theo'), props.filter((p) => p.type === 'select').map((p) => [p.id, loc('Nhóm theo ') + p.name]), v.group || '');
         g.addEventListener('change', () => app.setView({ group: g.value }));
       }
       if (v.type === 'calendar') {
-        const d = select('db-sel', el, 'Ngày theo', props.filter((p) => p.type === 'date').map((p) => [p.id, 'Ngày theo ' + p.name]), v.date || '');
+        const d = select('db-sel', el, loc('Ngày theo'), props.filter((p) => p.type === 'date').map((p) => [p.id, loc('Ngày theo ') + p.name]), v.date || '');
         d.addEventListener('change', () => app.setView({ date: d.value }));
       }
-      h('h3', 'db-flabel', el, 'Bộ lọc');
+      if (v.type === 'timeline') {
+        const t = B.timelineProps(v, props, app.selfPage), dates = props.filter((p) => p.type === 'date');
+        const s = select('db-sel', el, loc('Bắt đầu theo'), dates.map((p) => [p.id, loc('Bắt đầu: ') + p.name]), t.start);
+        s.addEventListener('change', () => app.setView({ date: s.value }));
+        const e = select('db-sel', el, loc('Kết thúc theo'), [['', loc('Không có ngày kết thúc')], ...dates.map((p) => [p.id, loc('Kết thúc: ') + p.name])], t.end);
+        e.addEventListener('change', () => app.setView({ end: e.value }));
+        const rels = props.filter((p) => p.type === 'relation' && p.target === app.selfPage);
+        if (rels.length > 1) {
+          const d = select('db-sel', el, loc('Phụ thuộc theo'), rels.map((p) => [p.id, loc('Phụ thuộc: ') + p.name]), t.deps);
+          d.addEventListener('change', () => app.setView({ deps: d.value }));
+        } else if (!rels.length) h('p', 'db-note', el, loc('Thêm thuộc tính Quan hệ tới chính cơ sở dữ liệu này để vẽ mũi tên phụ thuộc.'));
+      }
+      h('h3', 'db-flabel', el, loc('Bộ lọc'));
       const filters = list(v.filters).filter(isObj);
       filters.forEach((f, i) => {
         const row = h('div', 'db-row', el);
         const p = all.find((x) => x.id === f.prop);
         h('span', 'db-fdesc', row, `${p?.name || '?'} ${B.OPS.find(([o]) => o === f.op)?.[1] || f.op} ${p && (p.type === 'select' || p.type === 'multi') ? B.option(p, f.val)?.name || '' : f.val ?? ''}`);
-        button('db-x', row, '×', 'Bỏ bộ lọc').addEventListener('click', () => { app.setView({ filters: filters.filter((_, j) => j !== i) }); editView(anchor); });
+        button('db-x', row, '×', loc('Bỏ bộ lọc')).addEventListener('click', () => { app.setView({ filters: filters.filter((_, j) => j !== i) }); editView(anchor); });
       });
       const fr = h('div', 'db-row', el);
-      const fp = select('db-sel db-small', fr, 'Thuộc tính lọc', all.map((p) => [p.id, p.name]), 'title');
-      const fo = select('db-sel db-small', fr, 'Phép lọc', B.OPS, 'contains');
+      const fp = select('db-sel db-small', fr, loc('Thuộc tính lọc'), all.map((p) => [p.id, p.name]), 'title');
+      const fo = select('db-sel db-small', fr, loc('Phép lọc'), B.OPS, 'contains');
       const fvHost = h('span', '', fr);
       let fv = null;
       const paintVal = () => {
         const p = all.find((x) => x.id === fp.value);
         fvHost.replaceChildren();
-        fv = p && (p.type === 'select' || p.type === 'multi') ? select('db-sel db-small', fvHost, 'Giá trị lọc', list(p.options).map((o) => [o.id, o.name]), '')
-          : input(fvHost, 'Giá trị lọc', '', { placeholder: 'Giá trị', type: p?.type === 'date' ? 'date' : 'text' });
+        fv = p && (p.type === 'select' || p.type === 'multi') ? select('db-sel db-small', fvHost, loc('Giá trị lọc'), list(p.options).map((o) => [o.id, o.name]), '')
+          : input(fvHost, loc('Giá trị lọc'), '', { placeholder: loc('Giá trị'), type: p?.type === 'date' ? 'date' : 'text' });
       };
       fp.addEventListener('change', paintVal);
       paintVal();
-      button('db-btn', fr, 'Thêm lọc').addEventListener('click', () => {
+      button('db-btn', fr, loc('Thêm lọc')).addEventListener('click', () => {
         const p = all.find((x) => x.id === fp.value), f = { prop: fp.value, op: fo.value };
         if (!['empty', 'notempty', 'checked', 'unchecked'].includes(fo.value)) f.val = p?.type === 'number' && fv.value !== '' ? Number(fv.value) : fv.value;
         app.setView({ filters: [...filters, f].slice(0, 20) });
         editView(anchor);
       });
-      h('h3', 'db-flabel', el, 'Sắp xếp');
+      h('h3', 'db-flabel', el, loc('Sắp xếp'));
       const sorts = list(v.sorts).filter(isObj);
       sorts.forEach((s, i) => {
         const row = h('div', 'db-row', el);
-        h('span', 'db-fdesc', row, `${all.find((x) => x.id === s.prop)?.name || '?'} ${s.dir === 'desc' ? '↓ giảm dần' : '↑ tăng dần'}`);
-        button('db-x', row, '×', 'Bỏ sắp xếp').addEventListener('click', () => { app.setView({ sorts: sorts.filter((_, j) => j !== i) }); editView(anchor); });
+        h('span', 'db-fdesc', row, `${all.find((x) => x.id === s.prop)?.name || '?'} ${s.dir === 'desc' ? loc('↓ giảm dần') : loc('↑ tăng dần')}`);
+        button('db-x', row, '×', loc('Bỏ sắp xếp')).addEventListener('click', () => { app.setView({ sorts: sorts.filter((_, j) => j !== i) }); editView(anchor); });
       });
       const sr = h('div', 'db-row', el);
-      const sp = select('db-sel db-small', sr, 'Sắp xếp theo', all.map((p) => [p.id, p.name]), 'title');
-      const sd = select('db-sel db-small', sr, 'Chiều', [['asc', 'Tăng dần'], ['desc', 'Giảm dần']], 'asc');
-      button('db-btn', sr, 'Thêm').addEventListener('click', () => { app.setView({ sorts: [...sorts, { prop: sp.value, dir: sd.value }].slice(0, 5) }); editView(anchor); });
-      if (v.type !== 'calendar') {
-        h('h3', 'db-flabel', el, 'Thuộc tính hiện');
+      const sp = select('db-sel db-small', sr, loc('Sắp xếp theo'), all.map((p) => [p.id, p.name]), 'title');
+      const sd = select('db-sel db-small', sr, loc('Chiều'), [['asc', loc('Tăng dần')], ['desc', loc('Giảm dần')]], 'asc');
+      button('db-btn', sr, loc('Thêm')).addEventListener('click', () => { app.setView({ sorts: [...sorts, { prop: sp.value, dir: sd.value }].slice(0, 5) }); editView(anchor); });
+      if (v.type !== 'calendar' && v.type !== 'timeline') {
+        h('h3', 'db-flabel', el, loc('Thuộc tính hiện'));
         const shown = B.visible(v, props).map((p) => p.id);
         for (const p of props) {
           const row = h('label', 'db-check', el), box = h('input', '', row);
@@ -289,9 +304,9 @@
           });
         }
       }
-      if (v.mine) button('db-btn', el, 'Về cài đặt chung').addEventListener('click', () => { app.removeView(v); closePop(); });
+      if (v.mine) button('db-btn', el, loc('Về cài đặt chung')).addEventListener('click', () => { app.removeView(v); closePop(); });
       else if (v.personal || (shared && app.views().filter((x) => !x.personal).length > 1)) {
-        button('db-btn db-danger', el, 'Xoá chế độ xem').addEventListener('click', () => { if (confirm(`Xoá chế độ xem “${v.name}”?`)) app.removeView(v), closePop(); });
+        button('db-btn db-danger', el, loc('Xoá chế độ xem')).addEventListener('click', () => { if (confirm(loc(`Xoá chế độ xem “{0}”?`, v.name))) app.removeView(v), closePop(); });
       }
     }
 
@@ -314,8 +329,8 @@
         if (c.denied) h('span', 'db-denied', wrap, c.text);
         for (const o of c.opts || []) h('span', 'db-chip db-c-' + o.color, wrap, o.name);
         for (const x of c.people || []) h('span', 'db-chip', wrap, x.name);
-        for (const r of c.rows || []) h('span', 'db-chip db-rel', wrap, r.title || 'Không tên');
-        if (!ro && !c.denied) button('db-btn db-small', wrap, 'Chọn', 'Chọn ' + p.name).addEventListener('click', (e) => pick(row, p, e.currentTarget));
+        for (const r of c.rows || []) h('span', 'db-chip db-rel', wrap, r.title || loc('Không tên'));
+        if (!ro && !c.denied) button('db-btn db-small', wrap, loc('Chọn'), loc('Chọn ') + p.name).addEventListener('click', (e) => pick(row, p, e.currentTarget));
         return;
       }
       if (p.type === 'rollup' || ro) return void h('div', c.denied ? 'db-denied' : 'db-val', sec, p.type === 'date' ? c.text.split('-').reverse().join('/') : c.text || '—');
@@ -329,19 +344,19 @@
     }
 
     function comments(row) {
-      const sec = field(panel, 'Bình luận'), cs = isObj(app.state.comments) ? app.state.comments : {};
+      const sec = field(panel, loc('Bình luận')), cs = isObj(app.state.comments) ? app.state.comments : {};
       const all = Object.entries(cs).filter(([, c]) => isObj(c) && c.gone !== 1 && typeof c.text === 'string').map(([id, c]) => ({ ...c, id }));
       const byAt = (a, b) => (a.at ?? Infinity) - (b.at ?? Infinity) || (a.id < b.id ? -1 : 1);
       for (const t of all.filter((c) => !c.parent && c.row === row.id).sort(byAt)) {
         const th = h('div', 'db-thread', sec);
         for (const c of [t, ...all.filter((x) => x.parent === t.id).sort(byAt)]) {
-          h('div', 'db-cmeta', th, (c.by || 'Bạn') + (c.at ? ' · ' + new Date(c.at * 1000).toLocaleString('vi-VN') : ''));
+          h('div', 'db-cmeta', th, (c.by || loc('Bạn')) + (c.at ? ' · ' + new Date(c.at * 1000).toLocaleString('vi-VN') : ''));
           h('p', 'db-ctext', th, c.text);
         }
-        if (app.canEdit()) composer(th, 'Trả lời', (text) => app.send([{ op: 'set', coll: 'comments', id: app.newId(), data: { row: row.id, parent: t.id, text } }]));
+        if (app.canEdit()) composer(th, loc('Trả lời'), (text) => app.send([{ op: 'set', coll: 'comments', id: app.newId(), data: { row: row.id, parent: t.id, text } }]));
       }
-      if (app.canEdit()) composer(sec, 'Bình luận mới', (text) => app.send([{ op: 'set', coll: 'comments', id: app.newId(), data: { row: row.id, text } }]));
-      else h('p', 'db-note', sec, 'Cần quyền sửa để bình luận.');
+      if (app.canEdit()) composer(sec, loc('Bình luận mới'), (text) => app.send([{ op: 'set', coll: 'comments', id: app.newId(), data: { row: row.id, text } }]));
+      else h('p', 'db-note', sec, loc('Cần quyền sửa để bình luận.'));
     }
     function composer(parent, label, onSend) {
       const wrap = h('div', 'db-row', parent), ta = h('textarea', 'db-input', wrap);
@@ -349,7 +364,7 @@
       ta.setAttribute('aria-label', label);
       const go = () => { const t = ta.value.trim(); if (t) onSend(t), ta.value = '', dirty = true; };
       ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) e.preventDefault(), go(); });
-      button('db-btn', wrap, 'Gửi').addEventListener('click', go);
+      button('db-btn', wrap, loc('Gửi')).addEventListener('click', go);
     }
 
     function open(id) {
@@ -367,8 +382,19 @@
       panel.replaceChildren();
       if (back) app.root.querySelector(`[data-row="${CSS.escape(back)}"] .db-open, .db-card[data-row="${CSS.escape(back)}"]`)?.focus();
     }
+    addEventListener('beforeunload', () => body?.flush());
     panel.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !pop) close(); });
-    panel.addEventListener('focusout', () => setTimeout(() => { if (dirty && !panel.contains(document.activeElement)) paint(true); }, 0));
+    panel.addEventListener('focusout', () => setTimeout(() => { if (dirty && !pressing && !panel.contains(document.activeElement)) paint(true); }, 0));
+    const release = (ms) => {
+      clearTimeout(pressEnd);
+      pressEnd = setTimeout(() => { if (pressing) pressing = false, dirty && paint(false); }, ms);
+    };
+    panel.addEventListener('pointerdown', (e) => {
+      clearTimeout(pressEnd);
+      pressing = Boolean(e.target.closest?.('button,a,label'));
+    });
+    addEventListener('click', () => release(0), true);
+    for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => release(500));
 
     function paint(force) {
       if (!openId) return;
@@ -382,6 +408,7 @@
         dirty = true;
         return;
       }
+      if (pressing && !force) return void (dirty = true);
       dirty = false;
       panel.hidden = false;
       const scroll = panel.scrollTop, fk = active?.dataset?.f;
@@ -390,25 +417,25 @@
       const ro = !app.canEdit();
       const top = h('div', 'db-phead', panel);
       const title = h(ro ? 'h2' : 'input', 'db-ptitle', top);
-      if (ro) title.textContent = row.title || 'Không tên', title.tabIndex = -1;
+      if (ro) title.textContent = row.title || loc('Không tên'), title.tabIndex = -1;
       else {
-        Object.assign(title, { value: row.title || '', maxLength: 500, placeholder: 'Không tên' });
-        title.setAttribute('aria-label', 'Tên dòng');
+        Object.assign(title, { value: row.title || '', maxLength: 500, placeholder: loc('Không tên') });
+        title.setAttribute('aria-label', loc('Tên dòng'));
         title.dataset.f = 'title';
         title.addEventListener('change', () => app.send(B.editOp(row, B.TITLE, title.value).ops || []));
       }
-      button('db-ibtn', top, '×', 'Đóng').addEventListener('click', close);
+      button('db-ibtn', top, '×', loc('Đóng')).addEventListener('click', close);
       const props = h('div', 'db-props', panel);
       for (const p of app.m().props) valueField(field(props, p.name), row, p, ro);
-      const bodySec = field(panel, 'Nội dung');
+      const bodySec = field(panel, loc('Nội dung'));
       if (keepBody) bodySec.append(keepBody), body.render();
       else {
         bodyRow = row.id;
         body = window.DbBody.mount(bodySec, { row: row.id, blocks: () => app.m().body.get(row.id) || [], canEdit: app.canEdit, send: app.send, newId: app.newId, keys: app.keys });
       }
       if (app.member()) comments(row);
-      if (!ro) button('db-btn db-danger', panel, 'Xoá dòng').addEventListener('click', () => {
-        if (!confirm(`Xoá dòng “${row.title || 'Không tên'}”?`)) return;
+      if (!ro) button('db-btn db-danger', panel, loc('Xoá dòng')).addEventListener('click', () => {
+        if (!confirm(loc(`Xoá dòng “{0}”?`, row.title || loc('Không tên')))) return;
         const blocks = (app.m().body.get(row.id) || []).map((b) => ({ op: 'delete', coll: 'body', id: b.id }));
         app.send([{ op: 'delete', coll: 'rows', id: row.id }, ...blocks].slice(0, 100)).then(close);
       });

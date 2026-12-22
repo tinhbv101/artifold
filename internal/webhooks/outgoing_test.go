@@ -233,7 +233,7 @@ func TestWorkspaceSubscription(t *testing.T) {
 		t.Fatal(err)
 	}
 	inWS := e.page(t, admin, sheet.Kind.Name, "Trong nhóm", "")
-	if err := e.ps.MoveToWorkspace(ctx, admin, inWS.ID, ws.ID); err != nil {
+	if err := e.ps.MoveToWorkspace(ctx, admin, inWS.ID, ws.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.ps.SetTeamAccess(ctx, admin, inWS.ID, pages.RoleView); err != nil {

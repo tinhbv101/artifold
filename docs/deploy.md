@@ -585,6 +585,10 @@ TP_WEBHOOKS_ALLOW_PRIVATE=1   # loopback, link-local (169.254.0.0/16, fe80::/10)
 **Calendar feed**: each member can create a secret ICS URL (`<TP_APP_ORIGIN>/cal/<token>.ics`) in the same
 settings page; access is re-checked at every fetch.
 
+Webhooks can be created, and webhook and calendar addresses changed, only from a signed-in session, never with an API
+key or over MCP. Revoking a key does not stop the rules made with it: they belong to the member and stay listed under
+"Tự động hoá" until deleted.
+
 **GitHub/GitLab**: members store a personal access token at `/settings/forges` (sealed with
 `TP_SIGNING_KEY`, read-only use). Linked PR/MR status is fetched when a card opens and every 10 minutes, with
 each member's own token, and each member sees only the status their own token fetched. Self-hosted GitLab
@@ -610,8 +614,8 @@ scripts/build-extension.sh   # writes extension/dist/artifold-chromium.zip and a
 ```
 
 Load `extension/dist/chromium` unpacked (Chrome/Edge, developer mode) or
-`extension/dist/firefox/manifest.json` as a temporary add-on. In Artifold, create an API key with "Extension
-only" ticked: it works only for clips, never for MCP or the rest of the API. The server address must be https
+`extension/dist/firefox/manifest.json` as a temporary add-on. In Artifold, create an API key with
+the scope "Chỉ tiện ích Lưu vào Artifold" ("Save to Artifold clipper only"): it works only for clips, never for MCP or the rest of the API. The server address must be https
 (http only for localhost). See `extension/README.md`.
 
 ## App quick actions
@@ -620,6 +624,87 @@ Review and task-assignment pushes carry "Approve", "Request changes" (optional n
 actions. Android receives these pushes as data messages that the app draws, so **ship the Android app with
 this server version**: older Android builds show nothing for review and task pushes. Other pushes are
 unchanged.
+
+## Load test
+
+`cmd/loadtest` plays members using a server at the same time and prints latency (p50, p95, p99), errors, how long an
+edit or a cursor takes to reach the others, and the server's CPU, memory and goroutines. It never signs in: it uses
+sessions that `e2e/seed` writes into the data directory before the server starts. **Never run it on the live
+data directory or against the live service**: it creates about 400 pages and keeps editing them.
+
+`TP_DEBUG_ADDR=127.0.0.1:18741` opens a second listener with Go profiles (`/debug/pprof/`) and process counters
+(`/debug/stats`). It has no login, so only a loopback IP is accepted. Leave it unset in production.
+
+Scenarios: `board`, `sheet`, `doc` (everyone on one page), `browse` (list, tree, search, open pages), `dashboard`
+(up to 10 people edit the sheet it reads, the rest watch) and `mix` (all of these and a task board).
+
+### Against a staging copy on the VPS
+
+The copy runs next to the live service, on its own port and data directory, and takes CPU and disk from it: choose a
+quiet hour, and stop at once if the live service slows down.
+
+1. Build on your machine. Two binaries go to the VPS in step 3; `loadtest` stays on your machine:
+
+   ```sh
+   GOOS=linux GOARCH=amd64 go build -o bin/teampages ./cmd/teampages
+   GOOS=linux GOARCH=amd64 go build -o bin/seed ./e2e/seed
+   go build -o bin/loadtest ./cmd/loadtest
+   ```
+
+2. On the VPS, as root, make the copy, then take out everything that can reach real people or other services. With a new
+   signing key the sealed secrets cannot be opened either:
+
+   ```sh
+   install -d -m 0700 /var/tmp/artifold-staging
+   sqlite3 /var/lib/teampages/app.db ".backup /var/tmp/artifold-staging/app.db"
+   cp -a /var/lib/teampages/pages /var/tmp/artifold-staging/
+   sqlite3 /var/tmp/artifold-staging/app.db "
+     DELETE FROM team_channels; DELETE FROM webhook_deliveries; DELETE FROM webhooks_out; DELETE FROM webhooks_in;
+     DELETE FROM automations; DELETE FROM forge_hooks; DELETE FROM forge_tokens; DELETE FROM push_devices;
+     DELETE FROM digest_settings; DELETE FROM notion_connections; DELETE FROM ai_keys; DELETE FROM sessions;"
+   ```
+
+3. Copy `bin/teampages` and `bin/seed` into `/var/tmp/artifold-staging` (`scp`, then `chmod +x`). Write 100 test members and
+   their sessions, then start the copy. `env -i` keeps the live settings (SMTP, push,
+   alerts, backups) out:
+
+   ```sh
+   cd /var/tmp/artifold-staging
+   python3 -c 'import json; print(json.dumps([{"email": f"load{i:03d}@example.test", "name": f"Load {i}"} for i in range(100)]))' |
+     TP_ADMIN_EMAIL=load000@example.test ./seed users . > accounts.json
+   env -i TP_APP_ORIGIN=http://localhost:18740 TP_CONTENT_ORIGIN=http://127.0.0.1:18740 TP_LISTEN_ADDR=127.0.0.1:18740 \
+     TP_DEBUG_ADDR=127.0.0.1:18741 TP_DATA_DIR=. TP_ADMIN_EMAIL=load000@example.test TP_GOOGLE_CLIENT_ID=x \
+     TP_GOOGLE_CLIENT_SECRET=x TP_SIGNING_KEY=$(openssl rand -hex 32) ./teampages
+   ```
+
+4. From your machine, with `accounts.json` copied back, open a tunnel on the same port numbers (the server checks the
+   host name) and run:
+
+   ```sh
+   ssh -N -L 18740:127.0.0.1:18740 -L 18741:127.0.0.1:18741 you@vps &
+   bin/loadtest -prepare -app http://localhost:18740
+   for n in 25 50 100; do
+     bin/loadtest -app http://localhost:18740 -debug http://127.0.0.1:18741 -scenario mix -users $n -out results.jsonl
+   done
+   ```
+
+   The times then include the network between you and the VPS. A profile of a slow scenario:
+   `go tool pprof -top bin/teampages "http://127.0.0.1:18741/debug/pprof/profile?seconds=30"`.
+
+5. Stop the copy and the tunnel, and delete `/var/tmp/artifold-staging`: it holds everyone's pages.
+
+The tool refuses to connect to any address that is not loopback. `-allow-remote` lifts that, for a staging host that
+has its own address. A tunnel looks like loopback, so make sure yours ends at the copy and not at port 18640.
+
+The disk decides how fast edits are saved: each saved edit waits for one flush, and only one thing uses the database at
+a time. Measure it on the VPS with `dd if=/dev/zero of=/var/tmp/flush bs=4k count=500 oflag=dsync; rm /var/tmp/flush`
+and divide the time by 500.
+
+What to expect, from runs on a developer Mac with the server held to 2 cores (not from the VPS): 100 members in `mix`
+used about a third of one core and 180 MB, and 95% of edits reached the others within 20 ms. A VPS core is slower, its disk
+flush is much slower than a Mac's, and thumbnails, TLS and the network come on top. Until a staging run says
+otherwise, plan for **50 people at the same time** on 2 vCPUs with a flush of 5 ms or less. One page takes at most 100 open
+connections whatever the server; a second tab counts again.
 
 ## Upgrading
 
@@ -640,10 +725,21 @@ Round 5 (database migrations 24 to 30) notes:
   the semantic index, guest invites (and a rebuilt `page_access` view that keeps guests out of team,
   workspace and owner access), quotas, retention and an API key `scope` column. Existing data is kept.
 - Ship the Android and iOS apps together with this server (see "App quick actions").
-- After the upgrade, existing API keys keep full access; create an "Extension only" key for the extension.
+- After the upgrade, existing API keys keep full access (round 6 migration 32 marks them `full`); create a key with the
+  scope "Chỉ tiện ích Lưu vào Artifold" (`clips`) for the extension. Keys can also be `read` (GET routes, MCP read tools).
 - Migrations 26 and 30 were changed during round-5 integration (forge status per token owner, API key scope). A
   database that a pre-release round-5 build already took to version 30 must be recreated from a version-23
   backup; databases at 23 or older migrate normally.
+
+Round 6 (database migrations 31 to 40) notes:
+
+- Migrations add snoozed notifications, page watch, the page tree (and a rebuilt `page_access` view), private drafts (which
+  rebuilds `live_snapshots`, keeping every row), attachments, language and theme settings, tours, and the kind each
+  page's live data belongs to. Existing data is kept. Take a backup first; there is no way back to version 30.
+- Everyone starts with the Vietnamese interface and the theme of their device, and sees each short tour once.
+- API keys no longer reach the admin routes, webhook creation, address changes or push device registration.
+- A tab left open during the upgrade shows empty database relations until it is reloaded.
+- Update the Android and iOS apps after the server: restoring a page can now ask for confirmation.
 
 Before deploying the Notion data release, check that no page has a top-level `_data` folder, which
 that route would now shadow. This must print nothing:

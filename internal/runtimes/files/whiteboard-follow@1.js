@@ -1,4 +1,5 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   window.Whiteboard.register((api) => {
     const { h, isObj, num, clamp, str } = api;
     const MINZ = 0.1, MAXZ = 4, MAX_XY = 1e6, IDLE_MS = 500, EPS = 0.5;
@@ -10,8 +11,8 @@
     const barText = h('span', '', bar);
     const stopBtn = h('button', 'wb-follow-stop', bar);
     stopBtn.type = 'button';
-    stopBtn.textContent = 'Dừng';
-    stopBtn.setAttribute('aria-label', 'Dừng theo dõi');
+    stopBtn.textContent = loc('Dừng');
+    stopBtn.setAttribute('aria-label', loc('Dừng theo dõi'));
     const pill = h('div', 'wb-ui wb-followed', api.root);
     pill.setAttribute('role', 'status');
 
@@ -62,9 +63,9 @@
     function paint() {
       for (const c of followers) if (!api.peers.has(c)) followers.delete(c);
       bar.hidden = final || !lead;
-      if (lead) barText.textContent = `Đang theo dõi ${str(api.peers.get(lead)?.by?.name) || 'thành viên'} · Esc để dừng`;
+      if (lead) barText.textContent = loc(`Đang theo dõi {0} · Esc để dừng`, str(api.peers.get(lead)?.by?.name) || loc('thành viên'));
       pill.hidden = final || !followers.size;
-      pill.textContent = followers.size > 1 ? `Bạn đang được theo dõi · ${followers.size}` : 'Bạn đang được theo dõi';
+      pill.textContent = followers.size > 1 ? loc(`Bạn đang được theo dõi · {0}`, followers.size) : loc('Bạn đang được theo dõi');
     }
 
     api.follow = {

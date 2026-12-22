@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"teampages/internal/auth"
+	"teampages/internal/i18n"
 	"teampages/internal/live"
 	livedb "teampages/internal/live/db"
 	"teampages/internal/live/doc"
@@ -71,6 +72,17 @@ type Status struct {
 	Created []Created `json:"created"`
 	Skipped []Skipped `json:"skipped"`
 	Error   string    `json:"error,omitempty"`
+}
+
+// In returns the status with its messages in lang; file names stay as uploaded.
+func (st Status) In(lang string) Status {
+	st.Error = i18n.LocalizeText(st.Error, lang)
+	skipped := make([]Skipped, len(st.Skipped))
+	for i, k := range st.Skipped {
+		skipped[i] = Skipped{k.Name, i18n.LocalizeText(k.Reason, lang)}
+	}
+	st.Skipped = skipped
+	return st
 }
 
 type Deps struct {

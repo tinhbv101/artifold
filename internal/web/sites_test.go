@@ -212,6 +212,7 @@ func siteToken(t *testing.T, contentURL string) content.Token {
 		t.Fatalf("not a content URL: %q", contentURL)
 	}
 	seg, _, _ := strings.Cut(rest, "/")
+	seg, _, _ = strings.Cut(seg, "~")
 	tok, err := content.Verify(testCfg.SigningKey, seg, time.Now())
 	if err != nil {
 		t.Fatal(err)

@@ -1,29 +1,30 @@
 {{define "site"}}<!DOCTYPE html>
-<html lang="vi" class="{{with .Site.Theme}}{{.}}{{else}}light{{end}} site-{{with .Site.Accent}}{{.}}{{else}}clay{{end}}" data-fixed-theme>
+<html lang="{{lang}}" class="{{with .Site.Theme}}{{.}}{{else}}light{{end}} site-{{with .Site.Accent}}{{.}}{{else}}clay{{end}}" data-fixed-theme>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{if .Missing}}Không tìm thấy{{else if .Searched}}Tìm kiếm{{else if .Current.PageID}}{{.Current.Name}}{{end}}{{with .Site.Title}} · {{.}}{{end}}</title>
+<title>{{if .Missing}}{{t "site.not_found"}}{{else if .Searched}}{{t "site.search"}}{{else if .Current.PageID}}{{.Current.Name}}{{end}}{{with .Site.Title}} · {{.}}{{end}}</title>
 <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css?v={{.AssetVersion}}">
 <link rel="stylesheet" href="/static/site.css?v={{.AssetVersion}}">
-<script src="/static/app.js?v={{.AssetVersion}}"></script>
+{{if eq lang "en"}}<script src="/i18n/en.js?v={{.AssetVersion}}"></script>
+{{end}}<script src="/static/app.js?v={{.AssetVersion}}"></script>
 <script defer src="/static/alpine-csp.min.js?v={{.AssetVersion}}"></script>
 </head>
 <body class="bg-paper font-sans text-ink antialiased">
 {{if and .Missing (not .Site.Slug)}}
 <main class="site-missing">
-  <h1 class="font-serif text-3xl">Không tìm thấy trang web</h1>
-  <p class="mt-2 text-sm text-muted">Trang web này không tồn tại hoặc đã ngừng xuất bản.</p>
+  <h1 class="font-serif text-3xl">{{t "site.site_not_found"}}</h1>
+  <p class="mt-2 text-sm text-muted">{{t "site.this_site_does_not_exist"}}</p>
 </main>
 {{else}}
 <div class="site-shell">
   <nav class="site-nav" aria-label="{{.Site.Title}}">
-    {{if .Preview}}<p class="badge">Xem trước</p>{{end}}
+    {{if .Preview}}<p class="badge">{{t "common.preview"}}</p>{{end}}
     <a href="{{.Base}}" class="site-title">{{.Site.Title}}</a>
     <form method="get" action="{{.Base}}_search" class="site-search" role="search">
-      <input name="q" value="{{.Query}}" maxlength="100" placeholder="Tìm trong trang web" aria-label="Tìm trong trang web" class="input">
-      <button class="btn-icon" aria-label="Tìm">{{template "icon-search"}}</button>
+      <input name="q" value="{{.Query}}" maxlength="100" placeholder="{{t "site.search_this_site"}}" aria-label="{{t "site.search_this_site"}}" class="input">
+      <button class="btn-icon" aria-label="{{t "site.search_2"}}">{{template "icon-search"}}</button>
     </form>
     <ul>
       {{$cur := .Current.PageID}}{{$base := .Base}}
@@ -36,25 +37,33 @@
   </nav>
   <main class="site-main">
     {{if .Missing}}
-    <h1 class="font-serif text-2xl">Không tìm thấy trang</h1>
-    <p class="mt-2 text-sm text-muted">Trang này không có trong trang web. <a href="{{.Base}}" class="underline">Về trang chủ</a></p>
+    <h1 class="font-serif text-2xl">{{t "site.page_not_found"}}</h1>
+    <p class="mt-2 text-sm text-muted">{{t "site.this_page_not_part_site"}} <a href="{{.Base}}" class="underline">{{t "site.back_home"}}</a></p>
     {{else if .Searched}}
-    <h1 class="font-serif text-2xl">Tìm kiếm{{with .Query}}: {{.}}{{end}}</h1>
+    <h1 class="font-serif text-2xl">{{t "site.search"}}{{with .Query}}: {{.}}{{end}}</h1>
     {{if .Hits}}
     <ol class="site-hits">
       {{range .Hits}}<li><a href="{{$base}}{{.Path}}" class="font-medium">{{.Title}}</a>{{with .Snippet}}<p class="text-sm text-muted">{{.}}</p>{{end}}</li>{{end}}
     </ol>
     {{else if .Query}}
-    <p class="mt-2 text-sm text-muted">Không có trang nào khớp.</p>
+    <p class="mt-2 text-sm text-muted">{{t "site.no_pages_match"}}</p>
     {{end}}
     {{else if .Empty}}
     <h1 class="font-serif text-2xl">{{.Site.Title}}</h1>
-    <p class="mt-2 text-sm text-muted">Trang web chưa có trang nào.</p>
+    <p class="mt-2 text-sm text-muted">{{t "site.site_has_no_pages_yet"}}</p>
     {{else}}
     <div x-data="frame" data-endpoint="{{.Endpoint}}" data-refresh-ms="{{.RefreshMs}}">
       <h1 class="sr-only">{{.Current.Name}}</h1>
       <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Current.Name}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="site-frame"></iframe>
     </div>
+    {{with .Attachments}}
+    <section class="mt-4" aria-labelledby="site-attachments-title">
+      <h2 id="site-attachments-title" class="font-serif text-lg">{{t "common.attachments"}}</h2>
+      <ul class="mt-2 space-y-1">
+        {{range .}}<li class="flex items-center gap-2 text-sm"><span class="min-w-0 flex-1 truncate" title="{{.Name}}">{{.Name}} <span class="text-xs text-muted">· {{bytes .Size}}</span></span><a href="{{.URL}}" class="btn btn-ghost btn-sm" aria-label="{{t "common.download_0" .Name}}">{{t "common.download"}}</a></li>{{end}}
+      </ul>
+    </section>
+    {{end}}
     {{end}}
   </main>
 </div>

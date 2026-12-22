@@ -29,6 +29,7 @@ import (
 	"teampages/internal/export"
 	"teampages/internal/importer"
 	"teampages/internal/live"
+	"teampages/internal/live/dashboard"
 	livedb "teampages/internal/live/db"
 	"teampages/internal/live/design"
 	"teampages/internal/live/doc"
@@ -74,7 +75,10 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" Page code can fetch attached Notion data as JSON from `${base}/_data/<name>`, where" +
 	" base = location.pathname.split(\"/\").slice(0, 3).join(\"/\"); attach sources first with set_data_sources (owner only)." +
 	" Public links get no data." +
-	" live@1.js and whiteboard@1.js load ai-bridge@1.js (the in-app AI assistant bridge) themselves, so pages never include it." +
+	" live@1.js and whiteboard@1.js load ai-bridge@1.js (the in-app AI assistant bridge), theme-swap@1.js (follows the app's light or dark theme) themselves, so pages never include it." +
+	" tasks@1.js loads timeline@1.js, timeline@1.css and tasks-timeline@1.js, and db@1.js loads timeline@1.js and timeline@1.css (the shared timeline view), so pages never include them." +
+	" doc@1.js loads doc-draft@1.js (private drafts) itself, so pages never include it." +
+	" attach-viewer@1.js, attach-viewer@1.css, pdfjs@6.5.438.mjs and pdfjs-worker@6.5.438.mjs belong to the attachment viewer, so pages never include them; attach files with attachment_write." +
 	" Shared runtimes are served at _rt/ (from root files; `${base}/_rt/` from nested files)." +
 	" Docs: _rt/docs@1.css + <script src=\"_rt/docs@1.js\" defer>; content in <article>; adds heading anchors, fills an empty <nav data-toc></nav>, callouts <aside class=\"note|tip|warn\">." +
 	" Slides: _rt/slides@1.css + _rt/slides@1.js (defer); <main class=\"deck\"> with one <section> per 1920x1080 slide, <aside class=\"notes\"> hidden; keys ←/→, F, #n." +
@@ -82,8 +86,8 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" before _rt/dash@1.js, which provides the claude.ai dashboard API `dash` (dash.data, dash.loader, dash.calc, dash.draw, dash.params)." +
 	" Wrap content in <div id=\"dash-root\">; dash.draw(\"name\", fn) renders into each <div data-draw=\"name\">; dash.data(id) returns {status, data, columns, message}." +
 	" Whiteboard: _rt/whiteboard@1.css + <div id=\"board\"></div> + <script src=\"_rt/whiteboard@1.js\" defer>; the board is live and shared, so its content goes through board_read/board_write, not files;" +
-	" it loads its own core parts (whiteboard-core-model@1.js, whiteboard-core-geometry@1.js, whiteboard-core-draw@1.js, whiteboard-core-board@1.js, whiteboard-core-ui@1.js, whiteboard-core-gestures@1.js, whiteboard-core-live@1.js), modules (whiteboard-shapes@1.js, whiteboard-lines@1.js, whiteboard-images@1.js, whiteboard-props@1.js, whiteboard-layout@1.js, whiteboard-nav@1.js, whiteboard-library@1.js, whiteboard-stencils@1.js, whiteboard-connectors@1.js, whiteboard-records@1.js, whiteboard-sequence@1.js, whiteboard-diagram-parse@1.js, whiteboard-mermaid@1.js, whiteboard-export@1.js, whiteboard-comments@1.js, whiteboard-follow@1.js, whiteboard-retro@1.js, whiteboard-links@1.js, whiteboard-present@1.js" +
-	" and whiteboard-shapes@1.css, whiteboard-lines@1.css, whiteboard-images@1.css, whiteboard-props@1.css, whiteboard-layout@1.css, whiteboard-nav@1.css, whiteboard-library@1.css, whiteboard-stencils@1.css, whiteboard-connectors@1.css, whiteboard-records@1.css, whiteboard-sequence@1.css, whiteboard-diagram-parse@1.css, whiteboard-mermaid@1.css, whiteboard-export@1.css, whiteboard-comments@1.css, whiteboard-follow@1.css, whiteboard-retro@1.css, whiteboard-links@1.css, whiteboard-present@1.css), so pages never include them" +
+	" it loads its own core parts (whiteboard-core-model@1.js, whiteboard-core-geometry@1.js, whiteboard-core-draw@1.js, whiteboard-core-board@1.js, whiteboard-core-ui@1.js, whiteboard-core-gestures@1.js, whiteboard-core-live@1.js), modules (whiteboard-shapes@1.js, whiteboard-lines@1.js, whiteboard-images@1.js, whiteboard-props@1.js, whiteboard-layout@1.js, whiteboard-nav@1.js, whiteboard-library@1.js, whiteboard-stencils@1.js, whiteboard-connectors@1.js, whiteboard-records@1.js, whiteboard-sequence@1.js, whiteboard-diagram-parse@1.js, whiteboard-mermaid@1.js, whiteboard-export@1.js, whiteboard-comments@1.js, whiteboard-follow@1.js, whiteboard-retro@1.js, whiteboard-links@1.js, whiteboard-present@1.js, whiteboard-keys@1.js" +
+	" and whiteboard-shapes@1.css, whiteboard-lines@1.css, whiteboard-images@1.css, whiteboard-props@1.css, whiteboard-layout@1.css, whiteboard-nav@1.css, whiteboard-library@1.css, whiteboard-stencils@1.css, whiteboard-connectors@1.css, whiteboard-records@1.css, whiteboard-sequence@1.css, whiteboard-diagram-parse@1.css, whiteboard-mermaid@1.css, whiteboard-export@1.css, whiteboard-comments@1.css, whiteboard-follow@1.css, whiteboard-retro@1.css, whiteboard-links@1.css, whiteboard-present@1.css, whiteboard-keys@1.css), so pages never include them" +
 	" (a root board.json {meta, elements:{id:{...}}} seeds an empty board once)." +
 	boardElements + boardDiagrams +
 	" Lead with a title and short summary, one block per thing people move, at most 4 colours each meaning one thing, about 1500x750 with 24 px gaps (64 where arrows run)." +
@@ -111,16 +115,19 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" Documents: _rt/doc@1.css + <div id=\"doc\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/doc-edit@1.js\" defer> + <script src=\"_rt/design-comments@1.js\" defer> + <script src=\"_rt/doc@1.js\" defer>, in that order;" +
 	" rich text people edit together block by block, so its content goes through doc_read/doc_write, not files (a root doc.json {\"markdown\":\"…\"} seeds it once)." +
 	" Docs and boards load _rt/page-embed@1.js themselves for page embeds (doc block {type:\"embed\", page, chart?}, board element {type:\"embed\", x, y, w, h, page}) and [[ page links; pages never include it." +
-	" Keep a live page's index.html to the runtime tags only (doctype, html/head/body, meta, title, the _rt/ stylesheet, _rt/ scripts and the root div): a shell with any other tag or script still works but gets no page embeds, [[ page search or AI actions." +
+	" Keep a live page's index.html to the runtime tags only (doctype, html/head/body, meta, title, the _rt/ stylesheet, _rt/ scripts and the root div): a shell with any other tag or script or an extra html, svg or xml file, still works but gets no page embeds, [[ page search, AI actions, live dashboard data, database relations, private drafts, PR/MR status or team library." +
 	" Task boards: _rt/tasks@1.css + <div id=\"tasks\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/design-comments@1.js\" defer> + <script src=\"_rt/tasks-edit@1.js\" defer> + <script src=\"_rt/tasks@1.js\" defer>, in that order;" +
 	" a kanban of columns and cards people edit together, so its content goes through tasks_read/tasks_write, not files" +
 	" (a root tasks.json {\"columns\":[{title, color?}], \"labels\":[{name, color}], \"cards\":[{column: index, title, desc?, labels?: [names], checklist?: [texts], due?}]} seeds it once)." +
 	" Databases: _rt/db@1.css + <div id=\"db\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/doc-edit@1.js\" defer> + <script src=\"_rt/db-edit@1.js\" defer> + <script src=\"_rt/db-body@1.js\" defer> + <script src=\"_rt/db-ui@1.js\" defer> + <script src=\"_rt/db@1.js\" defer>, in that order;" +
-	" typed properties, rows with a page body and table/board/calendar/gallery views, edited through db_read/db_write, not files" +
+	" typed properties, rows with a page body and table/board/calendar/gallery/timeline views, edited through db_read/db_write, not files" +
 	" (a root db.json {\"props\":[{name, type, options?: [names]}], \"rows\":[{title, values?: {prop name: value}, body?: markdown}], \"views\":[{name, type, group?, date?: prop name}]} seeds it once)." +
 	" Forms: _rt/form@1.css + <div id=\"form\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/form-edit@1.js\" defer> + <script src=\"_rt/form@1.js\" defer>, in that order;" +
 	" questions people answer, edited through form_read/form_write, not files (a root form.json {\"title\", \"description\"?, \"confirm\"?, \"public\"?: bool," +
-	" \"fields\":[{type, label, help?, required?, options?}]} seeds it once); each form gets a linked sheet page with one row per response (read it with sheet_read)."
+	" \"fields\":[{type, label, help?, required?, options?}]} seeds it once); each form gets a linked sheet page with one row per response (read it with sheet_read)." +
+	" Live dashboards (unlike the dash@1.js pages above): _rt/dashboard@1.css + <div id=\"dashboard\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/sheet-extras@1.js\" defer> + <script src=\"_rt/dashboard@1.js\" defer>, in that order;" +
+	" cards (number, chart, table, text) on a 12-column grid computed live from sheet ranges and database views with each reader's own access, edited through dashboard_read/dashboard_write, not files" +
+	" (a root dashboard.json {\"cards\":[{type, x, y, w, h, title?, text?: inline markdown}]} seeds it once)."
 
 // Clients that never send DELETE would otherwise leak sessions.
 const sessionIdleTimeout = 30 * time.Minute
@@ -176,6 +183,7 @@ type ListIn struct {
 	UpdatedTo   string `json:"updated_to,omitempty" jsonschema:"only pages updated on or before this UTC day, YYYY-MM-DD"`
 	Review      string `json:"review,omitempty" jsonschema:"only pages with this review status: draft, pending, changes or approved"`
 	Workspace   int64  `json:"workspace,omitempty" jsonschema:"only pages in this workspace (ids from workspaces)"`
+	Parent      string `json:"parent,omitempty" jsonschema:"only the direct subpages of this page"`
 }
 
 type PageOut struct {
@@ -323,6 +331,7 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 		o(h)
 	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "artifold", Version: "1"}, nil)
+	srv.AddReceivingMiddleware(readScope)
 	mcp.AddTool(srv, &mcp.Tool{Name: "publish", Description: "Publish a new HTML page from a set of files, or from a starter template by name (list them with templates)." + pageNotes}, h.publish)
 	mcp.AddTool(srv, &mcp.Tool{Name: "templates", Description: templatesDesc}, h.templates)
 	mcp.AddTool(srv, &mcp.Tool{Name: "update", Description: "Publish a new version of a page you can edit. Send the complete file set; files left out are dropped. On a conflict, call read and retry." + pageNotes}, h.update)
@@ -333,11 +342,13 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 	h.addTaskTools(srv)
 	h.addDBTools(srv)
 	h.addFormTools(srv)
+	h.addDashboardTools(srv)
 	h.addReviewTools(srv)
 	h.addHistoryTools(srv)
 	h.addSiteTools(srv)
 	h.addDiffTools(srv)
 	h.addGroupTools(srv)
+	h.addAttachmentTools(srv)
 	mcp.AddTool(srv, &mcp.Tool{Name: "read", Description: "Read the files of a page version. Text files include their content; binary files only their size. data_sources lists the attached Notion sources."}, h.read)
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_data_sources", Description: "Attach Notion databases to a page you own, replacing its whole list. Connect Notion in Settings first and share each database with the integration. Page code reads each source at <base>/_data/<name>."}, h.setDataSources)
 	mcp.AddTool(srv, &mcp.Tool{Name: "board_read", Description: "Read a whiteboard page's live board: meta, elements, open comment threads with replies, and who is editing now. Any member who can view the page may read. Element and comment formats are listed in board_write."}, h.boardRead)
@@ -356,6 +367,7 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 	mcp.AddTool(srv, &mcp.Tool{Name: "design_write", Description: designWriteDesc}, h.designWrite)
 	mcp.AddTool(srv, &mcp.Tool{Name: "doc_read", Description: docReadDesc}, h.docRead)
 	mcp.AddTool(srv, &mcp.Tool{Name: "doc_write", Description: docWriteDesc}, h.docWrite)
+	mcp.AddTool(srv, &mcp.Tool{Name: "doc_draft", Description: docDraftDesc}, h.docDraft)
 	mcp.AddTool(srv, &mcp.Tool{Name: "export", Description: exportDesc}, h.export)
 	if h.hooks != nil {
 		h.addWebhookTools(srv)
@@ -363,7 +375,7 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 	if h.autos != nil {
 		h.addAutomationTools(srv)
 	}
-	bodyCap := maxBodyBytes(svc.Limits())
+	bodyCap := max(maxBodyBytes(svc.Limits()), attachmentBodyBytes)
 	if h.importer != nil {
 		mcp.AddTool(srv, &mcp.Tool{Name: "import", Description: importDesc}, h.importFile)
 		bodyCap = max(bodyCap, importBodyBytes)
@@ -386,15 +398,15 @@ func maxBodyBytes(lim pages.Limits) int64 {
 
 func verifier(keys *apikey.Service) mcpauth.TokenVerifier {
 	return func(ctx context.Context, token string, _ *http.Request) (*mcpauth.TokenInfo, error) {
-		u, err := keys.Verify(ctx, token)
-		if errors.Is(err, apikey.ErrInvalidKey) {
+		u, scope, err := keys.Lookup(ctx, token)
+		if errors.Is(err, apikey.ErrInvalidKey) || err == nil && scope != apikey.ScopeFull && scope != apikey.ScopeRead {
 			return nil, fmt.Errorf("%w: invalid api key", mcpauth.ErrInvalidToken)
 		}
 		if err != nil {
 			log.Printf("mcp: verify api key: %v", err)
 			return nil, errors.New("internal error")
 		}
-		return &mcpauth.TokenInfo{UserID: strconv.FormatInt(u.ID, 10), Expiration: time.Now().Add(time.Hour)}, nil
+		return &mcpauth.TokenInfo{UserID: strconv.FormatInt(u.ID, 10), Scopes: []string{scope}, Expiration: time.Now().Add(time.Hour)}, nil
 	}
 }
 
@@ -603,13 +615,14 @@ func isText(f pages.File) bool {
 
 // liveTools names each live kind and its tools, for errors that point Claude at the right ones.
 var liveTools = map[string]struct{ noun, read, write, marker string }{
-	live.Board.Name:  {"whiteboard", "board_read", "board_write", live.Board.Marker},
-	sheet.Kind.Name:  {"sheet", "sheet_read", "sheet_write", sheet.Kind.Marker},
-	design.Kind.Name: {"design", "design_read", "design_write", design.Kind.Marker},
-	doc.Kind.Name:    {"document", "doc_read", "doc_write", doc.Kind.Marker},
-	tasks.Kind.Name:  {"task board", "tasks_read", "tasks_write", tasks.Kind.Marker},
-	livedb.Kind.Name: {"database", "db_read", "db_write", livedb.Kind.Marker},
-	form.Kind.Name:   {"form", "form_read", "form_write", form.Kind.Marker},
+	live.Board.Name:     {"whiteboard", "board_read", "board_write", live.Board.Marker},
+	sheet.Kind.Name:     {"sheet", "sheet_read", "sheet_write", sheet.Kind.Marker},
+	design.Kind.Name:    {"design", "design_read", "design_write", design.Kind.Marker},
+	doc.Kind.Name:       {"document", "doc_read", "doc_write", doc.Kind.Marker},
+	tasks.Kind.Name:     {"task board", "tasks_read", "tasks_write", tasks.Kind.Marker},
+	livedb.Kind.Name:    {"database", "db_read", "db_write", livedb.Kind.Marker},
+	form.Kind.Name:      {"form", "form_read", "form_write", form.Kind.Marker},
+	dashboard.Kind.Name: {"dashboard", "dashboard_read", "dashboard_write", dashboard.Kind.Marker},
 }
 
 // liveErr names the refused ids so Claude can fix just those ops; want is the kind the tool works on.

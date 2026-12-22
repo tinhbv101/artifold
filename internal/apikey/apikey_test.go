@@ -239,32 +239,40 @@ func TestCreate_NameValidation(t *testing.T) {
 	}
 }
 
-func TestClipScopedKeysOnlyWorkForClips(t *testing.T) {
+func TestScopedKeys(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	u := f.user(t, "u@x.com")
-	clip, k, err := f.svc.CreateScoped(ctx, u.ID, "Tiện ích", ScopeClips)
-	if err != nil || k.Scope != ScopeClips {
-		t.Fatalf("CreateScoped = %+v %v", k, err)
+	full, k, err := f.svc.Create(ctx, u.ID, "laptop")
+	if err != nil || k.Scope != ScopeFull {
+		t.Fatalf("Create = %+v %v", k, err)
 	}
-	if _, err := f.svc.Verify(ctx, clip); !errors.Is(err, ErrInvalidKey) {
-		t.Fatalf("clip key on a full-access route: %v", err)
+	for _, scope := range []string{ScopeRead, ScopeClips} {
+		plain, k, err := f.svc.CreateScoped(ctx, u.ID, scope, scope)
+		if err != nil || k.Scope != scope {
+			t.Fatalf("CreateScoped(%s) = %+v %v", scope, k, err)
+		}
+		if _, err := f.svc.Verify(ctx, plain); !errors.Is(err, ErrInvalidKey) {
+			t.Fatalf("%s key passed the full-access check: %v", scope, err)
+		}
+		got, gotScope, err := f.svc.Lookup(ctx, plain)
+		if err != nil || got.ID != u.ID || gotScope != scope {
+			t.Fatalf("Lookup(%s) = %+v %q %v", scope, got, gotScope, err)
+		}
 	}
-	if got, err := f.svc.VerifyScope(ctx, clip, ScopeClips); err != nil || got.ID != u.ID {
-		t.Fatalf("clip key on clips = %+v %v", got, err)
+	if _, scope, err := f.svc.Lookup(ctx, full); err != nil || scope != ScopeFull {
+		t.Fatalf("Lookup(full) = %q %v", scope, err)
 	}
-	full, _, err := f.svc.Create(ctx, u.ID, "laptop")
-	if err != nil {
-		t.Fatal(err)
+	if _, _, err := f.svc.Lookup(ctx, "tp_nope"); !errors.Is(err, ErrInvalidKey) {
+		t.Fatalf("Lookup(bad) = %v", err)
 	}
-	if _, err := f.svc.VerifyScope(ctx, full, ScopeClips); err != nil {
-		t.Fatalf("full key on clips: %v", err)
-	}
-	if _, _, err := f.svc.CreateScoped(ctx, u.ID, "x", "admin"); err == nil {
-		t.Fatal("unknown scope accepted")
+	for _, bad := range []string{"", "admin"} {
+		if _, _, err := f.svc.CreateScoped(ctx, u.ID, "x", bad); err == nil {
+			t.Fatalf("scope %q accepted", bad)
+		}
 	}
 	list, _ := f.svc.List(ctx, u.ID)
-	if len(list) != 2 || list[1].Scope != ScopeClips || list[0].Scope != "" {
+	if len(list) != 3 || list[0].Scope != ScopeClips || list[1].Scope != ScopeRead || list[2].Scope != ScopeFull {
 		t.Fatalf("list = %+v", list)
 	}
 }

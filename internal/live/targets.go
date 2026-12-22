@@ -68,10 +68,10 @@ func (s *Server) refs(w http.ResponseWriter, r *http.Request, rawTok string) {
 
 func (s *Server) refsReader(rawTok string) (pageID string, uid int64, ok bool) {
 	if lt, err := content.VerifyLive(s.key, rawTok, s.now()); err == nil {
-		return lt.PageID, lt.UserID, true
+		return lt.PageID, lt.UserID, lt.Shell
 	}
 	ct, err := content.Verify(s.key, rawTok, s.now())
-	if err != nil || ct.Snapshot > 0 || ct.Public || ct.Render || ct.UserID == 0 {
+	if err != nil || !ct.Shell || ct.Snapshot > 0 || ct.Public || ct.Render || ct.UserID == 0 {
 		return "", 0, false
 	}
 	return ct.PageID, ct.UserID, true

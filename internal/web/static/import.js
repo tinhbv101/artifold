@@ -1,8 +1,9 @@
 (function () {
   "use strict";
+  var loc = function (s) { var a = arguments; return String((globalThis.TP_I18N || {})[s] ?? s).replace(/\{(\d+)\}/g, function (m, i) { return +i + 1 < a.length ? a[+i + 1] : m; }); };
   var POLL_MS = 1000;
-  var KIND = { doc: "Tài liệu", sheet: "Bảng tính", board: "Bảng trắng" };
-  var STATE = { running: "Đang nhập", done: "Đã nhập xong", failed: "Nhập thất bại", canceled: "Đã dừng nhập" };
+  var KIND = { doc: loc("Tài liệu"), sheet: loc("Bảng tính"), board: loc("Bảng trắng") };
+  var STATE = { running: loc("Đang nhập"), done: loc("Đã nhập xong"), failed: loc("Nhập thất bại"), canceled: loc("Đã dừng nhập") };
 
   function toast(text) {
     window.dispatchEvent(new CustomEvent("toast", { detail: String(text) }));
@@ -20,7 +21,7 @@
       headers: { "X-CSRF-Token": csrf(), "X-Requested-With": "fetch" },
     });
     var data = await res.json().catch(function () { return {}; });
-    if (!res.ok) throw Object.assign(new Error(data.error || "Nhập tệp thất bại"), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(data.error || loc("Nhập tệp thất bại")), { status: res.status });
     return data;
   }
 
@@ -53,7 +54,7 @@
     var submit = dlg.querySelector("[data-import-submit]");
     var max = Number(dlg.dataset.max) || 0;
     var timer = null;
-    document.getElementById("import-limit").textContent = "Tối đa " + Math.floor(max / 1048576) + " MB";
+    document.getElementById("import-limit").textContent = loc("Tối đa {0} MB", Math.floor(max / 1048576));
 
     function render(st) {
       var running = st.state === "running";
@@ -101,7 +102,7 @@
     });
     dlg.addEventListener("close", function () { clearTimeout(timer); });
     input.addEventListener("change", function () {
-      picked.textContent = input.files.length ? input.files[0].name : "Chọn tệp";
+      picked.textContent = input.files.length ? input.files[0].name : loc("Chọn tệp");
     });
     cancel.addEventListener("click", async function () {
       try {
@@ -113,8 +114,8 @@
     form.addEventListener("submit", async function (e) {
       e.preventDefault();
       var f = input.files[0];
-      if (!f) return toast("Hãy chọn một tệp");
-      if (max && f.size > max) return toast("Tệp quá lớn (tối đa " + Math.floor(max / 1048576) + " MB)");
+      if (!f) return toast(loc("Hãy chọn một tệp"));
+      if (max && f.size > max) return toast(loc("Tệp quá lớn (tối đa {0} MB)", Math.floor(max / 1048576)));
       var fd = new FormData();
       fd.append("file", f, f.name);
       submit.disabled = true;

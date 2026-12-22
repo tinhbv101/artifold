@@ -5,3 +5,4 @@ bin/
 /data-local/
 extension/dist/
 /teampages
+/e2e/out/

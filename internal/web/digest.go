@@ -3,6 +3,7 @@ package web
 import (
 	"log"
 	"net/http"
+	"teampages/internal/i18n"
 	"time"
 
 	"teampages/internal/digest"
@@ -39,10 +40,10 @@ func (h pageHandlers) unsubscribe(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	if _, err := digest.VerifyUnsubscribe(h.d.Cfg.SigningKey, tok, now); err != nil {
-		render(w, "error", "layout", http.StatusBadRequest, viewData{Title: "Huỷ đăng ký", Status: http.StatusBadRequest, Msg: err.Error()})
+		render(w, "error", "layout", http.StatusBadRequest, viewData{Lang: i18n.ForRequest(r, ""), Title: i18n.T(i18n.ForRequest(r, ""), "unsubscribe.unsubscribe"), Status: http.StatusBadRequest, Msg: i18n.LocalizePage(err, i18n.ForRequest(r, ""))})
 		return
 	}
-	v := viewData{Title: "Huỷ đăng ký", Digest: &digestView{Token: tok}}
+	v := viewData{Lang: i18n.ForRequest(r, ""), Title: i18n.T(i18n.ForRequest(r, ""), "unsubscribe.unsubscribe"), Digest: &digestView{Token: tok}}
 	if r.Method == http.MethodPost {
 		if err := h.d.Digest.Unsubscribe(r.Context(), tok, now); err != nil {
 			log.Printf("digest unsubscribe: %v", err)

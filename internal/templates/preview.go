@@ -7,6 +7,7 @@ import (
 	"regexp"
 
 	"teampages/internal/live"
+	"teampages/internal/live/dashboard"
 	"teampages/internal/live/design"
 	"teampages/internal/live/doc"
 	"teampages/internal/live/form"
@@ -52,6 +53,8 @@ func preview(kind string, seed []byte) Preview {
 		boxes = taskBoxes(seed)
 	case form.Kind.Name:
 		boxes = formBoxes(seed)
+	case dashboard.Kind.Name:
+		boxes = dashboardBoxes(seed)
 	default:
 		boxes = sheetBoxes()
 	}
@@ -183,6 +186,22 @@ func formBoxes(seed []byte) []Box {
 		}
 		out = append(out, Box{0, y, 160, 10, "#d6d3d1"}, Box{0, y + 14, 320, 24, "#ffffff"})
 		y += 48
+	}
+	return out
+}
+
+func dashboardBoxes(seed []byte) []Box {
+	ops, err := dashboard.ParseSeed(seed)
+	if err != nil {
+		panic(err)
+	}
+	fills := map[string]string{"text": "#f5f5f4", "kpi": "#bfdbfe", "chart": "#bbf7d0", "table": "#ffffff"}
+	var out []Box
+	for _, o := range ops {
+		var c dashboard.Card
+		if json.Unmarshal(o.Data, &c) == nil {
+			out = append(out, Box{float64(c.X * 30), float64(c.Y * 30), float64(c.W*30 - 6), float64(c.H*30 - 6), fills[c.Type]})
+		}
 	}
 	return out
 }

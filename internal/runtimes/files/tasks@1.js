@@ -1,10 +1,12 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
+  const SELF = document.currentScript?.src || '';
   const T = window.TasksEdit, E = window.SheetEngine, C = window.DesignComments;
-  const COLORS = { yellow: 'Vàng', peach: 'Cam đào', pink: 'Hồng', green: 'Xanh lá', blue: 'Xanh dương', purple: 'Tím', white: 'Trắng' };
-  const VIEWS = [['board', 'Bảng'], ['list', 'Danh sách'], ['cal', 'Lịch']];
-  const DUE = [['', 'Mọi hạn'], ['overdue', 'Quá hạn'], ['today', 'Hôm nay'], ['week', '7 ngày tới'], ['none', 'Chưa có hạn']];
+  const COLORS = { yellow: loc('Vàng'), peach: loc('Cam đào'), pink: loc('Hồng'), green: loc('Xanh lá'), blue: loc('Xanh dương'), purple: loc('Tím'), white: loc('Trắng') };
+  const VIEWS = [['board', loc('Bảng')], ['list', loc('Danh sách')], ['cal', loc('Lịch')], ['time', loc('Dòng thời gian')]];
+  const DUE = [['', loc('Mọi hạn')], ['overdue', loc('Quá hạn')], ['today', loc('Hôm nay')], ['week', loc('7 ngày tới')], ['none', loc('Chưa có hạn')]];
   const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
-  const DUE_TEXT = { overdue: 'Quá hạn', today: 'Hôm nay', soon: 'Sắp đến hạn' };
+  const DUE_TEXT = { overdue: loc('Quá hạn'), today: loc('Hôm nay'), soon: loc('Sắp đến hạn') };
   const ID = /^[A-Za-z0-9_.~:@+-]{1,40}$/;
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const list = (v) => (Array.isArray(v) ? v : []);
@@ -55,7 +57,7 @@
     root.classList.add('tk-on');
     const keys = { keyBetween: E.keyBetween, rekey: E.rekey };
     let state = {}, me = null, ready = false, final = false, people = [], view = 'board', idN = 0;
-    let filter = { assignee: '', label: '', due: '' }, openId = null, panelDirty = false, drag = null, pendingRender = false;
+    let filter = { assignee: '', label: '', due: '' }, openId = null, panelDirty = false, pressing = false, pressEnd = 0, drag = null, pendingRender = false;
     let wantCard = location.hash.startsWith('#card=') ? decodeURIComponent(location.hash.slice(6)) : null, wantThread = null;
     let forge = {}, forgeAsked = false;
     const base = location.pathname.split('/').slice(0, 3).join('/');
@@ -74,7 +76,7 @@
     const bar = h('div', 'tk-bar', root);
     const views = h('div', 'tk-views', bar);
     views.setAttribute('role', 'group');
-    views.setAttribute('aria-label', 'Chế độ xem');
+    views.setAttribute('aria-label', loc('Chế độ xem'));
     const viewBtns = VIEWS.map(([v, t]) => {
       const b = button('tk-btn', views, t);
       b.dataset.view = v;
@@ -82,18 +84,18 @@
       return b;
     });
     const filters = h('div', 'tk-filters', bar);
-    const fWho = select('tk-sel', filters, 'Lọc theo người phụ trách', [['', 'Mọi người']], '');
-    const fLabel = select('tk-sel', filters, 'Lọc theo nhãn', [['', 'Mọi nhãn']], '');
-    const fDue = select('tk-sel', filters, 'Lọc theo hạn', DUE, '');
+    const fWho = select('tk-sel', filters, loc('Lọc theo người phụ trách'), [['', loc('Mọi người')]], '');
+    const fLabel = select('tk-sel', filters, loc('Lọc theo nhãn'), [['', loc('Mọi nhãn')]], '');
+    const fDue = select('tk-sel', filters, loc('Lọc theo hạn'), DUE, '');
     const side = h('div', 'tk-side', bar);
     const statusEl = h('span', 'tk-status', side);
-    const roEl = h('span', 'tk-status', side, 'Chỉ xem');
-    const addColBtn = button('tk-btn tk-main', side, '+ Cột', 'Thêm cột');
+    const roEl = h('span', 'tk-status', side, loc('Chỉ xem'));
+    const addColBtn = button('tk-btn tk-main', side, loc('+ Cột'), loc('Thêm cột'));
     statusEl.hidden = roEl.hidden = addColBtn.hidden = true;
     const main = h('main', 'tk-main-area', root);
     const panel = h('aside', 'tk-panel', root);
     panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-label', 'Chi tiết việc');
+    panel.setAttribute('aria-label', loc('Chi tiết việc'));
     panel.hidden = true;
     const toastEl = h('div', 'tk-toast', root);
     toastEl.setAttribute('role', 'status');
@@ -128,12 +130,12 @@
         s.replaceChildren(...opts.map(([val, t]) => Object.assign(document.createElement('option'), { value: val, textContent: t })));
         s.value = opts.some(([val]) => val === v) ? v : '';
       };
-      const who = [['', 'Mọi người']];
-      if (me?.id > 0) who.push([String(me.id), 'Việc của tôi']);
-      who.push(['none', 'Chưa giao']);
+      const who = [['', loc('Mọi người')]];
+      if (me?.id > 0) who.push([String(me.id), loc('Việc của tôi')]);
+      who.push(['none', loc('Chưa giao')]);
       for (const p of people) if (p.id !== me?.id) who.push([String(p.id), p.name]);
       keep(fWho, who);
-      keep(fLabel, [['', 'Mọi nhãn'], ...labels().map((l) => [l.id, l.name])]);
+      keep(fLabel, [['', loc('Mọi nhãn')], ...labels().map((l) => [l.id, l.name])]);
     }
     const shown = (cards) => T.filterCards(cards, filter, today());
 
@@ -145,10 +147,11 @@
       roEl.hidden = canEdit() || !me;
       addColBtn.hidden = !canEdit() || view !== 'board';
       const sx = main.scrollLeft, focused = document.activeElement?.closest?.('[data-card]')?.dataset.card;
-      main.replaceChildren();
+      if (view !== 'time' || !main.contains(timeline?.root)) main.replaceChildren();
       main.className = 'tk-main-area tk-v-' + view;
       if (view === 'board') paintBoard();
       else if (view === 'list') paintList();
+      else if (view === 'time') paintTime();
       else paintCal();
       main.scrollLeft = sx;
       if (focused) main.querySelector(`[data-card="${CSS.escape(focused)}"]`)?.focus();
@@ -168,25 +171,25 @@
       h('div', 'tk-title', el, c.title);
       const meta = h('div', 'tk-meta', el);
       const ds = T.dueState(c.due, today());
-      if (c.due) h('span', 'tk-due' + (ds ? ' tk-due-' + ds : ''), meta, fmtDate(c.due)).title = DUE_TEXT[ds] || 'Hạn chót';
+      if (c.due) h('span', 'tk-due' + (ds ? ' tk-due-' + ds : ''), meta, fmtDate(c.due)).title = DUE_TEXT[ds] || loc('Hạn chót');
       const items = list(c.checklist);
-      if (items.length) h('span', 'tk-count', meta, `☑ ${items.filter((i) => i.done === 1).length}/${items.length}`).title = 'Danh sách kiểm';
+      if (items.length) h('span', 'tk-count', meta, `☑ ${items.filter((i) => i.done === 1).length}/${items.length}`).title = loc('Danh sách kiểm');
       const nc = Object.values(isObj(state.comments) ? state.comments : {}).filter((m) => isObj(m) && m.card === c.id && m.gone !== 1).length;
-      if (nc) h('span', 'tk-count', meta, `💬 ${nc}`).title = `${nc} bình luận`;
+      if (nc) h('span', 'tk-count', meta, `💬 ${nc}`).title = loc(`{0} bình luận`, nc);
       const pageLinks = list(c.links).filter((l) => isObj(l) && l.id);
-      if (pageLinks.length) h('span', 'tk-count', meta, `🔗 ${pageLinks.length}`).title = 'Liên kết trang';
+      if (pageLinks.length) h('span', 'tk-count', meta, `🔗 ${pageLinks.length}`).title = loc('Liên kết trang');
       for (const fl of prLinks(c)) {
         const b = T.forgeBadge(forge[fl.url]);
         h('span', 'tk-pr tk-pr-' + (b.tone || 'none'), meta, fl.label + ' · ' + b.text).title = fl.url;
       }
       const who = h('span', 'tk-avatars', meta);
-      for (const id of list(c.assignees)) h('span', 'tk-avatar', who, initials(person(id)?.name)).title = person(id)?.name || 'Thành viên';
-      el.setAttribute('aria-label', [c.title, c.due ? 'hạn ' + fmtDate(c.due) : '', ...ls.map((l) => 'nhãn ' + l.name)].filter(Boolean).join(', '));
+      for (const id of list(c.assignees)) h('span', 'tk-avatar', who, initials(person(id)?.name)).title = person(id)?.name || loc('Thành viên');
+      el.setAttribute('aria-label', [c.title, c.due ? loc('hạn ') + fmtDate(c.due) : '', ...ls.map((l) => loc('nhãn ') + l.name)].filter(Boolean).join(', '));
       el.addEventListener('click', () => { if (!drag?.moved) openCard(c.id); });
       el.addEventListener('keydown', (e) => cardKey(e, c.id));
       if (canEdit() && tag === 'div') {
         h('span', 'tk-grip', el, '⠿').setAttribute('aria-hidden', 'true');
-        el.title = 'Kéo để chuyển; Alt + mũi tên để chuyển bằng bàn phím';
+        el.title = loc('Kéo để chuyển; Alt + mũi tên để chuyển bằng bàn phím');
         el.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight');
         el.addEventListener('pointerdown', (e) => startDrag(e, c.id, el));
       }
@@ -211,11 +214,11 @@
 
     function paintBoard() {
       const all = cols();
-      if (!all.length) h('p', 'tk-empty', main, canEdit() ? 'Bảng chưa có cột. Bấm “+ Cột” để bắt đầu.' : 'Bảng chưa có cột.');
+      if (!all.length) h('p', 'tk-empty', main, canEdit() ? loc('Bảng chưa có cột. Bấm “+ Cột” để bắt đầu.') : loc('Bảng chưa có cột.'));
       all.forEach((col, ci) => {
         const sec = h('section', 'tk-col' + (col.color ? ' tk-c-' + col.color : ''), main);
         sec.dataset.col = col.id;
-        sec.setAttribute('aria-label', 'Cột ' + col.title);
+        sec.setAttribute('aria-label', loc('Cột ') + col.title);
         const head = h('header', 'tk-colhead', sec);
         const title = h('h2', 'tk-coltitle', head, col.title);
         if (T.isDone(col)) sec.classList.add('tk-colfin');
@@ -231,28 +234,28 @@
 
     function columnTools(head, title, col, ci, n) {
       const tools = h('div', 'tk-coltools', head);
-      const left = button('tk-ibtn', tools, '←', 'Chuyển cột sang trái'), right = button('tk-ibtn', tools, '→', 'Chuyển cột sang phải');
+      const left = button('tk-ibtn', tools, '←', loc('Chuyển cột sang trái')), right = button('tk-ibtn', tools, '→', loc('Chuyển cột sang phải'));
       left.disabled = ci === 0;
       right.disabled = ci === n - 1;
       left.addEventListener('click', () => send(T.moveColumnOps(cols(), col.id, ci - 1, keys)));
       right.addEventListener('click', () => send(T.moveColumnOps(cols(), col.id, ci + 2, keys)));
-      const colour = select('tk-sel tk-small', tools, 'Màu cột', [['', 'Không màu'], ...Object.entries(COLORS)], col.color || '');
+      const colour = select('tk-sel tk-small', tools, loc('Màu cột'), [['', loc('Không màu')], ...Object.entries(COLORS)], col.color || '');
       colour.addEventListener('change', () => send([{ op: 'patch', coll: 'columns', id: col.id, fields: { color: colour.value || null } }]));
-      const fin = button('tk-ibtn', tools, '✓', T.isDone(col) ? 'Bỏ đánh dấu cột hoàn thành' : 'Đánh dấu cột hoàn thành (không nhắc hạn)');
+      const fin = button('tk-ibtn', tools, '✓', T.isDone(col) ? loc('Bỏ đánh dấu cột hoàn thành') : loc('Đánh dấu cột hoàn thành (không nhắc hạn)'));
       fin.setAttribute('aria-pressed', String(T.isDone(col)));
       fin.addEventListener('click', () => send(T.doneOps(col)));
-      const del = button('tk-ibtn', tools, '×', 'Xoá cột');
+      const del = button('tk-ibtn', tools, '×', loc('Xoá cột'));
       del.addEventListener('click', () => {
-        if (col.cards.length) return toast('Cột còn thẻ — hãy chuyển hoặc xoá thẻ trước');
-        if (confirm(`Xoá cột “${col.title}”?`)) send([{ op: 'delete', coll: 'columns', id: col.id }]);
+        if (col.cards.length) return toast(loc('Cột còn thẻ — hãy chuyển hoặc xoá thẻ trước'));
+        if (confirm(loc(`Xoá cột “{0}”?`, col.title))) send([{ op: 'delete', coll: 'columns', id: col.id }]);
       });
       title.tabIndex = 0;
       title.setAttribute('role', 'button');
-      title.title = 'Bấm để đổi tên';
+      title.title = loc('Bấm để đổi tên');
       const rename = () => {
         const inp = h('input', 'tk-input');
         Object.assign(inp, { value: col.title, maxLength: 100 });
-        inp.setAttribute('aria-label', 'Tên cột');
+        inp.setAttribute('aria-label', loc('Tên cột'));
         title.replaceWith(inp);
         inp.focus();
         inp.select();
@@ -291,10 +294,10 @@
         ta.addEventListener('blur', () => setTimeout(close, 0));
       });
     }
-    const addCardBox = (sec, colId) => inlineAdd(sec, '+ Thêm thẻ', 'Tên việc, Enter để thêm', (t) => send(T.newCardOps(cols(), colId, newId(), t, keys)));
+    const addCardBox = (sec, colId) => inlineAdd(sec, loc('+ Thêm thẻ'), loc('Tên việc, Enter để thêm'), (t) => send(T.newCardOps(cols(), colId, newId(), t, keys)));
     function addColumnBox() {
       const wrap = h('div', 'tk-col tk-newcol', main);
-      inlineAdd(wrap, '+ Thêm cột', 'Tên cột, Enter để thêm', (t) => send(T.newColumnOps(cols(), newId(), t.slice(0, 100), keys)));
+      inlineAdd(wrap, loc('+ Thêm cột'), loc('Tên cột, Enter để thêm'), (t) => send(T.newColumnOps(cols(), newId(), t.slice(0, 100), keys)));
     }
     addColBtn.addEventListener('click', () => { main.querySelector('.tk-newcol .tk-add')?.click(); main.scrollLeft = main.scrollWidth; });
 
@@ -356,10 +359,10 @@
 
     function paintList() {
       const rows = cols().flatMap((col) => shown(col.cards).map((c) => ({ c, col })));
-      if (!rows.length) return h('p', 'tk-empty', main, 'Không có việc nào khớp bộ lọc.');
+      if (!rows.length) return h('p', 'tk-empty', main, loc('Không có việc nào khớp bộ lọc.'));
       const table = h('table', 'tk-table', main);
       const hr = h('tr', '', h('thead', '', table));
-      for (const t of ['Việc', 'Cột', 'Người phụ trách', 'Hạn', 'Nhãn', 'Kiểm']) h('th', '', hr, t).scope = 'col';
+      for (const t of [loc('Việc'), loc('Cột'), loc('Người phụ trách'), loc('Hạn'), loc('Nhãn'), loc('Kiểm')]) h('th', '', hr, t).scope = 'col';
       const tb = h('tbody', '', table);
       for (const { c, col } of rows) {
         const tr = h('tr', '', tb);
@@ -367,7 +370,7 @@
         name.dataset.card = c.id;
         name.addEventListener('click', () => openCard(c.id));
         h('td', '', tr, col.title);
-        h('td', '', tr, list(c.assignees).map((id) => person(id)?.name || 'Thành viên').join(', '));
+        h('td', '', tr, list(c.assignees).map((id) => person(id)?.name || loc('Thành viên')).join(', '));
         const ds = T.dueState(c.due, today());
         h('td', ds ? 'tk-due-' + ds : '', tr, fmtDate(c.due));
         const lt = h('td', '', tr);
@@ -379,10 +382,10 @@
 
     function paintCal() {
       const head = h('div', 'tk-calhead', main);
-      const prev = button('tk-ibtn', head, '‹', 'Tháng trước');
-      h('h2', 'tk-month', head, `Tháng ${month.m}, ${month.y}`);
-      const next = button('tk-ibtn', head, '›', 'Tháng sau');
-      const todayBtn = button('tk-btn', head, 'Hôm nay');
+      const prev = button('tk-ibtn', head, '‹', loc('Tháng trước'));
+      h('h2', 'tk-month', head, loc(`Tháng {0}, {1}`, month.m, month.y));
+      const next = button('tk-ibtn', head, '›', loc('Tháng sau'));
+      const todayBtn = button('tk-btn', head, loc('Hôm nay'));
       const step = (n) => {
         const d = new Date(month.y, month.m - 1 + n, 1);
         month = { y: d.getFullYear(), m: d.getMonth() + 1 };
@@ -400,7 +403,7 @@
         for (const d of week) {
           const cell = h('div', 'tk-day' + (d.inMonth ? '' : ' tk-out') + (d.date === t ? ' tk-today' : ''), grid);
           cell.setAttribute('role', 'gridcell');
-          cell.setAttribute('aria-label', fmtDate(d.date) + (d.cards.length ? `, ${d.cards.length} việc` : ''));
+          cell.setAttribute('aria-label', fmtDate(d.date) + (d.cards.length ? loc(`, {0} việc`, d.cards.length) : ''));
           h('span', 'tk-dnum', cell, String(d.day));
           for (const c of d.cards) {
             const b = button('tk-calcard', cell, c.title);
@@ -412,7 +415,19 @@
         }
       }
       const undated = cards.filter((c) => !c.due).length;
-      if (undated) h('p', 'tk-note', main, `${undated} việc chưa có hạn chót không hiện trên lịch.`);
+      if (undated) h('p', 'tk-note', main, loc(`{0} việc chưa có hạn chót không hiện trên lịch.`, undated));
+    }
+
+    let timeline = null;
+    function paintTime() {
+      if (!window.Timeline) return h('p', 'tk-empty', main, loc('Đang tải dòng thời gian…'));
+      timeline ||= window.Timeline.mount(document.createElement('div'), {
+        noun: loc('Việc'), canEdit, today, open: openCard, send, state: () => state,
+        items: () => T.timelineItems(cols().flatMap((col) => shown(col.cards))),
+        opsFor: (id, d) => (card(id) ? [{ op: 'patch', coll: 'cards', id, fields: T.timelineFields(card(id), d.start, d.end) }] : []),
+      });
+      if (!main.contains(timeline.root)) main.append(timeline.root);
+      timeline.render();
     }
 
     const prLinks = (c) => list(c?.links).filter((l) => isObj(l) && l.url).map((l) => T.forgeLink(l.url)).filter(Boolean);
@@ -440,7 +455,17 @@
       if (back) main.querySelector(`[data-card="${CSS.escape(back)}"]`)?.focus();
     }
     panel.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) closePanel(); });
-    panel.addEventListener('focusout', () => setTimeout(() => { if (panelDirty && !panel.contains(document.activeElement)) paintPanel(true); }, 0));
+    panel.addEventListener('focusout', () => setTimeout(() => { if (panelDirty && !pressing && !panel.contains(document.activeElement)) paintPanel(true); }, 0));
+    const release = (ms) => {
+      clearTimeout(pressEnd);
+      pressEnd = setTimeout(() => { if (pressing) pressing = false, panelDirty && paintPanel(false); }, ms);
+    };
+    panel.addEventListener('pointerdown', (e) => {
+      clearTimeout(pressEnd);
+      pressing = Boolean(e.target.closest?.('button,a,label'));
+    });
+    addEventListener('click', () => release(0), true);
+    for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => release(500));
 
     function field(parent, label) {
       const sec = h('section', 'tk-field', parent);
@@ -454,6 +479,7 @@
       if (!c) return closePanel();
       const active = panel.contains(document.activeElement) ? document.activeElement : null;
       if (!force && active && (active.tagName === 'TEXTAREA' || (active.tagName === 'INPUT' && active.type !== 'checkbox'))) { panelDirty = true; return; }
+      if (pressing && !force) return void (panelDirty = true);
       panelDirty = false;
       panel.hidden = false;
       const scroll = panel.scrollTop, fk = active?.dataset.f;
@@ -464,53 +490,54 @@
       if (ro) title.textContent = c.title, title.tabIndex = -1;
       else {
         Object.assign(title, { value: c.title, maxLength: 300 });
-        title.setAttribute('aria-label', 'Tên việc');
+        title.setAttribute('aria-label', loc('Tên việc'));
         title.addEventListener('change', () => { const t = title.value.trim(); if (t) patch(c.id, { title: t }); });
       }
-      button('tk-ibtn', top, '×', 'Đóng').addEventListener('click', closePanel);
+      button('tk-ibtn', top, '×', loc('Đóng')).addEventListener('click', closePanel);
       const all = cols(), here = T.findCard(all, c.id)?.col;
-      const colSel = select('tk-sel', field(panel, 'Cột'), 'Chuyển sang cột', all.map((x) => [x.id, x.title]), here?.id || '');
+      const colSel = select('tk-sel', field(panel, loc('Cột')), loc('Chuyển sang cột'), all.map((x) => [x.id, x.title]), here?.id || '');
       colSel.disabled = ro;
       colSel.addEventListener('change', () => { const to = all.find((x) => x.id === colSel.value); if (to) send(T.moveCardOps(all, c.id, to.id, to.cards.length, keys)); });
       paintAssignees(c, ro);
-      const dueF = field(panel, 'Hạn chót'), due = h('input', 'tk-input', dueF);
+      const dueF = field(panel, loc('Hạn chót')), due = h('input', 'tk-input', dueF);
       Object.assign(due, { type: 'date', value: str(c.due), disabled: ro });
-      due.setAttribute('aria-label', 'Hạn chót');
+      due.setAttribute('aria-label', loc('Hạn chót'));
       due.addEventListener('change', () => patch(c.id, { due: due.value || null }));
       const ds = T.dueState(c.due, today());
       if (ds) h('span', 'tk-due tk-due-' + ds, dueF, DUE_TEXT[ds]);
+      window.TasksTimeline?.fields({ c, ro, today: today(), cards: cols().flatMap((x) => x.cards), field: (label) => field(panel, label), patch: (f) => patch(c.id, f), open: openCard });
       paintLabels(c, ro);
-      const descF = field(panel, 'Mô tả');
+      const descF = field(panel, loc('Mô tả'));
       if (!ro) {
         const ta = h('textarea', 'tk-input tk-desc', descF);
-        Object.assign(ta, { rows: 4, value: T.inlineMd(c.desc), placeholder: '**đậm**, *nghiêng*, `mã`, [liên kết](https://…)' });
-        ta.setAttribute('aria-label', 'Mô tả (Markdown trong dòng)');
+        Object.assign(ta, { rows: 4, value: T.inlineMd(c.desc), placeholder: loc('**đậm**, *nghiêng*, `mã`, [liên kết](https://…)') });
+        ta.setAttribute('aria-label', loc('Mô tả (Markdown trong dòng)'));
         ta.addEventListener('change', () => { const runs = T.parseInline(ta.value); patch(c.id, { desc: runs.length ? runs : null }); });
       }
       if (list(c.desc).length) runsNode(h('div', 'tk-descview', descF), c.desc);
-      else if (ro) h('p', 'tk-note', descF, 'Chưa có mô tả.');
+      else if (ro) h('p', 'tk-note', descF, loc('Chưa có mô tả.'));
       paintChecklist(c, ro);
       paintLinks(c, ro);
       paintForge(c, ro);
       if (member()) paintComments(c);
       if (!ro) {
-        const del = button('tk-btn tk-danger', panel, 'Xoá thẻ');
-        del.addEventListener('click', () => { if (confirm(`Xoá thẻ “${c.title}”?`)) send([{ op: 'delete', coll: 'cards', id: c.id }]).then(closePanel); });
+        const del = button('tk-btn tk-danger', panel, loc('Xoá thẻ'));
+        del.addEventListener('click', () => { if (confirm(loc(`Xoá thẻ “{0}”?`, c.title))) send(T.deleteCardOps(state, c.id)).then(closePanel); });
       }
       panel.scrollTop = scroll;
       if (fk) panel.querySelector(`[data-f="${CSS.escape(fk)}"]`)?.focus();
     }
 
     function paintAssignees(c, ro) {
-      const f = field(panel, 'Người phụ trách'), cur = list(c.assignees);
+      const f = field(panel, loc('Người phụ trách')), cur = list(c.assignees);
       const ids = [...new Set([...cur, ...people.map((p) => p.id)])];
-      if (!ids.length) h('p', 'tk-note', f, 'Chưa có ai.');
+      if (!ids.length) h('p', 'tk-note', f, loc('Chưa có ai.'));
       for (const id of ids) {
         if (ro && !cur.includes(id)) continue;
         const row = h('label', 'tk-check', f), box = h('input', '', row);
         Object.assign(box, { type: 'checkbox', checked: cur.includes(id), disabled: ro });
         h('span', 'tk-avatar', row, initials(person(id)?.name));
-        h('span', '', row, person(id)?.name || 'Thành viên không còn quyền xem');
+        h('span', '', row, person(id)?.name || loc('Thành viên không còn quyền xem'));
         box.dataset.f = 'as:' + id;
         box.addEventListener('change', () => {
           const next = (box.checked ? [...cur, id] : cur.filter((x) => x !== id)).filter((x) => !people.length || people.some((p) => p.id === x));
@@ -520,7 +547,7 @@
     }
 
     function paintLabels(c, ro) {
-      const f = field(panel, 'Nhãn'), cur = list(c.labels), row = h('div', 'tk-chips', f);
+      const f = field(panel, loc('Nhãn')), cur = list(c.labels), row = h('div', 'tk-chips', f);
       for (const l of labels()) {
         if (ro && !cur.includes(l.id)) continue;
         const on = cur.includes(l.id), b = button('tk-chip tk-toggle tk-c-' + l.color, row, l.name);
@@ -531,8 +558,8 @@
           const next = on ? cur.filter((x) => x !== l.id) : [...cur, l.id];
           patch(c.id, { labels: next.length ? next : null });
         });
-        if (!ro) button('tk-x', row, '×', 'Xoá nhãn ' + l.name).addEventListener('click', () => {
-          if (!confirm(`Xoá nhãn “${l.name}” khỏi bảng?`)) return;
+        if (!ro) button('tk-x', row, '×', loc('Xoá nhãn ') + l.name).addEventListener('click', () => {
+          if (!confirm(loc(`Xoá nhãn “{0}” khỏi bảng?`, l.name))) return;
           const ops = [{ op: 'delete', coll: 'labels', id: l.id }];
           for (const k of cols().flatMap((x) => x.cards)) if (list(k.labels).includes(l.id)) {
             const rest = k.labels.filter((x) => x !== l.id);
@@ -543,10 +570,10 @@
       }
       if (ro) return;
       const add = h('div', 'tk-row', f), name = h('input', 'tk-input', add);
-      Object.assign(name, { maxLength: 40, placeholder: 'Nhãn mới' });
-      name.setAttribute('aria-label', 'Tên nhãn mới');
-      const colour = select('tk-sel', add, 'Màu nhãn', Object.entries(COLORS), 'blue');
-      button('tk-btn', add, 'Thêm nhãn').addEventListener('click', () => {
+      Object.assign(name, { maxLength: 40, placeholder: loc('Nhãn mới') });
+      name.setAttribute('aria-label', loc('Tên nhãn mới'));
+      const colour = select('tk-sel', add, loc('Màu nhãn'), Object.entries(COLORS), 'blue');
+      button('tk-btn', add, loc('Thêm nhãn')).addEventListener('click', () => {
         const n = name.value.trim();
         if (!n) return name.focus();
         const id = newId();
@@ -555,7 +582,7 @@
     }
 
     function paintChecklist(c, ro) {
-      const f = field(panel, 'Danh sách kiểm'), items = list(c.checklist).filter(isObj);
+      const f = field(panel, loc('Danh sách kiểm')), items = list(c.checklist).filter(isObj);
       const save = (next) => patch(c.id, { checklist: next.length ? next : null });
       items.forEach((it, i) => {
         const row = h('div', 'tk-row', f), box = h('input', '', row);
@@ -566,14 +593,14 @@
         if (ro) return h('span', it.done === 1 ? 'tk-done' : '', row, it.t);
         const t = h('input', 'tk-input', row);
         Object.assign(t, { value: it.t, maxLength: 300 });
-        t.setAttribute('aria-label', 'Mục kiểm');
+        t.setAttribute('aria-label', loc('Mục kiểm'));
         t.addEventListener('change', () => { const v = t.value.trim(); save(v ? items.map((x, j) => (j === i ? { ...x, t: v } : x)) : items.filter((_, j) => j !== i)); });
-        button('tk-x', row, '×', 'Xoá mục').addEventListener('click', () => save(items.filter((_, j) => j !== i)));
+        button('tk-x', row, '×', loc('Xoá mục')).addEventListener('click', () => save(items.filter((_, j) => j !== i)));
       });
       if (ro || items.length >= 50) return;
       const add = h('input', 'tk-input', f);
-      Object.assign(add, { maxLength: 300, placeholder: '+ Thêm mục, Enter để lưu' });
-      add.setAttribute('aria-label', 'Thêm mục kiểm');
+      Object.assign(add, { maxLength: 300, placeholder: loc('+ Thêm mục, Enter để lưu') });
+      add.setAttribute('aria-label', loc('Thêm mục kiểm'));
       add.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter' || e.isComposing) return;
         const v = add.value.trim();
@@ -582,25 +609,25 @@
     }
 
     function paintLinks(c, ro) {
-      const f = field(panel, 'Liên kết trang'), all = list(c.links).filter(isObj), links = all.filter((l) => l.id);
+      const f = field(panel, loc('Liên kết trang')), all = list(c.links).filter(isObj), links = all.filter((l) => l.id);
       links.forEach((l) => {
         const row = h('div', 'tk-row', f);
-        button('tk-link', row, '↗ ' + l.title, 'Mở trang ' + l.title).addEventListener('click', () => window.parent.postMessage({ k: 'open-page', id: l.id }, '*'));
-        if (!ro) button('tk-x', row, '×', 'Bỏ liên kết').addEventListener('click', () => {
+        button('tk-link', row, '↗ ' + l.title, loc('Mở trang ') + l.title).addEventListener('click', () => window.parent.postMessage({ k: 'open-page', id: l.id }, '*'));
+        if (!ro) button('tk-x', row, '×', loc('Bỏ liên kết')).addEventListener('click', () => {
           const next = all.filter((x) => x !== l);
           patch(c.id, { links: next.length ? next : null });
         });
       });
       if (ro || all.length >= 20) return;
       const add = h('div', 'tk-row', f), url = h('input', 'tk-input', add), name = h('input', 'tk-input', add);
-      Object.assign(url, { placeholder: 'Dán liên kết trang Artifold' });
-      Object.assign(name, { placeholder: 'Tiêu đề', maxLength: 200 });
-      url.setAttribute('aria-label', 'Liên kết trang');
-      name.setAttribute('aria-label', 'Tiêu đề liên kết');
-      button('tk-btn', add, 'Thêm').addEventListener('click', () => {
+      Object.assign(url, { placeholder: loc('Dán liên kết trang Artifold') });
+      Object.assign(name, { placeholder: loc('Tiêu đề'), maxLength: 200 });
+      url.setAttribute('aria-label', loc('Liên kết trang'));
+      name.setAttribute('aria-label', loc('Tiêu đề liên kết'));
+      button('tk-btn', add, loc('Thêm')).addEventListener('click', () => {
         const id = T.pageId(url.value);
-        if (!id) return toast('Liên kết không chứa mã trang Artifold');
-        patch(c.id, { links: [...all, { id, title: (name.value.trim() || 'Trang').slice(0, 200) }] });
+        if (!id) return toast(loc('Liên kết không chứa mã trang Artifold'));
+        patch(c.id, { links: [...all, { id, title: (name.value.trim() || loc('Trang')).slice(0, 200) }] });
       });
     }
 
@@ -613,23 +640,23 @@
         if (!fl) continue;
         const row = h('div', 'tk-row', f);
         const a = Object.assign(h('a', 'tk-link', row, '↗ ' + fl.label), { href: fl.url, target: '_blank', rel: 'noopener noreferrer' });
-        a.setAttribute('aria-label', 'Mở ' + fl.label + ' trong thẻ mới');
+        a.setAttribute('aria-label', loc('Mở ') + fl.label + loc(' trong thẻ mới'));
         const b = T.forgeBadge(forge[fl.url]);
         h('span', 'tk-pr tk-pr-' + (b.tone || 'none'), row, b.text).title = forge[fl.url]?.error || forge[fl.url]?.title || '';
-        if (!ro) button('tk-x', row, '×', 'Bỏ liên kết ' + fl.label).addEventListener('click', () => {
+        if (!ro) button('tk-x', row, '×', loc('Bỏ liên kết ') + fl.label).addEventListener('click', () => {
           const next = all.filter((x) => x !== l);
           patch(c.id, { links: next.length ? next : null });
         });
       }
-      if (!prs.length) h('p', 'tk-note', f, 'Trạng thái đọc bằng khoá GitHub/GitLab trong Settings của bạn.');
+      if (!prs.length) h('p', 'tk-note', f, loc('Trạng thái đọc bằng khoá GitHub/GitLab trong Cài đặt của bạn.'));
       if (ro || all.length >= 20) return;
       const add = h('div', 'tk-row', f), url = h('input', 'tk-input', add);
-      Object.assign(url, { placeholder: 'Dán liên kết PR GitHub hoặc MR GitLab', maxLength: 200 });
-      url.setAttribute('aria-label', 'Liên kết pull request hoặc merge request');
-      button('tk-btn', add, 'Thêm').addEventListener('click', () => {
+      Object.assign(url, { placeholder: loc('Dán liên kết PR GitHub hoặc MR GitLab'), maxLength: 200 });
+      url.setAttribute('aria-label', loc('Liên kết pull request hoặc merge request'));
+      button('tk-btn', add, loc('Thêm')).addEventListener('click', () => {
         const fl = T.forgeLink(url.value);
-        if (!fl) return toast('Cần liên kết dạng https://github.com/…/pull/số hoặc https://…/-/merge_requests/số');
-        if (prs.some((l) => T.forgeLink(l.url)?.url === fl.url)) return toast('Thẻ đã có liên kết này');
+        if (!fl) return toast(loc('Cần liên kết dạng https://github.com/…/pull/số hoặc https://…/-/merge_requests/số'));
+        if (prs.some((l) => T.forgeLink(l.url)?.url === fl.url)) return toast(loc('Thẻ đã có liên kết này'));
         patch(c.id, { links: [...all, { url: fl.url }] }).then((r) => { if (r.ok) loadForge(c.id); });
       });
     }
@@ -653,10 +680,10 @@
     }
     function composer(parent, label, onSend) {
       const wrap = h('div', 'tk-compose', parent), ta = h('textarea', 'tk-input', wrap), picks = h('ul', 'tk-picks', wrap);
-      Object.assign(ta, { rows: 2, placeholder: label + ' — gõ @ để nhắc tên' });
+      Object.assign(ta, { rows: 2, placeholder: label + loc(' — gõ @ để nhắc tên') });
       ta.setAttribute('aria-label', label);
       picks.setAttribute('role', 'listbox');
-      picks.setAttribute('aria-label', 'Nhắc đến');
+      picks.setAttribute('aria-label', loc('Nhắc đến'));
       const pickList = () => {
         const at = C?.mentionAt && people.length ? C.mentionAt(ta.value, ta.selectionStart) : null;
         picks.replaceChildren(...(at ? C.matchPeople(people, at.q) : []).map((p) => {
@@ -679,29 +706,29 @@
         if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) e.preventDefault(), submit();
         else if (e.key === 'Escape' && picks.childElementCount) e.preventDefault(), picks.replaceChildren();
       });
-      button('tk-btn tk-main', wrap, 'Gửi').addEventListener('click', submit);
+      button('tk-btn tk-main', wrap, loc('Gửi')).addEventListener('click', submit);
       return ta;
     }
     function paintComments(c) {
-      const f = field(panel, 'Bình luận'), can = canEdit();
+      const f = field(panel, loc('Bình luận')), can = canEdit();
       const add = (data) => send([{ op: 'set', coll: 'comments', id: newId(), data }]).then((r) => { if (r.ok) panelDirty = true; });
       for (const t of threads(c.id)) {
         const th = h('div', 'tk-thread' + (t.resolved === 1 ? ' tk-resolved' : ''), f);
         th.dataset.thread = t.id;
         for (const m of [t, ...t.replies]) {
           const item = h('div', 'tk-comment', th);
-          h('div', 'tk-cmeta', item, (m.by || (m.guest === 1 ? 'Khách' : 'Bạn')) + (m.at ? ' · ' + new Date(m.at * 1000).toLocaleString('vi-VN') : ''));
+          h('div', 'tk-cmeta', item, (m.by || (m.guest === 1 ? loc('Khách') : loc('Bạn'))) + (m.at ? ' · ' + new Date(m.at * 1000).toLocaleString('vi-VN') : ''));
           commentText(item, m.text);
           C?.reactRow?.(item, m.re, me.id, can, (e) => send(C.reactOps(m.id, m.re, e, me.id)));
-          if (can && m.uid === me.id) button('tk-x', item, '×', 'Xoá bình luận').addEventListener('click', () => send([{ op: 'patch', coll: 'comments', id: m.id, fields: { gone: 1 } }]));
+          if (can && m.uid === me.id) button('tk-x', item, '×', loc('Xoá bình luận')).addEventListener('click', () => send([{ op: 'patch', coll: 'comments', id: m.id, fields: { gone: 1 } }]));
         }
         if (!can) continue;
         const acts = h('div', 'tk-row', th);
-        button('tk-btn', acts, t.resolved === 1 ? 'Mở lại' : 'Đã xong').addEventListener('click', () => send([{ op: 'patch', coll: 'comments', id: t.id, fields: { resolved: t.resolved === 1 ? null : 1 } }]));
-        if (t.resolved !== 1) composer(th, 'Trả lời', (text) => add({ card: c.id, parent: t.id, text }));
+        button('tk-btn', acts, t.resolved === 1 ? loc('Mở lại') : loc('Đã xong')).addEventListener('click', () => send([{ op: 'patch', coll: 'comments', id: t.id, fields: { resolved: t.resolved === 1 ? null : 1 } }]));
+        if (t.resolved !== 1) composer(th, loc('Trả lời'), (text) => add({ card: c.id, parent: t.id, text }));
       }
-      if (can) composer(f, 'Bình luận mới', (text) => add({ card: c.id, text }));
-      else h('p', 'tk-note', f, 'Cần quyền sửa để bình luận.');
+      if (can) composer(f, loc('Bình luận mới'), (text) => add({ card: c.id, text }));
+      else h('p', 'tk-note', f, loc('Cần quyền sửa để bình luận.'));
     }
 
     function goThread(id) {
@@ -749,9 +776,20 @@
       onNotice: toast,
       onGone: () => { me = live.me; root.classList.toggle('tk-ro', !canEdit()); state = live.state; render(); },
     });
-    window.TasksUI = { get state() { return state; }, get me() { return me; }, live, openCard };
+    window.TasksUI = { get state() { return state; }, get me() { return me; }, live, openCard, render };
   }
 
+  const dir = /^(.*\/)tasks@1\.js(?:[?#].*)?$/.exec(SELF)?.[1];
+  if (dir && !window.Timeline) {
+    for (const f of ['timeline@1.js', 'tasks-timeline@1.js']) {
+      const js = document.createElement('script');
+      js.src = dir + f;
+      js.addEventListener('load', () => window.TasksUI?.render());
+      document.head.append(js);
+    }
+    const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: dir + 'timeline@1.css' });
+    document.head.append(css);
+  }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();

@@ -19,6 +19,15 @@ type noteJSON struct {
 	Ref       string `json:"ref"`
 	CreatedAt string `json:"created_at"`
 	Read      bool   `json:"read"`
+	Snoozed   string `json:"snoozed_until,omitempty"`
+}
+
+func toNoteJSON(n notify.Item) noteJSON {
+	out := noteJSON{n.ID, n.Kind, n.PageID, n.PageTitle, n.ActorName, n.Ref, ts(n.CreatedAt), n.Read, ""}
+	if !n.SnoozedUntil.IsZero() {
+		out.Snoozed = ts(n.SnoozedUntil)
+	}
+	return out
 }
 
 // unread counts the user's unread notes on pages they can still view.
@@ -39,6 +48,9 @@ func (a api) badge(ctx context.Context, uid int64) int {
 
 func (a api) listNotifications(r *http.Request, u auth.User) (int, any, error) {
 	q := r.URL.Query()
+	if q.Get("snoozed") == "1" {
+		return a.snoozedNotifications(r, u)
+	}
 	limit, err := strconv.Atoi(q.Get("limit"))
 	if err != nil {
 		limit = 50
@@ -51,7 +63,7 @@ func (a api) listNotifications(r *http.Request, u auth.User) (int, any, error) {
 	}
 	out := make([]noteJSON, 0, len(items))
 	for _, n := range items {
-		out = append(out, noteJSON{n.ID, n.Kind, n.PageID, n.PageTitle, n.ActorName, n.Ref, ts(n.CreatedAt), n.Read})
+		out = append(out, toNoteJSON(n))
 	}
 	return http.StatusOK, map[string]any{"items": out, "unread": unread}, nil
 }

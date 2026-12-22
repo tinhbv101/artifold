@@ -59,6 +59,9 @@ func viCollationKey(s string) viKey {
 	return k
 }
 
+// CompareVietnamese orders text by the Vietnamese alphabet, as sorted sheets and databases show it.
+func CompareVietnamese(a, b string) int { return compareVietnamese(a, b) }
+
 // compareVietnamese orders text the way the browser's Intl.Collator("vi") does for Vietnamese and ASCII text:
 // letters by the Vietnamese alphabet, then tone marks, then lower case before upper case.
 func compareVietnamese(a, b string) int {

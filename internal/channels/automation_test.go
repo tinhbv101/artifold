@@ -35,4 +35,8 @@ func TestPostSendsEscapedTextAndSkipsAutomationNotes(t *testing.T) {
 	if len(f.svc.pending) != 0 {
 		t.Errorf("automation note queued for channels: %+v", f.svc.pending)
 	}
+	f.svc.Enqueue([]notify.Note{note(f.alice.ID, notify.KindVersion, f.teamPage.ID, "v2", f.bob.ID)})
+	if len(f.svc.pending) != 0 {
+		t.Errorf("watch version note queued for channels: %+v", f.svc.pending)
+	}
 }

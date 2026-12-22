@@ -73,3 +73,14 @@ func TestPageEmbedRuntimeName(t *testing.T) {
 		t.Error("page-embed@1.js not served")
 	}
 }
+
+func TestAttachViewerRuntimeNames(t *testing.T) {
+	for _, n := range []string{"attach-viewer@1.js", "attach-viewer@1.css", "pdfjs@6.5.438.mjs", "pdfjs-worker@6.5.438.mjs"} {
+		if _, ok := byName[n]; !ok {
+			t.Errorf("%s not served", n)
+		}
+	}
+	if ct := contentType("pdfjs@6.5.438.mjs"); ct != "text/javascript; charset=utf-8" {
+		t.Errorf(".mjs Content-Type = %q", ct)
+	}
+}

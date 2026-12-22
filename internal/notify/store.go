@@ -18,6 +18,7 @@ type Note struct {
 	Kind, PageID, Ref   string
 	CreatedAt           time.Time
 	Read                bool
+	SnoozedUntil        time.Time
 }
 
 type Store struct {
@@ -31,7 +32,7 @@ func NewStore(db *sql.DB, now func() time.Time) *Store {
 
 // knownKinds replaces the CHECK constraint migrate_15 dropped from notifications.
 var knownKinds = map[string]bool{"comment": true, "mention": true, "reply": true, "share": true,
-	KindReviewRequest: true, KindReviewDecision: true, KindAssign: true, KindDue: true, KindSuggest: true, KindAutomation: true, KindRetention: true}
+	KindReviewRequest: true, KindReviewDecision: true, KindAssign: true, KindDue: true, KindSuggest: true, KindAutomation: true, KindRetention: true, KindVersion: true, KindAudience: true}
 
 // Insert stores the notes in one transaction and returns them with ID and CreatedAt set.
 func (s *Store) Insert(ctx context.Context, n []Note) ([]Note, error) {
@@ -57,10 +58,29 @@ func (s *Store) Insert(ctx context.Context, n []Note) ([]Note, error) {
 	return out, tx.Commit()
 }
 
-// List returns the user's notes newest first; beforeID > 0 pages past that id.
+// List returns the user's notes newest first; beforeID > 0 pages past that note.
 func (s *Store) List(ctx context.Context, userID int64, beforeID int64, limit int) ([]Note, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, user_id, actor_id, kind, page_id, ref, created_at, read_at IS NOT NULL
-		FROM notifications WHERE user_id = ?1 AND (?2 = 0 OR id < ?2) ORDER BY id DESC LIMIT ?3`, userID, beforeID, limit)
+	return s.query(ctx, `SELECT `+noteCols+` FROM notifications WHERE user_id = ?1 AND `+awake+`
+		AND (?2 = 0 OR (`+wokenAt+`, id) < (SELECT `+wokenAt+`, id FROM notifications WHERE id = ?2))
+		ORDER BY `+wokenAt+` DESC, id DESC LIMIT ?3`, userID, beforeID, limit, s.now().Unix())
+}
+
+const (
+	noteCols = `id, user_id, actor_id, kind, page_id, ref, created_at, read_at IS NOT NULL, COALESCE(snoozed_until, 0)`
+	awake    = `(snoozed_until IS NULL OR snoozed_until <= ?4)`
+	wokenAt  = `COALESCE(snoozed_until, created_at)`
+)
+
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func (s *Store) query(ctx context.Context, q string, args ...any) ([]Note, error) {
+	return queryNotes(ctx, s.db, q, args...)
+}
+
+func queryNotes(ctx context.Context, db querier, q string, args ...any) ([]Note, error) {
+	rows, err := db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -68,11 +88,14 @@ func (s *Store) List(ctx context.Context, userID int64, beforeID int64, limit in
 	var out []Note
 	for rows.Next() {
 		var n Note
-		var created int64
-		if err := rows.Scan(&n.ID, &n.UserID, &n.ActorID, &n.Kind, &n.PageID, &n.Ref, &created, &n.Read); err != nil {
+		var created, snoozed int64
+		if err := rows.Scan(&n.ID, &n.UserID, &n.ActorID, &n.Kind, &n.PageID, &n.Ref, &created, &n.Read, &snoozed); err != nil {
 			return nil, err
 		}
 		n.CreatedAt = time.Unix(created, 0).UTC()
+		if snoozed > 0 {
+			n.SnoozedUntil = time.Unix(snoozed, 0).UTC()
+		}
 		out = append(out, n)
 	}
 	return out, rows.Err()
@@ -82,22 +105,30 @@ func (s *Store) List(ctx context.Context, userID int64, beforeID int64, limit in
 func (s *Store) MarkRead(ctx context.Context, userID int64, ids []int64) error {
 	now := s.now().Unix()
 	if ids == nil {
-		_, err := s.db.ExecContext(ctx, `UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL`, now, userID)
+		_, err := s.db.ExecContext(ctx, `UPDATE notifications SET read_at = ?4 WHERE user_id = ?1 AND read_at IS NULL AND `+awake,
+			userID, nil, nil, now)
 		return err
 	}
 	b, err := json.Marshal(ids)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL
-		AND id IN (SELECT value FROM json_each(?))`, now, userID, string(b))
+	_, err = s.db.ExecContext(ctx, `UPDATE notifications SET read_at = ?4 WHERE user_id = ?1 AND read_at IS NULL AND `+awake+`
+		AND id IN (SELECT value FROM json_each(?2))`, userID, string(b), nil, now)
 	return err
 }
 
 func (s *Store) MarkPageRead(ctx context.Context, userID int64, pageID string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE notifications SET read_at = ? WHERE user_id = ? AND page_id = ? AND read_at IS NULL`,
-		s.now().Unix(), userID, pageID)
+	_, err := s.db.ExecContext(ctx, `UPDATE notifications SET read_at = ?4 WHERE user_id = ?1 AND page_id = ?2 AND read_at IS NULL AND `+awake,
+		userID, pageID, nil, s.now().Unix())
 	return err
+}
+
+func (s *Store) unreadKind(ctx context.Context, userID int64, pageID, kind string) (bool, error) {
+	var found bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM notifications WHERE user_id = ? AND page_id = ? AND kind = ? AND read_at IS NULL)`,
+		userID, pageID, kind).Scan(&found)
+	return found, err
 }
 
 func (s *Store) unreadGuestNote(ctx context.Context, userID int64, pageID string) (bool, error) {
@@ -109,7 +140,8 @@ func (s *Store) unreadGuestNote(ctx context.Context, userID int64, pageID string
 
 func (s *Store) Unread(ctx context.Context, userID int64) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM notifications WHERE user_id = ? AND read_at IS NULL`, userID).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM notifications WHERE user_id = ?1 AND read_at IS NULL AND `+awake,
+		userID, nil, nil, s.now().Unix()).Scan(&n)
 	return n, err
 }
 
@@ -119,7 +151,7 @@ func (s *Store) Purge(ctx context.Context) error {
 		return err
 	}
 	_, err := s.db.ExecContext(ctx, `DELETE FROM notifications WHERE id IN (
-		SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY user_id ORDER BY id DESC) AS rn FROM notifications)
+		SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY user_id ORDER BY created_at DESC, id DESC) AS rn FROM notifications)
 		WHERE rn > ?)`, maxPerUser)
 	return err
 }

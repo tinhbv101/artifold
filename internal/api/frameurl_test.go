@@ -107,3 +107,25 @@ func TestThumbURLOnlyWhenRendered(t *testing.T) {
 		t.Errorf("trashed live page = %v %v", b.ThumbURL, b.ThumbRev)
 	}
 }
+
+func TestFrameURLNamesItsVersionAndShell(t *testing.T) {
+	e := newEnv(t)
+	alice := e.signIn("alice@x.com")
+	type frame struct {
+		URL     string
+		Version int
+		Shell   *bool
+	}
+	const pure = `<div id="board"></div><script src="_rt/whiteboard@1.js" defer></script>`
+	for html, want := range map[string]bool{pure: true, pure + "<script>x()</script>": false, "<p>x</p>": false} {
+		p := decode[pageBody](t, alice.upload("/api/v1/pages", map[string]string{"title": "T"}, "files", map[string]string{"index.html": html}), http.StatusCreated)
+		got := decode[frame](t, alice.do(http.MethodGet, "/api/v1/pages/"+p.ID+"/frame-url", nil), http.StatusOK)
+		if got.Version != 1 || got.Shell == nil || *got.Shell != want || got.URL == "" {
+			t.Errorf("%q = %+v, want version 1 and shell %v", html, got, want)
+		}
+		detail := decode[frame](t, alice.do(http.MethodGet, "/api/v1/pages/"+p.ID, nil), http.StatusOK)
+		if detail.Version != 1 || detail.Shell == nil || *detail.Shell != want {
+			t.Errorf("%q page detail = %+v, want version 1 and shell %v", html, detail, want)
+		}
+	}
+}

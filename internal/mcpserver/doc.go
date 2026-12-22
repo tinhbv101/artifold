@@ -169,20 +169,7 @@ func (h *handler) docRead(ctx context.Context, req *mcp.CallToolRequest, in DocR
 		out.EditorsOnline = append(out.EditorsOnline, a.Name)
 	}
 	for _, b := range blocks {
-		o := DocBlockOut{ID: b.ID, Type: b.Type, Level: b.Level, Checked: b.Checked == 1, Alt: b.Alt, ImageBytes: len(b.Src)}
-		if b.Type == "code" {
-			o.Text = doc.PlainText(b.Runs)
-		} else {
-			o.Text = doc.Inline(b.Runs)
-		}
-		for _, r := range b.Rows {
-			cells := make([]string, len(r))
-			for j, c := range r {
-				cells[j] = doc.Inline(c)
-			}
-			o.Rows = append(o.Rows, cells)
-		}
-		out.Blocks = append(out.Blocks, o)
+		out.Blocks = append(out.Blocks, docBlockOut(b))
 	}
 	for _, c := range d.Threads() {
 		th := DocThreadOut{ID: c.ID, Block: c.Block, Text: c.Text, By: c.By, At: unixTime(c.At), Resolved: c.Resolved == 1, Replies: []DocReplyOut{}}
@@ -192,6 +179,23 @@ func (h *handler) docRead(ctx context.Context, req *mcp.CallToolRequest, in DocR
 		out.Threads = append(out.Threads, th)
 	}
 	return nil, out, nil
+}
+
+func docBlockOut(b doc.Block) DocBlockOut {
+	o := DocBlockOut{ID: b.ID, Type: b.Type, Level: b.Level, Checked: b.Checked == 1, Alt: b.Alt, ImageBytes: len(b.Src)}
+	if b.Type == "code" {
+		o.Text = doc.PlainText(b.Runs)
+	} else {
+		o.Text = doc.Inline(b.Runs)
+	}
+	for _, r := range b.Rows {
+		cells := make([]string, len(r))
+		for j, c := range r {
+			cells[j] = doc.Inline(c)
+		}
+		o.Rows = append(o.Rows, cells)
+	}
+	return o
 }
 
 func (h *handler) docWrite(ctx context.Context, req *mcp.CallToolRequest, in DocWriteIn) (*mcp.CallToolResult, DocWriteOut, error) {

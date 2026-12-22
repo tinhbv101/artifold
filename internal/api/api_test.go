@@ -221,7 +221,8 @@ func TestBearerAuth(t *testing.T) {
 	}{
 		{"no credentials", "", "", http.StatusUnauthorized},
 		{"session cookie only", "", alice.tok, http.StatusUnauthorized},
-		{"api key as bearer", "Bearer " + key, "", http.StatusUnauthorized},
+		{"api key as bearer", "Bearer " + key, "", http.StatusOK},
+		{"revoked-looking key", "Bearer tp_00000000_x", "", http.StatusUnauthorized},
 		{"wrong token", "Bearer nope", "", http.StatusUnauthorized},
 		{"basic scheme", "Basic " + alice.tok, "", http.StatusUnauthorized},
 		{"empty bearer", "Bearer ", "", http.StatusUnauthorized},

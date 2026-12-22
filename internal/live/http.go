@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +27,7 @@ const (
 	batchesPerSecond  = 20
 	presencePerSecond = 10
 	writeWait         = 10 * time.Second
+	maxStreamBatch    = 64 << 10
 	maxStreamsPerPage = 100
 	maxStreamsPerUser = 8  // per member per page
 	maxPublicStreams  = 50 // per page
@@ -41,7 +43,7 @@ type NotLiveError struct{ Kind string }
 func (e *NotLiveError) Error() string        { return ErrNotLive.Error() }
 func (e *NotLiveError) Is(target error) bool { return target == ErrNotLive }
 
-var palette = []string{"#e5484d", "#f76b15", "#ffc53d", "#46a758", "#12a594", "#0090ff", "#8e4ec6", "#d6409f"}
+var palette = []string{"#cd2b31", "#c2410c", "#946000", "#18794e", "#0f766e", "#0b68cb", "#8e4ec6", "#c2298a"}
 
 func colorFor(uid int64) string {
 	if uid < 0 {
@@ -64,18 +66,20 @@ type Access interface {
 	PublicLiveKind(ctx context.Context, pageID string, linkGen int64) (string, error)
 	PublicGuestLive(ctx context.Context, pageID string, linkGen int64) (pages.PublicPage, error)
 	OwnerVersion(ctx context.Context, pageID string) (owner int64, version int, err error)
+	VersionAuthor(ctx context.Context, pageID string, version int) (int64, error)
 	FileOnDisk(id string, version int, path string) string
 	PublicEmbedTitles(ctx context.Context, fromPage string) (map[string]string, error)
 }
 
 type Server struct {
-	store *Store
-	hub   *Hub
-	pages Access
-	key   []byte
-	kinds map[string]Kind // written only before serving
-	now   func() time.Time
-	ping  time.Duration
+	userLang func(ctx context.Context, userID int64) (string, error)
+	store    *Store
+	hub      *Hub
+	pages    Access
+	key      []byte
+	kinds    map[string]Kind // written only before serving
+	now      func() time.Time
+	ping     time.Duration
 	// writeWait bounds each stream write so a client that stops reading frees its goroutine.
 	writeWait time.Duration
 
@@ -103,6 +107,8 @@ type Server struct {
 	form formState
 
 	forgeFn ForgeFunc
+
+	computeFn ComputeFunc
 }
 
 type seedKey struct {
@@ -133,7 +139,7 @@ func NewServer(store *Store, hub *Hub, pages Access, key []byte, kinds []Kind, n
 }
 
 // Register adds or replaces a kind; call it before serving.
-func (s *Server) Register(k Kind) { s.kinds[k.Name] = k }
+func (s *Server) Register(k Kind) { s.kinds[k.Name], s.store.colls[k.Name] = k, k.Colls }
 
 // Kind returns a registered kind by name.
 func (s *Server) Kind(name string) (Kind, bool) {
@@ -159,6 +165,10 @@ func (s *Server) ServeLive(w http.ResponseWriter, r *http.Request, rawTok, rest 
 		s.forge(w, r, rawTok)
 	case rest == "refs":
 		s.refs(w, r, rawTok)
+	case rest == "computed":
+		s.computed(w, r, rawTok)
+	case strings.HasPrefix(rest, "draft/"):
+		s.serveDraft(w, r, rawTok, strings.TrimPrefix(rest, "draft/"))
 	case method == "":
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	case r.Method == http.MethodOptions:
@@ -241,6 +251,7 @@ type self struct {
 	Color      string `json:"color"`
 	CanEdit    bool   `json:"canEdit"`
 	CanSuggest bool   `json:"canSuggest,omitempty"`
+	CanDraft   bool   `json:"canDraft,omitempty"`
 	Owner      bool   `json:"owner,omitempty"`
 	Client     string `json:"client"`
 }
@@ -249,10 +260,12 @@ type hello struct {
 	Seq       int64     `json:"seq"`
 	Me        self      `json:"me"`
 	LiveToken string    `json:"liveToken,omitempty"`
+	Page      string    `json:"page,omitempty"`
 	Title     string    `json:"title,omitempty"`
 	Snapshot  *[]Record `json:"snapshot,omitempty"`
 	Changes   *[]Record `json:"changes,omitempty"`
 	Final     bool      `json:"final,omitempty"` // no events follow; the client must not reconnect
+	Draft     bool      `json:"draft,omitempty"`
 	Now       int64     `json:"now"`
 }
 
@@ -311,9 +324,9 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 	var uid int64
 	var exp time.Time
 	var linkGen int64
-	public, view := false, false
+	public, view, shell := false, false, false
 	if lt, err := content.VerifyLive(s.key, rawTok, now); err == nil {
-		pageID, uid = lt.PageID, lt.UserID
+		pageID, uid, shell = lt.PageID, lt.UserID, lt.Shell
 	} else if ct, err := content.Verify(s.key, rawTok, now); err == nil && ct.Render {
 		s.renderStream(w, r, ct.PageID, ct.RenderFor)
 		return
@@ -321,7 +334,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 		s.snapshotStream(w, r, ct.PageID, ct.UserID, ct.Snapshot)
 		return
 	} else if err == nil && (ct.Public || ct.UserID > 0) {
-		pageID, uid, public, exp, linkGen, view = ct.PageID, ct.UserID, ct.Public, ct.Exp, ct.LinkGen, ct.View
+		pageID, uid, public, exp, linkGen, view, shell = ct.PageID, ct.UserID, ct.Public, ct.Exp, ct.LinkGen, ct.View, ct.Shell
 	} else {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": statusText[http.StatusForbidden]})
 		return
@@ -341,8 +354,9 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
 			return
 		}
+		h.Page = pageID
 		if !view {
-			h.LiveToken = content.SignLive(s.key, content.LiveToken{PageID: pageID, UserID: uid, Exp: now.Add(LiveTokenTTL)})
+			h.LiveToken = content.SignLive(s.key, content.LiveToken{PageID: pageID, UserID: uid, Exp: now.Add(LiveTokenTTL), Shell: shell})
 		}
 	}
 	release, ok := s.acquireStream(pageID, uid, public)
@@ -365,6 +379,8 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 	if public {
 		h.Me.Color = colorForClient(c.ID)
 	}
+	h.Me.CanDraft = canEdit && shell && s.kinds[kind].Draft != nil
+	h.Draft = h.Me.CanDraft && s.HasDraft(ctx, uid, pageID)
 
 	// Subscribe before reading so no batch committed in between is lost; hello's seq filters duplicates.
 	unsubscribe := s.hub.Subscribe(pageID, c)
@@ -394,6 +410,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 	}
 	tick := time.NewTicker(s.ping)
 	defer tick.Stop()
+	var out streamBatch
 	for {
 		select {
 		case <-ctx.Done():
@@ -401,10 +418,8 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 		case <-c.Done():
 			return
 		case ev := <-c.Events():
-			if ev.Seq != 0 && ev.Seq <= h.Seq {
-				continue
-			}
-			if s.sendEvent(w, rc, ev.Name, c.payload(ev)) != nil {
+			out.collect(c, ev, h.Seq)
+			if s.flush(w, rc, &out) != nil {
 				return
 			}
 		case <-tick.C:
@@ -493,7 +508,44 @@ func (s *Server) fillHello(ctx context.Context, pageID, sinceRaw string, k Kind,
 }
 
 func (s *Server) sendEvent(w http.ResponseWriter, rc *http.ResponseController, name string, data []byte) error {
-	return s.send(w, rc, fmt.Appendf(nil, "event: %s\ndata: %s\n\n", name, data))
+	return s.send(w, rc, appendEvent(nil, name, data))
+}
+
+func appendEvent(buf []byte, name string, data []byte) []byte {
+	return fmt.Appendf(buf, "event: %s\ndata: %s\n\n", name, data)
+}
+
+// streamBatch gathers the events already queued for a stream, in order, into one network write.
+type streamBatch struct {
+	buf []byte
+}
+
+func (b *streamBatch) collect(c *Client, ev Event, after int64) {
+	for {
+		if ev.Seq == 0 || ev.Seq > after {
+			b.buf = appendEvent(b.buf, ev.Name, c.payload(ev))
+		}
+		if len(b.buf) >= maxStreamBatch {
+			return
+		}
+		select {
+		case ev = <-c.Events():
+		default:
+			return
+		}
+	}
+}
+
+func (s *Server) flush(w http.ResponseWriter, rc *http.ResponseController, b *streamBatch) error {
+	if len(b.buf) == 0 {
+		return nil
+	}
+	err := s.send(w, rc, b.buf)
+	b.buf = b.buf[:0]
+	if cap(b.buf) > maxStreamBatch {
+		b.buf = nil
+	}
+	return err
 }
 
 func (s *Server) send(w http.ResponseWriter, rc *http.ResponseController, chunk []byte) error {
@@ -535,7 +587,7 @@ func (s *Server) lockedCommit(ctx context.Context, pageID string, a Author, ops 
 
 // commit applies and broadcasts one batch under the kind's rules; the caller holds writeMu.
 func (s *Server) commit(ctx context.Context, pageID string, a Author, ops []Op, k Kind, maxOps int) (Result, error) {
-	if err := s.protected(ctx, pageID, k, a, ops); err != nil {
+	if err := errors.Join(s.protected(ctx, pageID, k, a, ops), s.binds(ctx, pageID, k, a, ops)); err != nil {
 		return Result{}, err
 	}
 	res, err := s.store.apply(ctx, pageID, a, ops, k, maxOps)
@@ -675,11 +727,11 @@ func (s *Server) ops(w http.ResponseWriter, r *http.Request, rawTok string) {
 		return
 	}
 	if !canEdit && (!s.kinds[kind].ViewerWrites || s.viewOnly(r.Context(), lt.PageID, lt.UserID)) {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "bạn chỉ có quyền xem"})
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": s.say(r, lt.UserID, "bạn chỉ có quyền xem")})
 		return
 	}
 	if !s.allow(rateKey{lt.UserID, lt.PageID, false}, batchesPerSecond) {
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "thao tác quá nhanh, hãy thử lại"})
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": s.say(r, lt.UserID, "thao tác quá nhanh, hãy thử lại")})
 		return
 	}
 	var body struct {
@@ -695,7 +747,7 @@ func (s *Server) ops(w http.ResponseWriter, r *http.Request, rawTok string) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
 		return
 	}
-	a.ViewOnly = !canEdit
+	a.ViewOnly, a.Scripted = !canEdit, !lt.Shell
 	res, err := s.write(r.Context(), lt.PageID, kind, a, body.Ops)
 	var refused *RefusedError
 	var conflict *ConflictError
@@ -705,11 +757,13 @@ func (s *Server) ops(w http.ResponseWriter, r *http.Request, rawTok string) {
 		if ids == nil {
 			ids = []string{}
 		}
-		writeJSON(w, http.StatusConflict, map[string]any{"error": refused.Reason, "refused": ids})
+		writeJSON(w, http.StatusConflict, map[string]any{"error": s.say(r, lt.UserID, refused.Reason), "refused": ids})
 	case errors.As(err, &conflict):
-		writeJSON(w, http.StatusConflict, map[string]any{"error": ErrConflict.Error(), "refused": []string{conflict.ID}, "conflict": true})
+		writeJSON(w, http.StatusConflict, map[string]any{"error": s.say(r, lt.UserID, ErrConflict.Error()), "refused": []string{conflict.ID}, "conflict": true})
 	case errors.Is(err, ErrLimit):
-		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": s.say(r, lt.UserID, err.Error())})
+	case errors.Is(err, ErrNotLive):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": statusText[http.StatusNotFound]})
 	case err != nil:
 		log.Printf("live write %s: %v", lt.PageID, err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
@@ -741,10 +795,10 @@ func (s *Server) presence(w http.ResponseWriter, r *http.Request, rawTok string)
 	c := s.hub.client(lt.PageID, body.Client)
 	switch {
 	case c == nil || c.Author.ID != lt.UserID:
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "kết nối đã đóng"})
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": s.say(r, lt.UserID, "kết nối đã đóng")})
 		return
 	case !s.allow(rateKey{lt.UserID, lt.PageID, true}, presencePerSecond):
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "thao tác quá nhanh, hãy thử lại"})
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": s.say(r, lt.UserID, "thao tác quá nhanh, hãy thử lại")})
 		return
 	case !canEdit && len(body.Laser) == 0 && body.View == nil:
 		w.WriteHeader(http.StatusNoContent)
@@ -754,16 +808,16 @@ func (s *Server) presence(w http.ResponseWriter, r *http.Request, rawTok string)
 	}
 	for _, id := range body.Selection {
 		if !idRe.MatchString(id) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "mã phần tử không hợp lệ"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": s.say(r, lt.UserID, "mã phần tử không hợp lệ")})
 			return
 		}
 	}
 	if len(body.Laser) > maxLaserPoints {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("laser tối đa %d điểm", maxLaserPoints)})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": s.say(r, lt.UserID, fmt.Sprintf("laser tối đa %d điểm", maxLaserPoints))})
 		return
 	}
 	if err := body.View.valid(); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": s.say(r, lt.UserID, err.Error())})
 		return
 	}
 	if body.Selection == nil {

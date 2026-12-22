@@ -20,6 +20,7 @@ import (
 )
 
 var Kind = live.Kind{Name: "form", Marker: "_rt/form@1.js", SeedFile: "form.json", Label: "Biểu mẫu",
+	Colls:    []string{"settings", "fields", "sys"},
 	Validate: Validate, Stamp: Stamp, Check: Check, ParseSeed: ParseSeed, Text: Text, Private: []string{"sys"}, OwnerOnly: OwnerOnly,
 	Limits: live.Limits{MaxRecords: MaxFields + 20, MaxBytes: 4 << 20, MaxRecordBytes: 64 << 10}}
 

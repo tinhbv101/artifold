@@ -47,9 +47,9 @@ func TestWorkspaceRetention(t *testing.T) {
 	must(t, e.svc.AddWorkspaceMember(ctx, admin, other.ID, owner.ID, 0))
 	stale, fresh, touched, outside, elsewhere := e.create(t, owner, "cũ"), e.create(t, owner, "mới"), e.create(t, owner, "sửa lại"), e.create(t, owner, "ngoài"), e.create(t, owner, "khác")
 	for _, p := range []Page{stale, fresh, touched} {
-		must(t, e.svc.MoveToWorkspace(ctx, owner, p.ID, w.ID))
+		must(t, e.svc.MoveToWorkspace(ctx, owner, p.ID, w.ID, ""))
 	}
-	must(t, e.svc.MoveToWorkspace(ctx, owner, elsewhere.ID, other.ID))
+	must(t, e.svc.MoveToWorkspace(ctx, owner, elsewhere.ID, other.ID, ""))
 
 	if err := e.svc.SetRetention(ctx, owner, w.ID, 30, 7); !errors.Is(err, ErrForbidden) {
 		t.Errorf("non-admin SetRetention = %v", err)
@@ -116,7 +116,7 @@ func TestRetentionRestartsAfterRestore(t *testing.T) {
 	must(t, err)
 	must(t, e.svc.AddWorkspaceMember(ctx, admin, w.ID, owner.ID, 0))
 	p := e.create(t, owner, "p")
-	must(t, e.svc.MoveToWorkspace(ctx, owner, p.ID, w.ID))
+	must(t, e.svc.MoveToWorkspace(ctx, owner, p.ID, w.ID, ""))
 	must(t, e.svc.SetRetention(ctx, admin, w.ID, 10, 2))
 	e.clock.add(11 * 24 * time.Hour)
 	_, _, err = e.svc.ApplyRetention(ctx)
@@ -125,7 +125,7 @@ func TestRetentionRestartsAfterRestore(t *testing.T) {
 	if _, n, _ := e.svc.ApplyRetention(ctx); n != 1 {
 		t.Fatalf("trashed = %d", n)
 	}
-	must(t, e.svc.Restore(ctx, owner, p.ID))
+	must(t, e.svc.Restore(ctx, owner, p.ID, ""))
 	if w, n, _ := e.svc.ApplyRetention(ctx); n != 0 || w != 1 {
 		t.Errorf("after restore warned %d trashed %d, want a new warning", w, n)
 	}
@@ -139,18 +139,18 @@ func TestRetentionWarningsResetWhenPolicyOrWorkspaceChanges(t *testing.T) {
 	must(t, err)
 	must(t, e.svc.AddWorkspaceMember(ctx, admin, w.ID, owner.ID, 0))
 	a, b := e.create(t, owner, "a"), e.create(t, owner, "b")
-	must(t, e.svc.MoveToWorkspace(ctx, owner, a.ID, w.ID))
-	must(t, e.svc.MoveToWorkspace(ctx, owner, b.ID, w.ID))
+	must(t, e.svc.MoveToWorkspace(ctx, owner, a.ID, w.ID, ""))
+	must(t, e.svc.MoveToWorkspace(ctx, owner, b.ID, w.ID, ""))
 	must(t, e.svc.SetRetention(ctx, admin, w.ID, 10, 2))
 	e.clock.add(11 * 24 * time.Hour)
 	if n, _, _ := e.svc.ApplyRetention(ctx); n != 2 {
 		t.Fatalf("warned = %d", n)
 	}
 	must(t, e.svc.SetRetention(ctx, admin, w.ID, 0, 0))
-	must(t, e.svc.MoveToWorkspace(ctx, owner, b.ID, 0))
+	must(t, e.svc.MoveToWorkspace(ctx, owner, b.ID, 0, ""))
 	e.clock.add(5 * 24 * time.Hour)
 	must(t, e.svc.SetRetention(ctx, admin, w.ID, 10, 2))
-	must(t, e.svc.MoveToWorkspace(ctx, owner, b.ID, w.ID))
+	must(t, e.svc.MoveToWorkspace(ctx, owner, b.ID, w.ID, ""))
 	warned, trashed, err := e.svc.ApplyRetention(ctx)
 	must(t, err)
 	if warned != 2 || trashed != 0 {

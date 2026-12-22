@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,7 +36,16 @@ func zipEnv(t *testing.T) (*sql.DB, ZipSource) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := d.Exec(`INSERT INTO attachments(id, page_id, uploader_id, name, size, content_type, created_at) VALUES (4, 'p1', 1, 'tệp.txt', 5, 'text/plain', 0)`); err != nil {
+		t.Fatal(err)
+	}
 	src := ZipSource{
+		Attachments: func(_ context.Context, _ auth.User, id string, each func(pages.Attachment, io.Reader) error) error {
+			if id != "p1" {
+				return nil
+			}
+			return each(pages.Attachment{ID: 4, Name: "tệp.txt"}, strings.NewReader("hello"))
+		},
 		Pages: func(_ context.Context, u auth.User) ([]pages.Page, error) {
 			return []pages.Page{{ID: "p1", Title: "Một", CurrentVersion: 2}, {ID: "p2", Title: "Bảng", CurrentVersion: 1, LiveKind: "board"}}, nil
 		},
@@ -54,7 +64,7 @@ func TestZipContents(t *testing.T) {
 	now := time.Unix(1000, 0)
 	x := NewExporter(d, src, 1<<20, func() time.Time { return now })
 	u := auth.User{ID: 1}
-	if n, err := OwnedBytes(context.Background(), d, 1); err != nil || n != 60 {
+	if n, err := OwnedBytes(context.Background(), d, 1); err != nil || n != 65 {
 		t.Fatalf("owned bytes = %d %v", n, err)
 	}
 	must(t, x.Start(context.Background(), 1))
@@ -70,7 +80,7 @@ func TestZipContents(t *testing.T) {
 		rc.Close()
 		got[f.Name] = string(b)
 	}
-	if got["p1/index.html"] != "p1 v2" || got["p2/css/a.css"] != "x" || len(got) != 6 {
+	if got["p1/index.html"] != "p1 v2" || got["p2/css/a.css"] != "x" || len(got) != 7 || got["attachments/p1/4-tệp.txt"] != "hello" {
 		t.Fatalf("entries = %v", got)
 	}
 	var recs []live.Record
@@ -89,11 +99,11 @@ func TestZipContents(t *testing.T) {
 func TestZipLimits(t *testing.T) {
 	d, src := zipEnv(t)
 	now := time.Unix(1000, 0)
-	x := NewExporter(d, src, 59, func() time.Time { return now })
+	x := NewExporter(d, src, 64, func() time.Time { return now })
 	if err := x.Start(context.Background(), 1); !errors.Is(err, ErrTooBig) {
 		t.Fatalf("over cap = %v", err)
 	}
-	x = NewExporter(d, src, 60, func() time.Time { return now })
+	x = NewExporter(d, src, 65, func() time.Time { return now })
 	must(t, x.Start(context.Background(), 1))
 	if err := x.Start(context.Background(), 2); !errors.Is(err, ErrTooBig) {
 		t.Fatalf("other user's pages counted wrong: %v", err)

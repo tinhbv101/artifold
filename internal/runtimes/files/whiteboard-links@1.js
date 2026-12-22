@@ -1,4 +1,5 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const SELF = document.currentScript?.src || '';
   const EMBEDDED = /^#embed(&|$)/.test(globalThis.location?.hash || '');
   const HTTP = /^https?:\/\/[^\s"<>]{1,1990}$/i;
@@ -45,8 +46,8 @@
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
       a.textContent = '↗';
-      a.setAttribute('aria-label', 'Mở trang liên kết');
-      a.title = 'Mở trang liên kết';
+      a.setAttribute('aria-label', loc('Mở trang liên kết'));
+      a.title = loc('Mở trang liên kết');
     });
 
     function pick(x, y, label, onPick) {
@@ -55,17 +56,17 @@
 
     const panel = h('div', 'wb-linkp');
     panel.setAttribute('role', 'toolbar');
-    panel.setAttribute('aria-label', 'Liên kết');
+    panel.setAttribute('aria-label', loc('Liên kết'));
     const linkBtn = h('button', 'wb-pb', panel);
     linkBtn.type = 'button';
     linkBtn.textContent = '🔗';
-    linkBtn.title = 'Liên kết trang';
-    linkBtn.setAttribute('aria-label', 'Liên kết trang');
+    linkBtn.title = loc('Liên kết trang');
+    linkBtn.setAttribute('aria-label', loc('Liên kết trang'));
     const unlinkBtn = h('button', 'wb-pb', panel);
     unlinkBtn.type = 'button';
     unlinkBtn.textContent = '⊘';
-    unlinkBtn.title = 'Bỏ liên kết';
-    unlinkBtn.setAttribute('aria-label', 'Bỏ liên kết');
+    unlinkBtn.title = loc('Bỏ liên kết');
+    unlinkBtn.setAttribute('aria-label', loc('Bỏ liên kết'));
     const target = () => {
       const [id] = api.selection;
       const el = api.selection.length === 1 ? api.elements[id] : null;
@@ -80,7 +81,7 @@
     linkBtn.addEventListener('click', () => {
       linkBtn.blur();
       const id = target(), r = linkBtn.getBoundingClientRect();
-      if (id) pick(r.left, r.bottom + 4, 'Liên kết trang', (it) => setLink(id, it.url));
+      if (id) pick(r.left, r.bottom + 4, loc('Liên kết trang'), (it) => setLink(id, it.url));
     });
     unlinkBtn.addEventListener('click', () => {
       unlinkBtn.blur();
@@ -94,12 +95,12 @@
     });
 
     api.addTool({
-      id: 'embed', label: 'Nhúng trang', glyph: '⧉',
+      id: 'embed', label: loc('Nhúng trang'), glyph: '⧉',
       gesture(p0, e) {
         return {
           end() {
             api.setTool('select');
-            pick(e.clientX, e.clientY, 'Nhúng trang', (it) => {
+            pick(e.clientX, e.clientY, loc('Nhúng trang'), (it) => {
               const before = api.state;
               const { id, ops } = api.create({ type: 'embed', x: Math.round(p0.x), y: Math.round(p0.y), w: W, h: H, page: it.id });
               api.commit(before, ops);

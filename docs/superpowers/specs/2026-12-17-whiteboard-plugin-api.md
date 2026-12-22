@@ -295,3 +295,18 @@ else (api.libraryQueue ||= []).push(['Kiến trúc & mạng', items]);
 - `whiteboard-comments@1.js` owns the `comment` tool (key `c`), pins in `api.world`, thread popovers, the "Bình luận" list button and the @mention picker. Comments live in the board's `comments` collection (`Board.Private`: hidden from public links, renders and history restores), written with `api.edit` and not part of undo.
 - On phones the thread and compose popovers open as a bottom sheet through `api.openSheet`, so only one sheet is open at a time.
 - Known limit: a thread whose pinned element was deleted has no pin; it stays in the list marked "phần tử đã xoá".
+
+## Language (UI strings)
+
+- Every runtime and plugin file wraps user-facing text in a file-local helper and keeps the Vietnamese text as the source:
+  `const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));`
+  then `loc('Xoá {0} dòng', n)`. Interpolation is positional (`{0}`, `{1}`) and plural-free; never build a sentence by `+` when the word order could differ in English.
+- The English catalog is `internal/i18n/runtime.en.json` (Vietnamese source string → English). `globalThis.TP_I18N` is unset for Vietnamese, so `loc` returns the source text.
+- Delivery: when the content host serves an HTML file that loads a runtime (`src="_rt/…"`) to a viewer whose language is English, it inserts `<script src="_rt/i18n.en@1.js"></script>` right after `<head>`. That runtime sets `globalThis.TP_I18N` before any deferred runtime runs. The viewer's language is the member's saved setting (token user) or, for public links and sites, the browser's `Accept-Language`. Uploaded HTML that loads no runtime is never rewritten.
+- `internal/i18n` tests fail when a `loc(...)` string has no English entry, when an entry is unused, when placeholders differ, or when a Vietnamese string literal sits outside `loc(...)`. Strings that are data (collation tables, column names matched against user data) stay unwrapped and are allow-listed in `internal/i18n/sources_test.go`.
+
+## Keyboard and themes
+
+- `whiteboard-keys@1.js` makes `#board` one tab stop. With the board focused: Enter picks the first element (or edits the picked one, or places the current tool in the middle), `.` and `,` walk the elements in reading order (Shift adds), arrows move the selection by 10 px (50 with Shift) or pan when nothing is picked. The arrow tool plus Enter joins two picked elements. Selection changes are announced in a status region.
+- `api.placeAt(point)` runs the current tool as a click at a board point. `api.inkOn(fill)` gives the text colour for a fill. `api.onPaper(color)` gives a stroke or text colour that sits directly on the board: in dark mode dark colours are lifted, their hue kept. Use `onPaper` for anything not drawn on a fill.
+- Colours, shadows and fonts come from `--tp-*` in `internal/runtimes/tokens.css`, which the server puts in front of each runtime's main stylesheet. Exports render inside `.tp-light`.

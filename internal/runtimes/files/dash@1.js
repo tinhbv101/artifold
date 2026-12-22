@@ -1,6 +1,7 @@
 // Artifold Data runtime: the claude.ai dashboard API (`dash`), so migrated pages run unchanged.
 // Sources come from window.DASH_SOURCES: {rows: [...]}, {csv: 'file.csv'}, {notion: true} for Artifold _data, {empty: true} for per-viewer stores.
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const SRC = window.DASH_SOURCES || {};
   const state = {}, loaders = {}, calcs = {}, draws = {}, listeners = [];
   const ctxs = new WeakMap();
@@ -83,10 +84,10 @@
   async function loadCSV(id, file) {
     try {
       const r = await fetch(new URL(file, document.baseURI), {credentials: 'same-origin'});
-      if (!r.ok) throw viErr('Không đọc được tệp ' + file + ' (' + r.status + ').');
+      if (!r.ok) throw viErr(loc('Không đọc được tệp ') + file + ' (' + r.status + ').');
       set(id, {status: 'ok', data: parseCSV(await r.text())});
     } catch (e) {
-      set(id, {status: 'error', message: errMsg(e, 'Không đọc được tệp ' + file + ': ')});
+      set(id, {status: 'error', message: errMsg(e, loc('Không đọc được tệp ') + file + ': ')});
     }
     refreshAll();
   }
@@ -94,14 +95,14 @@
   async function loadNotion(id) {
     try {
       const r = await fetch(base + '/_data/' + encodeURIComponent(id), {credentials: 'same-origin'});
-      if (!r.ok) throw viErr(r.status === 403 ? 'Dữ liệu sống chỉ mở được khi đăng nhập.' : 'Không đọc được dữ liệu (' + r.status + ').');
+      if (!r.ok) throw viErr(r.status === 403 ? loc('Dữ liệu sống chỉ mở được khi đăng nhập.') : loc('Không đọc được dữ liệu (') + r.status + ').');
       const j = await r.json();
       const answer = {results: (j.rows || []).map(toMcp), has_more: false, next_cursor: null};
       const L = loaders[id];
       const out = L ? await L.fn({answer, call: async () => ({results: [], has_more: false}), args: {data: {}}}) : {rows: answer.results};
       set(id, {status: 'ok', data: out.rows, columns: out.columns, truncated: !!(j.truncated || out.truncated), meta: {fetched_at: j.fetched_at}});
     } catch (e) {
-      set(id, {status: 'error', message: errMsg(e, 'Không đọc được dữ liệu: ')});
+      set(id, {status: 'error', message: errMsg(e, loc('Không đọc được dữ liệu: '))});
     }
     refreshAll();
   }
@@ -129,7 +130,7 @@
       runCalcs();
       drawAll(name);
     },
-    colors: ['#3b7dd8', '#d97757', '#2f9e74', '#c4932f', '#8b6cc8', '#d0598a', '#4aa3b8', '#7a8a3a'],
+    colors: ['#3b7dd8', '#c8643f', '#2c8f69', '#a77a1e', '#8b6cc8', '#d0598a', '#2f8a9f', '#7a8a3a'],
     params: {},
     setParams() {}, resetParams() {}, setLink() {},
     refresh: () => { Object.entries(SRC).forEach(([id, s]) => { if (s.notion) loadNotion(id); }); },

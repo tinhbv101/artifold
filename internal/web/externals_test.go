@@ -144,8 +144,9 @@ func TestGuestInviteDialog(t *testing.T) {
 		t.Error("editor view has no guest invite button")
 	}
 	exp := time.Now().Add(72 * time.Hour).Format("2006-01-02")
+	expShown := time.Now().Add(72 * time.Hour).Format("02/01/2006")
 	w := editor.form(base, url.Values{"email": {"Khach@Out.test"}, "role": {"comment"}, "expires": {exp}})
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "khach@out.test") || !strings.Contains(w.Body.String(), exp) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "khach@out.test") || !strings.Contains(w.Body.String(), expShown) {
 		t.Fatalf("invite: %d %s", w.Code, w.Body)
 	}
 	if w := editor.form(base, url.Values{"email": {"viewer@x.com"}, "role": {"view"}, "expires": {exp}}); w.Code != http.StatusBadRequest {

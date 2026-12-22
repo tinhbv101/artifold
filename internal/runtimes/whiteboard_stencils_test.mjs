@@ -85,7 +85,7 @@ test('stencils: icon line work takes the element stroke colour, ink by default',
     return out;
   };
   assert.ok(lines('a').length && lines('a').every((c) => c === '#3a6ea5'));
-  assert.ok(lines('b').length && lines('b').every((c) => c === 'var(--wb-ink)'));
+  assert.deepEqual(lines('b'), ['var(--wb-ink)', '#2b2622']);
   const body = (id) => [...env.board.nodes.get(id).children[0].children[0].children].find((c) => c.style.fill);
   assert.equal(body('a').style.fill, '#cfe1f3');
 });
@@ -157,4 +157,17 @@ test('stencils: catalogue items render with their default size and text', () => 
   items.forEach((it, i) => { els['i' + i] = { ...it.el, x: 0, y: 0 }; });
   hello(env, els);
   items.forEach((it, i) => assert.ok(!env.board.nodes.get('i' + i).cls.has('wb-unknown'), it.el.kind));
+});
+
+test('stencils: detail inside a pale icon stays dark while parts outside it follow the board ink', () => {
+  const env = bootBoard([SRC]);
+  hello(env, { a: { type: 'shape', kind: 'arch.loadbalancer', x: 0, y: 0, w: 80, h: 90, color: 'green' },
+    b: { type: 'shape', kind: 'arch.server', x: 200, y: 0, w: 80, h: 90, hollow: true } });
+  const group = (id) => [...env.board.nodes.get(id).children[0].children].find((c) => c.tagName === 'G');
+  const [clip, under, body, over] = group('a').children;
+  assert.equal(under.attrs.stroke, 'var(--wb-ink)');
+  assert.ok(body.style.fill);
+  assert.equal(over.attrs.stroke, '#2b2622');
+  assert.equal(over.attrs['clip-path'], `url(#${clip.attrs.id})`);
+  assert.equal([...group('b').children].at(-1).attrs.stroke, 'var(--wb-ink)');
 });

@@ -1,8 +1,9 @@
 // Artifold Sheet editing: pure builders of record ops (input, paste, fill, structure, tabs, formats) and undo. Loaded before sheet@1.js.
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const E = window.SheetEngine, L = window.Live;
   const MAX_COLS = 200, MAX_TABS = 20, MAX_RECORDS = 10000, MAX_INPUT = 10000, BATCH = 100;
-  const TOO_MANY = 'Bảng tính tối đa 10.000 bản ghi (dòng, cột, trang tính)', TOO_LONG = 'Ô tối đa 10.000 ký tự';
+  const TOO_MANY = loc('Bảng tính tối đa 10.000 bản ghi (dòng, cột, trang tính)'), TOO_LONG = loc('Ô tối đa 10.000 ký tự');
   const NEW_ROWS = 50, NEW_COLS = 26, MIN_W = 20, MAX_W = 2000;
   const HEX = /^#[0-9a-fA-F]{6}$/, ALIGNS = new Set(['left', 'center', 'right']), BAD_NAME = /['![\]*?/\\:]/;
 
@@ -46,8 +47,8 @@
     const next = apply(st, ops);
     if (countRecords(next) > MAX_RECORDS) return TOO_MANY;
     const g = E.loadGrid(next);
-    if (g.tabs.length > MAX_TABS) return 'Tối đa 20 trang tính';
-    if (g.tabs.some((t) => g.cols.get(t.id).ids.length > MAX_COLS)) return 'Tối đa 200 cột mỗi trang tính';
+    if (g.tabs.length > MAX_TABS) return loc('Tối đa 20 trang tính');
+    if (g.tabs.some((t) => g.cols.get(t.id).ids.length > MAX_COLS)) return loc('Tối đa 200 cột mỗi trang tính');
     return null;
   }
 
@@ -87,7 +88,7 @@
 
   function removeOps(ctx, tab, coll, i, n) {
     const a = axisOf(ctx.grid, tab, coll);
-    if (n >= a.ids.length) throw fail(coll === 'rows' ? 'Không thể xoá hết các dòng' : 'Không thể xoá hết các cột');
+    if (n >= a.ids.length) throw fail(coll === 'rows' ? loc('Không thể xoá hết các dòng') : loc('Không thể xoá hết các cột'));
     return a.ids.slice(i, i + n).map((id, k) => ({ op: 'set', coll, id, data: { tab, at: a.ats[i + k], gone: 1 } }));
   }
 
@@ -97,7 +98,7 @@
     let add = 0, ops = [];
     for (const [tab, [rows, cols]] of need) {
       const [n, c] = ctx.grid.extent(tab);
-      if (cols > MAX_COLS && cols > c) throw fail('Tối đa 200 cột mỗi trang tính');
+      if (cols > MAX_COLS && cols > c) throw fail(loc('Tối đa 200 cột mỗi trang tính'));
       add += Math.max(0, rows - n) + Math.max(0, cols - c);
     }
     if (add && countRecords(ctx.state) + add > MAX_RECORDS) throw fail(TOO_MANY);
@@ -149,7 +150,7 @@
             more = true;
             continue;
           }
-          throw fail(writes.length > 1 ? `Ô ${E.colName(w.ci + 1)}${w.ri + 1}: ${e.message}` : e.message);
+          throw fail(writes.length > 1 ? loc(`Ô {0}{1}: {2}`, E.colName(w.ci + 1), w.ri + 1, e.message) : e.message);
         }
         if (same(cell, old)) continue;
         if (!fields.has(rowId)) fields.set(rowId, {});
@@ -275,13 +276,13 @@
 
   // ---- tabs ----
   function validName(ctx, name, self) {
-    if (cpLen(name) < 1 || cpLen(name) > 60) throw fail('Tên trang tính dài 1–60 ký tự');
-    if (BAD_NAME.test(name)) throw fail("Tên trang tính không chứa ' ! [ ] * ? / \\ :");
+    if (cpLen(name) < 1 || cpLen(name) > 60) throw fail(loc('Tên trang tính dài 1–60 ký tự'));
+    if (BAD_NAME.test(name)) throw fail(loc("Tên trang tính không chứa ' ! [ ] * ? / \\ :"));
     const other = ctx.grid.tabByName(name);
-    if (other && other.id !== self) throw fail(`Tên trang tính "${name}" đã có`);
+    if (other && other.id !== self) throw fail(loc(`Tên trang tính "{0}" đã có`, name));
   }
   function newTabName(g) {
-    for (let n = g.tabs.length + 1; ; n++) if (!g.tabByName('Trang tính ' + n)) return 'Trang tính ' + n;
+    for (let n = g.tabs.length + 1; ; n++) if (!g.tabByName(loc('Trang tính ') + n)) return loc('Trang tính ') + n;
   }
   const metaOf = (st) => own(own(st, 'meta'), 'sheet');
   function addTabOps(ctx, name) {
@@ -300,7 +301,7 @@
     return own(own(ctx.state.tabs, tabId), 'name') === name ? [] : [{ op: 'patch', coll: 'tabs', id: tabId, fields: { name } }];
   }
   function deleteTabOps(ctx, tabId) {
-    if (ctx.grid.tabs.length <= 1) throw fail('Không thể xoá trang tính cuối cùng');
+    if (ctx.grid.tabs.length <= 1) throw fail(loc('Không thể xoá trang tính cuối cùng'));
     return [{ op: 'set', coll: 'tabs', id: tabId, data: { ...ctx.state.tabs[tabId], gone: 1 } }];
   }
   function moveTabOps(ctx, tabId, delta) {
@@ -349,7 +350,7 @@
       const unit = entry.changes.filter((c) => (c.coll === 'tabs' && c.id === t.id) || c.coll === 'meta' || (c.field === null && own(c.r, 'tab') === t.id));
       if (unit.some((c) => c.coll !== 'meta' && (!holds(c) || (c.coll === 'cols' && filled(c.id))))) {
         unit.forEach((c) => held.add(c));
-        note = `Trang tính "${own(t.r, 'name')}" đã được người khác sửa sau bạn nên giữ nguyên`;
+        note = loc(`Trang tính "{0}" đã được người khác sửa sau bạn nên giữ nguyên`, own(t.r, 'name'));
       }
     }
     for (const c of entry.changes) {
@@ -359,7 +360,7 @@
         continue;
       }
       if (c.coll === 'cols' && made(c) && filled(c.id)) {
-        note ??= 'Cột bạn thêm đã có dữ liệu của người khác nên giữ nguyên';
+        note ??= loc('Cột bạn thêm đã có dữ liệu của người khác nên giữ nguyên');
         continue;
       }
       ops.push(put(c));

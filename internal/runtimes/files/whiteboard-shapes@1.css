@@ -1,7 +1,7 @@
 .wb-label.wb-callout-label{bottom:22%}
 .wb-shape-pick{left:50%;bottom:calc(var(--wb-sb) + 50px);z-index:3;transform:translateX(-50%);display:grid;grid-template-columns:repeat(6,40px);gap:2px;padding:4px;
-border:1px solid var(--wb-line);border-radius:12px;background:var(--wb-card);box-shadow:0 4px 16px rgb(0 0 0/.14)}
-.wb-shape-pick button{width:40px;height:36px;padding:0;border:0;border-radius:9px;background:none;color:var(--wb-ink);cursor:pointer;display:grid;place-items:center}
+border:1px solid var(--wb-line);border-radius:12px;background:var(--wb-card);box-shadow:var(--tp-shadow-2)}
+.wb-shape-pick button{width:40px;height:36px;padding:0;border:0;border-radius:8px;background:none;color:var(--wb-ink);cursor:pointer;display:grid;place-items:center}
 .wb-shape-pick button[aria-pressed=true]{background:rgb(127 127 127/.16)}
 .wb-shape-pick button:focus-visible{outline:2px solid var(--wb-clay);outline-offset:1px}
 .wb-shape-pick .wb-el svg>*,.wb-tools .wb-el svg>*{stroke:currentColor!important}

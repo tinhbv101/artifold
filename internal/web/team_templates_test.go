@@ -97,7 +97,7 @@ func TestSaveTemplateDialogKeepsWorkspacePagesInTheirWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.ps.MoveToWorkspace(ctx, owner.user, p.ID, ws.ID); err != nil {
+	if err := e.ps.MoveToWorkspace(ctx, owner.user, p.ID, ws.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	dlg := owner.get("/a/" + p.ID + "/save-template").Body.String()

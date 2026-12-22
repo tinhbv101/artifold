@@ -15,7 +15,7 @@ import (
 
 func (e *httpEnv) pubTok() string {
 	gen, _ := e.ps.PublicLinkGen(context.Background(), e.page.ID)
-	return content.Sign(e.key, content.Token{PageID: e.page.ID, Version: 1, Exp: e.clock.now().Add(15 * time.Minute), Public: true, LinkGen: gen})
+	return content.Sign(e.key, content.Token{PageID: e.page.ID, Version: 1, Exp: e.clock.now().Add(15 * time.Minute), Public: true, LinkGen: gen, Shell: true})
 }
 
 func (e *httpEnv) guest(t *testing.T, method, tok, ip, body string) (int, string) {

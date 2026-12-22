@@ -333,7 +333,7 @@ func TestNewVersionConflict(t *testing.T) {
 		if w.Code != tt.want {
 			t.Fatalf("code = %d, want %d: %s", w.Code, tt.want, w.Body)
 		}
-		if tt.want == http.StatusConflict && !strings.Contains(w.Body.String(), "current version 2") {
+		if tt.want == http.StatusConflict && !strings.Contains(w.Body.String(), "phiên bản hiện tại 2") {
 			t.Fatalf("conflict body %q", w.Body)
 		}
 	}

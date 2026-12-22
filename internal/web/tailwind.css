@@ -11,13 +11,15 @@
   --card: #fffdf9;
   --sunk: #f1ebe1;
   --ink: #2b2622;
-  --muted: #7a6f63;
+  --muted: #6b6054;
   --line: #e6dccd;
   --line-strong: #d6c8b4;
+  --control: #8d8070;
   --clay: #b94e28;
   --clay-hover: #9f4120;
   --clay-soft: #f3dccf;
   --clay-ink: #8a3a1b;
+  --on-clay: #ffffff;
   --danger: #b42318;
   --ok-soft: #e3ecdf;
   --ok-ink: #3d5a32;
@@ -27,13 +29,15 @@
   --card: #24201c;
   --sunk: #2b2621;
   --ink: #ede6db;
-  --muted: #a3978a;
+  --muted: #ada194;
   --line: #3a332c;
   --line-strong: #4a4138;
+  --control: #8a7f72;
   --clay: #e07a52;
   --clay-hover: #ea8f6b;
   --clay-soft: #3d2a20;
   --clay-ink: #f0a988;
+  --on-clay: #1b1815;
   --danger: #f97066;
   --ok-soft: #2a3526;
   --ok-ink: #b5d3a5;
@@ -47,6 +51,8 @@
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
+  --color-control: var(--control);
+  --color-on-clay: var(--on-clay);
   --color-clay: var(--clay);
   --color-clay-hover: var(--clay-hover);
   --color-clay-soft: var(--clay-soft);
@@ -73,6 +79,19 @@
   html.dark {
     color-scheme: dark;
   }
+  :where(a, button, summary, input, [tabindex]):focus-visible {
+    @apply outline-2 outline-offset-2 outline-clay;
+  }
+  input:is([type="checkbox"], [type="radio"]) {
+    @apply size-4.5 shrink-0 accent-clay;
+  }
+  @media (pointer: coarse) {
+    input,
+    select,
+    textarea {
+      font-size: 1rem !important;
+    }
+  }
   ::selection {
     @apply bg-clay-soft text-clay-ink;
   }
@@ -83,38 +102,56 @@
     @apply inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-full px-4 text-sm font-medium whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clay disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
-    @apply bg-clay text-white hover:bg-clay-hover dark:text-paper;
+    @apply bg-clay text-on-clay hover:bg-clay-hover;
   }
   .btn-ghost {
     @apply border border-line bg-card text-ink hover:border-line-strong hover:bg-sunk;
   }
   .btn-danger {
-    @apply bg-danger text-white hover:opacity-90 dark:text-paper;
+    @apply bg-danger text-on-clay hover:opacity-90;
   }
   .btn-sm {
     @apply h-8 px-3 text-[13px];
   }
   .input {
-    @apply block h-10 w-full rounded-xl border border-line bg-card px-3.5 text-sm text-ink placeholder:text-muted/80 transition-colors focus:border-clay focus:ring-3 focus:ring-clay/15 focus:outline-none;
+    @apply block h-10 w-full rounded-xl border border-control bg-card px-3.5 text-sm text-ink placeholder:text-muted transition-colors focus:border-clay focus:ring-3 focus:ring-clay/15 focus:outline-none;
   }
   .search {
     @apply rounded-full pl-10;
   }
   .select {
-    @apply h-10 cursor-pointer rounded-xl border border-line bg-card pr-8 pl-3 text-sm text-ink focus:border-clay focus:ring-3 focus:ring-clay/15 focus:outline-none;
+    @apply h-10 cursor-pointer rounded-xl border border-control bg-card pr-8 pl-3 text-sm text-ink focus:border-clay focus:ring-3 focus:ring-clay/15 focus:outline-none;
   }
   /* Borderless select for in-row role pickers, as in a docs share dialog. */
   .select-quiet {
-    @apply h-8 border-transparent bg-transparent text-muted hover:bg-sunk hover:text-ink;
+    @apply h-8 max-w-32 border-transparent bg-transparent text-muted hover:bg-sunk hover:text-ink;
+  }
+  meter::-webkit-meter-bar {
+    @apply h-2 rounded-full border-0 bg-line;
+  }
+  meter::-webkit-meter-optimum-value {
+    @apply rounded-full bg-clay;
+  }
+  meter::-moz-meter-bar {
+    @apply rounded-full bg-clay;
   }
   .btn-icon {
     @apply grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-muted transition-colors hover:bg-sunk hover:text-ink focus-visible:outline-2 focus-visible:outline-clay;
+  }
+  .back-link {
+    @apply inline-flex min-h-6 items-center gap-1.5 text-sm text-muted transition-colors hover:text-ink;
+  }
+  .check {
+    @apply inline-flex min-h-6 cursor-pointer items-center gap-2 text-sm;
+  }
+  .file-input {
+    @apply max-w-full text-sm text-muted file:mr-3 file:h-8 file:cursor-pointer file:rounded-full file:border file:border-solid file:border-line file:bg-card file:px-3 file:text-[13px] file:font-medium file:text-ink hover:file:bg-sunk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clay;
   }
   .avatar {
     @apply grid size-8 shrink-0 place-items-center rounded-full bg-clay-soft text-[13px] font-semibold text-clay-ink uppercase;
   }
   .bell-badge {
-    @apply absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-clay px-1 text-[10px] leading-none font-semibold text-white;
+    @apply absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-clay px-1 text-[10px] leading-none font-semibold text-on-clay;
   }
   .avatar-muted {
     @apply bg-sunk text-muted;
@@ -149,8 +186,11 @@
   .badge {
     @apply inline-flex items-center gap-1 rounded-full bg-sunk px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-muted;
   }
+  a.badge {
+    @apply min-h-6 hover:text-ink;
+  }
   .badge-button {
-    @apply cursor-pointer gap-1 transition-colors hover:bg-line hover:text-ink focus-visible:outline-2 focus-visible:outline-clay;
+    @apply min-h-6 cursor-pointer gap-1 transition-colors hover:bg-line hover:text-ink focus-visible:outline-2 focus-visible:outline-clay;
   }
   .badge-clay {
     @apply bg-clay-soft text-clay-ink;
@@ -181,7 +221,7 @@
     @apply absolute inset-0 size-full object-cover object-top;
   }
   .peek-blank {
-    @apply flex flex-col gap-2 p-[8%];
+    @apply flex h-full flex-col gap-2 bg-card p-[8%];
   }
   .peek-blank span {
     @apply h-2 rounded-full bg-sunk first:w-1/2 nth-2:w-5/6 nth-3:w-2/3;
@@ -255,10 +295,33 @@
     @apply bg-sunk text-ink;
   }
   .menu {
-    @apply absolute right-0 z-20 mt-2 w-48 overflow-hidden rounded-xl border border-line bg-card p-1 shadow-lg shadow-black/5;
+    @apply absolute right-0 z-20 mt-2 max-h-[70vh] w-48 overflow-y-auto rounded-xl border border-line bg-card p-1 shadow-lg shadow-black/5;
   }
   .menu-item {
-    @apply flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-sunk;
+    @apply flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-sunk focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-clay;
+  }
+  .menu-item[aria-pressed="true"] {
+    @apply font-medium after:ml-auto after:content-["✓"];
+  }
+  .menu-wide {
+    @apply w-64;
+  }
+  .menu-wide > section + section {
+    @apply mt-1 border-t border-line pt-1;
+  }
+  .menu-heading {
+    @apply px-3 pt-2 pb-1 text-xs font-medium text-muted;
+  }
+  @media (width < 40rem) {
+    .menu-sheet {
+      @apply fixed inset-x-3 top-auto bottom-3 z-40 mt-0 w-auto shadow-2xl;
+    }
+  }
+  .link-quiet {
+    @apply inline-flex min-h-6 cursor-pointer items-center rounded text-xs text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-clay;
+  }
+  .reaction {
+    @apply inline-flex min-h-6 min-w-6 cursor-pointer items-center justify-center rounded-full border border-line px-2 text-xs focus-visible:outline-2 focus-visible:outline-clay;
   }
   .mention-list {
     @apply absolute inset-x-0 z-20 max-h-60 overflow-auto rounded-xl border border-line bg-card p-1 shadow-lg shadow-black/5;
@@ -273,7 +336,7 @@
     @apply flex cursor-pointer flex-col items-center gap-1 rounded-xl border border-dashed border-line-strong bg-paper px-4 py-7 text-center text-sm transition-colors hover:border-clay hover:bg-clay-soft/40;
   }
   .dialog {
-    @apply m-auto w-full max-w-md rounded-2xl border border-line bg-card p-6 text-ink shadow-2xl shadow-black/10 backdrop:bg-[#2b2622]/40 backdrop:backdrop-blur-[2px];
+    @apply m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-md rounded-2xl border border-line bg-card p-6 text-ink shadow-2xl shadow-black/10 backdrop:bg-[#1b1815]/50 backdrop:backdrop-blur-[2px] focus:outline-none;
   }
   .dialog-title {
     @apply font-serif text-xl font-normal;
@@ -305,6 +368,14 @@
   ::before,
   ::after {
     transition-duration: 0s !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }
 
@@ -346,5 +417,67 @@
     min-height: 0;
     height: auto;
     border-radius: 0;
+  }
+}
+
+@layer components {
+  .tree-panel {
+    position: relative;
+  }
+  .tree-body {
+    @apply absolute left-0 z-30 mt-2 max-h-[60vh] w-72 overflow-auto rounded-xl border border-line bg-card p-2 shadow-lg shadow-black/5;
+  }
+  .page-tree [role="group"] {
+    padding-left: 1rem;
+  }
+  .page-tree [role="treeitem"][aria-expanded="false"] > [role="group"] {
+    display: none;
+  }
+  .page-tree [role="treeitem"]:focus {
+    outline: none;
+  }
+  .page-tree [role="treeitem"]:focus-visible > .tree-row {
+    outline: 2px solid var(--clay);
+    outline-offset: -2px;
+  }
+  .tree-row {
+    @apply flex items-center gap-1 rounded-lg px-1.5 py-1 text-sm text-ink hover:bg-sunk;
+  }
+  .page-tree [data-movable] > .tree-row {
+    touch-action: none;
+  }
+  .tree-row-current {
+    @apply bg-clay-soft font-medium text-clay-ink;
+  }
+  .tree-link {
+    @apply min-w-0 flex-1 truncate leading-6;
+  }
+  .tree-twisty {
+    @apply min-h-6 w-6 flex-none cursor-pointer text-center leading-6 text-muted;
+  }
+  .tree-twisty::before {
+    content: "▸";
+  }
+  .page-tree [aria-expanded="true"] > .tree-row > .tree-twisty::before {
+    content: "▾";
+  }
+  .tree-twisty.tree-leaf::before {
+    content: "";
+  }
+  .tree-badge {
+    @apply flex-none text-xs text-muted;
+  }
+  .tree-dragging > .tree-row {
+    opacity: 0.5;
+  }
+  .tree-drop-inside > .tree-row {
+    outline: 2px dashed var(--clay);
+    outline-offset: -2px;
+  }
+  .tree-drop-before > .tree-row {
+    box-shadow: inset 0 2px 0 var(--clay);
+  }
+  .tree-drop-after > .tree-row {
+    box-shadow: inset 0 -2px 0 var(--clay);
   }
 }

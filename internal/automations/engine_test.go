@@ -316,7 +316,7 @@ func TestWorkspaceRuleSkipsPagesTheOwnerCannotView(t *testing.T) {
 		}
 	}
 	hidden := e.page(t, admin, tasks.Kind.Name, "Riêng", "")
-	if err := e.ps.MoveToWorkspace(ctx, admin, hidden.ID, ws.ID); err != nil {
+	if err := e.ps.MoveToWorkspace(ctx, admin, hidden.ID, ws.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.ps.Access(ctx, owner.ID, hidden.ID); err == nil {

@@ -1,4 +1,5 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const TEXT = new Set(['heading', 'paragraph', 'bullet', 'number', 'check', 'quote', 'code']);
   const LISTS = new Set(['bullet', 'number', 'check']);
   const MARKS = ['b', 'i', 'c'];
@@ -348,7 +349,7 @@
   function runView(r) {
     if (!r?.s) return null;
     const when = Number.isInteger(r.w) ? ' · ' + new Date(r.w * 1000).toLocaleString('vi-VN') : '';
-    return { tag: r.k === '+' ? 'ins' : 'del', label: `${str(r.n) || 'Ai đó'} đề xuất ${r.k === '+' ? 'thêm' : 'xoá'}${when}` };
+    return { tag: r.k === '+' ? 'ins' : 'del', label: loc(`{0} đề xuất {1}{2}`, str(r.n) || loc('Ai đó'), r.k === '+' ? loc('thêm') : loc('xoá'), when) };
   }
 
   const esc = (s) => String(s).replace(/[\\*_`[\]]/g, (c) => '\\' + c);
@@ -389,7 +390,7 @@
       case 'table': return tableMd(Array.isArray(b.rows) ? b.rows : []);
       case 'image': return '![' + esc(str(b.alt)) + '](' + str(b.src) + ')';
       case 'divider': return '---';
-      case 'embed': return '[Trang nhúng](/a/' + str(b.page) + ')';
+      case 'embed': return loc('[Trang nhúng](/a/') + str(b.page) + ')';
       case 'toc': return '[TOC]';
     }
     if (/^[#>\-+|]/.test(text)) return '\\' + text;

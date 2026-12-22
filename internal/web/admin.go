@@ -21,7 +21,7 @@ func (h pageHandlers) adminOnly(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (h pageHandlers) whitelist(w http.ResponseWriter, r *http.Request) {
-	v := h.data(r, "Whitelist")
+	v := h.data(r, "nav.members")
 	list, err := h.d.Auth.ListAllowed(r.Context())
 	if err != nil {
 		h.fail(w, r, err)

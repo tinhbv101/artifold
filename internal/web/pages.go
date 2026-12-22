@@ -20,9 +20,11 @@ import (
 	"teampages/internal/channels"
 	"teampages/internal/content"
 	"teampages/internal/export"
+	"teampages/internal/i18n"
 	"teampages/internal/live"
 	livedb "teampages/internal/live/db"
 	"teampages/internal/live/design"
+	"teampages/internal/live/doc"
 	"teampages/internal/live/sheet"
 	"teampages/internal/livedata"
 	"teampages/internal/pages"
@@ -58,23 +60,37 @@ var assetVersion = func() string {
 	if err != nil {
 		panic(err)
 	}
+	h.Write(i18n.Script(i18n.EN))
 	return hex.EncodeToString(h.Sum(nil))[:12]
 }()
 
-// tmpl maps a page template to a set holding the layout and partials.
-var tmpl = func() map[string]*template.Template {
-	funcs := template.FuncMap{"ago": func(t time.Time) string { return ago(time.Now(), t) }, "size": size, "reviewLabel": pages.ReviewLabel,
-		"bytes": pages.HumanBytes, "quotaMB": func(n int64) int64 { return n >> 20 }}
-	base := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/_page_rows.html", "templates/_organize.html"))
+// tmpl maps a language, then a page template, to a set holding the layout and partials; "t" is bound to that language.
+var tmpl = func() map[string]map[string]*template.Template {
+	out := map[string]map[string]*template.Template{}
+	for _, lang := range i18n.Langs {
+		out[lang] = pageSets(lang)
+	}
+	return out
+}()
+
+func pageSets(lang string) map[string]*template.Template {
+	funcs := template.FuncMap{"ago": func(t time.Time) string { return ago(lang, time.Now(), t) }, "when": func(t time.Time) string { return t.Format(whenLayouts[lang]) }, "day": func(t time.Time) string { return t.Format(dayLayouts[lang]) }, "size": size, "reviewLabel": func(s string) string { return i18n.Phrase(lang, pages.ReviewLabel(s)) },
+		"bytes": pages.HumanBytes, "quotaMB": func(n int64) int64 { return n >> 20 },
+		"t": i18n.Func(lang), "tv": func(vi string, args ...any) string { return i18n.Phrase(lang, vi, args...) },
+		"tm":      func(text string) string { return i18n.LocalizeText(text, lang) },
+		"tvJoin":  func(vi []string) string { return i18n.PhraseList(lang, vi) },
+		"helpRef": helpRefFunc(lang),
+		"lang":    func() string { return lang }}
+	base := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/_page_rows.html", "templates/_organize.html", "templates/_help.html"))
 	out := map[string]*template.Template{}
 	sets := map[string][]string{
-		"login": {"login.html"}, "list": {"list.html"}, "view": {"view.html", "_review.html"}, "new": {"new.html"},
-		"error": {"error.html"}, "admin": {"admin.html"}, "keys": {"keys.html", "_key_created.html"},
+		"login": {"login.html"}, "list": {"list.html", "_tree.html"}, "view": {"view.html", "_review.html", "_tree.html"}, "new": {"new.html"},
+		"error": {"error.html"}, "tree": {"_tree.html"}, "admin": {"admin.html"}, "keys": {"keys.html", "_key_created.html"},
 		"share": {"_share_dialog.html"}, "versions": {"_versions_dialog.html"},
-		"public": {"public.html"}, "data-sources": {"_data_sources_dialog.html"}, "activity": {"activity.html"},
+		"public": {"public.html"}, "data-sources": {"_data_sources_dialog.html"}, "activity": {"activity.html"}, "threads": {"threads.html"},
 		"status": {"status.html"}, "channels": {"channels.html"}, "audit": {"audit.html"}, "stats": {"stats.html"},
 		"ai": {"ai.html"}, "unsubscribe": {"unsubscribe.html"}, "groups": {"groups.html"}, "workspaces": {"workspaces.html"},
-		"save-template": {"_save_template_dialog.html"}, "externals": {"externals.html"}, "storage": {"storage.html"},
+		"save-template": {"_save_template_dialog.html"}, "externals": {"externals.html"}, "storage": {"storage.html"}, "help": {"help.html"},
 	}
 	for name, files := range sets {
 		set := template.Must(base.Clone())
@@ -84,16 +100,31 @@ var tmpl = func() map[string]*template.Template {
 		out[name] = set
 	}
 	return out
-}()
+}
+
+// langSets holds one parsed template set per language.
+type langSets map[string]*template.Template
+
+func perLang(build func(lang string) *template.Template) langSets {
+	out := langSets{}
+	for _, lang := range i18n.Langs {
+		out[lang] = build(lang)
+	}
+	return out
+}
+
+func (s langSets) For(lang string) *template.Template { return s[i18n.Normalize(lang)] }
 
 type tab struct{ Key, Label string }
 
-var tabs = []tab{{"mine", "My pages"}, {"shared", "Shared with me"}, {"team", "Team"}, {"trash", "Trash"}}
+var tabs = []tab{{"mine", "list.tab_mine"}, {"shared", "list.tab_shared"}, {"team", "list.tab_team"}, {"trash", "list.tab_trash"}}
 
 // viewData feeds every template; page-specific fields stay zero elsewhere.
 type viewData struct {
 	User             auth.User
+	Lang             string
 	CSRF, Title, Msg string
+	Nav              string
 	Status           int
 	Tabs             []tab
 	Tab, Query       string
@@ -132,6 +163,15 @@ type viewData struct {
 	LiveLabels                    map[string]string
 	Unread                        func() int // header badge; call only when rendering the header
 	Activity                      []activityItem
+	Snoozed                       []activityItem
+	Threads                       []threadItem
+	Watch                         string
+	Tour                          *tourView
+	Crumbs                        []pages.Crumb
+	Audience                      *audienceView
+	Tree                          []*treeItem
+	MoveOptions, Siblings         []moveOption
+	ParentID                      string
 	Health                        *statusView
 	Audit                         *auditView
 	Channels                      []channels.Channel
@@ -167,38 +207,51 @@ func (h pageHandlers) data(r *http.Request, title string) viewData {
 	u, _ := auth.UserFrom(r.Context())
 	tok, _ := auth.SessionTokenFrom(r.Context())
 	c := h.d.Cfg
-	return viewData{User: u, CSRF: auth.CSRFToken(c.SigningKey, tok), Title: title, AppOrigin: c.AppOrigin,
-		MaxFiles: c.MaxVersionFiles, MaxFileBytes: c.MaxFileBytes, MaxVersionBytes: c.MaxVersionBytes, LiveLabels: h.d.LiveLabels,
+	lang := i18n.ForRequest(r, u.Lang)
+	return viewData{User: u, Lang: lang, CSRF: auth.CSRFToken(c.SigningKey, tok), Title: i18n.T(lang, title), Nav: title, AppOrigin: c.AppOrigin,
+		MaxFiles: c.MaxVersionFiles, MaxFileBytes: c.MaxFileBytes, MaxVersionBytes: c.MaxVersionBytes, LiveLabels: phraseMap(lang, h.d.LiveLabels),
 		Unread: h.unreadFunc(r, u.ID)}
 }
 
 func render(w http.ResponseWriter, name, block string, status int, v viewData) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if v.User.ID == 0 {
+		w.Header().Add("Vary", "Accept-Language")
+	}
 	w.WriteHeader(status)
 	v.AssetVersion = assetVersion
-	if err := tmpl[name].ExecuteTemplate(w, block, v); err != nil {
+	if err := tmpl[i18n.Normalize(v.Lang)][name].ExecuteTemplate(w, block, v); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
 }
 
 // fail maps service errors to statuses; fetch and htmx callers get plain text for the toast.
 func (h pageHandlers) fail(w http.ResponseWriter, r *http.Request, err error) {
-	status, msg := http.StatusInternalServerError, "something went wrong"
+	lang := reqLang(r)
+	status, msg := http.StatusInternalServerError, i18n.T(lang, "error.internal")
 	var conflict *pages.ConflictError
 	var tooBig *http.MaxBytesError
+	if grows := (*pages.AudienceError)(nil); errors.As(err, &grows) {
+		h.askAudience(w, r, grows)
+		return
+	}
+	if exposed := (*exposedError)(nil); errors.As(err, &exposed) {
+		h.askExposed(w, r, exposed)
+		return
+	}
 	switch {
 	case errors.Is(err, pages.ErrNotFound), errors.Is(err, apikey.ErrNotFound):
-		status, msg = http.StatusNotFound, "page not found"
+		status, msg = http.StatusNotFound, i18n.T(lang, "error.page_not_found")
 	case errors.Is(err, pages.ErrForbidden):
-		status, msg = http.StatusForbidden, "you do not have permission to do that"
+		status, msg = http.StatusForbidden, i18n.T(lang, "error.forbidden")
 	case errors.Is(err, pages.ErrInvalid), errors.Is(err, apikey.ErrBadName):
-		status, msg = http.StatusBadRequest, err.Error()
+		status, msg = http.StatusBadRequest, i18n.LocalizePage(err, lang)
 	case errors.Is(err, livedata.ErrNotConnected):
-		status, msg = http.StatusConflict, err.Error()
+		status, msg = http.StatusConflict, i18n.LocalizePage(err, lang)
 	case errors.As(err, &conflict):
-		status, msg = http.StatusConflict, fmt.Sprintf("page changed, reload (current version %d)", conflict.Current)
+		status, msg = http.StatusConflict, i18n.T(lang, "error.conflict", conflict.Current)
 	case errors.As(err, &tooBig):
-		status, msg = http.StatusRequestEntityTooLarge, fmt.Sprintf("upload too large (max %d MB)", h.d.Cfg.MaxVersionBytes>>20)
+		status, msg = http.StatusRequestEntityTooLarge, i18n.T(lang, "error.too_large", h.d.Cfg.MaxVersionBytes>>20)
 	default:
 		log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
 	}
@@ -206,13 +259,13 @@ func (h pageHandlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, msg, status)
 		return
 	}
-	v := h.data(r, "Error")
+	v := h.data(r, "title.error")
 	v.Status, v.Msg = status, msg
 	render(w, "error", "layout", status, v)
 }
 
 func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
-	v := h.data(r, "Pages")
+	v := h.data(r, "nav.pages")
 	f, err := pages.ParseFilter(r.URL.Query())
 	if err != nil {
 		h.fail(w, r, err)
@@ -252,12 +305,13 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 		render(w, "list", "rows", http.StatusOK, v)
 		return
 	}
+	v.Tour = h.tour(r, v, "list")
 	render(w, "list", "layout", http.StatusOK, v)
 }
 
 func (h pageHandlers) newPage(w http.ResponseWriter, r *http.Request) {
-	v := h.data(r, "New page")
-	v.Templates = templates.List()
+	v := h.data(r, "common.new_page")
+	v.Templates, v.ParentID = templates.List(), r.URL.Query().Get("parent")
 	if h.d.TeamTemplates != nil {
 		var err error
 		if v.TeamTemplates, err = h.d.TeamTemplates.List(r.Context(), v.User); err != nil {
@@ -280,7 +334,8 @@ func (h pageHandlers) frameURL(id string, version int, uid int64) string {
 
 func (h pageHandlers) signURL(id string, version int, uid int64, public bool, path string) string {
 	tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: id, Version: version,
-		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), Public: public, UserID: uid})
+		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), Public: public, UserID: uid,
+		Shell: path == "index.html" && h.d.Pages.ShellVersion(id, version)})
 	return content.URL(h.d.Cfg.ContentOrigin, tok, path)
 }
 
@@ -302,6 +357,10 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	if version != p.CurrentVersion {
 		v.Version = version
 	}
+	if v.Crumbs, err = h.d.Pages.Breadcrumb(r.Context(), v.User, p.ID); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	if !v.User.External {
 		if v.Organize, err = h.pageFacets(r, v.User, p); err != nil {
 			h.fail(w, r, err)
@@ -320,6 +379,10 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	if v.Watch, err = h.d.Notify.Watch(r.Context(), v.User.ID, p.ID); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	// A trashed page takes no writes but the owner's restore from trash.
 	v.CanEdit, v.IsOwner = p.MyRole >= pages.RoleEdit && p.DeletedAt == nil, p.MyRole == pages.RoleOwner
 	v.CanInvite = v.CanEdit && !v.User.External
@@ -330,6 +393,9 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	// Old versions and trashed live pages keep the normal layout so their banners stay reachable.
 	v.Live = p.LiveKind != "" && p.DeletedAt == nil && v.Version == 0
 	v.TrustedRuntime = v.Live && h.d.Pages.TrustedRuntime(p)
+	if v.Live && (p.LiveKind == live.Board.Name || p.LiveKind == doc.Kind.Name) {
+		v.Tour = h.tour(r, v, p.LiveKind)
+	}
 	if p.LiveKind == sheet.Kind.Name && p.DeletedAt == nil {
 		v.ExportURL = "/a/" + p.ID + "/export.xlsx"
 	}
@@ -370,7 +436,7 @@ func (h pageHandlers) exportFile(format string) http.HandlerFunc {
 		}
 		// The Lax session cookie rides along on cross-site navigations, which could burn the export slots.
 		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-			http.Error(w, "Không xuất được từ trang khác", http.StatusForbidden)
+			http.Error(w, i18n.Phrase(reqLang(r), "Không xuất được từ trang khác"), http.StatusForbidden)
 			return
 		}
 		u, _ := auth.UserFrom(r.Context())
@@ -406,9 +472,9 @@ func (h pageHandlers) export(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, sheet.ErrBusy):
 		w.Header().Set("Retry-After", "10")
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		http.Error(w, i18n.LocalizePage(err, reqLang(r)), http.StatusServiceUnavailable)
 	case errors.Is(err, sheet.ErrHeavy):
-		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		http.Error(w, i18n.LocalizePage(err, reqLang(r)), http.StatusUnprocessableEntity)
 	case errors.Is(err, live.ErrNotLive):
 		h.fail(w, r, pages.ErrNotFound)
 	case err != nil:
@@ -427,13 +493,22 @@ func (h pageHandlers) frameURLJSON(w http.ResponseWriter, r *http.Request) {
 		h.embedFrameURL(w, r, p, u.ID)
 		return
 	}
-	writeFrameURL(w, h.frameURL(p.ID, version, u.ID))
+	if !ownFrame(r) {
+		tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: p.ID, Version: version, Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), UserID: u.ID})
+		writeFrameURL(w, content.URL(h.d.Cfg.ContentOrigin, tok, "index.html"))
+		return
+	}
+	writeFrameJSON(w, map[string]any{"url": h.frameURL(p.ID, version, u.ID), "version": version, "shell": h.d.Pages.ShellVersion(p.ID, version)})
 }
 
-func writeFrameURL(w http.ResponseWriter, url string) {
+func ownFrame(r *http.Request) bool { return r.URL.Query().Get("own") == "1" }
+
+func writeFrameURL(w http.ResponseWriter, url string) { writeFrameJSON(w, map[string]any{"url": url}) }
+
+func writeFrameJSON(w http.ResponseWriter, v map[string]any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	if err := json.NewEncoder(w).Encode(map[string]string{"url": url}); err != nil {
+	if err := json.NewEncoder(w).Encode(v); err != nil {
 		log.Printf("frame-url: %v", err)
 	}
 }
@@ -447,6 +522,10 @@ func (h pageHandlers) create(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := h.d.Pages.Create(r.Context(), u, fields["title"], files)
 	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if err := h.placeUnder(r, u, p, fields["parent"]); err != nil {
 		h.fail(w, r, err)
 		return
 	}
@@ -495,13 +574,13 @@ func (h pageHandlers) remove(r *http.Request, u auth.User, id string) (string, e
 }
 
 func (h pageHandlers) restore(r *http.Request, u auth.User, id string) (string, error) {
-	return "/a/" + id, h.d.Pages.Restore(r.Context(), u, id)
+	return "/a/" + id, h.d.Pages.Restore(r.Context(), u, id, r.PostFormValue("confirm"))
 }
 
 // loginPage is public, so it gets no user or CSRF token.
 func loginPage(logins []*auth.Flow) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		v := viewData{Title: "Sign in", Logins: logins}
+		v := viewData{Lang: i18n.ForRequest(r, ""), Title: i18n.T(i18n.ForRequest(r, ""), "title.sign_in"), Logins: logins}
 		if next := auth.SafeNext(r.URL.Query().Get("next")); next != "/" {
 			v.Next = next
 		}

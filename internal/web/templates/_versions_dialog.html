@@ -2,10 +2,10 @@
 <div class="space-y-5">
   <div class="flex items-start justify-between gap-4">
     <div class="min-w-0">
-      <h2 class="dialog-title">Version history</h2>
+      <div class="flex items-center gap-1"><h2 class="dialog-title">{{t "common.version_history"}}</h2>{{template "help-link" "versions"}}</div>
       <p class="mt-0.5 truncate text-sm text-muted" title="{{.Page.Title}}">{{.Page.Title}}</p>
     </div>
-    <button type="button" class="btn-icon" x-on:click="close" aria-label="Close">{{template "icon-x"}}</button>
+    <button type="button" class="btn-icon" x-on:click="close" aria-label="{{t "common.close"}}">{{template "icon-x"}}</button>
   </div>
   <ul class="max-h-[60vh] divide-y divide-line overflow-y-auto">
     {{range .Versions}}
@@ -13,16 +13,16 @@
       <span class="badge{{if eq .Number $.Page.CurrentVersion}} badge-clay{{end}}">v{{.Number}}</span>
       <div class="min-w-0 flex-1">
         <p class="truncate text-sm" title="{{.AuthorEmail}}">{{.AuthorEmail}}</p>
-        <p class="text-xs text-muted"><time datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{.CreatedAt.Format "Jan 2, 2006 · 15:04"}} UTC">{{ago .CreatedAt}}</time> · {{size .SizeBytes}}</p>
+        <p class="text-xs text-muted"><time datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .CreatedAt}} UTC">{{ago .CreatedAt}}</time> · {{size .SizeBytes}}</p>
       </div>
       {{if eq .Number $.Page.CurrentVersion}}
-      <span class="px-3 text-[13px] text-muted">Current</span>
+      <span class="px-3 text-[13px] text-muted">{{t "history-dialog.current"}}</span>
       {{else}}
-      <a href="/a/{{$.Page.ID}}?v={{.Number}}" class="btn btn-ghost btn-sm">Preview</a>
+      <a href="/a/{{$.Page.ID}}?v={{.Number}}" class="btn btn-ghost btn-sm">{{t "common.preview"}}</a>
       {{if $.CanEdit}}
       <form method="post" action="/a/{{$.Page.ID}}/versions/{{.Number}}/restore">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <button class="btn btn-ghost btn-sm" title="Publish a copy of v{{.Number}} as a new version">Restore</button>
+        <button class="btn btn-ghost btn-sm" title="{{t "versions.publish_a_copy_of_v0" .Number}}">{{t "history-dialog.restore"}}</button>
       </form>
       {{end}}
       {{end}}
@@ -30,14 +30,14 @@
     {{end}}
   </ul>
   {{if gt (len .Versions) 1}}
-  <form class="flex flex-wrap items-end gap-2 border-t border-line pt-4" hx-get="/a/{{.Page.ID}}/diff" hx-target="#diff-result" aria-label="So sánh hai phiên bản">
-    <label class="text-sm">Từ
+  <form class="flex flex-wrap items-end gap-2 border-t border-line pt-4" hx-get="/a/{{.Page.ID}}/diff" hx-target="#diff-result" aria-label="{{t "versions-dialog.compare_two_versions"}}">
+    <label class="text-sm">{{t "common.from"}}
       <select name="from" class="select">{{range $i, $v := .Versions}}<option value="{{$v.Number}}"{{if eq $i 1}} selected{{end}}>v{{$v.Number}}</option>{{end}}</select>
     </label>
-    <label class="text-sm">Đến
+    <label class="text-sm">{{t "common.to"}}
       <select name="to" class="select">{{range $i, $v := .Versions}}<option value="{{$v.Number}}"{{if eq $i 0}} selected{{end}}>v{{$v.Number}}</option>{{end}}</select>
     </label>
-    <button class="btn btn-ghost btn-sm">So sánh</button>
+    <button class="btn btn-ghost btn-sm">{{t "common.compare"}}</button>
   </form>
   <div id="diff-result" aria-live="polite"></div>
   {{end}}

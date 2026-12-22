@@ -1,9 +1,9 @@
 {{define "content"}}
 <div class="mx-auto max-w-3xl space-y-8">
-  <a href="/keys" class="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-ink">{{template "icon-arrow-left"}} Settings</a>
+  <a href="/keys" class="back-link">{{template "icon-arrow-left"}} {{t "common.settings"}}</a>
   <div>
-    <h1 class="page-title">Trợ lý AI</h1>
-    <p class="mt-2 text-sm text-muted">Thêm khoá API của chính bạn. Khoá được mã hoá trên máy chủ, không bao giờ gửi lại trình duyệt và chỉ dùng cho yêu cầu của bạn. Nội dung chỉ được gửi tới nhà cung cấp khi bạn bấm một nút AI hoặc viết <code class="font-mono">@ai câu hỏi</code> trong bình luận, hoặc khi bạn bật Tìm theo ý nghĩa bên dưới.</p>
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "common.ai_assistant"}}</h1>{{template "help-link" "ai"}}</div>
+    <p class="mt-2 text-sm text-muted">{{t "ai.add_own_api_keys_keys"}} <code class="font-mono">{{t "ai.ai_question"}}</code> {{t "ai.comment_or_when_turn_search"}}</p>
   </div>
   <div id="ai-keys">{{template "ai-keys" .}}</div>
 </div>
@@ -14,35 +14,35 @@
   {{range .AI.Rows}}
   <li class="card space-y-3">
     <div class="flex flex-wrap items-center gap-2">
-      <h2 class="font-serif text-lg">{{.Name}}</h2>
+      <h2 class="font-serif text-lg">{{tv .Name}}</h2>
       {{with .Key}}
-      <span class="badge" title="Khoá đã lưu">Khoá <code class="font-mono text-[12px]">{{.Hint}}</code></span>
-      {{if .Default}}<span class="badge badge-ok">Mặc định</span>{{end}}
-      {{else}}<span class="text-sm text-muted">Chưa có khoá</span>{{end}}
+      <span class="badge" title="{{t "ai.saved_keys"}}">{{t "ai.key"}} <code class="font-mono text-[12px]">{{.Hint}}</code></span>
+      {{if .Default}}<span class="badge badge-ok">{{t "common.default"}}</span>{{end}}
+      {{else}}<span class="text-sm text-muted">{{t "ai.no_keys_yet"}}</span>{{end}}
     </div>
     <form hx-post="/settings/ai" hx-target="#ai-keys" class="grid gap-3 sm:grid-cols-2">
       <input type="hidden" name="provider" value="{{.ID}}">
       <label class="block">
-        <span class="text-sm font-medium">{{if .Key}}Thay khoá{{else}}Khoá API{{end}}</span>
-        <input name="key" type="password" {{if not .Key}}required{{end}} maxlength="500" autocomplete="off" placeholder="{{if .Key}}Để trống để giữ khoá cũ{{else}}Dán khoá API{{end}}" class="input mt-1">
+        <span class="text-sm font-medium">{{if .Key}}{{t "ai.replace_key"}}{{else}}{{t "ai.api_key"}}{{end}}</span>
+        <input name="key" type="password" {{if not .Key}}required{{end}} maxlength="500" autocomplete="off" placeholder="{{if .Key}}{{t "ai.leave_empty_keep_old_key"}}{{else}}{{t "ai.paste_api_key"}}{{end}}" class="input mt-1">
       </label>
       <label class="block">
-        <span class="text-sm font-medium">Mô hình mặc định</span>
-        <input name="model" maxlength="100" autocomplete="off" list="ai-models-{{.ID}}" value="{{with .Key}}{{.Model}}{{end}}" {{if .Custom}}required{{end}} placeholder="{{with .Models}}{{index . 0}}{{else}}Tên mô hình{{end}}" class="input mt-1">
+        <span class="text-sm font-medium">{{t "ai.default_model"}}</span>
+        <input name="model" maxlength="100" autocomplete="off" list="ai-models-{{.ID}}" value="{{with .Key}}{{.Model}}{{end}}" {{if .Custom}}required{{end}} placeholder="{{with .Models}}{{index . 0}}{{else}}{{t "ai.model_name"}}{{end}}" class="input mt-1">
         <datalist id="ai-models-{{.ID}}">{{range .Models}}<option value="{{.}}"></option>{{end}}</datalist>
       </label>
       {{if .Custom}}
       <label class="block sm:col-span-2">
-        <span class="text-sm font-medium">Địa chỉ máy chủ (https, kết thúc bằng /v1)</span>
+        <span class="text-sm font-medium">{{t "ai.server_url_https_ending_v1"}}</span>
         <input name="base_url" type="url" required maxlength="300" autocomplete="off" pattern="https://.*" placeholder="https://llm.example.test/v1" value="{{with .Key}}{{.BaseURL}}{{end}}" class="input mt-1">
       </label>
       {{end}}
       <div class="flex flex-wrap items-center gap-2 sm:col-span-2">
-        <button class="btn btn-primary btn-sm">Lưu</button>
+        <button class="btn btn-primary btn-sm">{{t "common.save"}}</button>
         {{if .Key}}
-        <button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/ai/{{.ID}}/test" hx-swap="none" aria-label="Kiểm tra khoá {{.Name}}">Kiểm tra</button>
-        {{if not .Key.Default}}<button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/ai/{{.ID}}/default" hx-target="#ai-keys">Đặt mặc định</button>{{end}}
-        <button type="button" class="btn btn-ghost btn-sm text-danger" hx-post="/settings/ai/{{.ID}}/delete" hx-target="#ai-keys" hx-confirm="Xoá khoá {{.Name}}?" aria-label="Xoá khoá {{.Name}}">Xoá khoá</button>
+        <button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/ai/{{.ID}}/test" hx-swap="none" aria-label="{{t "ai.test_key_0" (tv .Name)}}">{{t "ai.test"}}</button>
+        {{if not .Key.Default}}<button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/ai/{{.ID}}/default" hx-target="#ai-keys">{{t "ai.make_default"}}</button>{{end}}
+        <button type="button" class="btn btn-ghost btn-sm text-danger" hx-post="/settings/ai/{{.ID}}/delete" hx-target="#ai-keys" hx-confirm="{{t "ai.delete_key_0" (tv .Name)}}" aria-label="{{t "common.delete_key_0" (tv .Name)}}">{{t "ai.delete_key"}}</button>
         {{end}}
       </div>
     </form>
@@ -55,42 +55,42 @@
 {{define "ai-semantic"}}{{with .AI.Semantic}}
 <section id="ai-semantic" class="card mt-6 space-y-3" aria-labelledby="ai-semantic-title" hx-headers='{"X-Requested-With": "fetch"}'
   {{if .Building}}hx-get="/settings/semantic" hx-trigger="every 4s" hx-swap="outerHTML"{{end}}>
-  <h2 id="ai-semantic-title" class="font-serif text-lg">Tìm theo ý nghĩa</h2>
-  <p class="text-sm text-muted">Khi bật, chữ của mọi trang bạn xem được sẽ được gửi tới nhà cung cấp AI bạn chọn để lập chỉ mục, bằng khoá và chi phí của bạn; trang thay đổi sẽ được gửi lại. Chỉ mục là của riêng bạn, và mỗi lần tìm, trang bạn không còn quyền xem sẽ bị loại. Tắt tính năng hoặc xoá khoá đang dùng sẽ xoá toàn bộ chỉ mục.</p>
+  <div class="flex items-center gap-1"><h2 id="ai-semantic-title" class="font-serif text-lg">{{t "common.search_by_meaning"}}</h2>{{template "help-link" "ask"}}</div>
+  <p class="text-sm text-muted">{{t "ai.when_text_every_page_can"}}</p>
   {{if .Status.On}}
-  <p class="text-sm">Mô hình <code class="font-mono text-[12px]">{{.Status.Model}}</code> · {{.Status.Provider}}</p>
+  <p class="text-sm">{{t "ai.model"}} <code class="font-mono text-[12px]">{{.Status.Model}}</code> · {{.Status.Provider}}</p>
   <div class="space-y-1">
-    <progress class="w-full" max="{{.Status.Pages}}" value="{{.Done}}" aria-label="Tiến độ lập chỉ mục"></progress>
-    <p class="text-sm text-muted" aria-live="polite">Đã lập chỉ mục {{.Done}}/{{.Status.Pages}} trang · {{.Status.Chunks}} đoạn (tối đa {{.Max}})
-      {{if .Status.Paused}} · Đang tạm dừng{{end}}{{if .Status.Capped}} · Đã đạt giới hạn số đoạn{{end}}{{if not .Status.WaitUntil.IsZero}} · Sẽ tiếp tục lúc {{.Status.WaitUntil.Format "15:04 02/01"}}{{end}}</p>
+    <progress class="w-full" max="{{.Status.Pages}}" value="{{.Done}}" aria-label="{{t "ai.indexing_progress"}}"></progress>
+    <p class="text-sm text-muted" aria-live="polite">{{t "ai.indexed_0_1_pages_2" .Done .Status.Pages .Status.Chunks .Max}}
+      {{if .Status.Paused}} {{t "ai.paused"}}{{end}}{{if .Status.Capped}} {{t "ai.chunk_limit_reached"}}{{end}}{{if not .Status.WaitUntil.IsZero}} {{t "ai.resumes_at"}} {{.Status.WaitUntil.Format "15:04 02/01"}}{{end}}</p>
     {{with .Status.Error}}<p class="text-sm text-danger" role="status">{{.}}</p>{{end}}
   </div>
   <div class="flex flex-wrap gap-2">
-    {{if .Status.Paused}}<button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/semantic/resume" hx-target="#ai-semantic" hx-swap="outerHTML">Tiếp tục</button>
-    {{else if gt .Status.Pending 0}}<button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/semantic/pause" hx-target="#ai-semantic" hx-swap="outerHTML">Tạm dừng</button>{{end}}
-    {{if gt .Status.Pending 0}}<button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/semantic/cancel" hx-target="#ai-semantic" hx-swap="outerHTML">Huỷ lập chỉ mục</button>{{end}}
+    {{if .Status.Paused}}<button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/semantic/resume" hx-target="#ai-semantic" hx-swap="outerHTML">{{t "ai.resume"}}</button>
+    {{else if gt .Status.Pending 0}}<button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/semantic/pause" hx-target="#ai-semantic" hx-swap="outerHTML">{{t "ai.pause"}}</button>{{end}}
+    {{if gt .Status.Pending 0}}<button type="button" class="btn btn-ghost btn-sm" hx-post="/settings/semantic/cancel" hx-target="#ai-semantic" hx-swap="outerHTML">{{t "ai.cancel_indexing"}}</button>{{end}}
     <form hx-post="/settings/semantic" hx-target="#ai-semantic" hx-swap="outerHTML">
       <input type="hidden" name="provider" value="{{.Status.Provider}}"><input type="hidden" name="model" value="{{.Status.Model}}">
-      <button class="btn btn-ghost btn-sm">Cập nhật trang mới</button>
+      <button class="btn btn-ghost btn-sm">{{t "ai.index_new_pages"}}</button>
     </form>
-    <button type="button" class="btn btn-ghost btn-sm text-danger" hx-post="/settings/semantic/delete" hx-target="#ai-semantic" hx-swap="outerHTML" hx-confirm="Tắt Tìm theo ý nghĩa và xoá chỉ mục?">Tắt và xoá chỉ mục</button>
+    <button type="button" class="btn btn-ghost btn-sm text-danger" hx-post="/settings/semantic/delete" hx-target="#ai-semantic" hx-swap="outerHTML" hx-confirm="{{t "ai.turn_off_search_by_meaning"}}">{{t "ai.turn_off_delete_index"}}</button>
   </div>
   {{else if .Options}}
   <form hx-post="/settings/semantic" hx-target="#ai-semantic" hx-swap="outerHTML" class="space-y-3">
     <fieldset class="space-y-1">
-      <legend class="text-sm font-medium">Dùng khoá của</legend>
+      <legend class="text-sm font-medium">{{t "ai.use_key"}}</legend>
       {{range $i, $o := .Options}}
-      <label class="flex items-center gap-2 text-sm"><input type="radio" name="provider" id="sem-{{$o.ID}}" value="{{$o.ID}}" {{if eq $i 0}}checked{{end}}> {{$o.Name}}{{with $o.Model}} · <code class="font-mono text-[12px]">{{.}}</code>{{end}}</label>
+      <label class="check"><input type="radio" name="provider" id="sem-{{$o.ID}}" value="{{$o.ID}}" {{if eq $i 0}}checked{{end}}> {{$o.Name}}{{with $o.Model}} · <code class="font-mono text-[12px]">{{.}}</code>{{end}}</label>
       {{end}}
     </fieldset>
     <label class="block">
-      <span class="text-sm font-medium">Mô hình nhúng (để trống để dùng mặc định; bắt buộc với máy chủ tương thích OpenAI)</span>
+      <span class="text-sm font-medium">{{t "ai.embedding_model_leave_empty_default"}}</span>
       <input name="model" maxlength="100" autocomplete="off" class="input mt-1" placeholder="text-embedding-3-small">
     </label>
-    <button class="btn btn-primary btn-sm">Bật và lập chỉ mục</button>
+    <button class="btn btn-primary btn-sm">{{t "ai.turn_index"}}</button>
   </form>
   {{else}}
-  <p class="text-sm">Hãy thêm khoá OpenAI, Google Gemini, OpenRouter hoặc máy chủ tương thích OpenAI ở trên để bật. Anthropic chưa có API nhúng văn bản.</p>
+  <p class="text-sm">{{t "ai.add_openai_google_gemini_openrouter"}}</p>
   {{end}}
 </section>
 {{end}}{{end}}

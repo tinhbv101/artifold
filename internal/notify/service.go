@@ -46,7 +46,7 @@ func (s *Service) ReadLive(fn ReadLiveFunc) { s.readLive = fn }
 func (s *Service) OnNew(fn func([]Note)) { s.onNew = fn }
 
 // Higher rank wins when one event reaches a user more than one way.
-var rank = map[string]int{"comment": 1, "reply": 2, "mention": 3, "share": 4, KindReviewRequest: 5, KindReviewDecision: 5, KindAssign: 6, KindDue: 6, KindSuggest: 1}
+var rank = map[string]int{"comment": 1, "reply": 2, "mention": 3, "share": 4, KindReviewRequest: 5, KindReviewDecision: 5, KindAssign: 6, KindDue: 6, KindSuggest: 1, KindVersion: 1}
 
 type recipients map[int64]string
 
@@ -68,6 +68,7 @@ func (s *Service) PageComment(ctx context.Context, pageID string, actor auth.Use
 	}
 	r := recipients{}
 	r.add(owner, "comment")
+	s.addWatchers(ctx, pageID, "comment", r)
 	for _, id := range Mentions(body, viewers) {
 		r.add(id, "mention")
 	}
@@ -110,6 +111,7 @@ func (s *Service) LiveComments(ctx context.Context, pageID string, a live.Author
 		}
 		r := recipients{}
 		r.add(owner, "comment")
+		s.addWatchers(ctx, pageID, "comment", r)
 		for _, p := range recs {
 			var pd liveComment
 			if p.Coll != "comments" || p.ID == c.ID || json.Unmarshal(p.Data, &pd) != nil {
@@ -166,7 +168,7 @@ func (s *Service) audience(ctx context.Context, pageID string) ([]auth.User, int
 	return viewers, owner, err
 }
 
-// send stores one note per recipient who can view the page now, never the actor.
+// send stores one note per recipient who can view the page now, never the actor nor anyone who muted the page.
 func (s *Service) send(ctx context.Context, pageID string, actorID int64, ref string, r recipients, viewers []auth.User) {
 	var notes []Note
 	for _, v := range viewers {
@@ -174,15 +176,7 @@ func (s *Service) send(ctx context.Context, pageID string, actorID int64, ref st
 			notes = append(notes, Note{UserID: v.ID, ActorID: actorID, Kind: kind, PageID: pageID, Ref: ref})
 		}
 	}
-	if len(notes) == 0 {
-		return
-	}
-	out, err := s.store.Insert(ctx, notes)
-	if err != nil {
+	if err := s.insert(ctx, notes); err != nil {
 		log.Printf("notify %s: %v", pageID, err)
-		return
-	}
-	if s.onNew != nil {
-		s.onNew(out)
 	}
 }

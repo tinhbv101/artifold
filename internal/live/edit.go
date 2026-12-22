@@ -32,6 +32,16 @@ func (s *Server) View(ctx context.Context, userID int64, pageID, kind string) (V
 	return View{Page: p, Seq: seq, Records: recs, Online: s.hub.Editors(pageID)}, nil
 }
 
+// Visible is View without the records: it checks that the user may view the live page of kind now and returns its title and seq.
+func (s *Server) Visible(ctx context.Context, userID int64, pageID, kind string) (string, int64, error) {
+	p, _, err := s.livePage(ctx, userID, pageID, kind)
+	if err != nil {
+		return "", 0, err
+	}
+	seq, err := s.store.Seq(ctx, pageID)
+	return p.Title, seq, err
+}
+
 // Update runs fn for an editor and commits its ops as one batch, broadcast like a browser POST.
 func (s *Server) Update(ctx context.Context, userID int64, pageID, kind string, maxOps int, fn EditFunc) (int64, error) {
 	p, k, err := s.livePage(ctx, userID, pageID, kind)
@@ -150,7 +160,7 @@ func (s *Server) Peek(ctx context.Context, userID int64, pageID, kind string) (V
 	if err != nil || seq > 0 || k.ParseSeed == nil {
 		return View{Page: p, Seq: seq, Records: recs}, err
 	}
-	ops, err := s.seedOps(k, pageID, p.CurrentVersion)
+	ops, err := s.seedOps(ctx, k, pageID, p.CurrentVersion)
 	if err != nil {
 		return View{}, err
 	}
@@ -163,14 +173,17 @@ func (s *Server) Peek(ctx context.Context, userID int64, pageID, kind string) (V
 	return View{Page: p, Records: recs}, nil
 }
 
-func (s *Server) seedOps(k Kind, pageID string, version int) ([]Op, error) {
+func (s *Server) seedOps(ctx context.Context, k Kind, pageID string, version int) ([]Op, error) {
 	b, err := os.ReadFile(s.pages.FileOnDisk(pageID, version, k.SeedFile))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	ops, perr := k.ParseSeed(b)
 	if perr != nil {
-		return k.ParseSeed(nil)
+		if ops, perr = k.ParseSeed(nil); perr != nil {
+			return nil, perr
+		}
 	}
-	return ops, nil
+	_, ops, err = s.seedAs(ctx, k, pageID, version, ops)
+	return ops, err
 }

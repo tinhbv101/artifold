@@ -1,8 +1,9 @@
 (function () {
   "use strict";
+  var loc = function (s) { var a = arguments; return String((globalThis.TP_I18N || {})[s] ?? s).replace(/\{(\d+)\}/g, function (m, i) { return +i + 1 < a.length ? a[+i + 1] : m; }); };
   var FRAME_TASKS = ["board", "continue", "rewrite", "shorten", "translate", "formula", "ask", "cluster"];
   var MAX_INPUT = 20000, MAX_INFLIGHT = 2;
-  var CANCELLED = "Đã huỷ yêu cầu AI.";
+  var CANCELLED = loc("Đã huỷ yêu cầu AI.");
 
   function toast(text) {
     window.dispatchEvent(new CustomEvent("toast", { detail: String(text) }));
@@ -20,7 +21,7 @@
   async function run(url, task, onText, opts) {
     opts = opts || {};
     var res = await (opts.fetch || fetch)(url, { method: "POST", body: JSON.stringify(task), signal: opts.signal, headers: headers(opts.token) });
-    if (!res.ok) throw new Error(String(await res.text()).trim() || "Trợ lý AI đang lỗi, hãy thử lại.");
+    if (!res.ok) throw new Error(String(await res.text()).trim() || loc("Trợ lý AI đang lỗi, hãy thử lại."));
     var reader = res.body.getReader(), dec = new TextDecoder(), buf = "", text = "";
     for (;;) {
       var r = await reader.read();
@@ -41,13 +42,13 @@
         }
       }
     }
-    throw new Error("Kết nối tới trợ lý AI bị ngắt, hãy thử lại.");
+    throw new Error(loc("Kết nối tới trợ lý AI bị ngắt, hãy thử lại."));
   }
 
   async function reply(url, opts) {
     opts = opts || {};
     var res = await (opts.fetch || fetch)(url, { method: "POST", body: "{}", headers: headers(opts.token) });
-    if (!res.ok) throw new Error(String(await res.text()).trim() || "Trợ lý AI đang lỗi, hãy thử lại.");
+    if (!res.ok) throw new Error(String(await res.text()).trim() || loc("Trợ lý AI đang lỗi, hãy thử lại."));
   }
 
   function validFrameRequest(d) {
@@ -76,8 +77,8 @@
       if (d.k === "ai-hello") return ready();
       if (d.k !== "ai-open") return;
       var rid = typeof d.rid === "string" ? d.rid.slice(0, 40) : "";
-      if (!validFrameRequest(d)) return fail(rid, "Yêu cầu AI không hợp lệ.");
-      if (asking || inflight >= MAX_INFLIGHT) return fail(rid, "Đang chờ trợ lý AI trả lời, hãy thử lại sau.");
+      if (!validFrameRequest(d)) return fail(rid, loc("Yêu cầu AI không hợp lệ."));
+      if (asking || inflight >= MAX_INFLIGHT) return fail(rid, loc("Đang chờ trợ lý AI trả lời, hãy thử lại sau."));
       asking = true;
       deps.confirm({ task: d.task, input: d.input, lang: d.lang || "" }).then(function (yes) {
         asking = false;
@@ -118,7 +119,7 @@
       if (ctrl) ctrl.abort();
       ctrl = new AbortController();
       var mine = ctrl;
-      out.textContent = "Đang tóm tắt…";
+      out.textContent = loc("Đang tóm tắt…");
       run(url, { task: "summary" }, function (t) { if (mine === ctrl) out.textContent = t; }, { token: csrf(), signal: mine.signal })
         .then(function (t) { if (mine === ctrl) out.textContent = t; })
         .catch(function (err) { if (mine === ctrl && err.name !== "AbortError") out.textContent = err.message; });
@@ -142,14 +143,14 @@
   }
 
   var TASK_LABELS = {
-    board: "Vẽ sơ đồ bằng AI từ mô tả này:",
-    continue: "Viết tiếp đoạn văn này:",
-    rewrite: "Viết lại đoạn văn này:",
-    shorten: "Rút gọn đoạn văn này:",
-    translate: "Dịch đoạn văn này:",
-    formula: "Viết công thức bảng tính cho yêu cầu này:",
-    cluster: "Gom các ghi chú đã chọn thành nhóm theo chủ đề:",
-    ask: "Trả lời câu hỏi @ai mới nhất của bạn trong luồng bình luận:",
+    board: loc("Vẽ sơ đồ bằng AI từ mô tả này:"),
+    continue: loc("Viết tiếp đoạn văn này:"),
+    rewrite: loc("Viết lại đoạn văn này:"),
+    shorten: loc("Rút gọn đoạn văn này:"),
+    translate: loc("Dịch đoạn văn này:"),
+    formula: loc("Viết công thức bảng tính cho yêu cầu này:"),
+    cluster: loc("Gom các ghi chú đã chọn thành nhóm theo chủ đề:"),
+    ask: loc("Trả lời câu hỏi @ai mới nhất của bạn trong luồng bình luận:"),
   };
 
   function confirmer(dlg) {

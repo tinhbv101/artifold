@@ -41,20 +41,25 @@ type FoldersOut struct {
 }
 
 type MoveIn struct {
-	ID       string `json:"id" jsonschema:"page id"`
-	FolderID int64  `json:"folder_id,omitempty" jsonschema:"folder to file the page in; 0 or omitted takes it out of its folder"`
+	ID            string  `json:"id" jsonschema:"page id"`
+	FolderID      int64   `json:"folder_id,omitempty" jsonschema:"folder to file the page in; 0 or omitted takes it out of its folder, unless parent_id or inherit_access is given"`
+	ParentID      *string `json:"parent_id,omitempty" jsonschema:"page to nest this page under (you need edit access there); empty string moves it to the top level; omit to keep"`
+	Position      *int    `json:"position,omitempty" jsonschema:"with parent_id: place among the parent's subpages, 0 first; omit for last"`
+	InheritAccess *bool   `json:"inherit_access,omitempty" jsonschema:"true lets everyone who can open the parent open this page too; omit to keep"`
+	Confirm       string  `json:"confirm,omitempty" jsonschema:"the confirm code from the error, only after the user agreed that more people gain access"`
 }
 
 const (
 	tagDesc     = "Replace a page's tags (edit access needed). Tags are free text shared by the team, at most 20 per page, 40 characters each, no commas. list shows each page's tags and filters by tag."
 	foldersDesc = "List the team's folders, or create, rename or delete one. Folders nest one level; any member may create one, only its creator may rename or delete it; deleting it unfiles its pages and removes its subfolders."
-	moveDesc    = "File a page you own in a folder, or take it out with folder_id 0."
+	moveDesc    = "File a page you own in a folder (folder_id), nest it under a parent page (parent_id, position), or turn on inheriting the parent's access (inherit_access). A change that gives more people access fails with a confirm code; call again with that code once the user agrees."
 )
 
 func (h *handler) addOrganizeTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{Name: "tag", Description: tagDesc}, h.tag)
 	mcp.AddTool(srv, &mcp.Tool{Name: "folders", Description: foldersDesc}, h.folders)
 	mcp.AddTool(srv, &mcp.Tool{Name: "move", Description: moveDesc}, h.move)
+	h.addTreeTools(srv)
 }
 
 func listFilter(in ListIn, tab pages.Tab) (pages.ListFilter, error) {
@@ -66,6 +71,7 @@ func listFilter(in ListIn, tab pages.Tab) (pages.ListFilter, error) {
 	if in.Workspace != 0 {
 		q.Set("workspace", strconv.FormatInt(in.Workspace, 10))
 	}
+	q.Set("parent", in.Parent)
 	return pages.ParseFilter(q)
 }
 
@@ -124,8 +130,19 @@ func (h *handler) folders(ctx context.Context, req *mcp.CallToolRequest, in Fold
 
 func (h *handler) move(ctx context.Context, req *mcp.CallToolRequest, in MoveIn) (*mcp.CallToolResult, OKOut, error) {
 	u, err := h.user(ctx, req)
-	if err == nil {
+	tree := in.ParentID != nil || in.InheritAccess != nil
+	if err == nil && (!tree || in.FolderID != 0) {
 		err = h.svc.MoveToFolder(ctx, u, in.ID, in.FolderID)
+	}
+	if err == nil && in.ParentID != nil {
+		position := -1
+		if in.Position != nil {
+			position = *in.Position
+		}
+		err = h.svc.SetParent(ctx, u, in.ID, *in.ParentID, position, in.Confirm)
+	}
+	if err == nil && in.InheritAccess != nil {
+		err = h.svc.SetInherit(ctx, u, in.ID, *in.InheritAccess, in.Confirm)
 	}
 	if err != nil {
 		return nil, OKOut{}, ownerOnly("move", "move it", err)

@@ -69,6 +69,8 @@ type View struct {
 	Sorts   []Sort   `json:"sorts,omitempty"`
 	Group   string   `json:"group,omitempty"`
 	Date    string   `json:"date,omitempty"`
+	End     string   `json:"end,omitempty"`
+	Deps    string   `json:"deps,omitempty"`
 	Props   []string `json:"props,omitempty"`
 }
 

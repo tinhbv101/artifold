@@ -704,3 +704,33 @@ test('connect: Live.connections lists open connections; outbox.unsentOps holds q
   c.close();
   assert.equal(Live.connections.length, 0);
 });
+
+test('connect: a draft connection streams and saves through _live/draft and sends no presence', async () => {
+  const { c, net, tick, stream } = connected({ draft: true });
+  assert.equal(stream().url, '/t/pub/_live/draft/stream');
+  stream().emit('hello', HELLO);
+  c.presence({ selection: ['r1'] });
+  c.send([set('r9', { tab: 't', at: 'b' }, 'rows')]);
+  await tick(20000);
+  assert.deepEqual(net.posts.map((x) => x.url), ['/t/tok/_live/draft/ops']);
+  const r = await c.request('draft/publish', { picks: {} });
+  assert.equal(r.status, 200);
+  assert.equal(net.posts.at(-1).url, '/t/tok/_live/draft/publish');
+});
+
+test('connect: a draft ack settles its edits without a stream echo', async () => {
+  const { c, net, tick, stream } = connected({ draft: true });
+  stream().emit('hello', HELLO);
+  c.send([set('r9', { tab: 't', at: 'b' }, 'rows')]);
+  await tick(500);
+  assert.equal(c.outbox.pending, 0);
+  assert.ok(c.state.rows.r9);
+  let prevented = false;
+  net.listeners.beforeunload({ preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, false);
+});
+
+test('connect: a given live token opens the stream with it', () => {
+  const { stream } = connected({ draft: true, liveToken: 'kept' });
+  assert.equal(stream().url, '/t/kept/_live/draft/stream');
+});

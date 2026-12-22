@@ -16,15 +16,15 @@ func TestRecordSizePerKind(t *testing.T) {
 	e := newEnv(t)
 	design := Limits{MaxRecords: 1000, MaxBytes: 8 << 20, MaxRecordBytes: 1 << 20}
 	big := `{"s":"` + strings.Repeat("x", 900<<10) + `"}`
-	if _, err := e.s.Apply(ctx, "p1", me, []Op{set("artboards", "a", big)}, nil, design); err != nil {
+	if _, err := e.s.Apply(ctx, "p1", Board.Name, me, []Op{set("artboards", "a", big)}, nil, design); err != nil {
 		t.Fatalf("900 KB record = %v", err)
 	}
 	over := `{"s":"` + strings.Repeat("x", 1<<20) + `"}`
-	if _, err := e.s.Apply(ctx, "p1", me, []Op{set("artboards", "b", over)}, nil, design); !errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "1024 KB") {
+	if _, err := e.s.Apply(ctx, "p1", Board.Name, me, []Op{set("artboards", "b", over)}, nil, design); !errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "1024 KB") {
 		t.Fatalf("over 1 MB = %v", err)
 	}
 	board := `{"s":"` + strings.Repeat("x", 201<<10) + `"}`
-	if _, err := e.s.Apply(ctx, "p1", me, []Op{set("elements", "c", board)}, nil, Board.Limits); !errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "200 KB") {
+	if _, err := e.s.Apply(ctx, "p1", Board.Name, me, []Op{set("elements", "c", board)}, nil, Board.Limits); !errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "200 KB") {
 		t.Fatalf("board 201 KB = %v", err)
 	}
 }
@@ -32,7 +32,7 @@ func TestRecordSizePerKind(t *testing.T) {
 // stampKind stamps uid on create and lets only that uid (or the system) change or delete the record.
 func stampKind(calls *[]string) Kind {
 	k := Board
-	k.Validate = nil
+	k.Validate, k.Colls = nil, nil
 	k.Stamp = func(a Author, op Op, old, merged map[string]json.RawMessage, now time.Time) (map[string]json.RawMessage, error) {
 		*calls = append(*calls, op.Op)
 		if op.Op == "delete" && merged != nil {
@@ -98,7 +98,7 @@ func TestPrivateCollsHiddenFromPublic(t *testing.T) {
 	c := context.Background()
 	e := newHTTPEnv(t)
 	k := Board
-	k.Validate, k.Stamp, k.Check = nil, nil, nil
+	k.Validate, k.Stamp, k.Check, k.Colls = nil, nil, nil, nil
 	k.Private = []string{"comments"}
 	e.srv.Register(k)
 	_, err := e.ps.EnablePublicLink(c, e.owner, e.page.ID)

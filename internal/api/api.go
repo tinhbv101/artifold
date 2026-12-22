@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"teampages/internal/i18n"
 	"time"
 
 	"teampages/internal/apikey"
@@ -67,6 +68,7 @@ func New(d Deps) http.Handler {
 
 	mux := http.NewServeMux()
 	mux.Handle("/api/v1/", a.run(func(*http.Request, auth.User) (int, any, error) { return 0, nil, pages.ErrNotFound }))
+	mux.HandleFunc("GET /api/v1/openapi.json", serveSpec)
 	mux.Handle("POST /api/v1/auth/token", limitBody(jsonBodyLimit, a.run(a.token)))
 	mux.Handle("DELETE /api/v1/auth/session", j(a.logout))
 	mux.Handle("GET /api/v1/me", j(a.me))
@@ -110,6 +112,10 @@ func New(d Deps) http.Handler {
 	mux.Handle("PUT /api/v1/pages/{id}/team-access", j(a.teamAccess))
 	mux.Handle("PUT /api/v1/pages/{id}/group-shares", j(a.setGroupShare))
 	mux.Handle("PUT /api/v1/pages/{id}/workspace", j(a.moveWorkspace))
+	mux.Handle("PUT /api/v1/pages/{id}/parent", j(a.setParent))
+	mux.Handle("PUT /api/v1/pages/{id}/inherit", j(a.setInherit))
+	mux.Handle("GET /api/v1/pages/{id}/breadcrumb", j(a.breadcrumb))
+	mux.Handle("GET /api/v1/tree", j(a.pageTree))
 	mux.Handle("GET /api/v1/groups", j(a.listGroups))
 	mux.Handle("GET /api/v1/workspaces", j(a.listWorkspaces))
 	mux.Handle("PUT /api/v1/pages/{id}/public-link", j(a.enablePublicLink))
@@ -122,6 +128,10 @@ func New(d Deps) http.Handler {
 	mux.Handle("POST /api/v1/pages/{id}/review/decide", j(a.decideReview))
 	mux.Handle("GET /api/v1/notifications", j(a.listNotifications))
 	mux.Handle("POST /api/v1/notifications/read", j(a.readNotifications))
+	mux.Handle("POST /api/v1/notifications/snooze", j(a.snoozeNotification))
+	mux.Handle("GET /api/v1/pages/{id}/watch", j(a.getWatch))
+	mux.Handle("PUT /api/v1/pages/{id}/watch", j(a.setWatch))
+	mux.Handle("GET /api/v1/my-threads", j(a.myThreads))
 	mux.Handle("POST /api/v1/push/devices", j(a.registerDevice))
 	mux.Handle("DELETE /api/v1/push/devices", j(a.unregisterDevice))
 	mux.Handle("GET /api/v1/emails", j(a.emails))
@@ -142,6 +152,7 @@ func New(d Deps) http.Handler {
 		a.automationRoutes(mux, j)
 	}
 	a.clipRoutes(mux)
+	a.attachmentRoutes(mux, authed, j)
 	a.quickActionRoutes(mux, j)
 	if d.Import != nil {
 		mux.Handle("POST /api/v1/import", authed(d.Import.MaxUpload()+1<<20, a.startImport))
@@ -171,6 +182,9 @@ func (a api) bearer(next http.Handler) http.Handler {
 			return
 		}
 		tok := strings.TrimSpace(h[7:])
+		if strings.HasPrefix(tok, keyTokenPrefix) && a.keyAuth(w, r, tok, next) {
+			return
+		}
 		u, err := a.d.Auth.SessionUser(r.Context(), tok)
 		if errors.Is(err, auth.ErrNoSession) || (err == nil && u.External) {
 			writeError(w, http.StatusUnauthorized, "unauthorized")
@@ -206,6 +220,9 @@ func (a api) run(h handler) http.Handler {
 			w.WriteHeader(status)
 			return
 		}
+		if m, ok := body.(map[string]string); ok && m["error"] != "" {
+			m["error"] = i18n.LocalizeText(m["error"], reqLang(r))
+		}
 		writeJSON(w, status, body)
 	})
 }
@@ -226,15 +243,18 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 func (a api) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var conflict *pages.ConflictError
 	var tooBig *http.MaxBytesError
+	var grows *pages.AudienceError
 	switch {
+	case errors.As(err, &grows):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": i18n.Localize(grows, reqLang(r)), "added_users": grows.Users, "added_pages": grows.Pages, "confirm": grows.Hash})
 	case errors.Is(err, auth.ErrInvalidCode):
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, i18n.Localize(err, reqLang(r)))
 	case errors.Is(err, pages.ErrNotFound), errors.Is(err, apikey.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not found")
 	case errors.Is(err, pages.ErrForbidden):
 		writeError(w, http.StatusForbidden, "you do not have permission to do that")
 	case errors.Is(err, pages.ErrInvalid), errors.Is(err, apikey.ErrBadName):
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, i18n.Localize(err, reqLang(r)))
 	case errors.As(err, &conflict):
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error": fmt.Sprintf("page changed, reload (current version %d)", conflict.Current), "current_version": conflict.Current})
@@ -267,16 +287,24 @@ func optTS(t *time.Time) *string {
 }
 
 // frameURL signs a short-lived content URL for one version of a page, bound to the caller.
-func (a api) frameURL(id string, version int, uid int64) string {
-	return a.contentURL(id, version, uid, "index.html")
+func (a api) frameURL(r *http.Request, id string, version int) string {
+	return a.contentURL(r, id, version, "index.html")
 }
 
-func (a api) contentURL(id string, version int, uid int64, path string) string {
-	tok := content.Sign(a.d.Cfg.SigningKey, content.Token{PageID: id, Version: version, Exp: time.Now().Add(a.d.Cfg.ContentTokenTTL), UserID: uid})
+func (a api) contentURL(r *http.Request, id string, version int, path string) string {
+	u, _ := auth.UserFrom(r.Context())
+	sess, _ := auth.SessionTokenFrom(r.Context())
+	tok := content.Sign(a.d.Cfg.SigningKey, content.Token{PageID: id, Version: version, Exp: time.Now().Add(a.d.Cfg.ContentTokenTTL), UserID: u.ID,
+		View: sess == "", Shell: path == "index.html" && a.d.Pages.ShellVersion(id, version)})
 	return content.URL(a.d.Cfg.ContentOrigin, tok, path)
 }
 
 // refreshMs is when clients re-fetch content URLs: a minute before the token expires, as on the web.
 func (a api) refreshMs() int64 {
 	return max(a.d.Cfg.ContentTokenTTL-time.Minute, time.Minute/2).Milliseconds()
+}
+
+func reqLang(r *http.Request) string {
+	u, _ := auth.UserFrom(r.Context())
+	return i18n.ForRequest(r, u.Lang)
 }

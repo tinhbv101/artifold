@@ -14,6 +14,7 @@ import (
 
 // Kind is the spreadsheet live kind.
 var Kind = live.Kind{Name: "sheet", Marker: "_rt/sheet@1.js", SeedFile: "sheet.json", Label: "Bảng tính",
+	Colls:    []string{"meta", "tabs", "cols", "rows", "charts", "validations", "condfmts", "names", "protections", "pivots"},
 	Validate: Validate, Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 8 << 20}, Check: Check, ParseSeed: parseSeed,
 	Reclaim: reclaimOps, Text: Text, Import: Import, OwnerOnly: OwnerOnly, Protected: Protected}
 
@@ -164,7 +165,9 @@ type axis struct {
 type entry struct{ id, at, tab string }
 
 // Load builds a grid from a snapshot; deleted records are ignored.
-func Load(records []live.Record) *Grid {
+func Load(records []live.Record) *Grid { return load(records, true) }
+
+func load(records []live.Record, withInputs bool) *Grid {
 	var order []string
 	tabs := map[string]Tab{}
 	ents := map[string]map[string][]entry{"rows": {}, "cols": {}}
@@ -197,7 +200,7 @@ func Load(records []live.Record) *Grid {
 				continue
 			}
 			ents[r.Coll][p.tab] = append(ents[r.Coll][p.tab], entry{r.ID, p.at, p.tab})
-			if r.Coll == "rows" {
+			if withInputs && r.Coll == "rows" {
 				g.inputs[r.ID] = rowInputs(r.Data)
 			}
 		}

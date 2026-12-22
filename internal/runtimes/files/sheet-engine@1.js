@@ -1,6 +1,7 @@
 // Artifold Sheet formula engine: a port of internal/live/sheet (fractional keys, id-form formulas, evaluation),
 // held to the same shared cases (testdata/sheet_cases.json) as the Go engine. Loaded before sheet@1.js.
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const own = (o, k) => (isObj(o) && Object.hasOwn(o, k) ? o[k] : undefined);
   const strOf = (v) => (typeof v === 'string' ? v : '');
@@ -8,7 +9,7 @@
   // ---- fractional keys (fractional.go) ----
   const DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
   const MIN_INT = 'A' + '0'.repeat(26), MAX_AT = 1024, REKEY_LEN = 200;
-  const keyErr = () => Object.assign(new Error('vị trí không hợp lệ'), { kind: 'key' });
+  const keyErr = () => Object.assign(new Error(loc('vị trí không hợp lệ')), { kind: 'key' });
 
   function intLen(h) {
     if (h >= 'a' && h <= 'z') return h.charCodeAt(0) - 97 + 2;
@@ -316,7 +317,7 @@
   const validID = (s) => RE_ID.test(s) && /[^.]/.test(s);
   const at = (re, s, i) => ((re.lastIndex = i), re.exec(s));
 
-  const syntax = (msg) => Object.assign(new Error('công thức không hợp lệ: ' + msg), { kind: 'syntax' });
+  const syntax = (msg) => Object.assign(new Error(loc('công thức không hợp lệ: ') + msg), { kind: 'syntax' });
 
   function lex(src, idForm) {
     const toks = [];
@@ -345,15 +346,15 @@
         val += '"';
         j = q + 1;
       }
-      throw syntax('thiếu dấu " đóng');
+      throw syntax(loc('thiếu dấu " đóng'));
     }
     if (c === '#') {
       const up = asciiUpper(src.slice(i, i + 7));
       for (const code of ERRORS) if (up.startsWith(code)) return { kind: T_ERR, start: i, end: i + code.length };
-      throw syntax('mã lỗi không hợp lệ');
+      throw syntax(loc('mã lỗi không hợp lệ'));
     }
     if (c === '{') {
-      if (!idForm) throw syntax('không hỗ trợ dấu {');
+      if (!idForm) throw syntax(loc('không hỗ trợ dấu {'));
       return lexIDRef(src, i);
     }
     if (c === '(') return { kind: T_LP, start: i, end: i + 1 };
@@ -369,12 +370,12 @@
     let m = at(RE_NUM, src, i);
     if (m) {
       const n = Number(m[0]);
-      if (!Number.isFinite(n)) throw syntax('số không hợp lệ');
+      if (!Number.isFinite(n)) throw syntax(loc('số không hợp lệ'));
       return { kind: T_NUM, start: i, end: i + m[0].length, num: n };
     }
     m = at(RE_IDENT, src, i);
     if (m) return { kind: T_IDENT, start: i, end: i + m[0].length };
-    throw syntax(`ký tự không hợp lệ "${String.fromCodePoint(src.codePointAt(i))}"`);
+    throw syntax(loc(`ký tự không hợp lệ "{0}"`, String.fromCodePoint(src.codePointAt(i))));
   }
 
   // [$]letters[$]digits, up to 3 letters and 7 digits; null when malformed.
@@ -418,7 +419,7 @@
         }
         name += src[k];
       }
-      if (!name || k + 1 >= src.length || src[k + 1] !== '!') throw syntax('tên trang tính không hợp lệ');
+      if (!name || k + 1 >= src.length || src[k + 1] !== '!') throw syntax(loc('tên trang tính không hợp lệ'));
       ref.sheet = name, ref.hasTab = true, j = k + 2;
     } else {
       const m = at(RE_IDENT, src, j);
@@ -427,7 +428,7 @@
     ref.body = j;
     const end = a1Ends(src, j, ref);
     if (end < 0) {
-      if (ref.hasTab) throw syntax('địa chỉ sau tên trang tính không hợp lệ');
+      if (ref.hasTab) throw syntax(loc('địa chỉ sau tên trang tính không hợp lệ'));
       return null;
     }
     return { kind: T_REF, start: i, end, ref };
@@ -468,32 +469,32 @@
     let end = end1;
     if (end + 1 < src.length && src[end] === ':' && src[end + 1] === '{') {
       const [b, end2] = idEnd(src, end + 1);
-      if (a.hasR !== b.hasR || a.hasC !== b.hasC || a.hasTab !== b.hasTab || a.tab !== b.tab) throw syntax('hai đầu vùng không khớp');
+      if (a.hasR !== b.hasR || a.hasC !== b.hasC || a.hasTab !== b.hasTab || a.tab !== b.tab) throw syntax(loc('hai đầu vùng không khớp'));
       ref.b = b, ref.isRange = true, end = end2;
-    } else if (!a.hasR || !a.hasC) throw syntax('tham chiếu thiếu dòng hoặc cột');
+    } else if (!a.hasR || !a.hasC) throw syntax(loc('tham chiếu thiếu dòng hoặc cột'));
     return { kind: T_REF, start: i, end, ref };
   }
 
   function idEnd(src, i) {
     const k = src.indexOf('}', i);
-    if (k < 0) throw syntax('thiếu dấu }');
+    if (k < 0) throw syntax(loc('thiếu dấu }'));
     const e = { row: '', col: '', tab: '', hasR: false, hasC: false, absR: false, absC: false, hasTab: false };
     const seen = new Set();
     for (const part of src.slice(i + 1, k).split(',')) {
       const key = part.length > 2 && part[1] === ':' ? part.slice(0, 2) : part;
-      if (seen.has(key)) throw syntax(`tham chiếu lặp "${key}"`);
+      if (seen.has(key)) throw syntax(loc(`tham chiếu lặp "{0}"`, key));
       seen.add(key);
       const id = part.slice(Math.min(2, part.length));
       if (key === '$r') e.absR = true;
       else if (key === '$c') e.absC = true;
       else if (key === 't:' || key === 'r:' || key === 'c:') {
-        if (!validID(id)) throw syntax(`mã không hợp lệ "${id}"`);
+        if (!validID(id)) throw syntax(loc(`mã không hợp lệ "{0}"`, id));
         if (key[0] === 't') e.tab = id, e.hasTab = true;
         else if (key[0] === 'r') e.row = id, e.hasR = true;
         else e.col = id, e.hasC = true;
-      } else throw syntax(`phần tham chiếu không hợp lệ "${part}"`);
+      } else throw syntax(loc(`phần tham chiếu không hợp lệ "{0}"`, part));
     }
-    if (!e.hasR && !e.hasC) throw syntax('tham chiếu rỗng');
+    if (!e.hasR && !e.hasC) throw syntax(loc('tham chiếu rỗng'));
     return [e, k + 1];
   }
 
@@ -515,7 +516,7 @@
       return null;
     };
     const enter = () => {
-      if (++depth > MAX_NESTING) throw syntax(`lồng quá ${MAX_NESTING} tầng`);
+      if (++depth > MAX_NESTING) throw syntax(loc(`lồng quá {0} tầng`, MAX_NESTING));
     };
     function level(n) {
       if (n === LEVELS.length) return postfix();
@@ -550,7 +551,7 @@
         case T_LP: {
           enter();
           const n = level(0);
-          if (peek().kind !== T_RP) throw syntax('thiếu dấu )');
+          if (peek().kind !== T_RP) throw syntax(loc('thiếu dấu )'));
           i++;
           depth--;
           return n;
@@ -565,7 +566,7 @@
           return { t: N_NAME, v: name };
         }
       }
-      throw syntax('thiếu giá trị');
+      throw syntax(loc('thiếu giá trị'));
     }
     function call(name) {
       enter();
@@ -584,11 +585,11 @@
           i++;
           depth--;
           return n;
-        } else throw syntax('thiếu dấu ) sau đối số');
+        } else throw syntax(loc('thiếu dấu ) sau đối số'));
       }
     }
     const node = level(0);
-    if (peek().kind !== T_EOF) throw syntax(`thừa "${src.slice(peek().start, peek().end)}"`);
+    if (peek().kind !== T_EOF) throw syntax(loc(`thừa "{0}"`, src.slice(peek().start, peek().end)));
     return { node, toks };
   }
 
@@ -689,10 +690,10 @@
     // A single-cell address to ids; throws, with kind 'outside' beyond the extent.
     parse(tab, a1) {
       const p = parseA1(a1);
-      if (!p) throw new Error(`địa chỉ ô "${a1}" không hợp lệ`);
-      if (!this.rows.has(tab)) throw new Error('không có trang tính này');
+      if (!p) throw new Error(loc(`địa chỉ ô "{0}" không hợp lệ`, a1));
+      if (!this.rows.has(tab)) throw new Error(loc('không có trang tính này'));
       const row = this.rowId(tab, p.row), col = this.colId(tab, p.col);
-      if (row === null || col === null) throw Object.assign(new Error('ô nằm ngoài phạm vi trang tính: ' + a1), { kind: 'outside' });
+      if (row === null || col === null) throw Object.assign(new Error(loc('ô nằm ngoài phạm vi trang tính: ') + a1), { kind: 'outside' });
       return { row, col };
     },
   };
@@ -754,7 +755,7 @@
 
   // ---- A1 <-> id form ----
   const outsideErr = (need) => Object.assign(
-    new Error(need.map((e) => `ô nằm ngoài phạm vi trang tính: trang tính "${e.name}" cần ${e.rows} dòng, ${e.cols} cột`).join('\n')),
+    new Error(need.map((e) => loc(`ô nằm ngoài phạm vi trang tính: trang tính "{0}" cần {1} dòng, {2} cột`, e.name, e.rows, e.cols)).join('\n')),
     { kind: 'outside', need });
 
   // A typed formula to its stored id form; other input is returned as is. Throws an Error with kind
@@ -772,7 +773,7 @@
     }
     const outside = g.tabs.filter((t) => need.has(t.id)).map((t) => need.get(t.id));
     if (outside.length) throw outsideErr(outside);
-    if (cpLen(out) > MAX_INPUT) throw Object.assign(new Error(`công thức quá dài (tối đa ${MAX_INPUT} ký tự khi lưu)`), { kind: 'too_long' });
+    if (cpLen(out) > MAX_INPUT) throw Object.assign(new Error(loc(`công thức quá dài (tối đa {0} ký tự khi lưu)`, MAX_INPUT)), { kind: 'too_long' });
     return out;
   }
 
@@ -780,7 +781,7 @@
     let tab = home, tabPart = '';
     if (r.hasTab) {
       const t = g.tabByName(r.sheet);
-      if (!t) throw Object.assign(new Error(`không có trang tính "${r.sheet}"`), { kind: 'unknown_tab', name: r.sheet });
+      if (!t) throw Object.assign(new Error(loc(`không có trang tính "{0}"`, r.sheet)), { kind: 'unknown_tab', name: r.sheet });
       tab = t.id, tabPart = 't:' + t.id;
     }
     const name = g.tabs.find((t) => t.id === tab)?.name ?? '';
@@ -1976,8 +1977,8 @@
     }],
   });
 
-  const PIVOT_FNS = { sum: 'Tổng', count: 'Số lượng', avg: 'Trung bình', min: 'Nhỏ nhất', max: 'Lớn nhất' };
-  const PIVOT_TOTAL = 'Tổng cộng', PIVOT_BLANK = '(trống)';
+  const PIVOT_FNS = { sum: loc('Tổng'), count: loc('Số lượng'), avg: loc('Trung bình'), min: loc('Nhỏ nhất'), max: loc('Lớn nhất') };
+  const PIVOT_TOTAL = loc('Tổng cộng'), PIVOT_BLANK = loc('(trống)');
   const keyCell = (v) => (v.k === 'empty' ? str(PIVOT_BLANK) : v);
   function pivotValue(a, fn) {
     if (!a || !a.records) return EMPTY;
@@ -2007,7 +2008,7 @@
       .filter((v) => v.col > 0 && PIVOT_FNS[v.fn]);
     if (!valFs.length) return null;
     const at = (r, c) => values.get(cellKey(tab, g.rowId(tab, r), g.colId(tab, c))) || EMPTY;
-    const label = (c) => toStr(at(s.r0, c)) || 'Cột ' + colName(c);
+    const label = (c) => toStr(at(s.r0, c)) || loc('Cột ') + colName(c);
     const keyOf = (r, cols) => {
       const vals = cols.map((c) => at(r, c));
       return { key: vals.map((v) => uniqueKey(v) + '\0').join(''), vals };

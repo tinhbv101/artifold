@@ -1,4 +1,5 @@
 window.Whiteboard.register((api) => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const { h, s, num, str, isObj, clamp, colorOf, FILLS, STROKES } = api;
   const HEAD = 40, ACTOR_HEAD = 64, BAR = 12, NEAR = 8, MIN_BAR = 10, NEW_BAR = 60;
   const LIFE_W = 120, LIFE_H = 320, FRAME_W = 360, FRAME_H = 200, TAG_H = 22, EDGE = 8, DIVIDER_NEAR = 4, MIN_SECTION = 10;
@@ -181,7 +182,7 @@ window.Whiteboard.register((api) => {
 
   function addBar(id, el) {
     const list = bars(el).filter(Boolean), L = bodyLen(el);
-    if (list.length >= MAX_ITEMS) return api.toast('Đã đủ 50 thanh kích hoạt');
+    if (list.length >= MAX_ITEMS) return api.toast(loc('Đã đủ 50 thanh kích hoạt'));
     const rel = pickedRel(el) ?? (list.length ? Math.max(...list.map((b) => b[1])) + MIN_BAR : 0);
     const y0 = Math.round(clamp(rel, 0, L - MIN_BAR));
     patch(id, { activations: [...list, [y0, Math.round(Math.min(y0 + NEW_BAR, L))]] });
@@ -197,7 +198,7 @@ window.Whiteboard.register((api) => {
 
   function addDivider(id, el) {
     const list = dividers(el), b = frameBox(el);
-    if (list.length >= MAX_ITEMS) return api.toast('Đã đủ 50 nhánh');
+    if (list.length >= MAX_ITEMS) return api.toast(loc('Đã đủ 50 nhánh'));
     const last = list.length ? Math.max(...list) : TAG_H, guards = Array.isArray(el.guards) ? el.guards.slice(0, list.length) : [];
     while (guards.length < list.length) guards.push('');
     patch(id, { dividers: [...list, Math.round((last + b.h) / 2)], guards: [...guards, ''] });
@@ -249,12 +250,12 @@ window.Whiteboard.register((api) => {
   }
 
   function buildFrame(fid, el) {
-    input(fid, 'Loại khung', str(el.text), (id, cur, v) => patch(id, { text: v }));
-    input(fid, 'Điều kiện nhánh 1', str(el.label), (id, cur, v) => setGuard(id, cur, -1, v));
+    input(fid, loc('Loại khung'), str(el.text), (id, cur, v) => patch(id, { text: v }));
+    input(fid, loc('Điều kiện nhánh 1'), str(el.label), (id, cur, v) => setGuard(id, cur, -1, v));
     const guards = Array.isArray(el.guards) ? el.guards : [];
-    dividers(el).forEach((_, i) => input(fid, `Điều kiện nhánh ${i + 2}`, str(guards[i]), (id, cur, v) => setGuard(id, cur, i, v)));
-    button('Thêm nhánh', '+ nhánh', addDivider);
-    button('Xoá nhánh cuối', '− nhánh', removeDivider);
+    dividers(el).forEach((_, i) => input(fid, loc(`Điều kiện nhánh {0}`, i + 2), str(guards[i]), (id, cur, v) => setGuard(id, cur, i, v)));
+    button(loc('Thêm nhánh'), loc('+ nhánh'), addDivider);
+    button(loc('Xoá nhánh cuối'), loc('− nhánh'), removeDivider);
   }
 
   api.addPanel(panel, (ids) => {
@@ -269,8 +270,8 @@ window.Whiteboard.register((api) => {
       panelKey = key;
       panel.replaceChildren();
       if (isLife(el)) {
-        button('Thêm thanh kích hoạt', '+ ▮', addBar);
-        button('Xoá thanh kích hoạt', '− ▮', removeBar);
+        button(loc('Thêm thanh kích hoạt'), '+ ▮', addBar);
+        button(loc('Xoá thanh kích hoạt'), '− ▮', removeBar);
       } else buildFrame(ids[0], el);
     }
     return true;
@@ -296,11 +297,11 @@ window.Whiteboard.register((api) => {
   }
 
   api.addTool({
-    id: 'message', label: 'Tin nhắn', glyph: '⇢', mobile: 'more',
+    id: 'message', label: loc('Tin nhắn'), glyph: '⇢', mobile: 'more',
     gesture(p0) {
       const src = lifelineAt(p0);
       if (!src) {
-        api.toast('Kéo từ một đường đời sang đường đời khác');
+        api.toast(loc('Kéo từ một đường đời sang đường đời khác'));
         return {};
       }
       return {
@@ -320,9 +321,9 @@ window.Whiteboard.register((api) => {
   });
 
   const items = [
-    { name: 'Lifeline', en: 'lifeline object sequence đường đời đối tượng', el: { type: 'lifeline', w: LIFE_W, h: LIFE_H, text: 'Đối tượng' } },
-    { name: 'Actor (sequence)', en: 'actor sequence tác nhân', el: { type: 'lifeline', kind: 'actor', w: 100, h: LIFE_H, text: 'Tác nhân' } },
-    { name: 'Khung alt/loop', en: 'frame fragment alt loop opt par khung', el: { type: 'frame', w: FRAME_W, h: FRAME_H, text: 'alt', label: '[điều kiện]', dividers: [110], guards: ['[ngược lại]'] } },
+    { name: 'Lifeline', en: loc('lifeline object sequence đường đời đối tượng'), el: { type: 'lifeline', w: LIFE_W, h: LIFE_H, text: loc('Đối tượng') } },
+    { name: 'Actor (sequence)', en: loc('actor sequence tác nhân'), el: { type: 'lifeline', kind: 'actor', w: 100, h: LIFE_H, text: loc('Tác nhân') } },
+    { name: 'Khung alt/loop', en: 'frame fragment alt loop opt par khung', el: { type: 'frame', w: FRAME_W, h: FRAME_H, text: 'alt', label: loc('[điều kiện]'), dividers: [110], guards: [loc('[ngược lại]')] } },
   ];
   if (api.library) api.library.add('UML', items);
   else (api.libraryQueue ||= []).push(['UML', items]);

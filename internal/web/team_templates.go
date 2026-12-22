@@ -1,9 +1,9 @@
 package web
 
 import (
-	"fmt"
 	"net/http"
 	"strconv"
+	"teampages/internal/i18n"
 
 	"teampages/internal/auth"
 	"teampages/internal/pages"
@@ -12,7 +12,7 @@ import (
 func (h pageHandlers) createFromTeamTemplate(w http.ResponseWriter, r *http.Request, u auth.User, name string) {
 	names, vals := r.PostForm["ph"], r.PostForm["val"]
 	if len(names) != len(vals) {
-		h.fail(w, r, fmt.Errorf("%w: chỗ điền không khớp", pages.ErrInvalid))
+		h.fail(w, r, i18n.Wrap(pages.ErrInvalid, "chỗ điền không khớp"))
 		return
 	}
 	values := make(map[string]string, len(names))
@@ -21,6 +21,10 @@ func (h pageHandlers) createFromTeamTemplate(w http.ResponseWriter, r *http.Requ
 	}
 	p, err := h.d.TeamTemplates.Create(r.Context(), u, name, r.PostFormValue("title"), values)
 	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if err := h.placeUnder(r, u, p, r.PostFormValue("parent")); err != nil {
 		h.fail(w, r, err)
 		return
 	}
@@ -76,7 +80,7 @@ func (h pageHandlers) saveTemplate(w http.ResponseWriter, r *http.Request) {
 	v := h.data(r, "")
 	ws, err := strconv.ParseInt(r.PostFormValue("workspace"), 10, 64)
 	if err != nil && r.PostFormValue("workspace") != "" {
-		h.fail(w, r, fmt.Errorf("%w: không gian không hợp lệ", pages.ErrInvalid))
+		h.fail(w, r, i18n.Wrap(pages.ErrInvalid, "không gian không hợp lệ"))
 		return
 	}
 	tt, err := h.d.TeamTemplates.Save(r.Context(), v.User, r.PathValue("id"), r.PostFormValue("name"), r.PostFormValue("description"), ws)

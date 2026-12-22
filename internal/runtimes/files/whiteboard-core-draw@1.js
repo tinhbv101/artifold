@@ -1,4 +1,5 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const K = window.__wbCore;
   const { HEX, str, parseInline, dims, KINDS, SHAPES, colorOf, FILLS, STROKES, fontPx, num, tableParts, tableSize, isObj, IMG,
     strokePoints, MSG, HEAD_KINDS, clamp, DECOR, TYPES } = K;
@@ -24,6 +25,12 @@
     if (!HEX.test(fill)) return '#2b2622';
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(fill.slice(i, i + 2), 16));
     return 0.299 * r + 0.587 * g + 0.114 * b < 115 ? '#ffffff' : '#2b2622';
+  }
+
+  const liftable = () => globalThis.CSS?.supports?.('color', 'oklch(from #000 max(l, .5) c h)');
+  function onPaper(c) {
+    const v = colorOf(c, 'stroke');
+    return v && HEX.test(v) && liftable() ? `oklch(from ${v} max(l, var(--tp-min-l)) c h)` : v;
   }
 
   // Text with inline marks and list lines, built from text nodes only.
@@ -74,7 +81,7 @@
       shp = s('rect', { x: 1, y: 1, width: Math.max(w - 2, 0), height: Math.max(hh - 2, 0), rx }, sv);
     }
     shp.style.fill = fill;
-    shp.style.stroke = colorOf(el.stroke, 'stroke') || (el.hollow ? STROKES.ink : 'rgb(0 0 0 / .14)');
+    shp.style.stroke = (el.hollow ? onPaper(el.stroke) : colorOf(el.stroke, 'stroke')) || (el.hollow ? STROKES.ink : 'rgb(0 0 0 / .14)');
     shp.setAttribute('stroke-width', el.stroke ? 2 : 1.5);
     if (!str(el.text)) return;
     const label = h('div', 'wb-label', n);
@@ -89,7 +96,7 @@
     n.classList.add('wb-text');
     n.style.fontSize = fontPx(el.size, 16) + 'px';
     n.style.textAlign = align(el.textAlign, 'left');
-    const c = colorOf(el.color, 'stroke');
+    const c = onPaper(el.color);
     if (c) n.style.color = c;
     if (num(el.wrap, 0) > 0) {
       n.classList.add('wb-wrap');
@@ -138,7 +145,7 @@
 
   function drawImage(n, el) {
     sized(n, el);
-    if (typeof el.src !== 'string' || !IMG.test(el.src)) return drawUnknown(n, el, 'Ảnh không hỗ trợ');
+    if (typeof el.src !== 'string' || !IMG.test(el.src)) return drawUnknown(n, el, loc('Ảnh không hỗ trợ'));
     n.classList.add('wb-img');
     const img = h('img', '', n);
     img.alt = str(el.alt);
@@ -158,7 +165,7 @@
       d += ' L' + pt(p.at(-1));
     }
     const path = s('path', { d, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-width': Math.max(num(el.width, 3), 0.5) }, s('svg', { width: 1, height: 1 }, n));
-    path.style.stroke = colorOf(el.color, 'stroke') || STROKES.ink;
+    path.style.stroke = onPaper(el.color) || STROKES.ink;
   }
 
   function drawHead(g, tip, from, kind, w = 2) {
@@ -219,7 +226,7 @@
     n.classList.add('wb-arrow');
     if (!pts) return;
     const g = s('svg', { width: 1, height: 1 }, n);
-    g.style.color = colorOf(el.color, 'stroke') || STROKES.ink;
+    g.style.color = onPaper(el.color) || STROKES.ink;
     const line = s('polyline', { points: pts.map((q) => q.join(',')).join(' '), fill: 'none', 'stroke-width': 2, 'stroke-linejoin': 'round' }, g);
     line.style.stroke = 'currentColor';
     if (el.dash || (MSG[el.msg]?.[1] && !el.lineStyle)) line.setAttribute('stroke-dasharray', '7 6');
@@ -244,7 +251,7 @@
   function drawUnknown(n, el, label) {
     sized(n, el);
     n.classList.add('wb-unknown');
-    n.textContent = label || str(el.type).slice(0, 40) || 'Phần tử';
+    n.textContent = label || str(el.type).slice(0, 40) || loc('Phần tử');
   }
 
   function drawEl(id, el, pts) {
@@ -290,5 +297,5 @@
   function report(err) {
     if (typeof reportError === 'function') reportError(err);
   }
-  Object.assign(K, { h, s, align, inkOn, labelT, pathMid, drawEl, report });
+  Object.assign(K, { h, s, align, inkOn, onPaper, labelT, pathMid, drawEl, report });
 })();

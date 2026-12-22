@@ -53,6 +53,8 @@ const (
 	ActionTrashDays       = "trash_days"
 	ActionRetention       = "workspace_retention"
 	ActionRetentionTrash  = "retention_trash"
+	ActionTreeMove        = "tree_move"
+	ActionTreeInherit     = "tree_inherit"
 
 	Retention    = 365 * 24 * time.Hour
 	defaultLimit = 500
@@ -66,12 +68,16 @@ var Labels = []struct{ Action, Label string }{
 	{ActionDelete, "Chuyển vào thùng rác"},
 	{ActionRestore, "Khôi phục từ thùng rác"},
 	{ActionShare, "Chia sẻ"},
+	{"attachment_add", "Thêm tệp đính kèm"},
+	{"attachment_delete", "Xoá tệp đính kèm"},
+	{"attachments_public", "Bật hoặc tắt tệp đính kèm công khai"},
 	{ActionUnshare, "Bỏ chia sẻ"},
 	{ActionTeamAccess, "Quyền cả nhóm"},
 	{ActionPublicLinkOn, "Bật liên kết công khai"},
 	{ActionPublicLinkOff, "Tắt liên kết công khai"},
 	{ActionLinkOptions, "Đổi tuỳ chọn liên kết công khai"},
 	{ActionHistoryRestore, "Khôi phục bản lưu"},
+	{"draft_publish", "Xuất bản bản nháp riêng"},
 	{ActionLibraryAdd, "Thêm vào thư viện"},
 	{ActionLibraryDelete, "Xoá khỏi thư viện"},
 	{ActionWhitelistAdd, "Thêm thành viên"},
@@ -102,6 +108,8 @@ var Labels = []struct{ Action, Label string }{
 	{ActionTrashDays, "Đổi thời gian giữ thùng rác"},
 	{ActionRetention, "Đổi chính sách lưu giữ không gian"},
 	{ActionRetentionTrash, "Chuyển vào thùng rác theo chính sách lưu giữ"},
+	{ActionTreeMove, "Đổi trang cha"},
+	{ActionTreeInherit, "Kế thừa quyền từ trang cha"},
 }
 
 func Label(action string) string {

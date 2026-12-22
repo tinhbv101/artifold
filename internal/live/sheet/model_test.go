@@ -178,19 +178,19 @@ func TestTwoPatchesOneRow(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	if _, err := d.Exec(`INSERT INTO users (id, email, name, created_at) VALUES (1, 'a@example.com', 'A', 0);
-		INSERT INTO pages (id, owner_id, title, current_version, created_at, updated_at) VALUES ('p1', 1, 't', 1, 0, 0)`); err != nil {
+		INSERT INTO pages (id, owner_id, title, current_version, created_at, updated_at, live_kind) VALUES ('p1', 1, 't', 1, 0, 0, 'sheet')`); err != nil {
 		t.Fatal(err)
 	}
 	s := live.NewStore(d, func() time.Time { return time.Unix(1, 0) })
 	me := live.Author{ID: 1, Name: "A"}
-	if _, err := s.Apply(ctx, "p1", me, []live.Op{op("rows", "r1", `{"tab":"t1","at":"a0"}`)}, Validate, Kind.Limits); err != nil {
+	if _, err := s.Apply(ctx, "p1", Kind.Name, me, []live.Op{op("rows", "r1", `{"tab":"t1","at":"a0"}`)}, Validate, Kind.Limits); err != nil {
 		t.Fatal(err)
 	}
 	cell := func(col, in string) live.Op {
 		return live.Op{Op: "patch", Coll: "rows", ID: "r1", Fields: map[string]json.RawMessage{col: json.RawMessage(in)}}
 	}
 	for _, o := range []live.Op{cell("c1", `{"in":1}`), cell("c2", `{"in":"hai"}`)} {
-		if _, err := s.Apply(ctx, "p1", me, []live.Op{o}, Validate, Kind.Limits); err != nil {
+		if _, err := s.Apply(ctx, "p1", Kind.Name, me, []live.Op{o}, Validate, Kind.Limits); err != nil {
 			t.Fatal(err)
 		}
 	}

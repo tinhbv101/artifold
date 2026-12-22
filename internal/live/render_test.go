@@ -11,7 +11,7 @@ import (
 )
 
 func (e *httpEnv) renderTok(pageID string, owner int64) string {
-	return content.Sign(e.key, content.Token{PageID: pageID, Version: 1, Exp: e.clock.now().Add(2 * time.Minute), Render: true, RenderFor: owner})
+	return content.Sign(e.key, content.Token{PageID: pageID, Version: 1, Exp: e.clock.now().Add(2 * time.Minute), Render: true, RenderFor: owner, Shell: true})
 }
 
 type renderHello struct {
@@ -22,7 +22,7 @@ type renderHello struct {
 func TestRenderStreamIsFinalPublicSnapshot(t *testing.T) {
 	e := newHTTPEnv(t)
 	board := Board
-	board.Validate, board.Private = nil, []string{"comments"}
+	board.Validate, board.Colls, board.Private = nil, nil, []string{"comments"}
 	e.srv.Register(board)
 	e.write(t, `[{"op":"set","coll":"el","id":"a","data":{}}]`)
 	e.write(t, `[{"op":"set","coll":"el","id":"b","data":{}},{"op":"set","coll":"comments","id":"c","data":{"t":"secret"}}]`)

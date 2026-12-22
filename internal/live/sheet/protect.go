@@ -55,7 +55,7 @@ func Protected(uid int64, read func(coll string) ([]live.Record, error), ops []l
 		}
 		recs = append(recs, rs...)
 	}
-	g := Load(recs)
+	g := load(recs, false)
 	spans := g.protectedSpans(mine)
 	for _, o := range ops {
 		if g.hitsProtection(o, spans) {

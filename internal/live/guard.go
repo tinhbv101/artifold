@@ -21,6 +21,9 @@ func (s *Server) guard(ctx context.Context, pageID string, k Kind, a Author, ops
 			if owner != a.ID {
 				return err
 			}
+			if a.Scripted {
+				return &RefusedError{Reason: scriptedReason}
+			}
 		}
 	}
 	if err := s.guardTargets(ctx, k, a, ops); err != nil {
@@ -43,6 +46,8 @@ func (s *Server) guard(ctx context.Context, pageID string, k Kind, a Author, ops
 	})
 }
 
+const scriptedReason = "trang này chạy mã riêng của người tạo nên không đổi được mục này tại đây"
+
 func (s *Server) guardTargets(ctx context.Context, k Kind, a Author, ops []Op) error {
 	if k.Targets == nil {
 		return nil
@@ -54,6 +59,29 @@ func (s *Server) guardTargets(ctx context.Context, k Kind, a Author, ops []Op) e
 		}
 		if err != nil || p.LiveKind != k.Name || p.DeletedAt != nil {
 			return &RefusedError{Reason: "trang liên kết phải là " + strings.ToLower(k.Label) + " bạn xem được"}
+		}
+	}
+	return nil
+}
+
+func (s *Server) binds(ctx context.Context, pageID string, k Kind, a Author, ops []Op) error {
+	if a.System() || k.Binds == nil {
+		return nil
+	}
+	ids, err := k.Binds(func(coll string) ([]Record, error) { return s.store.collection(ctx, pageID, coll) }, ops)
+	if err != nil {
+		return err
+	}
+	if a.Scripted && len(ids) > 0 {
+		return &RefusedError{Reason: scriptedReason}
+	}
+	for _, id := range ids {
+		p, err := s.pages.Access(ctx, a.ID, id)
+		if err != nil && !errors.Is(err, pages.ErrNotFound) && !errors.Is(err, pages.ErrForbidden) {
+			return err
+		}
+		if err != nil || p.DeletedAt != nil {
+			return &RefusedError{Reason: "bạn không xem được trang nguồn này"}
 		}
 	}
 	return nil

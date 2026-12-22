@@ -1,7 +1,25 @@
 {{define "content"}}
+{{if .Audience}}<div class="mx-auto mt-16 max-w-md">{{template "audience-confirm" .}}</div>{{else}}
 <div class="mx-auto mt-16 max-w-md text-center">
   <p class="font-mono text-sm text-clay">{{.Status}}</p>
   <h1 class="mt-2 font-serif text-3xl first-letter:uppercase">{{.Msg}}</h1>
-  <a href="/" class="btn btn-ghost mt-6">Back to pages</a>
+  <a href="/" class="btn btn-ghost mt-6">{{t "common.back_to_pages"}}</a>
 </div>
+{{end}}
+{{end}}
+
+{{define "audience-confirm"}}
+{{with .Audience}}
+<form method="post" action="{{.Action}}"{{if .HTMX}} hx-post="{{.Action}}" hx-target="#share-body"{{end}} class="space-y-5" role="alertdialog" aria-labelledby="audience-title" aria-describedby="audience-text">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="confirm" value="{{.Hash}}">
+  {{range $name, $values := .Fields}}{{range $values}}<input type="hidden" name="{{$name}}" value="{{.}}">{{end}}{{end}}
+  <h2 id="audience-title" class="dialog-title">{{if .Exposed}}{{t "share-dialog.show_dashboard_data"}}{{else}}{{t "tree.widen_access"}}{{end}}</h2>
+  <p id="audience-text" class="text-sm">{{if .Exposed}}{{t "share-dialog.dashboard_data_public_0" .Exposed}}{{else}}{{t "tree.gives_0_people_1_pages" .Users .Pages}}{{end}}</p>
+  <div class="flex justify-end gap-2">
+    {{if .HTMX}}<button type="button" class="btn btn-ghost" hx-get="{{.Back}}/share" hx-target="#share-body">{{t "common.cancel"}}</button>{{else}}<a href="{{.Back}}" class="btn btn-ghost">{{t "common.cancel"}}</a>{{end}}
+    <button class="btn btn-primary">{{t "tree.continue_anyway"}}</button>
+  </div>
+</form>
+{{end}}
 {{end}}

@@ -1,4 +1,6 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
+  const SELF = document.currentScript?.src || '';
   const B = window.DbEdit, E = window.SheetEngine;
   const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
   const ID = /^[A-Za-z0-9_.~:@+-]{1,40}$/;
@@ -29,7 +31,7 @@
     const keys = { keyBetween: E.keyBetween, rekey: E.rekey };
     const base = location.pathname.split('/').slice(0, 3).join('/');
     const prefix = Math.random().toString(36).slice(2, 8);
-    let state = {}, me = null, final = false, ready = false, people = [], idN = 0, liveTok = null;
+    let state = {}, me = null, final = false, ready = false, people = [], idN = 0, liveTok = null, selfPage = '';
     let viewId = null, personal = [], overrides = {}, month = null, focus = { r: 0, c: 0 }, editing = null, drag = null, pending = false;
     const refs = new Map(), loading = new Set();
     const canEdit = () => Boolean(me?.canEdit && !final);
@@ -41,25 +43,25 @@
     const bar = h('div', 'db-bar', root);
     const tabs = h('div', 'db-tabs', bar);
     tabs.setAttribute('role', 'tablist');
-    tabs.setAttribute('aria-label', 'Chế độ xem');
+    tabs.setAttribute('aria-label', loc('Chế độ xem'));
     const tools = h('div', 'db-tools', bar);
     const searchEl = h('input', 'db-input db-search', tools);
-    Object.assign(searchEl, { type: 'search', placeholder: 'Tìm trong bảng' });
-    searchEl.setAttribute('aria-label', 'Tìm dòng');
-    const viewBtn = button('db-btn', tools, 'Lọc & sắp xếp', 'Bộ lọc, sắp xếp và cột hiện của chế độ xem này');
-    const propBtn = button('db-btn', tools, '+ Thuộc tính', 'Thêm thuộc tính');
-    const rowBtn = button('db-btn db-main', tools, '+ Dòng', 'Thêm dòng');
-    const importBtn = button('db-btn', tools, 'Nhập CSV', 'Nhập dòng từ tệp CSV');
+    Object.assign(searchEl, { type: 'search', placeholder: loc('Tìm trong bảng') });
+    searchEl.setAttribute('aria-label', loc('Tìm dòng'));
+    const viewBtn = button('db-btn', tools, loc('Lọc & sắp xếp'), loc('Bộ lọc, sắp xếp và cột hiện của chế độ xem này'));
+    const propBtn = button('db-btn', tools, loc('+ Thuộc tính'), loc('Thêm thuộc tính'));
+    const rowBtn = button('db-btn db-main', tools, loc('+ Dòng'), loc('Thêm dòng'));
+    const importBtn = button('db-btn', tools, loc('Nhập CSV'), loc('Nhập dòng từ tệp CSV'));
     const picker = h('input', '', tools);
     Object.assign(picker, { type: 'file', accept: '.csv,text/csv', hidden: true });
-    picker.setAttribute('aria-label', 'Chọn tệp CSV');
+    picker.setAttribute('aria-label', loc('Chọn tệp CSV'));
     const statusEl = h('span', 'db-status', tools);
-    const roEl = h('span', 'db-status', tools, 'Chỉ xem');
+    const roEl = h('span', 'db-status', tools, loc('Chỉ xem'));
     statusEl.hidden = roEl.hidden = true;
     const main = h('main', 'db-main-area', root);
     const panel = h('aside', 'db-panel', root);
     panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-label', 'Chi tiết dòng');
+    panel.setAttribute('aria-label', loc('Chi tiết dòng'));
     panel.hidden = true;
     const toastEl = h('div', 'db-toast', root);
     toastEl.setAttribute('role', 'status');
@@ -110,7 +112,7 @@
           overrides = isObj(d.overrides) ? d.overrides : {};
           render();
         } catch (_) {
-          toast('Không đọc được chế độ xem riêng đã lưu');
+          toast(loc('Không đọc được chế độ xem riêng đã lưu'));
         }
       });
     }
@@ -120,7 +122,7 @@
     }
     function current() {
       const vs = views();
-      return vs.find((v) => v.id === viewId) || vs[0] || { id: '', name: 'Bảng', type: 'table' };
+      return vs.find((v) => v.id === viewId) || vs[0] || { id: '', name: loc('Bảng'), type: 'table' };
     }
     function setView(patch) {
       const v = current();
@@ -176,7 +178,7 @@
     }
 
     const app = {
-      root, panel, keys, newId, send, toast, render: () => render(), m, cctx, canEdit, member,
+      root, panel, keys, newId, send, toast, render: () => render(), m, cctx, canEdit, member, get selfPage() { return selfPage; },
       get me() { return me; }, get state() { return state; }, get people() { return people; }, get refs() { return refs; },
       current, setView, addView, removeView, views, openRow: (id) => ui.open(id), loadRefs,
       reloadRef: (id) => { refs.delete(id); loadRefs(); },
@@ -192,6 +194,7 @@
     function render() {
       if (!ready) return;
       if (drag) return void (pending = true);
+      if (selfPage) refs.set(selfPage, { props: m().props, rows: new Map(m().rows.map((r) => [r.id, r])), title: '' });
       loadRefs();
       const v = current();
       viewId = v.id;
@@ -201,12 +204,13 @@
       const keep = editing ? null : document.activeElement?.closest?.('[data-cell]')?.dataset.cell;
       const sx = main.scrollLeft, sy = main.scrollTop;
       if (!editing) {
-        main.replaceChildren();
+        if (v.type !== 'timeline' || !main.contains(timeline?.root)) main.replaceChildren();
         main.className = 'db-main-area db-v-' + v.type;
         const rows = rowsOf(v);
         if (v.type === 'board') paintBoard(v, rows);
         else if (v.type === 'calendar') paintCalendar(v, rows);
         else if (v.type === 'gallery') paintGallery(v, rows);
+        else if (v.type === 'timeline') paintTimeline(v);
         else paintTable(v, rows);
         main.scrollLeft = sx;
         main.scrollTop = sy;
@@ -218,13 +222,13 @@
     function paintTabs(v) {
       tabs.replaceChildren();
       for (const x of views()) {
-        const t = button('db-tab', tabs, x.name + (x.personal ? ' · riêng' : x.mine ? ' *' : ''));
+        const t = button('db-tab', tabs, x.name + (x.personal ? loc(' · riêng') : x.mine ? ' *' : ''));
         t.setAttribute('role', 'tab');
         t.setAttribute('aria-selected', String(x.id === v.id));
-        t.title = x.personal ? 'Chế độ xem riêng của bạn' : x.mine ? 'Bạn đã đổi bộ lọc cho riêng mình' : 'Chế độ xem chung';
+        t.title = x.personal ? loc('Chế độ xem riêng của bạn') : x.mine ? loc('Bạn đã đổi bộ lọc cho riêng mình') : loc('Chế độ xem chung');
         t.addEventListener('click', () => { viewId = x.id; render(); });
       }
-      button('db-tab db-newtab', tabs, '+', 'Thêm chế độ xem').addEventListener('click', (e) => ui.newView(e.currentTarget));
+      button('db-tab db-newtab', tabs, '+', loc('Thêm chế độ xem')).addEventListener('click', (e) => ui.newView(e.currentTarget));
     }
 
     function chip(parent, o) {
@@ -246,7 +250,7 @@
         a.tabIndex = -1;
         return a;
       }
-      if (c.rows) return c.rows.forEach((r) => h('span', 'db-chip db-rel', parent, String(r.title || 'Không tên')));
+      if (c.rows) return c.rows.forEach((r) => h('span', 'db-chip db-rel', parent, String(r.title || loc('Không tên'))));
       return parent.append(p.type === 'date' ? fmtDate(c.text) : c.text);
     }
 
@@ -259,7 +263,7 @@
       cols.forEach((p) => {
         const th = h('th', 'db-th db-t-' + p.type, hr);
         th.scope = 'col';
-        if (canEdit() && p.id !== 'title') button('db-thbtn', th, p.name, 'Sửa thuộc tính ' + p.name).addEventListener('click', (e) => ui.editProp(p.id, e.currentTarget));
+        if (canEdit() && p.id !== 'title') button('db-thbtn', th, p.name, loc('Sửa thuộc tính ') + p.name).addEventListener('click', (e) => ui.editProp(p.id, e.currentTarget));
         else th.textContent = p.name;
       });
       const tb = h('tbody', '', table);
@@ -272,15 +276,15 @@
           td.dataset.cell = ri + ':' + ci;
           td.tabIndex = ri === focus.r && ci === focus.c ? 0 : -1;
           if (p.id === 'title') {
-            h('span', 'db-titletext', td, row.title || 'Không tên');
-            button('db-open', td, '↗', 'Mở dòng ' + (row.title || 'Không tên')).addEventListener('click', (e) => { e.stopPropagation(); ui.open(row.id); });
+            h('span', 'db-titletext', td, row.title || loc('Không tên'));
+            button('db-open', td, '↗', loc('Mở dòng ') + (row.title || loc('Không tên'))).addEventListener('click', (e) => { e.stopPropagation(); ui.open(row.id); });
           } else valueNode(p, row, td);
           td.addEventListener('pointerdown', () => { focus = { r: ri, c: ci }; });
           td.addEventListener('dblclick', () => startEdit(row, p, td));
         });
       });
-      if (!rows.length) h('p', 'db-empty', main, m().rows.length ? 'Không có dòng nào khớp bộ lọc.' : 'Chưa có dòng nào.');
-      if (canEdit()) button('db-add', main, '+ Dòng mới').addEventListener('click', addRow);
+      if (!rows.length) h('p', 'db-empty', main, m().rows.length ? loc('Không có dòng nào khớp bộ lọc.') : loc('Chưa có dòng nào.'));
+      if (canEdit()) button('db-add', main, loc('+ Dòng mới')).addEventListener('click', () => addRow());
       table.addEventListener('keydown', (e) => tableKey(e, rows, cols));
       table.addEventListener('focusin', (e) => {
         const at = e.target.closest?.('[data-cell]')?.dataset.cell;
@@ -364,14 +368,14 @@
       const f = picker.files?.[0];
       picker.value = '';
       if (!f) return;
-      if (f.size > 5 << 20) return toast('Tệp quá lớn (tối đa 5 MB)');
-      if (!liveTok) return toast('Chưa kết nối máy chủ — thử lại sau');
-      toast('Đang nhập tệp…', 20000);
+      if (f.size > 5 << 20) return toast(loc('Tệp quá lớn (tối đa 5 MB)'));
+      if (!liveTok) return toast(loc('Chưa kết nối máy chủ — thử lại sau'));
+      toast(loc('Đang nhập tệp…'), 20000);
       try {
         const r = await fetch(`/t/${liveTok}/_live/import`, { method: 'POST', body: await f.arrayBuffer() }), j = await r.json();
-        toast(r.ok ? `Đã nhập ${j.tab || 'tệp'}` : j.error || 'Không nhập được tệp');
+        toast(r.ok ? loc(`Đã nhập {0}`, j.tab || loc('tệp')) : j.error || loc('Không nhập được tệp'));
       } catch (_) {
-        toast('Mất kết nối — chưa nhập được tệp');
+        toast(loc('Mất kết nối — chưa nhập được tệp'));
       }
     });
 
@@ -384,12 +388,12 @@
       el.dataset.row = row.id;
       el.tabIndex = 0;
       el.setAttribute('role', 'button');
-      el.setAttribute('aria-label', row.title || 'Không tên');
+      el.setAttribute('aria-label', row.title || loc('Không tên'));
       if (opts.snippet) {
         const first = m().body.get(row.id)?.find((b) => list(b.runs).length);
         if (first) h('p', 'db-snippet', el, list(first.runs).map((r) => r.t).join('').slice(0, 160));
       }
-      h('div', 'db-cardtitle', el, row.title || 'Không tên');
+      h('div', 'db-cardtitle', el, row.title || loc('Không tên'));
       const meta = h('div', 'db-meta', el);
       for (const p of B.visible(v, m().props).filter((x) => x.id !== 'title' && x.id !== opts.skip).slice(0, 4)) {
         const c = B.cell(p, row, cctx());
@@ -414,13 +418,13 @@
 
     function paintBoard(v, rows) {
       const p = groupProp(v);
-      if (!p) return h('p', 'db-empty', main, canEdit() ? 'Kanban cần một thuộc tính “Chọn một”. Thêm bằng nút “+ Thuộc tính”.' : 'Chưa có thuộc tính để nhóm.');
+      if (!p) return h('p', 'db-empty', main, canEdit() ? loc('Kanban cần một thuộc tính “Chọn một”. Thêm bằng nút “+ Thuộc tính”.') : loc('Chưa có thuộc tính để nhóm.'));
       const sorted = list(v.sorts).length > 0;
       const gs = B.groups(rows, p);
       gs.forEach((g, gi) => {
         const sec = h('section', 'db-col', main);
         sec.dataset.group = g.id;
-        sec.setAttribute('aria-label', 'Nhóm ' + g.name);
+        sec.setAttribute('aria-label', loc('Nhóm ') + g.name);
         const head = h('header', 'db-colhead', sec);
         chip(head, g);
         h('span', 'db-n', head, String(g.rows.length));
@@ -435,7 +439,7 @@
             send(B.moveOps(m().rows, to.rows, row.id, p, to.id, sorted ? null : slot, keys)).then(() => main.querySelector(`[data-row="${CSS.escape(row.id)}"]`)?.focus());
           },
         }));
-        if (canEdit()) button('db-add', sec, '+ Thêm').addEventListener('click', () => addRow(g.id ? { [p.id]: g.id } : {}));
+        if (canEdit()) button('db-add', sec, loc('+ Thêm')).addEventListener('click', () => addRow(g.id ? { [p.id]: g.id } : {}));
       });
       main.dataset.prop = p.id;
     }
@@ -493,14 +497,14 @@
 
     function paintCalendar(v, rows) {
       const p = m().props.find((x) => x.id === v.date && x.type === 'date') || m().props.find((x) => x.type === 'date');
-      if (!p) return h('p', 'db-empty', main, canEdit() ? 'Lịch cần một thuộc tính “Ngày”. Thêm bằng nút “+ Thuộc tính”.' : 'Chưa có thuộc tính ngày.');
+      if (!p) return h('p', 'db-empty', main, canEdit() ? loc('Lịch cần một thuộc tính “Ngày”. Thêm bằng nút “+ Thuộc tính”.') : loc('Chưa có thuộc tính ngày.'));
       const now = new Date();
       month ||= { y: now.getFullYear(), m: now.getMonth() + 1 };
       const head = h('div', 'db-calhead', main);
-      const prev = button('db-ibtn', head, '‹', 'Tháng trước');
-      h('h2', 'db-month', head, `Tháng ${month.m}, ${month.y}`);
-      const next = button('db-ibtn', head, '›', 'Tháng sau');
-      const todayBtn = button('db-btn', head, 'Hôm nay');
+      const prev = button('db-ibtn', head, '‹', loc('Tháng trước'));
+      h('h2', 'db-month', head, loc(`Tháng {0}, {1}`, month.m, month.y));
+      const next = button('db-ibtn', head, '›', loc('Tháng sau'));
+      const todayBtn = button('db-btn', head, loc('Hôm nay'));
       const step = (n) => { const d = new Date(month.y, month.m - 1 + n, 1); month = { y: d.getFullYear(), m: d.getMonth() + 1 }; render(); };
       prev.addEventListener('click', () => step(-1));
       next.addEventListener('click', () => step(1));
@@ -513,24 +517,38 @@
         for (const d of week) {
           const cell = h('div', 'db-day' + (d.inMonth ? '' : ' db-out') + (d.date === today ? ' db-today' : ''), grid);
           cell.setAttribute('role', 'gridcell');
-          cell.setAttribute('aria-label', fmtDate(d.date) + (d.rows.length ? `, ${d.rows.length} dòng` : ''));
+          cell.setAttribute('aria-label', fmtDate(d.date) + (d.rows.length ? loc(`, {0} dòng`, d.rows.length) : ''));
           h('span', 'db-dnum', cell, String(d.day));
           for (const r of d.rows) {
-            const b = button('db-calrow', cell, r.title || 'Không tên');
+            const b = button('db-calrow', cell, r.title || loc('Không tên'));
             b.addEventListener('click', () => ui.open(r.id));
           }
-          if (canEdit()) button('db-dayadd', cell, '+', 'Thêm dòng ngày ' + fmtDate(d.date)).addEventListener('click', () => addRow({ [p.id]: d.date }));
+          if (canEdit()) button('db-dayadd', cell, '+', loc('Thêm dòng ngày ') + fmtDate(d.date)).addEventListener('click', () => addRow({ [p.id]: d.date }));
         }
       }
       const undated = rows.filter((r) => !r[p.id]).length;
-      if (undated) h('p', 'db-note', main, `${undated} dòng chưa có ${p.name.toLocaleLowerCase('vi')} không hiện trên lịch.`);
+      if (undated) h('p', 'db-note', main, loc(`{0} dòng chưa có {1} không hiện trên lịch.`, undated, p.name.toLocaleLowerCase('vi')));
+    }
+
+    let timeline = null;
+    function paintTimeline(v) {
+      if (!window.Timeline) return h('p', 'db-empty', main, loc('Đang tải dòng thời gian…'));
+      if (!B.timelineProps(v, m().props, selfPage).start) return main.replaceChildren(), h('p', 'db-empty', main, canEdit() ? loc('Dòng thời gian cần một thuộc tính “Ngày”. Thêm bằng nút “+ Thuộc tính”.') : loc('Chưa có thuộc tính ngày.'));
+      timeline ||= window.Timeline.mount(document.createElement('div'), {
+        noun: loc('Dòng'), canEdit, send, state: () => state, open: (id) => ui.open(id),
+        today: () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; },
+        items: () => B.timelineItems(rowsOf(current()), current(), m().props, selfPage),
+        opsFor: (id, d) => { const row = m().rows.find((r) => r.id === id); return row ? B.timelineOps(row, current(), m().props, selfPage, d.start, d.end) : []; },
+      });
+      if (!main.contains(timeline.root)) main.append(timeline.root);
+      timeline.render();
     }
 
     function paintGallery(v, rows) {
       const grid = h('div', 'db-gallery', main);
       for (const r of rows) cardEl(r, grid, v, { snippet: true });
-      if (!rows.length) h('p', 'db-empty', main, 'Không có dòng nào.');
-      if (canEdit()) button('db-add', main, '+ Dòng mới').addEventListener('click', () => addRow());
+      if (!rows.length) h('p', 'db-empty', main, loc('Không có dòng nào.'));
+      if (canEdit()) button('db-add', main, loc('+ Dòng mới')).addEventListener('click', () => addRow());
     }
 
     addEventListener('message', (e) => {
@@ -552,6 +570,7 @@
       me = h0.me;
       final = Boolean(h0.final);
       if (h0.liveToken) liveTok = h0.liveToken;
+      selfPage = B.pageId(h0.page) || B.pageId(location.pathname) || '';
       root.classList.toggle('db-ro', !canEdit());
       state = st;
       ready = true;
@@ -568,9 +587,17 @@
       onNotice: toast,
       onGone: () => { me = live.me; root.classList.toggle('db-ro', !canEdit()); state = live.state; render(); },
     });
-    window.DbApp = { get state() { return state; }, get me() { return me; }, live, app, ui };
+    window.DbApp = { get state() { return state; }, get me() { return me; }, live, app, ui, render };
   }
 
+  const dir = /^(.*\/)db@1\.js(?:[?#].*)?$/.exec(SELF)?.[1];
+  if (dir && !window.Timeline) {
+    const js = document.createElement('script');
+    js.src = dir + 'timeline@1.js';
+    js.addEventListener('load', () => window.DbApp?.render());
+    document.head.append(js);
+    document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: dir + 'timeline@1.css' }));
+  }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();

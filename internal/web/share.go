@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"net/http"
 	"slices"
+	"teampages/internal/i18n"
 
 	"teampages/internal/auth"
 	"teampages/internal/pages"
@@ -50,7 +51,7 @@ func (h pageHandlers) shareDialog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.WorkspaceID != 0 {
-		v.WorkspaceName = "(bạn không thuộc không gian này)"
+		v.WorkspaceName = i18n.Phrase(v.Lang, "(bạn không thuộc không gian này)")
 		if i := slices.IndexFunc(v.Workspaces, func(ws pages.Workspace) bool { return ws.ID == p.WorkspaceID }); i >= 0 {
 			v.WorkspaceName = v.Workspaces[i].Name
 		}

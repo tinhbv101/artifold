@@ -1,4 +1,5 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const ACTOR_HEAD = 64, OBJ_HEAD = 40;
   const NOT_FLOW = new Set(['arrow', 'line', 'stroke', 'container', 'frame', 'lanes', 'image', 'lifeline', 'record']);
   const FLOW_SHAPES = {
@@ -17,7 +18,7 @@
   const FRAMES = new Set(['alt', 'opt', 'loop', 'par', 'critical', 'break']), SPLIT = { par: 'and', critical: 'option' };
   const KEYS = { pk: 'PK', fk: 'FK', pkfk: 'PK, FK' };
   const ER_NAME = /^[\p{L}\p{N}_-]+$/u, CLASS_NAME = /^[\p{L}\p{N}_]+$/u;
-  const NOTHING = 'Vùng chọn không có sơ đồ để xuất Mermaid.';
+  const NOTHING = loc('Vùng chọn không có sơ đồ để xuất Mermaid.');
 
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const str = (v) => (typeof v === 'string' ? v : '');

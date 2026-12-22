@@ -1,0 +1,7538 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "Artifold API",
+  "version": "1",
+  "description": "JSON API under /api/v1. Authenticate with `Authorization: Bearer <token>`: a session token from the mobile sign-in, or an API key (tp_…) created in Settings. Key scopes: full (everything), read (GET routes only), clips (only /api/v1/clips routes). Keys, admin, push device registration, calendar rotation and webhook creation need a session token (x-scopes is empty). Frame and thumbnail URLs given to an API key are view-only. Each operation lists the scopes that may call it in x-scopes. Errors are JSON {\"error\": \"…\"}. Responses are never cached."
+ },
+ "servers": [
+  {
+   "url": "https://artifold.example"
+  }
+ ],
+ "security": [
+  {
+   "bearerAuth": []
+  }
+ ],
+ "tags": [
+  {
+   "name": "Meta"
+  },
+  {
+   "name": "Auth"
+  },
+  {
+   "name": "Pages"
+  },
+  {
+   "name": "Versions"
+  },
+  {
+   "name": "Export"
+  },
+  {
+   "name": "Comments"
+  },
+  {
+   "name": "Sharing"
+  },
+  {
+   "name": "Organize"
+  },
+  {
+   "name": "Review"
+  },
+  {
+   "name": "Tasks"
+  },
+  {
+   "name": "Notifications"
+  },
+  {
+   "name": "Keys"
+  },
+  {
+   "name": "Admin"
+  },
+  {
+   "name": "Sites"
+  },
+  {
+   "name": "Webhooks"
+  },
+  {
+   "name": "Calendar"
+  },
+  {
+   "name": "Automations"
+  },
+  {
+   "name": "Import"
+  },
+  {
+   "name": "Clips"
+  },
+  {
+   "name": "Attachments"
+  }
+ ],
+ "paths": {
+  "/api/v1/openapi.json": {
+   "get": {
+    "tags": [
+     "Meta"
+    ],
+    "operationId": "getOpenAPI",
+    "summary": "This OpenAPI document",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     }
+    },
+    "security": [],
+    "x-scopes": []
+   }
+  },
+  "/api/v1/auth/token": {
+   "post": {
+    "tags": [
+     "Auth"
+    ],
+    "operationId": "exchangeToken",
+    "summary": "Trade a mobile sign-in code for a session token",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "token": {
+           "type": "string"
+          },
+          "user": {
+           "$ref": "#/components/schemas/User"
+          }
+         },
+         "required": [
+          "token",
+          "user"
+         ]
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "description": "Used by the mobile apps after the browser sign-in at /auth/mobile/start. Needs no credentials. A wrong, used or expired code is 400.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "code": {
+          "type": "string"
+         },
+         "code_verifier": {
+          "type": "string",
+          "description": "PKCE verifier for the challenge sent at sign-in."
+         }
+        },
+        "required": [
+         "code",
+         "code_verifier"
+        ]
+       },
+       "example": {
+        "code": "CODE",
+        "code_verifier": "VERIFIER"
+       }
+      }
+     }
+    },
+    "security": [],
+    "x-scopes": []
+   }
+  },
+  "/api/v1/auth/session": {
+   "delete": {
+    "tags": [
+     "Auth"
+    ],
+    "operationId": "logout",
+    "summary": "End the current session",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "description": "Deletes the session token in the Authorization header. With an API key it does nothing; revoke keys in Settings.",
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/me": {
+   "get": {
+    "tags": [
+     "Auth"
+    ],
+    "operationId": "getMe",
+    "summary": "The signed-in user",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Me"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/emails": {
+   "get": {
+    "tags": [
+     "Auth"
+    ],
+    "operationId": "suggestEmails",
+    "summary": "Suggest member emails for sharing",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "emails": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         },
+         "required": [
+          "emails"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "required": false,
+      "description": "Prefix to match; at most 10 results.",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/pages": {
+   "get": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "listPages",
+    "summary": "List pages",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PageList"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     }
+    },
+    "description": "Pinned first, then newest; with q, best match first. unread is the caller's unread notification count.",
+    "parameters": [
+     {
+      "name": "tab",
+      "in": "query",
+      "required": false,
+      "description": "Which pages.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "mine",
+        "shared",
+        "team",
+        "trash",
+        "all"
+       ],
+       "default": "mine"
+      }
+     },
+     {
+      "name": "q",
+      "in": "query",
+      "required": false,
+      "description": "Search title and content; best match first.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "kind",
+      "in": "query",
+      "required": false,
+      "description": "Page kind.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "board",
+        "sheet",
+        "design",
+        "doc",
+        "tasks",
+        "form",
+        "db",
+        "plain"
+       ]
+      }
+     },
+     {
+      "name": "owner",
+      "in": "query",
+      "required": false,
+      "description": "Owner email.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "tag",
+      "in": "query",
+      "required": false,
+      "description": "Tag name.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "review",
+      "in": "query",
+      "required": false,
+      "description": "Review status.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "draft",
+        "pending",
+        "changes",
+        "approved"
+       ]
+      }
+     },
+     {
+      "name": "folder",
+      "in": "query",
+      "required": false,
+      "description": "Folder id.",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "workspace",
+      "in": "query",
+      "required": false,
+      "description": "Workspace id.",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "updated_from",
+      "in": "query",
+      "required": false,
+      "description": "Updated on or after (YYYY-MM-DD).",
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     },
+     {
+      "name": "updated_to",
+      "in": "query",
+      "required": false,
+      "description": "Updated on or before (YYYY-MM-DD).",
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     }
+    ],
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "post": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "createPage",
+    "summary": "Publish a new page",
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "description": "Files as `files` parts; each part's filename is its path in the page (folders allowed). index.html is the entry.",
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "files": {
+          "type": "array",
+          "items": {
+           "type": "string",
+           "format": "binary"
+          }
+         },
+         "title": {
+          "type": "string"
+         },
+         "template": {
+          "type": "string",
+          "description": "Starter template name from GET /api/v1/templates; replaces files."
+         }
+        },
+        "required": []
+       },
+       "x-curl-form": {
+        "title": "Báo cáo tuần",
+        "files": "@index.html"
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/recent": {
+   "get": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "recentPages",
+    "summary": "Pages you opened recently",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PageListNoBadge"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "description": "At most 20.",
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/templates": {
+   "get": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "listTemplates",
+    "summary": "Starter templates",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "templates": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Template"
+           }
+          }
+         },
+         "required": [
+          "templates"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "getPage",
+    "summary": "One page, with a signed frame URL",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PageDetail"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "description": "Also records the visit for GET /api/v1/pages/recent.",
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "patch": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "renamePage",
+    "summary": "Rename a page",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "title"
+        ]
+       },
+       "example": {
+        "title": "Tên mới"
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   },
+   "delete": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "trashPage",
+    "summary": "Move a page you own to the trash",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/restore": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "restorePage",
+    "summary": "Bring a page back from the trash",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "409": {
+      "$ref": "#/components/responses/AudienceGrows"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "confirm": {
+          "type": "string",
+          "description": "The confirm value of a 409 answer, sent after the user agreed that access inherited in the page tree comes back too."
+         }
+        }
+       },
+       "example": {
+        "confirm": "3f9a0c1b2d4e5f60"
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/frame-url": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "frameURL",
+    "summary": "A fresh signed frame URL",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FrameURL"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/pin": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "pinPage",
+    "summary": "Pin a page for yourself",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   },
+   "delete": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "unpinPage",
+    "summary": "Unpin a page",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/versions": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Versions"
+    ],
+    "operationId": "newVersion",
+    "summary": "Publish a new version",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     },
+     "409": {
+      "description": "The page changed since base_version.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/VersionConflict"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "description": "Send the complete file set; files left out are dropped. title renames the page.",
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "files": {
+          "type": "array",
+          "items": {
+           "type": "string",
+           "format": "binary"
+          }
+         },
+         "title": {
+          "type": "string"
+         },
+         "base_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The version you edited; a stale one is 409."
+         }
+        },
+        "required": [
+         "base_version",
+         "files"
+        ]
+       },
+       "x-curl-form": {
+        "base_version": "3",
+        "files": "@index.html"
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   },
+   "get": {
+    "tags": [
+     "Versions"
+    ],
+    "operationId": "listVersions",
+    "summary": "List versions, newest first",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "versions": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Version"
+           }
+          }
+         },
+         "required": [
+          "versions"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/versions/{v}/restore": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "v",
+     "in": "path",
+     "required": true,
+     "description": "Version number.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Versions"
+    ],
+    "operationId": "restoreVersion",
+    "summary": "Publish an older version as the new current one",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/history": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Versions"
+    ],
+    "operationId": "liveHistory",
+    "summary": "Snapshots of a live page",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "snapshots": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Snapshot"
+           }
+          }
+         },
+         "required": [
+          "snapshots"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/history/{sid}/restore": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "sid",
+     "in": "path",
+     "required": true,
+     "description": "Live snapshot id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Versions"
+    ],
+    "operationId": "liveRestore",
+    "summary": "Restore a live page to a snapshot",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "seq": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "seq"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "409": {
+      "$ref": "#/components/responses/LiveConflict"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/diff": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Versions"
+    ],
+    "operationId": "pageDiff",
+    "summary": "Compare two versions or snapshots",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Diff"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    },
+    "parameters": [
+     {
+      "name": "from",
+      "in": "query",
+      "required": true,
+      "description": "Version number (plain pages), snapshot id (live pages) or current.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "required": true,
+      "description": "Version number, snapshot id or current.",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/export.xlsx": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Export"
+    ],
+    "operationId": "exportXLSX",
+    "summary": "Download the page as .xlsx",
+    "responses": {
+     "200": {
+      "description": "The file, as an attachment.",
+      "content": {
+       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "503": {
+      "$ref": "#/components/responses/Busy"
+     },
+     "422": {
+      "description": "Sheet too heavy to export.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "description": "Sheet pages only.",
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/export.pdf": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Export"
+    ],
+    "operationId": "exportPDF",
+    "summary": "Download the page as .pdf",
+    "responses": {
+     "200": {
+      "description": "The file, as an attachment.",
+      "content": {
+       "application/pdf": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "409": {
+      "$ref": "#/components/responses/LiveConflict"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     },
+     "503": {
+      "$ref": "#/components/responses/Busy"
+     }
+    },
+    "description": "Rendered by the server's Chrome; designs give their slides.",
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/export.png": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Export"
+    ],
+    "operationId": "exportPNG",
+    "summary": "Download the page as .png",
+    "responses": {
+     "200": {
+      "description": "The file, as an attachment.",
+      "content": {
+       "image/png": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "409": {
+      "$ref": "#/components/responses/LiveConflict"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     },
+     "503": {
+      "$ref": "#/components/responses/Busy"
+     }
+    },
+    "description": "Rendered by the server's Chrome.",
+    "parameters": [
+     {
+      "name": "artboard",
+      "in": "query",
+      "required": false,
+      "description": "Design pages: artboard id to render.",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/comments": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Comments"
+    ],
+    "operationId": "listComments",
+    "summary": "A page's comments, oldest first",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "comments": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Comment"
+           }
+          }
+         },
+         "required": [
+          "comments"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "post": {
+    "tags": [
+     "Comments"
+    ],
+    "operationId": "addComment",
+    "summary": "Comment on a page you can view",
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Comment"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "body": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "body"
+        ]
+       },
+       "example": {
+        "body": "Đã xem, ổn rồi."
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/attachments": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Attachments"
+    ],
+    "operationId": "listAttachments",
+    "summary": "A page's attachments, oldest first, each with a short-lived signed download URL",
+    "x-scopes": [
+     "full",
+     "read"
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "attachments": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Attachment"
+           }
+          },
+          "refresh_after_ms": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "attachments"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "Attachments"
+    ],
+    "operationId": "addAttachment",
+    "summary": "Attach a file (edit access; at most 25 MB; PDF, PNG, JPEG, WebP, GIF, TXT, CSV, DOCX, XLSX, PPTX or ZIP, checked by content)",
+    "x-scopes": [
+     "full"
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "file": {
+          "type": "string",
+          "format": "binary"
+         }
+        },
+        "required": [
+         "file"
+        ]
+       },
+       "x-curl-form": {
+        "file": "@report.pdf"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Attachment"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    }
+   }
+  },
+  "/api/v1/pages/{id}/attachments/{aid}": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "aid",
+     "in": "path",
+     "required": true,
+     "description": "Attachment id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "delete": {
+    "tags": [
+     "Attachments"
+    ],
+    "operationId": "deleteAttachment",
+    "summary": "Delete an attachment (its uploader or an editor)",
+    "x-scopes": [
+     "full"
+    ],
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    }
+   }
+  },
+  "/api/v1/pages/{id}/comments/{cid}": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "cid",
+     "in": "path",
+     "required": true,
+     "description": "Comment id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "delete": {
+    "tags": [
+     "Comments"
+    ],
+    "operationId": "deleteComment",
+    "summary": "Delete a comment",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/people": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Comments"
+    ],
+    "operationId": "pagePeople",
+    "summary": "People who can view the page and can be mentioned",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "people": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Mentionable"
+           }
+          }
+         },
+         "required": [
+          "people"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/sharing": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Sharing"
+    ],
+    "operationId": "getSharing",
+    "summary": "Who a page is shared with",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Sharing"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/shares": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "tags": [
+     "Sharing"
+    ],
+    "operationId": "setShare",
+    "summary": "Share with a member",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "email": {
+          "type": "string"
+         },
+         "role": {
+          "type": "string",
+          "enum": [
+           "viewer",
+           "editor"
+          ]
+         }
+        },
+        "required": [
+         "email",
+         "role"
+        ]
+       },
+       "example": {
+        "email": "member@artifold.example",
+        "role": "viewer"
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/shares/{email}": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "email",
+     "in": "path",
+     "required": true,
+     "description": "Member email.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "delete": {
+    "tags": [
+     "Sharing"
+    ],
+    "operationId": "removeShare",
+    "summary": "Stop sharing with a member",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/team-access": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "tags": [
+     "Sharing"
+    ],
+    "operationId": "setTeamAccess",
+    "summary": "Open the page to the whole team",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "role": {
+          "type": "string",
+          "enum": [
+           "none",
+           "viewer",
+           "editor"
+          ]
+         }
+        },
+        "required": [
+         "role"
+        ]
+       },
+       "example": {
+        "role": "viewer"
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/group-shares": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "tags": [
+     "Sharing"
+    ],
+    "operationId": "setGroupShare",
+    "summary": "Share with a group",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "group_id": {
+          "type": "integer"
+         },
+         "role": {
+          "type": "string",
+          "enum": [
+           "none",
+           "viewer",
+           "editor"
+          ]
+         }
+        },
+        "required": [
+         "group_id",
+         "role"
+        ]
+       },
+       "example": {
+        "group_id": 1,
+        "role": "editor"
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/parent": {"parameters": [{"name": "id", "in": "path", "required": true, "description": "Page id.", "schema": {"type": "string"}}], "put": {"tags": ["Organize"], "operationId": "setParent", "summary": "Nest a page under a parent page, or move it to the top level", "responses": {"204": {"$ref": "#/components/responses/NoContent"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "400": {"$ref": "#/components/responses/BadRequest"}, "413": {"$ref": "#/components/responses/TooLarge"}, "409": {"$ref": "#/components/responses/AudienceGrows"}}, "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"parent_id": {"type": "string", "description": "Parent page id (you need edit access there); empty moves the page to the top level."}, "position": {"type": "integer", "description": "Place among the parent's subpages, 0 first; omit for last."}, "confirm": {"type": "string", "description": "The confirm value of a 409 answer, sent after the user agreed that more people gain access."}}, "required": ["parent_id"]}, "example": {"parent_id": "abc123"}}}}, "x-scopes": ["full"]}},
+  "/api/v1/pages/{id}/inherit": {"parameters": [{"name": "id", "in": "path", "required": true, "description": "Page id.", "schema": {"type": "string"}}], "put": {"tags": ["Sharing"], "operationId": "setInherit", "summary": "Turn inheriting the parent's access on or off", "responses": {"204": {"$ref": "#/components/responses/NoContent"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "400": {"$ref": "#/components/responses/BadRequest"}, "413": {"$ref": "#/components/responses/TooLarge"}, "409": {"$ref": "#/components/responses/AudienceGrows"}}, "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"inherit": {"type": "boolean"}, "confirm": {"type": "string", "description": "The confirm value of a 409 answer, sent after the user agreed that more people gain access."}}, "required": ["inherit"]}, "example": {"inherit": true, "confirm": "3f9a0c1b2d4e5f60"}}}}, "x-scopes": ["full"]}},
+  "/api/v1/pages/{id}/breadcrumb": {"parameters": [{"name": "id", "in": "path", "required": true, "description": "Page id.", "schema": {"type": "string"}}], "get": {"tags": ["Pages"], "operationId": "breadcrumb", "summary": "A page's ancestors, top first", "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "properties": {"ancestors": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "hidden": {"type": "boolean", "description": "Stands for ancestors you cannot open; id and title are omitted."}}}}}, "required": ["ancestors"]}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "400": {"$ref": "#/components/responses/BadRequest"}}, "x-scopes": ["full", "read"]}},
+  "/api/v1/tree": {"get": {"tags": ["Pages"], "operationId": "pageTree", "summary": "The page tree you can see, depth-first", "parameters": [{"name": "workspace", "in": "query", "required": false, "description": "Workspace id.", "schema": {"type": "integer", "minimum": 1}}, {"name": "root", "in": "query", "required": false, "description": "Only the subpages below this page.", "schema": {"type": "string"}}], "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "properties": {"nodes": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "parent_id": {"type": ["string", "null"], "description": "Null at the top level and when you cannot open the parent."}, "depth": {"type": "integer"}, "position": {"type": "integer"}, "inherit_access": {"type": "boolean"}, "has_children": {"type": "boolean"}, "kind": {"type": "string"}, "role": {"type": "string", "enum": ["viewer", "editor", "owner"]}}, "required": ["id", "title", "parent_id", "depth", "position", "inherit_access", "has_children", "role"]}}}, "required": ["nodes"]}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"$ref": "#/components/responses/NotFound"}, "400": {"$ref": "#/components/responses/BadRequest"}}, "x-scopes": ["full", "read"]}},
+  "/api/v1/pages/{id}/workspace": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "tags": [
+     "Sharing"
+    ],
+    "operationId": "moveWorkspace",
+    "summary": "Move a page into a workspace",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "409": {
+      "$ref": "#/components/responses/AudienceGrows"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "workspace_id": {
+          "type": "integer",
+          "description": "0 takes the page out of its workspace."
+         },
+         "confirm": {
+          "type": "string",
+          "description": "The confirm value of a 409 answer, sent after the user agreed that more people gain access."
+         }
+        },
+        "required": [
+         "workspace_id"
+        ]
+       },
+       "example": {
+        "workspace_id": 1
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/public-link": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Sharing"
+    ],
+    "operationId": "getPublicLink",
+    "summary": "Public link and its options",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LinkOptions"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "put": {
+    "tags": [
+     "Sharing"
+    ],
+    "operationId": "enablePublicLink",
+    "summary": "Turn the public link on",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "public_url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "public_url"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   },
+   "patch": {
+    "tags": [
+     "Sharing"
+    ],
+    "operationId": "patchPublicLink",
+    "summary": "Change public link options",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LinkOptions"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "expires": {
+          "type": [
+           "string",
+           "null"
+          ],
+          "format": "date",
+          "description": "Last day the link works; null or empty removes the limit."
+         },
+         "password": {
+          "type": "string"
+         },
+         "clear_password": {
+          "type": "boolean"
+         },
+         "guest_comments": {
+          "type": "boolean"
+         }
+        },
+        "required": []
+       },
+       "example": {
+        "expires": "2027-01-31",
+        "guest_comments": false
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   },
+   "delete": {
+    "tags": [
+     "Sharing"
+    ],
+    "operationId": "disablePublicLink",
+    "summary": "Turn the public link off",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/groups": {
+   "get": {
+    "tags": [
+     "Sharing"
+    ],
+    "operationId": "listGroups",
+    "summary": "The team's groups",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "groups": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Group"
+           }
+          }
+         },
+         "required": [
+          "groups"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/workspaces": {
+   "get": {
+    "tags": [
+     "Sharing"
+    ],
+    "operationId": "listWorkspaces",
+    "summary": "Workspaces you belong to",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "workspaces": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Workspace"
+           }
+          }
+         },
+         "required": [
+          "workspaces"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/tags": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "setTags",
+    "summary": "Replace a page's tags",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "required": [
+         "tags"
+        ]
+       },
+       "example": {
+        "tags": [
+         "okr",
+         "q1"
+        ]
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/folder": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "moveToFolder",
+    "summary": "File a page in a folder",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "folder_id": {
+          "type": [
+           "integer",
+           "null"
+          ],
+          "description": "null or 0 takes it out of its folder."
+         }
+        },
+        "required": [
+         "folder_id"
+        ]
+       },
+       "example": {
+        "folder_id": 3
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/tags": {
+   "get": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "listTags",
+    "summary": "Tags in use on pages you can see",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "tags": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Tag"
+           }
+          }
+         },
+         "required": [
+          "tags"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/owners": {
+   "get": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "listOwners",
+    "summary": "Owners of pages you can see",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "owners": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Person"
+           }
+          }
+         },
+         "required": [
+          "owners"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/folders": {
+   "get": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "listFolders",
+    "summary": "The team's folders",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "folders": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Folder"
+           }
+          }
+         },
+         "required": [
+          "folders"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "post": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "createFolder",
+    "summary": "Create a folder",
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Folder"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string"
+         },
+         "parent_id": {
+          "type": "integer",
+          "description": "Parent folder; folders nest one level. 0 for top level."
+         }
+        },
+        "required": [
+         "name"
+        ]
+       },
+       "example": {
+        "name": "Kế hoạch",
+        "parent_id": 0
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/folders/{fid}": {
+   "parameters": [
+    {
+     "name": "fid",
+     "in": "path",
+     "required": true,
+     "description": "Folder id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "patch": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "renameFolder",
+    "summary": "Rename a folder you created",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "name"
+        ]
+       },
+       "example": {
+        "name": "Lưu trữ"
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   },
+   "delete": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "deleteFolder",
+    "summary": "Delete a folder you created",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "description": "Its pages are unfiled; subfolders are removed.",
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/views": {
+   "get": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "listViews",
+    "summary": "Your saved views",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "views": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/View"
+           }
+          }
+         },
+         "required": [
+          "views"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "post": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "saveView",
+    "summary": "Save a view",
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/View"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string"
+         },
+         "query": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "name",
+         "query"
+        ]
+       },
+       "example": {
+        "name": "OKR nhóm",
+        "query": "tab=team&tag=okr"
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/views/{vid}": {
+   "parameters": [
+    {
+     "name": "vid",
+     "in": "path",
+     "required": true,
+     "description": "Saved view id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "delete": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "deleteView",
+    "summary": "Delete a saved view",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/review": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Review"
+    ],
+    "operationId": "reviewStatus",
+    "summary": "Review status and rounds",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Review"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "post": {
+    "tags": [
+     "Review"
+    ],
+    "operationId": "requestReview",
+    "summary": "Ask members to review",
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Review"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "reviewers": {
+          "type": "array",
+          "items": {
+           "type": "string",
+           "description": "Member email."
+          }
+         },
+         "note": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "reviewers"
+        ]
+       },
+       "example": {
+        "reviewers": [
+         "member@artifold.example"
+        ],
+        "note": "Nhờ xem giúp"
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/review/decide": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Review"
+    ],
+    "operationId": "decideReview",
+    "summary": "Decide the open review round",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Review"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "decision": {
+          "type": "string",
+          "enum": [
+           "approved",
+           "changes"
+          ]
+         },
+         "note": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "decision"
+        ]
+       },
+       "example": {
+        "decision": "approved",
+        "note": ""
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/review/rounds/{round}/decide": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "round",
+     "in": "path",
+     "required": true,
+     "description": "Review round number.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Review"
+    ],
+    "operationId": "decideReviewRound",
+    "summary": "Decide a specific round",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Review"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     },
+     "409": {
+      "description": "The round is no longer open.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "description": "Like decide, but 409 when the round is no longer the open one (for notification quick actions).",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "decision": {
+          "type": "string",
+          "enum": [
+           "approved",
+           "changes"
+          ]
+         },
+         "note": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "decision"
+        ]
+       },
+       "example": {
+        "decision": "changes",
+        "note": "Sửa mục 2"
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/tasks/cards/{card}/done": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "card",
+     "in": "path",
+     "required": true,
+     "description": "Task card id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Tasks"
+    ],
+    "operationId": "markCardDone",
+    "summary": "Move a task card to the board's done column",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "409": {
+      "$ref": "#/components/responses/LiveConflict"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    },
+    "description": "409 when the board has no done column.",
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/notifications": {
+   "get": {
+    "tags": [
+     "Notifications"
+    ],
+    "operationId": "listNotifications",
+    "summary": "Your notifications, newest first",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Notification"
+           }
+          },
+          "unread": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "items",
+          "unread"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "parameters": [
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "description": "1-100, default 50.",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "default": 50
+      }
+     },
+     {
+      "name": "before",
+      "in": "query",
+      "required": false,
+      "description": "Only notifications with a smaller id (paging).",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/notifications/read": {
+   "post": {
+    "tags": [
+     "Notifications"
+    ],
+    "operationId": "readNotifications",
+    "summary": "Mark notifications read",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Unread"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "description": "all:true marks everything; page_id marks one page's notifications; otherwise the listed ids.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "ids": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "all": {
+          "type": "boolean"
+         },
+         "page_id": {
+          "type": "string"
+         }
+        },
+        "required": []
+       },
+       "example": {
+        "ids": [
+         12,
+         13
+        ]
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/notifications/snooze": {
+   "post": {
+    "tags": [
+     "Notifications"
+    ],
+    "operationId": "snoozeNotification",
+    "summary": "Snooze a notification",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "unread": {
+           "type": "integer"
+          },
+          "snoozed_until": {
+           "type": "string",
+           "format": "date-time"
+          }
+         },
+         "required": [
+          "unread"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "description": "off brings it back now; snoozed_until is absent then.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "integer"
+         },
+         "preset": {
+          "type": "string",
+          "enum": [
+           "1h",
+           "tomorrow",
+           "next_week",
+           "off"
+          ]
+         }
+        },
+        "required": [
+         "id",
+         "preset"
+        ]
+       },
+       "example": {
+        "id": 12,
+        "preset": "tomorrow"
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/my-threads": {
+   "get": {
+    "tags": [
+     "Notifications"
+    ],
+    "operationId": "myThreads",
+    "summary": "Comment threads you take part in",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Thread"
+           }
+          }
+         },
+         "required": [
+          "items"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "description": "At most 100, newest first.",
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/watch": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Notifications"
+    ],
+    "operationId": "getWatch",
+    "summary": "Your notification mode for a page",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Watch"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "put": {
+    "tags": [
+     "Notifications"
+    ],
+    "operationId": "setWatch",
+    "summary": "Watch, mute or reset a page's notifications",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Watch"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Watch"
+       },
+       "example": {
+        "mode": "watch"
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/push/devices": {
+   "post": {
+    "tags": [
+     "Notifications"
+    ],
+    "operationId": "registerDevice",
+    "summary": "Register a device for push",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "platform": {
+          "type": "string",
+          "enum": [
+           "fcm",
+           "apns",
+           "apns_sandbox"
+          ]
+         },
+         "token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+         }
+        },
+        "required": [
+         "platform",
+         "token"
+        ]
+       },
+       "example": {
+        "platform": "fcm",
+        "token": "DEVICE_TOKEN"
+       }
+      }
+     }
+    },
+    "x-scopes": []
+   },
+   "delete": {
+    "tags": [
+     "Notifications"
+    ],
+    "operationId": "unregisterDevice",
+    "summary": "Unregister a device",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "platform": {
+          "type": "string",
+          "enum": [
+           "fcm",
+           "apns",
+           "apns_sandbox"
+          ]
+         },
+         "token": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "platform",
+         "token"
+        ]
+       },
+       "example": {
+        "platform": "fcm",
+        "token": "DEVICE_TOKEN"
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/keys": {
+   "get": {
+    "tags": [
+     "Keys"
+    ],
+    "operationId": "listKeys",
+    "summary": "Your API keys",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "keys": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Key"
+           }
+          }
+         },
+         "required": [
+          "keys"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "description": "Session tokens only: API keys cannot list or create keys.",
+    "x-scopes": []
+   },
+   "post": {
+    "tags": [
+     "Keys"
+    ],
+    "operationId": "createKey",
+    "summary": "Create an API key",
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "key": {
+           "type": "string",
+           "description": "Plaintext key, shown once."
+          },
+          "item": {
+           "$ref": "#/components/schemas/Key"
+          }
+         },
+         "required": [
+          "key",
+          "item"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "description": "Session tokens only. read: GET routes and MCP read tools. clips: only /api/v1/clips routes. full: everything.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+         },
+         "scope": {
+          "type": "string",
+          "enum": [
+           "full",
+           "read",
+           "clips"
+          ],
+          "default": "full"
+         }
+        },
+        "required": [
+         "name"
+        ]
+       },
+       "example": {
+        "name": "CI",
+        "scope": "read"
+       }
+      }
+     }
+    },
+    "x-scopes": []
+   }
+  },
+  "/api/v1/keys/{id}": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Key id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "delete": {
+    "tags": [
+     "Keys"
+    ],
+    "operationId": "revokeKey",
+    "summary": "Revoke an API key",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": []
+   }
+  },
+  "/api/v1/admin/whitelist": {
+   "get": {
+    "tags": [
+     "Admin"
+    ],
+    "operationId": "listAllowed",
+    "summary": "Emails allowed to sign in",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "allowed": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Allowed"
+           }
+          },
+          "admin_email": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "allowed",
+          "admin_email"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "description": "Admins only; others get 404.",
+    "x-scopes": []
+   },
+   "post": {
+    "tags": [
+     "Admin"
+    ],
+    "operationId": "addAllowed",
+    "summary": "Allow an email to sign in",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "description": "Admins only; others get 404.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "email": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "email"
+        ]
+       },
+       "example": {
+        "email": "new@artifold.example"
+       }
+      }
+     }
+    },
+    "x-scopes": []
+   }
+  },
+  "/api/v1/admin/whitelist/{email}": {
+   "parameters": [
+    {
+     "name": "email",
+     "in": "path",
+     "required": true,
+     "description": "Member email.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "delete": {
+    "tags": [
+     "Admin"
+    ],
+    "operationId": "removeAllowed",
+    "summary": "Remove an email; ends its sessions and keys",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     }
+    },
+    "description": "Admins only; others get 404. The admin email cannot be removed.",
+    "x-scopes": []
+   }
+  },
+  "/api/v1/sites": {
+   "get": {
+    "tags": [
+     "Sites"
+    ],
+    "operationId": "listSites",
+    "summary": "Websites you own",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "sites": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Site"
+           }
+          }
+         },
+         "required": [
+          "sites"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "post": {
+    "tags": [
+     "Sites"
+    ],
+    "operationId": "createSite",
+    "summary": "Create a website",
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Site"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SiteInput"
+       },
+       "example": {
+        "slug": "so-tay",
+        "title": "Sổ tay nhóm",
+        "nav": [
+         {
+          "page_id": "PAGE_ID"
+         }
+        ]
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/sites/{sid}": {
+   "parameters": [
+    {
+     "name": "sid",
+     "in": "path",
+     "required": true,
+     "description": "Site id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Sites"
+    ],
+    "operationId": "getSite",
+    "summary": "One website",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Site"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "patch": {
+    "tags": [
+     "Sites"
+    ],
+    "operationId": "updateSite",
+    "summary": "Change a website",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Site"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SiteInput"
+       },
+       "example": {
+        "published": true
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   },
+   "delete": {
+    "tags": [
+     "Sites"
+    ],
+    "operationId": "deleteSite",
+    "summary": "Delete a website",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/webhooks": {
+   "get": {
+    "tags": [
+     "Webhooks"
+    ],
+    "operationId": "listWebhooks",
+    "summary": "Your incoming and outgoing webhooks",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "incoming": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Incoming"
+           }
+          },
+          "outgoing": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Outgoing"
+           }
+          },
+          "events": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         },
+         "required": [
+          "incoming",
+          "outgoing",
+          "events"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/webhooks/incoming": {
+   "post": {
+    "tags": [
+     "Webhooks"
+    ],
+    "operationId": "createIncoming",
+    "summary": "Create an incoming webhook into a sheet or task board",
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "hook": {
+           "$ref": "#/components/schemas/Incoming"
+          },
+          "url": {
+           "type": "string",
+           "description": "Secret URL, shown once."
+          }
+         },
+         "required": [
+          "hook",
+          "url"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "page_id": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "mapping": {
+          "$ref": "#/components/schemas/Mapping"
+         }
+        },
+        "required": [
+         "page_id",
+         "name",
+         "mapping"
+        ]
+       },
+       "example": {
+        "page_id": "PAGE_ID",
+        "name": "Đơn hàng",
+        "mapping": {
+         "columns": [
+          {
+           "col": "A",
+           "path": "order.id"
+          }
+         ]
+        }
+       }
+      }
+     }
+    },
+    "x-scopes": []
+   }
+  },
+  "/api/v1/webhooks/incoming/{hid}": {
+   "parameters": [
+    {
+     "name": "hid",
+     "in": "path",
+     "required": true,
+     "description": "Webhook id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "delete": {
+    "tags": [
+     "Webhooks"
+    ],
+    "operationId": "deleteIncoming",
+    "summary": "Delete an incoming webhook",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/webhooks/incoming/{hid}/resume": {
+   "parameters": [
+    {
+     "name": "hid",
+     "in": "path",
+     "required": true,
+     "description": "Webhook id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Webhooks"
+    ],
+    "operationId": "resumeIncoming",
+    "summary": "Resume a paused incoming webhook",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/webhooks/incoming/{hid}/rotate": {
+   "parameters": [
+    {
+     "name": "hid",
+     "in": "path",
+     "required": true,
+     "description": "Webhook id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Webhooks"
+    ],
+    "operationId": "rotateIncoming",
+    "summary": "Replace an incoming webhook's secret URL",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SecretURL"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": []
+   }
+  },
+  "/api/v1/webhooks/incoming/{hid}/deliveries": {
+   "parameters": [
+    {
+     "name": "hid",
+     "in": "path",
+     "required": true,
+     "description": "Webhook id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Webhooks"
+    ],
+    "operationId": "incomingDeliveries",
+    "summary": "Recent calls of an incoming webhook",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/Delivery"
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/webhooks/outgoing": {
+   "post": {
+    "tags": [
+     "Webhooks"
+    ],
+    "operationId": "createOutgoing",
+    "summary": "Subscribe an https URL to page or workspace events",
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "subscription": {
+           "$ref": "#/components/schemas/Outgoing"
+          },
+          "secret": {
+           "type": "string",
+           "description": "HMAC signing secret, shown once."
+          }
+         },
+         "required": [
+          "subscription",
+          "secret"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "page_id": {
+          "type": "string"
+         },
+         "workspace_id": {
+          "type": "integer"
+         },
+         "url": {
+          "type": "string"
+         },
+         "events": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "required": [
+         "url",
+         "events"
+        ]
+       },
+       "example": {
+        "page_id": "PAGE_ID",
+        "url": "https://hooks.artifold.example/in",
+        "events": [
+         "page.versioned"
+        ]
+       }
+      }
+     }
+    },
+    "x-scopes": []
+   }
+  },
+  "/api/v1/webhooks/outgoing/{hid}": {
+   "parameters": [
+    {
+     "name": "hid",
+     "in": "path",
+     "required": true,
+     "description": "Webhook id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "delete": {
+    "tags": [
+     "Webhooks"
+    ],
+    "operationId": "deleteOutgoing",
+    "summary": "Delete an outgoing webhook",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/webhooks/outgoing/{hid}/deliveries": {
+   "parameters": [
+    {
+     "name": "hid",
+     "in": "path",
+     "required": true,
+     "description": "Webhook id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Webhooks"
+    ],
+    "operationId": "outgoingDeliveries",
+    "summary": "Recent deliveries of an outgoing webhook",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/Delivery"
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/calendar": {
+   "get": {
+    "tags": [
+     "Calendar"
+    ],
+    "operationId": "getCalendar",
+    "summary": "Your calendar feed settings",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CalendarFeed"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "put": {
+    "tags": [
+     "Calendar"
+    ],
+    "operationId": "setCalendar",
+    "summary": "Include pinned task boards or not",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CalendarFeed"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "pinned_boards": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "pinned_boards"
+        ]
+       },
+       "example": {
+        "pinned_boards": true
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   },
+   "delete": {
+    "tags": [
+     "Calendar"
+    ],
+    "operationId": "revokeCalendar",
+    "summary": "Turn the feed off",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/calendar/rotate": {
+   "post": {
+    "tags": [
+     "Calendar"
+    ],
+    "operationId": "rotateCalendar",
+    "summary": "Create or replace the private ICS feed URL",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SecretURL"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": []
+   }
+  },
+  "/api/v1/automations": {
+   "get": {
+    "tags": [
+     "Automations"
+    ],
+    "operationId": "listAutomations",
+    "summary": "Your rules and the trigger, action and field names",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "rules": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Rule"
+           }
+          },
+          "triggers": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Option"
+           }
+          },
+          "actions": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Option"
+           }
+          },
+          "fields": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         },
+         "required": [
+          "rules",
+          "triggers",
+          "actions",
+          "fields"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "post": {
+    "tags": [
+     "Automations"
+    ],
+    "operationId": "createAutomation",
+    "summary": "Create a rule",
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Rule"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RuleInput"
+       },
+       "example": {
+        "name": "Báo thẻ mới",
+        "page_id": "PAGE_ID",
+        "trigger": {
+         "type": "task.created"
+        },
+        "actions": [
+         {
+          "type": "notify",
+          "users": [
+           1
+          ],
+          "text": "{{card_title}}"
+         }
+        ]
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/automations/{rid}": {
+   "parameters": [
+    {
+     "name": "rid",
+     "in": "path",
+     "required": true,
+     "description": "Automation rule id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Automations"
+    ],
+    "operationId": "getAutomation",
+    "summary": "One rule",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Rule"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "put": {
+    "tags": [
+     "Automations"
+    ],
+    "operationId": "updateAutomation",
+    "summary": "Replace a rule",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Rule"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RuleInput"
+       },
+       "example": {
+        "name": "Báo thẻ mới",
+        "page_id": "PAGE_ID",
+        "trigger": {
+         "type": "task.created"
+        },
+        "actions": [
+         {
+          "type": "notify",
+          "users": [
+           1
+          ]
+         }
+        ]
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   },
+   "delete": {
+    "tags": [
+     "Automations"
+    ],
+    "operationId": "deleteAutomation",
+    "summary": "Delete a rule",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/automations/{rid}/enable": {
+   "parameters": [
+    {
+     "name": "rid",
+     "in": "path",
+     "required": true,
+     "description": "Automation rule id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Automations"
+    ],
+    "operationId": "enableAutomation",
+    "summary": "Enable a rule (re-checks access)",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/automations/{rid}/disable": {
+   "parameters": [
+    {
+     "name": "rid",
+     "in": "path",
+     "required": true,
+     "description": "Automation rule id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Automations"
+    ],
+    "operationId": "disableAutomation",
+    "summary": "Disable a rule",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/automations/{rid}/runs": {
+   "parameters": [
+    {
+     "name": "rid",
+     "in": "path",
+     "required": true,
+     "description": "Automation rule id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Automations"
+    ],
+    "operationId": "automationRuns",
+    "summary": "A rule's run log",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "runs": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Run"
+           }
+          }
+         },
+         "required": [
+          "runs"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/import": {
+   "post": {
+    "tags": [
+     "Import"
+    ],
+    "operationId": "startImport",
+    "summary": "Import an export file into new pages",
+    "responses": {
+     "202": {
+      "description": "Accepted",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ImportStatus"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     },
+     "503": {
+      "$ref": "#/components/responses/Busy"
+     },
+     "409": {
+      "description": "An import is already running.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "description": "Runs in the background; poll GET /api/v1/import.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "file": {
+          "type": "string",
+          "format": "binary"
+         }
+        },
+        "required": [
+         "file"
+        ]
+       },
+       "x-curl-form": {
+        "file": "@export.zip"
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   },
+   "get": {
+    "tags": [
+     "Import"
+    ],
+    "operationId": "importStatus",
+    "summary": "Progress of your current import",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ImportStatus"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "delete": {
+    "tags": [
+     "Import"
+    ],
+    "operationId": "cancelImport",
+    "summary": "Cancel your current import",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ImportStatus"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/clips/whoami": {
+   "get": {
+    "tags": [
+     "Clips"
+    ],
+    "operationId": "clipWhoami",
+    "summary": "Check a clips key",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "email": {
+           "type": "string"
+          },
+          "name": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "email",
+          "name"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "description": "API key only (scope clips or full; read keys may only GET). Session tokens are refused.",
+    "x-scopes": [
+     "full",
+     "clips",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/clips/targets": {
+   "get": {
+    "tags": [
+     "Clips"
+    ],
+    "operationId": "clipTargets",
+    "summary": "Docs and whiteboards you can clip into",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "targets": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/ClipTarget"
+           }
+          }
+         },
+         "required": [
+          "targets"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "description": "API key only (scope clips or full; read keys may only GET). Session tokens are refused.",
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "required": false,
+      "description": "Search; at most 20 results.",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "x-scopes": [
+     "full",
+     "clips",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/clips": {
+   "post": {
+    "tags": [
+     "Clips"
+    ],
+    "operationId": "createClip",
+    "summary": "Save page content or a screenshot",
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ClipResult"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    },
+    "description": "API key only (scope clips or full; read keys may only GET). Session tokens are refused. At most 30 clips a minute.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ClipInput"
+       },
+       "example": {
+        "title": "Bài viết",
+        "url": "https://news.artifold.example/a",
+        "markdown": "# Tiêu đề\n\nNội dung"
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full",
+     "clips"
+    ]
+   }
+  }
+ },
+ "components": {
+  "securitySchemes": {
+   "bearerAuth": {
+    "type": "http",
+    "scheme": "bearer",
+    "description": "Session token, or an API key tp_<8 hex>_<43 chars>. Cookies are never read."
+   }
+  },
+  "schemas": {
+   "Error": {
+    "type": "object",
+    "properties": {
+     "error": {
+      "type": "string",
+      "description": "Human-readable message; Vietnamese for most validation errors."
+     }
+    },
+    "required": [
+     "error"
+    ]
+   },
+   "VersionConflict": {
+    "type": "object",
+    "properties": {
+     "error": {
+      "type": "string"
+     },
+     "current_version": {
+      "type": "integer",
+      "description": "The page's current version; upload again on top of it."
+     }
+    },
+    "required": [
+     "error",
+     "current_version"
+    ]
+   },
+   "User": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "email": {
+      "type": "string",
+      "format": "email"
+     },
+     "name": {
+      "type": "string"
+     },
+     "avatar_url": {
+      "type": "string"
+     },
+     "is_admin": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "email",
+     "name",
+     "avatar_url",
+     "is_admin"
+    ]
+   },
+   "Me": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/User"
+     },
+     {
+      "type": "object",
+      "properties": {
+       "unread": {
+        "type": "integer"
+       },
+       "push": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "enum": [
+          "fcm",
+          "apns"
+         ]
+        }
+       }
+      },
+      "required": [
+       "unread",
+       "push"
+      ]
+     }
+    ]
+   },
+   "Person": {
+    "type": "object",
+    "properties": {
+     "email": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "email",
+     "name"
+    ]
+   },
+   "Page": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "version": {
+      "type": "integer"
+     },
+     "owner": {
+      "$ref": "#/components/schemas/Person"
+     },
+     "role": {
+      "type": "string",
+      "enum": [
+       "none",
+       "viewer",
+       "editor",
+       "owner"
+      ]
+     },
+     "visibility": {
+      "type": "string",
+      "enum": [
+       "private",
+       "shared",
+       "team"
+      ]
+     },
+     "pinned": {
+      "type": "boolean"
+     },
+     "deleted_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "thumb_url": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "Signed, short-lived thumbnail URL; null until the thumbnail exists."
+     },
+     "thumb_rev": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "description": "Thumbnail file time in Unix seconds, for cache keys."
+     },
+     "export_url": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "Sheet pages only: the .xlsx export URL."
+     },
+     "exports": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "pdf",
+        "png"
+       ]
+      }
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "board",
+       "sheet",
+       "design",
+       "doc",
+       "tasks",
+       "form",
+       "db"
+      ],
+      "description": "Live page kind; absent for a plain HTML page."
+     },
+     "snippet": {
+      "type": "string",
+      "description": "Search results only."
+     },
+     "snippet_match": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "Search results only: [start, end) byte offsets of the first match in snippet."
+     },
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "folder_id": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "workspace_id": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "review": {
+      "type": "string",
+      "enum": [
+       "draft",
+       "pending",
+       "changes",
+       "approved"
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "version",
+     "owner",
+     "role",
+     "visibility",
+     "pinned",
+     "deleted_at",
+     "updated_at",
+     "thumb_url",
+     "thumb_rev",
+     "export_url",
+     "exports",
+     "tags",
+     "folder_id",
+     "workspace_id",
+     "review"
+    ]
+   },
+   "PageDetail": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/Page"
+     },
+     {
+      "type": "object",
+      "properties": {
+       "frame_url": {
+        "type": "string",
+        "description": "Signed content URL of the current version, bound to the caller."
+       },
+       "refresh_after_ms": {
+        "type": "integer",
+        "description": "Fetch a new frame_url after this many milliseconds."
+       },
+       "shell": {
+        "type": "boolean",
+        "description": "The current version holds only the app's own runtime, no script of the page's author."
+       }
+      },
+      "required": [
+       "frame_url",
+       "refresh_after_ms",
+       "shell"
+      ]
+     }
+    ]
+   },
+   "PageList": {
+    "type": "object",
+    "properties": {
+     "pages": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Page"
+      }
+     },
+     "unread": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "pages",
+     "unread"
+    ]
+   },
+   "PageListNoBadge": {
+    "type": "object",
+    "properties": {
+     "pages": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Page"
+      }
+     }
+    },
+    "required": [
+     "pages"
+    ]
+   },
+   "FrameURL": {
+    "type": "object",
+    "properties": {
+     "url": {
+      "type": "string"
+     },
+     "refresh_after_ms": {
+      "type": "integer"
+     },
+     "version": {
+      "type": "integer",
+      "description": "The version the URL serves."
+     },
+     "shell": {
+      "type": "boolean",
+      "description": "The version holds only the app's own runtime, no script of the page's author."
+     }
+    },
+    "required": [
+     "url",
+     "refresh_after_ms",
+     "version",
+     "shell"
+    ]
+   },
+   "Version": {
+    "type": "object",
+    "properties": {
+     "version": {
+      "type": "integer"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "created_by": {
+      "type": "string",
+      "description": "Author email."
+     },
+     "frame_url": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "version",
+     "created_at",
+     "created_by",
+     "frame_url"
+    ]
+   },
+   "Attachment": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "size": {
+      "type": "integer"
+     },
+     "content_type": {
+      "type": "string"
+     },
+     "uploader": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "can_delete": {
+      "type": "boolean"
+     },
+     "url": {
+      "type": "string",
+      "description": "Signed download URL on the content host, valid for a few minutes; listed attachments only."
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "size",
+     "content_type",
+     "created_at",
+     "can_delete"
+    ]
+   },
+   "Comment": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "body": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "author": {
+      "$ref": "#/components/schemas/Person"
+     },
+     "can_delete": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "body",
+     "created_at",
+     "author",
+     "can_delete"
+    ]
+   },
+   "Folder": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "parent_id": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "can_manage": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "parent_id",
+     "can_manage"
+    ]
+   },
+   "View": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "query": {
+      "type": "string",
+      "description": "Saved page-list query string, e.g. tab=team&tag=okr."
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "query"
+    ]
+   },
+   "Tag": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "count": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "name",
+     "count"
+    ]
+   },
+   "Group": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "members": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "members"
+    ]
+   },
+   "Workspace": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ]
+   },
+   "GroupShare": {
+    "type": "object",
+    "properties": {
+     "group_id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "role": {
+      "type": "string",
+      "enum": [
+       "viewer",
+       "editor"
+      ]
+     }
+    },
+    "required": [
+     "group_id",
+     "name",
+     "role"
+    ]
+   },
+   "Sharing": {
+    "type": "object",
+    "properties": {
+     "shares": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "email": {
+         "type": "string"
+        },
+        "role": {
+         "type": "string",
+         "enum": [
+          "viewer",
+          "editor"
+         ]
+        }
+       },
+       "required": [
+        "email",
+        "role"
+       ]
+      }
+     },
+     "team_role": {
+      "type": "string",
+      "enum": [
+       "none",
+       "viewer",
+       "editor"
+      ]
+     },
+     "public_url": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "group_shares": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/GroupShare"
+      }
+     },
+     "workspace_id": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "shares",
+     "team_role",
+     "public_url",
+     "group_shares",
+     "workspace_id"
+    ]
+   },
+   "LinkOptions": {
+    "type": "object",
+    "properties": {
+     "public_url": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "expires": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date",
+      "description": "Last day the link works (Vietnam time)."
+     },
+     "has_password": {
+      "type": "boolean"
+     },
+     "guest_comments": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "public_url",
+     "expires",
+     "has_password",
+     "guest_comments"
+    ]
+   },
+   "Reviewer": {
+    "type": "object",
+    "properties": {
+     "email": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "decision": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "decided_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "email",
+     "name",
+     "decision",
+     "note",
+     "decided_at"
+    ]
+   },
+   "ReviewRound": {
+    "type": "object",
+    "properties": {
+     "round": {
+      "type": "integer"
+     },
+     "requester": {
+      "$ref": "#/components/schemas/Person"
+     },
+     "note": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "reviewers": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Reviewer"
+      }
+     }
+    },
+    "required": [
+     "round",
+     "requester",
+     "note",
+     "status",
+     "created_at",
+     "reviewers"
+    ]
+   },
+   "Review": {
+    "type": "object",
+    "properties": {
+     "status": {
+      "type": "string",
+      "enum": [
+       "draft",
+       "pending",
+       "changes",
+       "approved"
+      ]
+     },
+     "can_request": {
+      "type": "boolean"
+     },
+     "can_decide": {
+      "type": "boolean"
+     },
+     "rounds": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/ReviewRound"
+      }
+     }
+    },
+    "required": [
+     "status",
+     "can_request",
+     "can_decide",
+     "rounds"
+    ]
+   },
+   "Notification": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "kind": {
+      "type": "string",
+      "description": "mention, reply, comment, share, review, …"
+     },
+     "page_id": {
+      "type": "string"
+     },
+     "page_title": {
+      "type": "string"
+     },
+     "actor_name": {
+      "type": "string"
+     },
+     "ref": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "read": {
+      "type": "boolean"
+     },
+     "snoozed_until": {
+      "type": "string",
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "page_id",
+     "page_title",
+     "actor_name",
+     "ref",
+     "created_at",
+     "read"
+    ]
+   },
+   "Thread": {
+    "type": "object",
+    "properties": {
+     "page_id": {
+      "type": "string"
+     },
+     "page_title": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "ref": {
+      "type": "string"
+     },
+     "snippet": {
+      "type": "string"
+     },
+     "unread": {
+      "type": "boolean"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "page_id",
+     "page_title",
+     "kind",
+     "ref",
+     "snippet",
+     "unread",
+     "updated_at"
+    ]
+   },
+   "Watch": {
+    "type": "object",
+    "properties": {
+     "mode": {
+      "type": "string",
+      "enum": [
+       "default",
+       "watch",
+       "mute"
+      ]
+     }
+    },
+    "required": [
+     "mode"
+    ]
+   },
+   "Mentionable": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "email": {
+      "type": "string"
+     },
+     "token": {
+      "type": "string",
+      "description": "Text that mentions this person in a comment."
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "email",
+     "token"
+    ]
+   },
+   "Key": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "prefix": {
+      "type": "string"
+     },
+     "scope": {
+      "type": "string",
+      "enum": [
+       "full",
+       "read",
+       "clips"
+      ]
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "last_used_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "revoked_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "prefix",
+     "scope",
+     "created_at",
+     "last_used_at",
+     "revoked_at"
+    ]
+   },
+   "Allowed": {
+    "type": "object",
+    "properties": {
+     "email": {
+      "type": "string"
+     },
+     "added_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "email",
+     "added_at"
+    ]
+   },
+   "SiteNav": {
+    "type": "object",
+    "properties": {
+     "page_id": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "slug": {
+      "type": "string"
+     },
+     "children": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/SiteNav"
+      }
+     }
+    },
+    "required": [
+     "page_id"
+    ]
+   },
+   "SiteEntry": {
+    "type": "object",
+    "properties": {
+     "page_id": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "slug": {
+      "type": "string"
+     },
+     "available": {
+      "type": "boolean"
+     },
+     "children": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/SiteEntry"
+      }
+     }
+    },
+    "required": [
+     "page_id",
+     "title",
+     "label",
+     "slug",
+     "available"
+    ]
+   },
+   "Site": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "slug": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "theme": {
+      "type": "string"
+     },
+     "accent": {
+      "type": "string"
+     },
+     "home": {
+      "type": "string"
+     },
+     "published": {
+      "type": "boolean"
+     },
+     "url": {
+      "type": "string"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "nav": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/SiteEntry"
+      }
+     }
+    },
+    "required": [
+     "id",
+     "slug",
+     "title",
+     "theme",
+     "accent",
+     "home",
+     "published",
+     "url",
+     "updated_at",
+     "nav"
+    ]
+   },
+   "SiteInput": {
+    "type": "object",
+    "properties": {
+     "slug": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "theme": {
+      "type": "string"
+     },
+     "accent": {
+      "type": "string"
+     },
+     "home": {
+      "type": "string"
+     },
+     "published": {
+      "type": "boolean"
+     },
+     "nav": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/SiteNav"
+      }
+     }
+    },
+    "required": [],
+    "description": "Fields left out keep their value."
+   },
+   "Template": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "title",
+     "description",
+     "kind"
+    ]
+   },
+   "Snapshot": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "seq": {
+      "type": "integer"
+     },
+     "author_id": {
+      "type": "integer"
+     },
+     "author": {
+      "type": "string"
+     },
+     "reason": {
+      "type": "string"
+     },
+     "records": {
+      "type": "integer"
+     },
+     "bytes": {
+      "type": "integer"
+     },
+     "at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "id",
+     "seq",
+     "author_id",
+     "author",
+     "reason",
+     "records",
+     "bytes",
+     "at"
+    ]
+   },
+   "Diff": {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "type": "string"
+     },
+     "from": {
+      "type": "string"
+     },
+     "to": {
+      "type": "string"
+     },
+     "files": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "description": "Plain pages: one changed file with unified line hunks."
+      }
+     },
+     "blocks": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "description": "Docs: changed blocks."
+      }
+     },
+     "sheet": {
+      "type": "object",
+      "description": "Sheets: changed tabs and cells."
+     },
+     "records": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "description": "Other live kinds: changed records."
+      }
+     }
+    },
+    "required": [
+     "kind",
+     "from",
+     "to"
+    ]
+   },
+   "ImportStatus": {
+    "type": "object",
+    "properties": {
+     "state": {
+      "type": "string"
+     },
+     "file": {
+      "type": "string"
+     },
+     "format": {
+      "type": "string"
+     },
+     "done": {
+      "type": "integer"
+     },
+     "total": {
+      "type": "integer"
+     },
+     "created": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string"
+        },
+        "url": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "title",
+        "kind",
+        "url"
+       ]
+      }
+     },
+     "skipped": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "reason": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "name",
+        "reason"
+       ]
+      }
+     },
+     "error": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "state",
+     "file",
+     "format",
+     "done",
+     "total",
+     "created",
+     "skipped"
+    ]
+   },
+   "Trigger": {
+    "type": "object",
+    "properties": {
+     "type": {
+      "type": "string"
+     },
+     "keyword": {
+      "type": "string"
+     },
+     "every": {
+      "type": "string",
+      "enum": [
+       "daily",
+       "weekly"
+      ]
+     },
+     "weekday": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6
+     },
+     "at": {
+      "type": "string",
+      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+     }
+    },
+    "required": [
+     "type"
+    ]
+   },
+   "Condition": {
+    "type": "object",
+    "properties": {
+     "field": {
+      "type": "string"
+     },
+     "op": {
+      "type": "string"
+     },
+     "value": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "field",
+     "op",
+     "value"
+    ]
+   },
+   "Action": {
+    "type": "object",
+    "properties": {
+     "type": {
+      "type": "string"
+     },
+     "page_id": {
+      "type": "string"
+     },
+     "column": {
+      "type": "string"
+     },
+     "card": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     },
+     "users": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      }
+     },
+     "channel_id": {
+      "type": "integer"
+     },
+     "webhook_id": {
+      "type": "integer"
+     },
+     "tab": {
+      "type": "string"
+     },
+     "cells": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "col": {
+         "type": "string"
+        },
+        "value": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "col",
+        "value"
+       ]
+      }
+     }
+    },
+    "required": [
+     "type"
+    ]
+   },
+   "Rule": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "page_id": {
+      "type": "string"
+     },
+     "page_title": {
+      "type": "string"
+     },
+     "workspace_id": {
+      "type": "integer"
+     },
+     "workspace_name": {
+      "type": "string"
+     },
+     "trigger": {
+      "$ref": "#/components/schemas/Trigger"
+     },
+     "conditions": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Condition"
+      }
+     },
+     "actions": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Action"
+      }
+     },
+     "enabled": {
+      "type": "boolean"
+     },
+     "paused": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "trigger",
+     "actions",
+     "enabled",
+     "created_at"
+    ]
+   },
+   "RuleInput": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "page_id": {
+      "type": "string"
+     },
+     "workspace_id": {
+      "type": "integer"
+     },
+     "trigger": {
+      "$ref": "#/components/schemas/Trigger"
+     },
+     "conditions": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Condition"
+      }
+     },
+     "actions": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Action"
+      }
+     }
+    },
+    "required": [
+     "name",
+     "trigger",
+     "actions"
+    ],
+    "description": "A rule belongs to one page (page_id) or one workspace (workspace_id)."
+   },
+   "Run": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "cause": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "error": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "at",
+     "cause",
+     "status"
+    ]
+   },
+   "Option": {
+    "type": "object",
+    "properties": {
+     "ID": {
+      "type": "string"
+     },
+     "Label": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "ID",
+     "Label"
+    ]
+   },
+   "Mapping": {
+    "type": "object",
+    "properties": {
+     "tab": {
+      "type": "string"
+     },
+     "columns": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "col": {
+         "type": "string"
+        },
+        "path": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "col",
+        "path"
+       ]
+      }
+     },
+     "column": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "desc": {
+      "type": "string"
+     },
+     "assignee": {
+      "type": "string"
+     },
+     "due": {
+      "type": "string"
+     },
+     "labels": {
+      "type": "string"
+     }
+    },
+    "required": [],
+    "description": "Sheet target: tab and columns. Task board target: column, title (required), desc, assignee, due, labels. Values are dotted paths into the payload."
+   },
+   "Incoming": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "page_id": {
+      "type": "string"
+     },
+     "page_title": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "target": {
+      "type": "string"
+     },
+     "mapping": {
+      "$ref": "#/components/schemas/Mapping"
+     },
+     "paused": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "id",
+     "page_id",
+     "page_title",
+     "name",
+     "target",
+     "mapping",
+     "created_at"
+    ]
+   },
+   "Outgoing": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "page_id": {
+      "type": "string"
+     },
+     "page_title": {
+      "type": "string"
+     },
+     "workspace_id": {
+      "type": "integer"
+     },
+     "workspace_name": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     },
+     "events": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "id",
+     "url",
+     "events",
+     "created_at"
+    ]
+   },
+   "Delivery": {
+    "type": "object",
+    "properties": {
+     "at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "event": {
+      "type": "string"
+     },
+     "status": {
+      "type": "integer"
+     },
+     "ok": {
+      "type": "boolean"
+     },
+     "attempts": {
+      "type": "integer"
+     },
+     "detail": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "at",
+     "event",
+     "status",
+     "ok",
+     "attempts",
+     "detail"
+    ]
+   },
+   "CalendarFeed": {
+    "type": "object",
+    "properties": {
+     "on": {
+      "type": "boolean"
+     },
+     "pinned_boards": {
+      "type": "boolean"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "on",
+     "pinned_boards"
+    ]
+   },
+   "SecretURL": {
+    "type": "object",
+    "properties": {
+     "url": {
+      "type": "string",
+      "description": "Shown once; anyone holding it can use it."
+     }
+    },
+    "required": [
+     "url"
+    ]
+   },
+   "Unread": {
+    "type": "object",
+    "properties": {
+     "unread": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "unread"
+    ]
+   },
+   "ClipInput": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string",
+      "description": "Id of a doc or whiteboard you can edit; empty creates a new doc."
+     },
+     "title": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "url": {
+      "type": "string",
+      "description": "Source page address, added as the first block."
+     },
+     "markdown": {
+      "type": "string",
+      "description": "Page content; at most 1,000 blocks."
+     },
+     "image": {
+      "type": "string",
+      "description": "data:image/png or data:image/jpeg base64 URL, at most 200 KB. Whiteboards accept only this."
+     }
+    },
+    "required": []
+   },
+   "ClipResult": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "doc",
+       "board"
+      ]
+     },
+     "url": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "url"
+    ]
+   },
+   "ClipTarget": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "doc",
+       "board"
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "kind"
+    ]
+   }
+  },
+  "responses": {
+   "BadRequest": {
+    "description": "Invalid input.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "Unauthorized": {
+    "description": "Missing, unknown, expired or revoked token or key.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "Forbidden": {
+    "description": "The caller may not do this, or the API key's scope does not allow the request.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "NotFound": {
+    "description": "Not found, or not visible to the caller.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "TooLarge": {
+    "description": "Request body too large.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "RateLimited": {
+    "description": "Too many requests; retry later.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "Busy": {
+    "description": "Server busy; retry after the Retry-After header.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "LiveConflict": {
+    "description": "The live page refused the change.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "AudienceGrows": {
+    "description": "The change gives people new or higher access and was not confirmed; nothing changed. Show the counts to the user, then repeat the request with confirm. A different audience by then answers 409 again with a new value.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "error": {
+         "type": "string"
+        },
+        "added_users": {
+         "type": "integer"
+        },
+        "added_pages": {
+         "type": "integer"
+        },
+        "confirm": {
+         "type": "string",
+         "description": "Names exactly who gains what."
+        }
+       },
+       "required": [
+        "error",
+        "added_users",
+        "added_pages",
+        "confirm"
+       ]
+      }
+     }
+    }
+   },
+   "NoContent": {
+    "description": "Done; no body."
+   }
+  }
+ }
+}

@@ -2,37 +2,37 @@
 {{with .Audit}}
 <div class="mx-auto max-w-5xl space-y-6">
   <div>
-    <h1 class="page-title">{{if .Owner}}Hoạt động của trang{{else}}Nhật ký{{end}}</h1>
-    <p class="mt-1 text-sm text-muted">{{if .Owner}}Ai đã làm gì với “{{.PageTitle}}”. {{end}}Lưu 365 ngày, mới nhất trước, tối đa 500 dòng.</p>
+    <h1 class="page-title">{{if .Owner}}{{t "common.page_activity"}}{{else}}{{t "common.audit_log"}}{{end}}</h1>
+    <p class="mt-1 text-sm text-muted">{{if .Owner}}{{t "audit.who_did_what_0" .PageTitle}} {{end}}{{t "audit.kept_365_days_newest_first"}}</p>
   </div>
   {{if not .Owner}}
-  <form method="get" action="/admin/audit" class="card grid grid-cols-2 gap-3 sm:grid-cols-6 sm:items-end" aria-label="Lọc nhật ký">
+  <form method="get" action="/admin/audit" class="card grid grid-cols-2 gap-3 sm:grid-cols-6 sm:items-end" aria-label="{{t "audit.filter_log"}}">
     <label class="col-span-2 block">
-      <span class="text-sm font-medium">Người dùng (email)</span>
+      <span class="text-sm font-medium">{{t "audit.user_email"}}</span>
       <input name="user" type="email" value="{{.User}}" class="input mt-1" autocomplete="off">
     </label>
     <label class="block">
-      <span class="text-sm font-medium">Hành động</span>
+      <span class="text-sm font-medium">{{t "common.action"}}</span>
       <select name="action" class="input mt-1">
-        <option value="">Tất cả</option>
-        {{$sel := .Action}}{{range .Actions}}<option value="{{.Action}}"{{if eq .Action $sel}} selected{{end}}>{{.Label}}</option>{{end}}
+        <option value="">{{t "audit.all"}}</option>
+        {{$sel := .Action}}{{range .Actions}}<option value="{{.Action}}"{{if eq .Action $sel}} selected{{end}}>{{tv .Label}}</option>{{end}}
       </select>
     </label>
     <label class="block">
-      <span class="text-sm font-medium">Mã trang</span>
+      <span class="text-sm font-medium">{{t "audit.page_id"}}</span>
       <input name="page" value="{{.PageID}}" class="input mt-1" autocomplete="off">
     </label>
     <label class="block">
-      <span class="text-sm font-medium">Từ ngày</span>
+      <span class="text-sm font-medium">{{t "audit.from_date"}}</span>
       <input name="from" type="date" value="{{.From}}" class="input mt-1">
     </label>
     <label class="block">
-      <span class="text-sm font-medium">Đến ngày</span>
+      <span class="text-sm font-medium">{{t "audit.date"}}</span>
       <input name="to" type="date" value="{{.To}}" class="input mt-1">
     </label>
     <div class="col-span-2 flex gap-2 sm:col-span-6">
-      <button class="btn btn-primary">Lọc</button>
-      <a href="/admin/audit" class="btn btn-ghost">Xoá bộ lọc</a>
+      <button class="btn btn-primary">{{t "common.filter"}}</button>
+      <a href="/admin/audit" class="btn btn-ghost">{{t "audit.clear_filter"}}</a>
     </div>
   </form>
   {{end}}
@@ -40,14 +40,14 @@
   <div class="card overflow-x-auto p-0">
     <table class="w-full text-left text-sm">
       <thead class="text-xs text-muted">
-        <tr><th scope="col" class="p-3">Thời gian</th><th scope="col" class="p-3">Người làm</th><th scope="col" class="p-3">Hành động</th>{{if not $.Audit.Owner}}<th scope="col" class="p-3">Trang</th>{{end}}<th scope="col" class="p-3">Chi tiết</th></tr>
+        <tr><th scope="col" class="p-3">{{t "audit.time"}}</th><th scope="col" class="p-3">{{t "audit.actor"}}</th><th scope="col" class="p-3">{{t "common.action"}}</th>{{if not $.Audit.Owner}}<th scope="col" class="p-3">{{t "organize.pages"}}</th>{{end}}<th scope="col" class="p-3">{{t "audit.details"}}</th></tr>
       </thead>
       <tbody>
         {{range .Entries}}
         <tr class="border-t border-line">
           <td class="p-3 whitespace-nowrap" title="{{.At.Format "2006-01-02 15:04:05 UTC"}}">{{.At.Local.Format "02/01/2006 15:04"}}</td>
-          <td class="p-3">{{if .ActorEmail}}{{.ActorEmail}}{{else}}<span class="text-muted">không rõ</span>{{end}}</td>
-          <td class="p-3">{{.Label}}</td>
+          <td class="p-3">{{if .ActorEmail}}{{.ActorEmail}}{{else}}<span class="text-muted">{{t "audit.unknown"}}</span>{{end}}</td>
+          <td class="p-3">{{tv .Label}}</td>
           {{if not $.Audit.Owner}}<td class="p-3">{{if .PageID}}<a href="/admin/audit?page={{.PageID}}" class="underline">{{printf "%.8s" .PageID}}</a>{{end}}</td>{{end}}
           <td class="p-3 break-all font-mono text-xs">{{if ne .Details "{}"}}{{.Details}}{{end}}</td>
         </tr>
@@ -56,7 +56,7 @@
     </table>
   </div>
   {{else}}
-  <p class="text-sm text-muted">Chưa có hoạt động nào.</p>
+  <p class="text-sm text-muted">{{t "common.no_activity_yet"}}</p>
   {{end}}
 </div>
 {{end}}

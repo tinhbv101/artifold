@@ -1,9 +1,10 @@
 {{define "content"}}
-<h1 class="page-title">{{if eq .Tab "shared"}}Shared with you{{else if eq .Tab "team"}}Team pages{{else if eq .Tab "trash"}}Trash{{else if eq .Tab "all"}}Tất cả trang{{else}}Your pages{{end}}</h1>
+<h1 class="page-title">{{if eq .Tab "shared"}}{{t "common.shared_with_you"}}{{else if eq .Tab "team"}}{{t "common.team_pages"}}{{else if eq .Tab "trash"}}{{t "common.trash"}}{{else if eq .Tab "all"}}{{t "list.all_pages"}}{{else}}{{t "common.your_pages"}}{{end}}</h1>
+{{template "tour" .}}
 <div class="mt-6 mb-7 flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-line">
-  <nav class="-mb-px flex gap-7 overflow-x-auto" aria-label="Page lists">
+  <nav class="-mb-px flex gap-7 overflow-x-auto" aria-label="{{t "common.page_lists"}}">
     {{range .Tabs}}
-    <a href="/?tab={{.Key}}" class="tab{{if eq .Key $.Tab}} tab-active{{end}}"{{if eq .Key $.Tab}} aria-current="page"{{end}}>{{.Label}}</a>
+    <a href="/?tab={{.Key}}" class="tab{{if eq .Key $.Tab}} tab-active{{end}}"{{if eq .Key $.Tab}} aria-current="page"{{end}}>{{t .Label}}</a>
     {{end}}
   </nav>
   <div class="mb-2 ml-auto flex items-center gap-1">
@@ -11,46 +12,47 @@
       <span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted">{{template "icon-search"}}</span>
       <input type="hidden" name="tab" value="{{.Tab}}">
       {{template "filter-hidden" .}}
-      <input type="search" name="q" value="{{.Query}}" placeholder="Tìm tên, nội dung, bình luận, thẻ…" aria-label="Tìm trang" class="input search h-9"
+      <input type="search" name="q" value="{{.Query}}" placeholder="{{t "list.search_titles_content_comments_tags"}}" aria-label="{{t "list.search_pages"}}" class="input search h-9"
         hx-get="/" hx-trigger="input changed delay:300ms, search" hx-target="#rows" hx-include="closest form" hx-indicator="#rows">
     </form>
     {{if and .ImportMax (not .User.External)}}{{template "import-dialog" .}}{{end}}
-    <div x-data="viewMode" class="flex items-center gap-1" role="group" aria-label="Layout">
-      <button type="button" class="btn-icon view-btn" x-on:click="grid" x-bind:aria-pressed="isGrid" aria-label="Grid view" title="Grid view">{{template "icon-grid"}}</button>
-      <button type="button" class="btn-icon view-btn" x-on:click="list" x-bind:aria-pressed="isList" aria-label="List view" title="List view">{{template "icon-list"}}</button>
+    <div x-data="viewMode" class="flex items-center gap-1" role="group" aria-label="{{t "common.layout"}}">
+      <button type="button" class="btn-icon view-btn" x-on:click="grid" x-bind:aria-pressed="isGrid" aria-label="{{t "common.grid_view"}}" title="{{t "common.grid_view"}}">{{template "icon-grid"}}</button>
+      <button type="button" class="btn-icon view-btn" x-on:click="list" x-bind:aria-pressed="isList" aria-label="{{t "common.list_view"}}" title="{{t "common.list_view"}}">{{template "icon-list"}}</button>
     </div>
   </div>
 </div>
 {{template "list-filters" .}}
+<div class="mb-4">{{template "tree-panel" .}}</div>
 <div id="rows" class="loading-fade" hx-get="/?{{with .Organize}}{{.FilterQuery}}{{end}}" hx-trigger="refresh" data-refresh-ms="{{.RefreshMs}}">{{template "rows" .}}</div>
 {{end}}
 
 {{define "import-dialog"}}
-<button type="button" class="btn btn-ghost btn-sm mr-2" data-import-open aria-label="Nhập trang từ tệp" title="Nhập Markdown, Notion, Word, Confluence, draw.io">Nhập</button>
+<button type="button" class="btn btn-ghost btn-sm mr-2" data-import-open aria-label="{{t "list.import_pages_from_files"}}" title="{{t "list.import_markdown_notion_word_confluence"}}">{{t "list.import"}}</button>
 <dialog id="import-dialog" class="dialog max-w-lg" aria-labelledby="import-title" data-max="{{.ImportMax}}">
   <form id="import-form" class="space-y-5">
-    <h2 id="import-title" class="dialog-title">Nhập trang từ tệp</h2>
-    <p class="text-sm text-muted">Markdown (.md hoặc .zip), bản xuất Notion (.zip), Word (.docx), Confluence (.zip HTML), draw.io (.drawio) hoặc CSV. Định dạng được nhận ra tự động.</p>
+    <div class="flex items-center gap-1"><h2 id="import-title" class="dialog-title">{{t "list.import_pages_from_files"}}</h2>{{template "help-link" "import-export"}}</div>
+    <p class="text-sm text-muted">{{t "list.markdown_md_or_zip_notion"}}</p>
     <label class="dropzone">
-      <input type="file" name="file" id="import-file" class="sr-only" accept=".md,.markdown,.txt,.zip,.docx,.drawio,.xml,.html,.htm,.csv" aria-label="Chọn tệp để nhập">
-      <span class="font-medium" id="import-picked">Chọn tệp</span>
+      <input type="file" name="file" id="import-file" class="sr-only" accept=".md,.markdown,.txt,.zip,.docx,.drawio,.xml,.html,.htm,.csv" aria-label="{{t "list.choose_files_import"}}">
+      <span class="font-medium" id="import-picked">{{t "list.choose_files"}}</span>
       <span class="text-xs text-muted" id="import-limit"></span>
     </label>
-    <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="as" value="db" id="import-as-db"> Nhập CSV thành cơ sở dữ liệu (thay vì bảng tính)</label>
+    <label class="check"><input type="checkbox" name="as" value="db" id="import-as-db"> {{t "list.import_csv_as_database_instead"}}</label>
     <div id="import-progress" class="space-y-2" hidden>
-      <progress id="import-bar" class="w-full" max="1" value="0" aria-label="Tiến độ nhập"></progress>
+      <progress id="import-bar" class="w-full" max="1" value="0" aria-label="{{t "list.import_progress"}}"></progress>
       <p id="import-state" class="text-sm" role="status" aria-live="polite"></p>
     </div>
     <div id="import-summary" class="space-y-2 text-sm" hidden>
-      <p class="font-medium">Đã tạo</p>
+      <p class="font-medium">{{t "list.created"}}</p>
       <ul id="import-created" class="space-y-1"></ul>
-      <p class="font-medium" id="import-skipped-title">Bỏ qua</p>
+      <p class="font-medium" id="import-skipped-title">{{t "list.skipped"}}</p>
       <ul id="import-skipped" class="space-y-1 text-muted"></ul>
     </div>
     <div class="flex justify-end gap-2">
-      <button type="button" class="btn btn-ghost" data-import-close>Đóng</button>
-      <button type="button" class="btn btn-ghost" data-import-cancel hidden>Dừng nhập</button>
-      <button class="btn btn-primary" data-import-submit>Nhập</button>
+      <button type="button" class="btn btn-ghost" data-import-close>{{t "common.close"}}</button>
+      <button type="button" class="btn btn-ghost" data-import-cancel hidden>{{t "list.stop_import"}}</button>
+      <button class="btn btn-primary" data-import-submit>{{t "list.import"}}</button>
     </div>
   </form>
 </dialog>

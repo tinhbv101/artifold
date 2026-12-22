@@ -1,4 +1,5 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const MAX_CHARS = 50000, MAX_NODES = 500, MAX_LINKS = 1500, MAX_TEXT = 2000, MAX_ROWS = 200, MAX_DEPTH = 50;
   const NODE_GAP = 50, RANK_GAP = 80, TREE_GAP = 30, DUMMY = 16, MAX_DUMMIES = 20000, MAX_WAY = 50;
   const maxOf = (list) => list.reduce((m, v) => (v > m ? v : m), -Infinity);
@@ -40,13 +41,13 @@
 
   function parse(text) {
     const src = String(text ?? '');
-    if (src.length > MAX_CHARS) return { error: 'Đoạn Mermaid dài quá 50.000 ký tự.' };
+    if (src.length > MAX_CHARS) return { error: loc('Đoạn Mermaid dài quá 50.000 ký tự.') };
     const kind = detect(src);
-    if (!kind) return { error: 'Không nhận ra sơ đồ Mermaid (cần flowchart, sequenceDiagram, erDiagram hoặc classDiagram).' };
+    if (!kind) return { error: loc('Không nhận ra sơ đồ Mermaid (cần flowchart, sequenceDiagram, erDiagram hoặc classDiagram).') };
     const m = { flowchart: parseFlow, sequence: parseSeq, er: parseEr, class: parseClass }[kind](lines(src));
-    if (m.deep) return { error: `Sơ đồ lồng nhóm quá ${MAX_DEPTH} tầng.` };
-    if (m.count > MAX_NODES) return { error: `Sơ đồ có hơn ${MAX_NODES} nút, quá lớn để tạo.` };
-    if (m.over || m.links > MAX_LINKS) return { error: `Sơ đồ có hơn ${MAX_LINKS} liên kết, quá lớn để tạo.` };
+    if (m.deep) return { error: loc(`Sơ đồ lồng nhóm quá {0} tầng.`, MAX_DEPTH) };
+    if (m.count > MAX_NODES) return { error: loc(`Sơ đồ có hơn {0} nút, quá lớn để tạo.`, MAX_NODES) };
+    if (m.over || m.links > MAX_LINKS) return { error: loc(`Sơ đồ có hơn {0} liên kết, quá lớn để tạo.`, MAX_LINKS) };
     return m;
   }
 

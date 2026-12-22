@@ -1,4 +1,5 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const byKey = (a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const PAGE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
@@ -231,19 +232,41 @@
     if (!m || m[1].includes('..')) return null;
     return { url: 'https://' + host + path, label: m[1] + (host === 'github.com' ? '#' : '!') + m[2] };
   }
-  const FORGE_STATE = { open: 'Đang mở', merged: 'Đã gộp', closed: 'Đã đóng' };
+  const FORGE_STATE = { open: loc('Đang mở'), merged: loc('Đã gộp'), closed: loc('Đã đóng') };
   const FORGE_CI = { success: 'CI ✓', failure: 'CI ✗', pending: 'CI …' };
   function forgeBadge(st) {
-    if (!isObj(st)) return { text: 'Chưa có trạng thái', tone: '' };
-    if (st.error && !st.state) return { text: 'Không đọc được', tone: 'err' };
-    const parts = [FORGE_STATE[st.state] || 'Không rõ'];
+    if (!isObj(st)) return { text: loc('Chưa có trạng thái'), tone: '' };
+    if (st.error && !st.state) return { text: loc('Không đọc được'), tone: 'err' };
+    const parts = [FORGE_STATE[st.state] || loc('Không rõ')];
     if (FORGE_CI[st.ci]) parts.push(FORGE_CI[st.ci]);
-    if (st.approvals > 0) parts.push(st.approvals + ' duyệt');
+    if (st.approvals > 0) parts.push(st.approvals + loc(' duyệt'));
     const tone = st.state === 'merged' ? 'merged' : st.state === 'closed' ? 'closed' : st.ci === 'failure' ? 'fail' : 'open';
     return { text: parts.join(' · '), tone };
   }
 
+  const strList = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+  const dateOf = (v) => (typeof v === 'string' ? v : '');
+  function timelineItems(cards) {
+    return cards.map((c) => ({
+      id: c.id, title: c.title, start: dateOf(c.start) || dateOf(c.due), end: dateOf(c.due) || dateOf(c.start), milestone: c.milestone === 1, deps: strList(c.deps),
+    }));
+  }
+  function timelineFields(card, start, end) {
+    const point = start === end;
+    return { start: point ? (card.due ? null : start) : start, due: card.due || !point ? end : null };
+  }
+  function deleteCardOps(st, id) {
+    const ops = [{ op: 'delete', coll: 'cards', id }];
+    for (const [k, c] of Object.entries(isObj(st?.cards) ? st.cards : {})) {
+      if (!isObj(c) || k === id || !strList(c.deps).includes(id)) continue;
+      const rest = strList(c.deps).filter((d) => d !== id);
+      ops.push({ op: 'patch', coll: 'cards', id: k, fields: { deps: rest.length ? rest : null } });
+    }
+    return ops;
+  }
+
   window.TasksEdit = {
+    timelineItems, timelineFields, deleteCardOps,
     ordered, findCard, moveCardOps, stepOps, moveColumnOps, newColumnOps, newCardOps, monthGrid, dueState, filterCards,
     addDays, localToday, parseInline, inlineMd, validHref, pageId, isDone, doneOps, forgeLink, forgeBadge,
   };

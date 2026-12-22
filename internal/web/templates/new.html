@@ -1,7 +1,7 @@
 {{define "content"}}
-<h1 class="page-title">Trang mới</h1>
-<p class="mt-1 text-sm text-muted">Bắt đầu từ một mẫu có sẵn nội dung, hoặc tải lên trang của bạn.</p>
-<h2 class="mt-8 text-sm font-medium">Mẫu</h2>
+<div class="flex items-center gap-1"><h1 class="page-title">{{if .ParentID}}{{t "common.new_subpage"}}{{else}}{{t "common.new_page"}}{{end}}</h1>{{template "help-link" "create-page"}}</div>
+<p class="mt-1 text-sm text-muted">{{t "new.start_from_template_ready_made"}}</p>
+<h2 class="mt-8 text-sm font-medium">{{t "new.templates"}}</h2>
 <ul class="cards mt-2" role="list">
   {{range .Templates}}
   <li class="card-item group">
@@ -12,31 +12,31 @@
     </div>
     <form method="post" action="/pages/template" class="card-body">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
-      <input type="hidden" name="template" value="{{.Name}}">
+      <input type="hidden" name="template" value="{{.Name}}">{{with $.ParentID}}<input type="hidden" name="parent" value="{{.}}">{{end}}
       <p class="card-meta">{{index $.LiveLabels .Kind}}</p>
-      <button class="card-title after:absolute after:inset-0" aria-label="Tạo trang từ mẫu {{.Title}}">{{.Title}}</button>
-      <p class="card-snippet">{{.Description}}</p>
+      <button class="card-title after:absolute after:inset-0" aria-label="{{t "new.create_page_from_template_0" (tv .Title)}}">{{tv .Title}}</button>
+      <p class="card-snippet">{{tv .Description}}</p>
     </form>
   </li>
   {{end}}
 </ul>
 {{with .TeamTemplates}}
-<h2 class="mt-8 text-sm font-medium" id="team-templates">Mẫu của nhóm</h2>
+<h2 class="mt-8 text-sm font-medium" id="team-templates">{{t "new.team_templates"}}</h2>
 <ul class="cards mt-2" role="list">
   {{range .}}
   <li class="card-item group">
     {{if .Placeholders}}
     <div class="card-body" x-data="modal">
-      <p class="card-meta">{{with .Kind}}{{index $.LiveLabels .}}{{else}}Trang HTML{{end}} · {{with .Workspace}}Không gian {{.}}{{else}}Cả đội{{end}}</p>
-      <button type="button" class="card-title after:absolute after:inset-0" x-on:click="open" aria-label="Tạo trang từ mẫu {{.Title}}">{{.Title}}</button>
+      <p class="card-meta">{{with .Kind}}{{index $.LiveLabels .}}{{else}}{{t "new.html_page"}}{{end}} · {{with .Workspace}}{{t "common.workspace_0" .}}{{else}}{{t "common.whole_team"}}{{end}}</p>
+      <button type="button" class="card-title after:absolute after:inset-0" x-on:click="open" aria-label="{{t "new.create_page_from_template_0" .Title}}">{{.Title}}</button>
       <p class="card-snippet">{{.Description}}</p>
       <dialog x-ref="dlg" class="dialog">
         <form method="post" action="/pages/template" class="space-y-5">
-          <h2 class="dialog-title">Tạo trang từ mẫu “{{.Title}}”</h2>
+          <h2 class="dialog-title">{{t "new.create_page_from_template_0_2" .Title}}</h2>
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
-          <input type="hidden" name="template" value="{{.Name}}">
+          <input type="hidden" name="template" value="{{.Name}}">{{with $.ParentID}}<input type="hidden" name="parent" value="{{.}}">{{end}}
           <label class="block">
-            <span class="text-sm font-medium">Tiêu đề trang</span>
+            <span class="text-sm font-medium">{{t "new.page_title"}}</span>
             <input name="title" value="{{.Title}}" maxlength="200" class="input mt-1" autocomplete="off">
           </label>
           {{range .Placeholders}}
@@ -47,8 +47,8 @@
           </label>
           {{end}}
           <div class="flex justify-end gap-2">
-            <button type="button" class="btn btn-ghost" x-on:click="close">Huỷ</button>
-            <button class="btn btn-primary">Tạo trang</button>
+            <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+            <button class="btn btn-primary">{{t "new.create_page"}}</button>
           </div>
         </form>
       </dialog>
@@ -56,9 +56,9 @@
     {{else}}
     <form method="post" action="/pages/template" class="card-body">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
-      <input type="hidden" name="template" value="{{.Name}}">
-      <p class="card-meta">{{with .Kind}}{{index $.LiveLabels .}}{{else}}Trang HTML{{end}} · {{with .Workspace}}Không gian {{.}}{{else}}Cả đội{{end}}</p>
-      <button class="card-title after:absolute after:inset-0" aria-label="Tạo trang từ mẫu {{.Title}}">{{.Title}}</button>
+      <input type="hidden" name="template" value="{{.Name}}">{{with $.ParentID}}<input type="hidden" name="parent" value="{{.}}">{{end}}
+      <p class="card-meta">{{with .Kind}}{{index $.LiveLabels .}}{{else}}{{t "new.html_page"}}{{end}} · {{with .Workspace}}{{t "common.workspace_0" .}}{{else}}{{t "common.whole_team"}}{{end}}</p>
+      <button class="card-title after:absolute after:inset-0" aria-label="{{t "new.create_page_from_template_0" .Title}}">{{.Title}}</button>
       <p class="card-snippet">{{.Description}}</p>
     </form>
     {{end}}
@@ -67,7 +67,7 @@
       {{if .CanDelete}}
       <form method="post" action="/templates/{{.ID}}/delete">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <button class="btn btn-ghost btn-sm text-danger" aria-label="Xoá mẫu {{.Title}}">Xoá</button>
+        <button class="btn btn-ghost btn-sm text-danger" aria-label="{{t "new.delete_template_0" .Title}}">{{t "common.delete"}}</button>
       </form>
       {{end}}
     </div>
@@ -76,17 +76,17 @@
 </ul>
 {{end}}
 <div class="mt-8 max-w-xl">
-  <h2 class="text-sm font-medium">Trang trống</h2>
-  <p class="mt-1 text-sm text-muted">Tải lên một tệp HTML, nhiều tệp hoặc cả thư mục. Cần có <code>index.html</code> ở thư mục gốc.</p>
+  <h2 class="text-sm font-medium">{{t "new.blank_page"}}</h2>
+  <p class="mt-1 text-sm text-muted">{{t "new.upload_one_html_file_several"}} <code>index.html</code> {{t "new.at_root"}}</p>
   <form method="post" action="/pages" enctype="multipart/form-data" class="card mt-4 space-y-5" x-data="upload" {{template "limits" .}} x-on:submit.prevent="submit">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">{{with .ParentID}}<input type="hidden" name="parent" value="{{.}}">{{end}}
     <label class="block">
-      <span class="text-sm font-medium">Title</span>
+      <span class="text-sm font-medium">{{t "common.title"}}</span>
       <input name="title" required maxlength="200" class="input mt-1" autocomplete="off">
     </label>
     {{template "picker"}}
     <button class="btn btn-primary w-full" x-bind:disabled="busy">
-      <span x-show="idle">Publish</span><span x-show="busy" x-cloak>Uploading…</span>
+      <span x-show="idle">{{t "common.publish"}}</span><span x-show="busy" x-cloak>{{t "common.uploading"}}</span>
     </button>
   </form>
 </div>

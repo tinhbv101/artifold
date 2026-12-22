@@ -75,16 +75,16 @@ func mustHave(t *testing.T, what string, w *httptest.ResponseRecorder, code int,
 func TestNotionSettingsFlow(t *testing.T) {
 	e := newTestEnv(t)
 	u := e.login(t, "owner@example.com")
-	connected := "Connected to Acme &lt;i&gt;"
+	connected := "Đã kết nối với Acme &lt;i&gt;"
 
 	mustHave(t, "settings page", u.get("/keys"), http.StatusOK,
-		[]string{"<title>Settings", "API keys", `name="token"`, `type="password"`, `autocomplete="off"`, "/settings/notion"},
-		"Connected to")
+		[]string{"<title>Cài đặt", "Khoá API", `name="token"`, `type="password"`, `autocomplete="off"`, "/settings/notion"},
+		"Đã kết nối với")
 	mustHave(t, "bad token", u.form("/settings/notion", url.Values{"token": {"nope-123"}}), http.StatusBadRequest,
-		[]string{"Notion did not accept this token"}, "nope-123")
+		[]string{"Notion không chấp nhận mã này"}, "nope-123")
 
 	mustHave(t, "connect", u.form("/settings/notion", url.Values{"token": {goodToken}}), http.StatusOK,
-		[]string{connected, "Disconnect", `name="token"`}, goodToken, "<i>")
+		[]string{connected, "Ngắt kết nối", `name="token"`}, goodToken, "<i>")
 	mustHave(t, "settings connected", u.get("/keys"), http.StatusOK, []string{connected}, goodToken)
 
 	p := u.create("Board")
@@ -94,7 +94,7 @@ func TestNotionSettingsFlow(t *testing.T) {
 
 	mustHave(t, "disconnect", u.form("/settings/notion/delete", url.Values{}), http.StatusOK,
 		[]string{`name="token"`}, "Connected to", "Disconnect")
-	mustHave(t, "settings after disconnect", u.get("/keys"), http.StatusOK, nil, "Connected to")
+	mustHave(t, "settings after disconnect", u.get("/keys"), http.StatusOK, nil, "Đã kết nối với")
 	if w := u.do(http.MethodPost, "/settings/notion", strings.NewReader("token="+goodToken), "application/x-www-form-urlencoded", false); w.Code != http.StatusForbidden {
 		t.Fatalf("connect without CSRF = %d", w.Code)
 	}
@@ -115,16 +115,16 @@ func TestDataSourcesDialog(t *testing.T) {
 	add := url.Values{"name": {"tasks"}, "notion": {dsID}, "properties": {"Name\r\n\r\nPoints"}}
 
 	mustHave(t, "owner not connected", owner.get(base), http.StatusOK,
-		[]string{"Connect Notion in Settings first", `href="/keys"`}, `name="notion"`)
-	mustHave(t, "add not connected", owner.form(base, add), http.StatusConflict, []string{"connect Notion in Settings first"})
+		[]string{"Hãy kết nối Notion trong Cài đặt trước", `href="/keys"`}, `name="notion"`)
+	mustHave(t, "add not connected", owner.form(base, add), http.StatusConflict, []string{"hãy kết nối Notion trong Cài đặt trước"})
 
 	mustHave(t, "connect", owner.form("/settings/notion", url.Values{"token": {goodToken}}), http.StatusOK, nil)
 	mustHave(t, "owner dialog", owner.get(base), http.StatusOK, []string{`name="name"`, `name="notion"`, `name="properties"`})
 	mustHave(t, "add", owner.form(base, add), http.StatusOK,
 		[]string{"tasks", "Tasks &lt;b&gt;", base + "/delete", `name="notion"`}, "<b>")
 	mustHave(t, "bad name", owner.form(base, url.Values{"name": {"Bad Name"}, "notion": {dsID}}), http.StatusBadRequest,
-		[]string{"source name"})
-	mustHave(t, "duplicate", owner.form(base, add), http.StatusBadRequest, []string{"already exists"})
+		[]string{"tên nguồn"})
+	mustHave(t, "duplicate", owner.form(base, add), http.StatusBadRequest, []string{"đã có nguồn tên"})
 
 	mustHave(t, "editor dialog", editor.get(base), http.StatusOK,
 		[]string{"tasks", "Tasks &lt;b&gt;"}, `name="notion"`, base+"/delete", "Connect Notion")
@@ -133,7 +133,7 @@ func TestDataSourcesDialog(t *testing.T) {
 	mustHave(t, "viewer add", viewer.form(base, url.Values{"name": {"x"}, "notion": {dsID}}), http.StatusForbidden, nil)
 	mustHave(t, "stranger dialog", stranger.get(base), http.StatusNotFound, nil)
 
-	mustHave(t, "owner view menu", owner.get("/a/"+p.ID), http.StatusOK, []string{`hx-get="` + base + `"`, "Data sources"})
+	mustHave(t, "owner view menu", owner.get("/a/"+p.ID), http.StatusOK, []string{`hx-get="` + base + `"`, "Nguồn dữ liệu"})
 	mustHave(t, "editor view menu", editor.get("/a/"+p.ID), http.StatusOK, nil, `hx-get="`+base+`"`)
 
 	mustHave(t, "remove", owner.form(base+"/delete", url.Values{"name": {"tasks"}}), http.StatusOK, nil, "Tasks &lt;b&gt;")
@@ -141,7 +141,7 @@ func TestDataSourcesDialog(t *testing.T) {
 }
 
 func TestShareDialogDataNote(t *testing.T) {
-	const note = "Notion data is not shown through a public link"
+	const note = "Dữ liệu Notion không hiện qua liên kết công khai"
 	e := newTestEnv(t)
 	owner := e.login(t, "owner@example.com")
 	p := owner.create("Board")
@@ -173,5 +173,5 @@ func TestSettingsShowsUnreadableToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustHave(t, "settings", u.get("/keys"), http.StatusOK,
-		[]string{"Reconnect Notion: the saved token can no longer be read"}, goodToken)
+		[]string{"Hãy kết nối lại Notion: không đọc được mã đã lưu nữa"}, goodToken)
 }

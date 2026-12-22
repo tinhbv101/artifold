@@ -113,7 +113,7 @@ func TestGuestAccessMatrix(t *testing.T) {
 			must(t, e.svc.SetGroupShare(ctx, owner, p.ID, grp.ID, RoleEdit))
 		}
 		if c.ws {
-			must(t, e.svc.MoveToWorkspace(ctx, owner, p.ID, w.ID))
+			must(t, e.svc.MoveToWorkspace(ctx, owner, p.ID, w.ID, ""))
 		}
 		if c.userShare {
 			_, err := e.svc.db.Exec(`INSERT INTO page_shares(page_id, email, role) VALUES (?, ?, 'edit')`, p.ID, g.Email)

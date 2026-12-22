@@ -1,0 +1,29 @@
+{{define "content"}}
+<div class="mx-auto max-w-3xl space-y-6">
+  <div class="flex flex-wrap items-end justify-between gap-3">
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "common.my_feedback"}}</h1>{{template "help-link" "comments"}}</div>
+    <a href="/activity" class="btn btn-ghost btn-sm">{{t "common.activity"}}</a>
+  </div>
+  <p class="text-sm text-muted">{{t "threads.open_feedback_threads_wrote_replied"}}</p>
+  {{if .Threads}}
+  <ul class="sheet" aria-label="{{t "common.my_feedback"}}">
+    {{range .Threads}}
+    <li>
+      <a href="{{.Href}}" class="sheet-row hover:bg-sunk">
+        <span class="min-w-0 flex-1">
+          <span class="block truncate text-sm{{if .Unread}} font-medium{{end}}"><span class="font-serif">{{.PageTitle}}</span>{{with index $.LiveLabels .Kind}} <span class="badge">{{.}}</span>{{end}}</span>
+          <span class="block truncate text-sm text-muted">{{.Snippet}}</span>
+          <time class="text-xs text-muted" datetime="{{.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{ago .UpdatedAt}}</time>
+        </span>
+        {{if .Unread}}<span class="size-2 shrink-0 rounded-full bg-clay" aria-hidden="true"></span><span class="sr-only">{{t "common.unread"}}</span>{{end}}
+      </a>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <div class="empty">
+    <p class="text-muted">{{t "threads.no_open_feedback"}}</p>
+  </div>
+  {{end}}
+</div>
+{{end}}

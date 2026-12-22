@@ -1,4 +1,5 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const K = window.__wbCore;
   const { viewportContent, h, Outbox, report, zOrder, arrowPoints, drawEl, str, clamp, MINZ, MAXZ, toBoard, boxOf, outerOf, TITLE, TYPES,
     isObj, NORMAL, applyOps, invert, orderWith, dupEls, FLUSH_MS, wireOp, netSkipped, num, opIds } = K;
@@ -9,7 +10,7 @@
     const vp = document.querySelector('meta[name=viewport]');
     if (vp) vp.content = viewportContent(vp.content);
     root.classList.add('wb-on');
-    root.setAttribute('aria-label', 'Bảng trắng');
+    root.setAttribute('aria-label', loc('Bảng trắng'));
     root.replaceChildren();
     const world = h('div', 'wb-world', root), elLayer = h('div', 'wb-els', world), selLayer = h('div', 'wb-sels', world);
     const tmpLayer = h('div', 'wb-tmp', world), marq = h('div', 'wb-marquee', world);
@@ -17,7 +18,7 @@
     const cursorLayer = h('div', 'wb-cursors', root);
     const head = h('div', 'wb-ui wb-head', root), titleEl = h('div', 'wb-name', head), statusEl = h('div', 'wb-status', head);
     const roEl = h('div', 'wb-status wb-ro', head);
-    roEl.textContent = 'Chỉ xem';
+    roEl.textContent = loc('Chỉ xem');
     roEl.hidden = true;
     const people = h('div', 'wb-ui wb-people', root);
     const zoomBar = h('div', 'wb-ui wb-zoom', root);
@@ -150,7 +151,7 @@
     function editGone() {
       if (!C.editing || Object.hasOwn(C.state.elements || {}, C.editing.id)) return;
       C.finishEdit();
-      toast('Phần tử bạn đang sửa vừa bị người khác xoá');
+      toast(loc('Phần tử bạn đang sửa vừa bị người khác xoá'));
     }
 
     // ---- view ----
@@ -206,11 +207,11 @@
       schedule();
     }
 
-    btn('Thu nhỏ', '−', () => { const r = root.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1 / 1.25); });
-    const zoomPct = btn('Về 100%', '100%', () => { const r = root.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1 / view.z); });
+    btn(loc('Thu nhỏ'), '−', () => { const r = root.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1 / 1.25); });
+    const zoomPct = btn(loc('Về 100%'), '100%', () => { const r = root.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1 / view.z); });
     zoomPct.classList.add('wb-pct');
-    btn('Phóng to', '+', () => { const r = root.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1.25); });
-    btn('Vừa khung', '⤢', fit);
+    btn(loc('Phóng to'), '+', () => { const r = root.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1.25); });
+    btn(loc('Vừa khung'), '⤢', fit);
 
     // ---- local edits: apply at once, queue for the server, undo own ops ----
     const RESIZABLE = new Set(['shape', 'container', 'image', 'table']);
@@ -356,12 +357,12 @@
         C.failures = 0;
         const skipped = Array.isArray(body.skipped) ? body.skipped : [], gone = netSkipped(ops, skipped);
         settle(C.outbox.ack(num(body.seq, 0), skipped));
-        if (gone.length) toast('Một số thay đổi không được lưu vì phần tử đã bị xoá');
+        if (gone.length) toast(loc('Một số thay đổi không được lưu vì phần tử đã bị xoá'));
       } else if (!r || r.status === 429 || r.status >= 500) {
         // Rate limit, outage or server error: keep the edits and resend later.
         C.outbox.retry();
         C.failures++;
-        if (C.failures >= 3 && r?.status !== 429) toast('Chưa lưu được — đang thử lại');
+        if (C.failures >= 3 && r?.status !== 429) toast(loc('Chưa lưu được — đang thử lại'));
         return scheduleFlush(Math.min(10000, FLUSH_MS * 2 ** C.failures));
       } else if (r.status === 403 && !C.retried403 && C.es) {
         // Maybe a stale live token or a role change: reconnect for a fresh hello, then retry once.
@@ -384,7 +385,7 @@
         settle(C.outbox.refuse(ids));
         // A dropped `set meta/board` must be sent again by the next create.
         if (!isObj(C.state.meta?.board)) C.metaMissing = true;
-        toast('Không lưu được thay đổi' + (typeof body.error === 'string' && body.error ? ': ' + body.error : ''));
+        toast(loc('Không lưu được thay đổi') + (typeof body.error === 'string' && body.error ? ': ' + body.error : ''));
       }
       if (r.ok) C.retried403 = false;
       scheduleFlush();

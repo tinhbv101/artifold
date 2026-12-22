@@ -1,7 +1,8 @@
 window.Whiteboard.register((api) => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const { h, s, num, isObj, colorOf, clamp, strokePoints, nearLine, STROKES } = api;
-  const WIDTHS = [[2, 'Nét mảnh'], [4, 'Nét vừa'], [8, 'Nét dày']];
-  const COLORS = { ink: 'Mực', terracotta: 'Đất nung', blue: 'Xanh dương', green: 'Xanh lá', purple: 'Tím', '#f2c230': 'Vàng' };
+  const WIDTHS = [[2, loc('Nét mảnh')], [4, loc('Nét vừa')], [8, loc('Nét dày')]];
+  const COLORS = { ink: loc('Mực'), terracotta: loc('Đất nung'), blue: loc('Xanh dương'), green: loc('Xanh lá'), purple: loc('Tím'), '#f2c230': loc('Vàng') };
   const HIGHLIGHT_WIDTH = 16, MAX_POINTS = 8000, SNAP = Math.PI / 12, NEAR = 6, ERASER = 8;
   const opts = { pen: { width: 4, color: 'ink' }, highlighter: { color: '#f2c230' }, line: { width: 2, color: 'ink' } };
   const optsOf = (tool) => (tool === 'freearrow' ? opts.line : Object.hasOwn(opts, tool) ? opts[tool] : null);
@@ -36,7 +37,7 @@ window.Whiteboard.register((api) => {
     const p = strokePoints(el);
     if (p.length < 2) return;
     const w = widthOf(el), g = s('svg', { width: 1, height: 1 }, n);
-    g.style.color = colorOf(el.color, 'stroke') || STROKES.ink;
+    g.style.color = api.onPaper(el.color) || STROKES.ink;
     const line = s('polyline', { points: p.map((q) => q.join(',')).join(' '), fill: 'none', 'stroke-width': w, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, g);
     line.style.stroke = 'currentColor';
     const dash = dashOf(el, w);
@@ -202,11 +203,11 @@ window.Whiteboard.register((api) => {
     add(p.at(-1)[0], p.at(-1)[1], endG(ids[0], false), 'wb-line-end');
   });
 
-  api.addTool({ id: 'line', label: 'Đường thẳng', glyph: '╱', key: 'l', mobile: 'more', gesture: (p) => lineG(p, false) });
-  api.addTool({ id: 'freearrow', label: 'Mũi tên tự do', glyph: '➚', key: 'a', mobile: 'more', gesture: (p) => lineG(p, true) });
-  api.addTool({ id: 'pen', label: 'Bút', glyph: '✎', key: 'p', mobile: 'primary', gesture: (p) => penG(p, false) });
-  api.addTool({ id: 'highlighter', label: 'Bút dạ quang', glyph: '▍', key: 'h', mobile: 'more', gesture: (p) => penG(p, true) });
-  api.addTool({ id: 'eraser', label: 'Tẩy', glyph: '⌫', key: 'e', mobile: 'more', gesture: eraserG });
+  api.addTool({ id: 'line', label: loc('Đường thẳng'), glyph: '╱', key: 'l', mobile: 'more', gesture: (p) => lineG(p, false) });
+  api.addTool({ id: 'freearrow', label: loc('Mũi tên tự do'), glyph: '➚', key: 'a', mobile: 'more', gesture: (p) => lineG(p, true) });
+  api.addTool({ id: 'pen', label: loc('Bút'), glyph: '✎', key: 'p', mobile: 'primary', gesture: (p) => penG(p, false) });
+  api.addTool({ id: 'highlighter', label: loc('Bút dạ quang'), glyph: '▍', key: 'h', mobile: 'more', gesture: (p) => penG(p, true) });
+  api.addTool({ id: 'eraser', label: loc('Tẩy'), glyph: '⌫', key: 'e', mobile: 'more', gesture: eraserG });
 
   const panel = h('div', 'wb-pen-opts'), painters = [];
   function choice(parent, label, isOn, fn) {
@@ -230,7 +231,7 @@ window.Whiteboard.register((api) => {
   }
   h('span', 'wb-pen-sep', widthsEl);
   for (const [c, label] of Object.entries(COLORS)) {
-    choice(panel, 'Màu ' + label.toLowerCase(), (o) => o.color === c, (o) => { o.color = c; }).style.background = colorOf(c, 'stroke');
+    choice(panel, loc('Màu ') + label.toLowerCase(), (o) => o.color === c, (o) => { o.color = c; }).style.background = colorOf(c, 'stroke');
   }
   function paint(tool) {
     const o = optsOf(tool);

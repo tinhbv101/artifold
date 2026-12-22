@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"teampages/internal/i18n"
 
 	"teampages/internal/auth"
 	"teampages/internal/automations"
@@ -16,15 +17,17 @@ import (
 	"teampages/internal/webhooks"
 )
 
-var autosTmpl = template.Must(template.Must(tmpl["error"].Clone()).Funcs(template.FuncMap{
-	"slots": func(n int) []int {
-		s := make([]int, n)
-		for i := range s {
-			s[i] = i
-		}
-		return s
-	},
-}).ParseFS(templateFS, "templates/automations.html"))
+var autosTmpl = perLang(func(lang string) *template.Template {
+	return template.Must(template.Must(tmpl[lang]["error"].Clone()).Funcs(template.FuncMap{
+		"slots": func(n int) []int {
+			s := make([]int, n)
+			for i := range s {
+				s[i] = i
+			}
+			return s
+		},
+	}).ParseFS(templateFS, "templates/automations.html"))
+})
 
 const (
 	actionSlots    = 3
@@ -94,7 +97,7 @@ func (h autoHandlers) routes(mux *http.ServeMux, read, write func(http.HandlerFu
 }
 
 func (h autoHandlers) view(r *http.Request) (autoView, error) {
-	v := autoView{viewData: h.data(r, "Tự động hoá"), Triggers: automations.Triggers, Actions: automations.Actions, Fields: automations.Fields,
+	v := autoView{viewData: h.data(r, "common.automations"), Triggers: automations.Triggers, Actions: automations.Actions, Fields: automations.Fields,
 		Weekdays: []string{"Chủ nhật", "Thứ hai", "Thứ ba", "Thứ tư", "Thứ năm", "Thứ sáu", "Thứ bảy"}, Emails: map[int64]string{}}
 	v.AssetVersion = assetVersion
 	ctx, u := r.Context(), v.User
@@ -132,7 +135,7 @@ func (h autoHandlers) render(w http.ResponseWriter, status int, v autoView) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	if err := autosTmpl.ExecuteTemplate(w, "layout", v); err != nil {
+	if err := autosTmpl.For(v.Lang).ExecuteTemplate(w, "layout", v); err != nil {
 		log.Printf("render automations: %v", err)
 	}
 }
@@ -213,7 +216,7 @@ func (h autoHandlers) parse(r *http.Request) (automations.Rule, error) {
 		for _, email := range strings.FieldsFunc(f(p+"users"), func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\n' }) {
 			u, err := h.d.Auth.UserByEmail(r.Context(), email)
 			if err != nil {
-				return rule, invalidForm("không có thành viên " + email)
+				return rule, invalidForm("không có thành viên {0}", email)
 			}
 			a.Users = append(a.Users, u.ID)
 		}
@@ -228,7 +231,7 @@ func (h autoHandlers) parse(r *http.Request) (automations.Rule, error) {
 	return rule, nil
 }
 
-func invalidForm(msg string) error { return errors.Join(pages.ErrInvalid, errors.New(msg)) }
+func invalidForm(msg string, args ...any) error { return i18n.Wrap(pages.ErrInvalid, msg, args...) }
 
 func (h autoHandlers) failForm(w http.ResponseWriter, r *http.Request, rule automations.Rule, editing bool, err error) {
 	if !errors.Is(err, pages.ErrInvalid) {
@@ -241,7 +244,7 @@ func (h autoHandlers) failForm(w http.ResponseWriter, r *http.Request, rule auto
 		return
 	}
 	v.Rule, v.Editing = rule, editing
-	msg := err.Error()
+	msg := i18n.LocalizePage(err, v.Lang)
 	msg = strings.TrimPrefix(strings.TrimPrefix(msg, pages.ErrInvalid.Error()), ": ")
 	v.Error = strings.TrimSpace(msg)
 	h.render(w, http.StatusBadRequest, v)

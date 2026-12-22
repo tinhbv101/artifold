@@ -266,21 +266,21 @@ func (s *Service) SetGroupShare(ctx context.Context, u auth.User, id string, gro
 	if err := s.groupExists(ctx, groupID); err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO page_group_shares(page_id, group_id, role) VALUES (?, ?, ?)
-		ON CONFLICT(page_id, group_id) DO NOTHING`, id, groupID, r.String())
-	if err != nil {
-		return err
-	}
-	added, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if added == 0 {
-		if _, err := s.db.ExecContext(ctx, `UPDATE page_group_shares SET role = ? WHERE page_id = ? AND group_id = ?`, r.String(), id, groupID); err != nil {
+	var added int64
+	if _, err := s.changeAudience(ctx, u, id, false, "", nil, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `INSERT INTO page_group_shares(page_id, group_id, role) VALUES (?, ?, ?)
+			ON CONFLICT(page_id, group_id) DO NOTHING`, id, groupID, r.String())
+		if err != nil {
 			return err
 		}
+		if added, err = res.RowsAffected(); err != nil || added > 0 {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE page_group_shares SET role = ? WHERE page_id = ? AND group_id = ?`, r.String(), id, groupID)
+		return err
+	}); err != nil {
+		return err
 	}
-	s.accessChanged(id)
 	s.audit(ctx, u.ID, "share", id, map[string]any{"group": groupID, "role": r.String()})
 	if added > 0 && s.onShare != nil {
 		s.notifyGroupShare(ctx, id, u, groupID)

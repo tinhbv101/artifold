@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"net/http"
 	"strconv"
+	"teampages/internal/i18n"
 	"time"
 
 	"teampages/internal/content"
@@ -12,16 +13,20 @@ import (
 	"teampages/internal/pages"
 )
 
-var historyTmpl = template.Must(template.Must(tmpl["versions"].Clone()).ParseFS(templateFS, "templates/_history_dialog.html"))
+var historyTmpl = perLang(func(lang string) *template.Template {
+	return template.Must(template.Must(tmpl[lang]["versions"].Clone()).ParseFS(templateFS, "templates/_history_dialog.html"))
+})
 
 var snapshotReasons = map[string]string{
 	"auto":       "Tự động",
 	"batch":      "Trước lượt ghi lớn",
 	"checkpoint": "Trước khi nhập",
 	"restore":    "Trước khi khôi phục",
+	"draft":      "Trước khi xuất bản bản nháp",
 }
 
 type historyView struct {
+	Lang      string
 	Page      pages.Page
 	Snapshots []live.Snapshot
 	CanEdit   bool
@@ -35,11 +40,11 @@ func (h pageHandlers) historyFail(w http.ResponseWriter, r *http.Request, err er
 	case errors.Is(err, live.ErrNotLive):
 		h.fail(w, r, pages.ErrNotFound)
 	case errors.Is(err, live.ErrRate):
-		http.Error(w, err.Error(), http.StatusTooManyRequests)
+		http.Error(w, i18n.LocalizePage(err, reqLang(r)), http.StatusTooManyRequests)
 	case errors.As(err, new(*live.RefusedError)):
-		http.Error(w, err.Error(), http.StatusConflict)
+		http.Error(w, i18n.LocalizePage(err, reqLang(r)), http.StatusConflict)
 	case errors.Is(err, live.ErrLimit):
-		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+		http.Error(w, i18n.LocalizePage(err, reqLang(r)), http.StatusRequestEntityTooLarge)
 	default:
 		h.fail(w, r, err)
 	}
@@ -47,7 +52,7 @@ func (h pageHandlers) historyFail(w http.ResponseWriter, r *http.Request, err er
 
 func renderHistory(w http.ResponseWriter, block string, v historyView) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := historyTmpl.ExecuteTemplate(w, block, v); err != nil {
+	if err := historyTmpl.For(v.Lang).ExecuteTemplate(w, block, v); err != nil {
 		http.Error(w, "render failed", http.StatusInternalServerError)
 	}
 }
@@ -64,7 +69,7 @@ func (h pageHandlers) historyDialog(w http.ResponseWriter, r *http.Request) {
 		h.historyFail(w, r, err)
 		return
 	}
-	renderHistory(w, "history-dialog", historyView{Page: p, Snapshots: snaps, CSRF: d.CSRF, Reasons: snapshotReasons,
+	renderHistory(w, "history-dialog", historyView{Lang: d.Lang, Page: p, Snapshots: snaps, CSRF: d.CSRF, Reasons: snapshotReasons,
 		CanEdit: p.MyRole >= pages.RoleEdit && p.DeletedAt == nil})
 }
 
@@ -90,7 +95,7 @@ func (h pageHandlers) historyPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: p.ID, Version: p.CurrentVersion,
 		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), UserID: d.User.ID, Snapshot: sid})
-	renderHistory(w, "history-preview", historyView{URL: content.URL(h.d.Cfg.ContentOrigin, tok, "index.html")})
+	renderHistory(w, "history-preview", historyView{Lang: d.Lang, URL: content.URL(h.d.Cfg.ContentOrigin, tok, "index.html")})
 }
 
 func (h pageHandlers) restoreSnapshot(w http.ResponseWriter, r *http.Request) {

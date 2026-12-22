@@ -25,8 +25,18 @@ func TestAgo(t *testing.T) {
 		{400 * 24 * time.Hour, "Nov 2, 2025"},
 	}
 	for _, tt := range tests {
-		if got := ago(now, now.Add(-tt.d)); got != tt.want {
+		if got := ago("en", now, now.Add(-tt.d)); got != tt.want {
 			t.Errorf("ago(-%v) = %q, want %q", tt.d, got, tt.want)
+		}
+	}
+}
+
+func TestAgoInVietnamese(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	for d, want := range map[time.Duration]string{0: "vừa xong", 5 * time.Minute: "5 phút trước", 3 * time.Hour: "3 giờ trước",
+		48 * time.Hour: "2 ngày trước", 7 * 24 * time.Hour: "30/11", 400 * 24 * time.Hour: "02/11/2025"} {
+		if got := ago("vi", now, now.Add(-d)); got != want {
+			t.Errorf("ago(-%v) = %q, want %q", d, got, want)
 		}
 	}
 }

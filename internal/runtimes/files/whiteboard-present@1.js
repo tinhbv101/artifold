@@ -1,4 +1,5 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   window.Whiteboard.register((api) => {
     const { h, isObj, str, clamp, num } = api;
     const FRAME_TYPES = new Set(['container', 'frame']), MAX_FRAMES = 500, MOVE_MS = 450, FIT = 0.9;
@@ -19,39 +20,39 @@
     });
     const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const btn = button(api.root, 'Trình bày', 'Trình bày bảng', 'wb-ui wb-present-btn');
+    const btn = button(api.root, loc('Trình bày'), loc('Trình bày bảng'), 'wb-ui wb-present-btn');
     btn.setAttribute('aria-expanded', 'false');
     btn.dataset.glyph = '▶';
     api.addMore(btn);
     const panel = h('aside', 'wb-ui wb-present-panel', api.root);
-    panel.setAttribute('aria-label', 'Trình bày');
+    panel.setAttribute('aria-label', loc('Trình bày'));
     api.sheetGrip(panel, () => toggle(false));
-    h('h3', '', panel).textContent = 'Thứ tự trình bày';
+    h('h3', '', panel).textContent = loc('Thứ tự trình bày');
     const empty = h('p', 'wb-present-empty', panel);
-    empty.textContent = 'Chưa có khung nào. Thêm khung (Section) để trình bày.';
+    empty.textContent = loc('Chưa có khung nào. Thêm khung (Section) để trình bày.');
     const list = h('ol', 'wb-present-list', panel);
-    const startB = button(panel, 'Bắt đầu', 'Bắt đầu trình bày', 'wb-present-start');
-    const closeB = button(panel, '×', 'Đóng trình bày', 'wb-present-close');
+    const startB = button(panel, loc('Bắt đầu'), loc('Bắt đầu trình bày'), 'wb-present-start');
+    const closeB = button(panel, '×', loc('Đóng trình bày'), 'wb-present-close');
 
     const bar = h('div', 'wb-ui wb-present-bar', api.root);
     bar.setAttribute('role', 'toolbar');
-    bar.setAttribute('aria-label', 'Điều khiển trình bày');
-    const prevB = button(bar, '‹', 'Khung trước');
+    bar.setAttribute('aria-label', loc('Điều khiển trình bày'));
+    const prevB = button(bar, '‹', loc('Khung trước'));
     const pos = h('span', 'wb-present-pos', bar);
     pos.setAttribute('aria-live', 'polite');
-    const nextB = button(bar, '›', 'Khung sau');
-    const stopB = button(bar, 'Thoát', 'Thoát trình bày', 'wb-present-stop');
+    const nextB = button(bar, '›', loc('Khung sau'));
+    const stopB = button(bar, loc('Thoát'), loc('Thoát trình bày'), 'wb-present-stop');
 
     const join = h('div', 'wb-ui wb-present-join', api.root);
     join.setAttribute('role', 'status');
     const joinText = h('span', '', join);
-    const joinB = button(join, 'Theo dõi', 'Theo dõi người trình bày');
+    const joinB = button(join, loc('Theo dõi'), loc('Theo dõi người trình bày'));
 
     const frames = () => {
       const els = api.elements;
       return Object.keys(els).filter((id) => isObj(els[id]) && FRAME_TYPES.has(els[id].type));
     };
-    const titleOf = (id) => str(api.elements[id]?.text).trim() || str(api.elements[id]?.title).trim() || 'Khung';
+    const titleOf = (id) => str(api.elements[id]?.text).trim() || str(api.elements[id]?.title).trim() || loc('Khung');
     function ordered() {
       const ids = frames(), have = new Set(ids), saved = api.state.meta?.board?.present;
       const head = Array.isArray(saved) ? [...new Set(saved.filter((id) => typeof id === 'string' && have.has(id)))] : [];
@@ -82,8 +83,8 @@
         const name = titleOf(id);
         h('span', 'wb-present-name', li).textContent = name;
         if (!edit) return;
-        const up = button(li, '↑', `Chuyển ${name} lên`);
-        const down = button(li, '↓', `Chuyển ${name} xuống`);
+        const up = button(li, '↑', loc(`Chuyển {0} lên`, name));
+        const down = button(li, '↓', loc(`Chuyển {0} xuống`, name));
         up.disabled = i === 0;
         down.disabled = i === ids.length - 1;
         on(up, () => move(i, -1));
@@ -163,7 +164,7 @@
       bar.hidden = !presenting;
       const lead = api.follow?.lead, waiting = [...optedOut].find((c) => c !== lead && api.peers.has(c));
       join.hidden = final || presenting || !waiting;
-      if (waiting) joinText.textContent = `${str(api.peers.get(waiting)?.by?.name) || 'Thành viên'} đang trình bày`;
+      if (waiting) joinText.textContent = loc(`{0} đang trình bày`, str(api.peers.get(waiting)?.by?.name) || loc('Thành viên'));
       join.dataset.client = waiting || '';
     }
 
@@ -225,7 +226,7 @@
     });
 
     const selPanel = h('div', 'wb-cluster-sel');
-    const clusterB = button(selPanel, 'Gom nhóm bằng AI', 'Gom nhóm bằng AI');
+    const clusterB = button(selPanel, loc('Gom nhóm bằng AI'), loc('Gom nhóm bằng AI'));
     const bridge = () => window.AIBridge;
     const notes = (ids) => ids.filter((id) => {
       const el = api.elements[id];
@@ -235,12 +236,12 @@
 
     const preview = h('div', 'wb-ui wb-cluster-preview', api.root);
     preview.setAttribute('role', 'dialog');
-    preview.setAttribute('aria-label', 'Gợi ý nhóm từ AI');
-    h('h3', '', preview).textContent = 'Gợi ý nhóm từ AI';
+    preview.setAttribute('aria-label', loc('Gợi ý nhóm từ AI'));
+    h('h3', '', preview).textContent = loc('Gợi ý nhóm từ AI');
     const groupsEl = h('div', 'wb-cluster-groups', preview);
     const actions = h('div', 'wb-cluster-actions', preview);
-    const cancelB = button(actions, 'Huỷ', 'Huỷ nhóm AI');
-    const applyB = button(actions, 'Áp dụng', 'Áp dụng nhóm AI', 'wb-cluster-apply');
+    const cancelB = button(actions, loc('Huỷ'), loc('Huỷ nhóm AI'));
+    const applyB = button(actions, loc('Áp dụng'), loc('Áp dụng nhóm AI'), 'wb-cluster-apply');
     let pending = null, asking = false;
 
     function parseGroups(reply, n) {
@@ -264,7 +265,7 @@
           seen.add(i);
           items.push(i - 1);
         }
-        if (items.length) out.push({ title: str(g.title).trim().slice(0, MAX_TITLE) || `Nhóm ${out.length + 1}`, items });
+        if (items.length) out.push({ title: str(g.title).trim().slice(0, MAX_TITLE) || loc(`Nhóm {0}`, out.length + 1), items });
       }
       return out.length ? out : null;
     }
@@ -293,10 +294,10 @@
       clusterB.disabled = true;
       try {
         const groups = parseGroups(await B.ask('cluster', input), ids.length);
-        if (!groups) api.toast('AI không trả về nhóm hợp lệ, hãy thử lại.');
+        if (!groups) api.toast(loc('AI không trả về nhóm hợp lệ, hãy thử lại.'));
         else showPreview(ids, groups);
       } catch (err) {
-        api.toast(String(err?.message || 'Trợ lý AI đang lỗi, hãy thử lại.'));
+        api.toast(String(err?.message || loc('Trợ lý AI đang lỗi, hãy thử lại.')));
       } finally {
         asking = false;
         clusterB.disabled = false;

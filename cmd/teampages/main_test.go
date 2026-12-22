@@ -186,7 +186,7 @@ func TestMaintainKeepsRecentTrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	maintain(ctx, a, time.Now().Add(29*24*time.Hour), cfg.TrashRetention)
-	if err := a.pages.Restore(ctx, u, p.ID); err != nil {
+	if err := a.pages.Restore(ctx, u, p.ID, ""); err != nil {
 		t.Fatalf("restore after early purge: %v", err)
 	}
 }
@@ -198,15 +198,15 @@ func TestMaintainPurgesOldTombstones(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := a.pages.Create(ctx, u, "P", []pages.File{{Path: "index.html", Data: []byte("x")}})
+	p, err := a.pages.Create(ctx, u, "P", []pages.File{{Path: "index.html", Data: []byte(`<script src="_rt/whiteboard@1.js"></script>`)}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	by := live.Author{ID: u.ID}
-	if _, err := a.live.Apply(ctx, p.ID, by, []live.Op{{Op: "set", Coll: "elements", ID: "a", Data: []byte(`{}`)}}, nil, live.Board.Limits); err != nil {
+	if _, err := a.live.Apply(ctx, p.ID, live.Board.Name, by, []live.Op{{Op: "set", Coll: "elements", ID: "a", Data: []byte(`{}`)}}, nil, live.Board.Limits); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.live.Apply(ctx, p.ID, by, []live.Op{{Op: "delete", Coll: "elements", ID: "a"}}, nil, live.Board.Limits); err != nil {
+	if _, err := a.live.Apply(ctx, p.ID, live.Board.Name, by, []live.Op{{Op: "delete", Coll: "elements", ID: "a"}}, nil, live.Board.Limits); err != nil {
 		t.Fatal(err)
 	}
 	maintain(ctx, a, time.Now().Add(29*24*time.Hour), cfg.TrashRetention)
@@ -363,7 +363,7 @@ func TestLiveStreamThroughApp(t *testing.T) {
 	if err := json.Unmarshal([]byte(next()), &hello); err != nil || hello.Me.Name != "Thành viên" || hello.LiveToken == "" {
 		t.Fatalf("hello = %+v, %v", hello, err)
 	}
-	r := do("POST", "/t/"+hello.LiveToken+"/_live/ops", `{"ops":[{"op":"set","coll":"el","id":"a","data":{"x":1}}]}`)
+	r := do("POST", "/t/"+hello.LiveToken+"/_live/ops", `{"ops":[{"op":"set","coll":"elements","id":"a","data":{"type":"text","x":1,"y":0,"text":"a"}}]}`)
 	r.Body.Close()
 	if r.StatusCode != 200 {
 		t.Fatalf("ops = %d", r.StatusCode)

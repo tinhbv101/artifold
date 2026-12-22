@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"os"
 	"path/filepath"
@@ -57,6 +58,9 @@ type Page struct {
 	Tags                  []string
 	FolderID              int64
 	WorkspaceID           int64
+	ParentID              string
+	Position              int
+	InheritAccess         bool
 	Review                string
 	// Set only in search results: plain snippet text and the first match's [start, end) byte offsets in it.
 	Snippet      string
@@ -83,6 +87,7 @@ type ListFilter struct {
 	Workspace int64
 	From, To  time.Time
 	Review    string
+	Parent    string
 }
 
 type Service struct {
@@ -105,6 +110,13 @@ type Service struct {
 	onGuestComment func(pageID string, c Comment)
 	onReview       func(ReviewEvent)
 	onRetention    func(pageID string, ownerID int64, trashAt time.Time)
+
+	onSubpageOpened func(pageID, parentID string, ownerID int64, actor auth.User)
+
+	onAttachmentComment func(pageID string, actor auth.User, c AttachmentComment, participants []int64)
+
+	stmtsMu sync.Mutex
+	stmts   map[string]*sql.Stmt
 
 	hostsMu     sync.Mutex
 	mappedSlugs map[string]int64
@@ -142,8 +154,16 @@ func (s *Service) versionAdded(id string, version int, ownerID int64, liveKind s
 }
 
 func (s *Service) accessChanged(id string) {
-	if s.onAccess != nil {
-		s.onAccess(id)
+	if s.onAccess == nil {
+		return
+	}
+	s.onAccess(id)
+	below, err := s.inheritingDescendants(id)
+	if err != nil {
+		log.Printf("inheriting subpages of %s: %v", id, err)
+	}
+	for _, d := range below {
+		s.onAccess(d)
 	}
 }
 
@@ -152,7 +172,7 @@ const pageSelect = `SELECT p.id, p.title, u.email, u.name, p.owner_id, p.team_ac
 	p.created_at, p.updated_at, p.deleted_at, acc.share_rank, acc.team_rank, pin.user_id IS NOT NULL,
 	EXISTS (SELECT 1 FROM page_links l WHERE l.page_id = p.id),
 	EXISTS (SELECT 1 FROM page_shares sh WHERE sh.page_id = p.id) OR EXISTS (SELECT 1 FROM page_group_shares gs WHERE gs.page_id = p.id),
-	p.live_kind, COALESCE(p.workspace_id, 0), COALESCE(acc.view_only, 0)
+	p.live_kind, COALESCE(p.workspace_id, 0), COALESCE(acc.view_only, 0), COALESCE(p.parent_id, ''), p.position, p.inherit_access
 	FROM pages p JOIN users u ON u.id = p.owner_id
 	LEFT JOIN (SELECT page_id, max(rank) AS rank, max(CASE WHEN via IN ('share', 'guest', 'guest_view') THEN rank END) AS share_rank,
 		max(CASE via WHEN 'team' THEN rank END) AS team_rank, min(via = 'guest_view') AS view_only
@@ -170,7 +190,8 @@ func scanPage(row interface{ Scan(...any) error }, u auth.User) (Page, error) {
 	var created, updated int64
 	var deleted sql.NullInt64
 	if err := row.Scan(&p.ID, &p.Title, &p.OwnerEmail, &p.OwnerName, &p.OwnerID, &team, &p.CurrentVersion,
-		&created, &updated, &deleted, &shareRank, &teamRank, &p.Pinned, &p.Public, &p.Shared, &p.LiveKind, &p.WorkspaceID, &p.ViewOnly); err != nil {
+		&created, &updated, &deleted, &shareRank, &teamRank, &p.Pinned, &p.Public, &p.Shared, &p.LiveKind, &p.WorkspaceID, &p.ViewOnly,
+		&p.ParentID, &p.Position, &p.InheritAccess); err != nil {
 		return Page{}, err
 	}
 	p.CreatedAt, p.UpdatedAt = time.Unix(created, 0).UTC(), time.Unix(updated, 0).UTC()
@@ -199,10 +220,31 @@ func roleOrNone(s sql.NullString) Role {
 	return r
 }
 
+// prepared keeps one statement per query: page_access is large enough that planning it dominates a one-page lookup.
+func (s *Service) prepared(ctx context.Context, query string) (*sql.Stmt, error) {
+	s.stmtsMu.Lock()
+	defer s.stmtsMu.Unlock()
+	if st, ok := s.stmts[query]; ok {
+		return st, nil
+	}
+	st, err := s.db.PrepareContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	if s.stmts == nil {
+		s.stmts = map[string]*sql.Stmt{}
+	}
+	s.stmts[query] = st
+	return st, nil
+}
+
 // authorize loads the page and requires at least min; RoleNone is reported as ErrNotFound.
 func (s *Service) authorize(ctx context.Context, u auth.User, id string, min Role) (Page, error) {
-	row := s.db.QueryRowContext(ctx, onePageSelect, u.ID, id, u.ID, id)
-	p, err := scanPage(row, u)
+	one, err := s.prepared(ctx, onePageSelect)
+	if err != nil {
+		return Page{}, err
+	}
+	p, err := scanPage(one.QueryRowContext(ctx, u.ID, id, u.ID, id), u)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && p.MyRole == RoleNone) {
 		return Page{}, ErrNotFound
 	}
@@ -256,8 +298,12 @@ func (s *Service) Access(ctx context.Context, userID int64, pageID string) (Page
 
 // Viewers lists whitelisted users and admitted guests who can view an untrashed page, as page_access decides.
 func (s *Service) Viewers(ctx context.Context, pageID string) ([]auth.User, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT a.user_id FROM page_access a JOIN pages p ON p.id = a.page_id
-		WHERE a.page_id = ? AND p.deleted_at IS NULL ORDER BY a.user_id`, pageID)
+	st, err := s.prepared(ctx, `SELECT DISTINCT a.user_id FROM page_access a JOIN pages p ON p.id = a.page_id
+		WHERE a.page_id = ? AND p.deleted_at IS NULL ORDER BY a.user_id`)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := st.QueryContext(ctx, pageID)
 	if err != nil {
 		return nil, err
 	}
@@ -396,6 +442,9 @@ func (s *Service) Create(ctx context.Context, u auth.User, title string, files [
 			VALUES (?, ?, ?, 1, ?, ?, ?)`, id, u.ID, title, now, now, kind); err != nil {
 			return err
 		}
+		if err := bindKind(ctx, tx, id, kind, true); err != nil {
+			return err
+		}
 		return insertVersion(ctx, tx, id, 1, u.ID, now, files)
 	})
 	if err != nil {
@@ -407,7 +456,8 @@ func (s *Service) Create(ctx context.Context, u auth.User, title string, files [
 	return s.Get(ctx, u, id)
 }
 
-// NewVersion publishes a full new file set on top of baseVersion, optionally renaming the page.
+// NewVersion publishes a full new file set on top of baseVersion, optionally renaming the page. A page keeps the
+// kind of its first live version or becomes a plain page; its owner may still change the kind while it has no live data.
 func (s *Service) NewVersion(ctx context.Context, u auth.User, id string, baseVersion int, files []File, title *string) (Page, error) {
 	p, err := s.authorize(ctx, u, id, RoleEdit)
 	if err != nil {
@@ -440,6 +490,9 @@ func (s *Service) NewVersion(ctx context.Context, u auth.User, id string, baseVe
 		if cur != baseVersion {
 			return &ConflictError{Current: cur}
 		}
+		if err := bindKind(ctx, tx, id, kind, p.OwnerID == u.ID); err != nil {
+			return err
+		}
 		if err := insertVersion(ctx, tx, id, version, u.ID, now, files); err != nil {
 			return err
 		}
@@ -455,6 +508,30 @@ func (s *Service) NewVersion(ctx context.Context, u auth.User, id string, baseVe
 	s.indexChanged(id)
 	s.audit(ctx, u.ID, "publish", id, map[string]any{"version": version})
 	return s.Get(ctx, u, id)
+}
+
+func bindKind(ctx context.Context, tx *sql.Tx, id, kind string, owner bool) error {
+	if kind == "" {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO live_stores(page_id, seq, bytes, records, kind) VALUES (?, 0, 0, 0, ?) ON CONFLICT(page_id) DO NOTHING`, id, kind); err != nil {
+		return err
+	}
+	var bound string
+	var used bool
+	if err := tx.QueryRowContext(ctx, `SELECT kind, seq > 0 OR EXISTS (SELECT 1 FROM live_drafts d WHERE d.page_id = s.page_id) FROM live_stores s WHERE page_id = ?`, id).Scan(&bound, &used); err != nil {
+		return err
+	}
+	switch {
+	case bound == kind:
+		return nil
+	case used:
+		return fmt.Errorf("%w: trang này đã có dữ liệu của một loại trang khác, hãy tạo trang mới cho loại này", ErrInvalid)
+	case !owner:
+		return fmt.Errorf("%w: chỉ chủ trang được đổi loại trang, hãy tạo trang mới cho loại này", ErrInvalid)
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE live_stores SET kind = ? WHERE page_id = ?`, kind, id)
+	return err
 }
 
 // insertVersion adds the version row; the primary key turns a lost race into a ConflictError.
@@ -562,7 +639,7 @@ func (s *Service) trash(ctx context.Context, id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `UPDATE pages SET deleted_at = COALESCE(deleted_at, ?) WHERE id = ?`, s.now().Unix(), id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE pages SET deleted_at = COALESCE(deleted_at, ?), attachments_public = 0 WHERE id = ?`, s.now().Unix(), id); err != nil {
 		return err
 	}
 	// Trashing unpublishes for good: a later restore must not revive a link already handed out.
@@ -583,14 +660,24 @@ func (s *Service) trash(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *Service) Restore(ctx context.Context, u auth.User, id string) error {
-	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
+// Restore brings a page back from the trash. The people it was shared with directly get it back without asking; access
+// that comes back through inheritance, on the page or its subpages, needs confirm as in SetParent.
+func (s *Service) Restore(ctx context.Context, u auth.User, id, confirm string) error {
+	p, err := s.authorize(ctx, u, id, RoleOwner)
+	if err != nil || p.DeletedAt == nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE pages SET deleted_at = NULL WHERE id = ?`, id); err != nil {
+	g, err := s.changeAudience(ctx, u, id, true, confirm, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE pages SET inherit_access = 0 WHERE id = ?`, id)
+		return err
+	}, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE pages SET deleted_at = NULL, inherit_access = ? WHERE id = ?`, p.InheritAccess, id)
+		return err
+	})
+	if err != nil {
 		return err
 	}
-	s.audit(ctx, u.ID, "restore", id, nil)
+	s.audit(ctx, u.ID, "restore", id, g.audit(nil))
 	return nil
 }
 
@@ -611,6 +698,11 @@ func (s *Service) List(ctx context.Context, u auth.User, f ListFilter) ([]Page, 
 	more, args, err := f.where()
 	if err != nil {
 		return nil, err
+	}
+	if f.Parent != "" {
+		if _, err := s.authorize(ctx, u, f.Parent, RoleView); err != nil {
+			return nil, err
+		}
 	}
 	rows, err := s.db.QueryContext(ctx, pageSelect+`WHERE `+where+more+` ORDER BY pin.user_id IS NULL, p.updated_at DESC, p.id`,
 		append([]any{u.ID, u.ID, u.ID}, args...)...)

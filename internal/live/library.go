@@ -279,7 +279,7 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request, rawTok, rest st
 		return
 	}
 	lt, err := content.VerifyLive(s.key, rawTok, s.now())
-	if err != nil {
+	if err != nil || !lt.Shell {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": statusText[http.StatusForbidden]})
 		return
 	}

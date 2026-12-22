@@ -19,7 +19,8 @@ func (h pageHandlers) embedFrameURL(w http.ResponseWriter, r *http.Request, p pa
 		return
 	}
 	tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: p.ID, Version: p.CurrentVersion,
-		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), UserID: uid, View: true})
+		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), UserID: uid, View: true,
+		Shell: h.d.Pages.ShellVersion(p.ID, p.CurrentVersion)})
 	writeFrameURL(w, content.URL(h.d.Cfg.ContentOrigin, tok, "index.html"))
 }
 

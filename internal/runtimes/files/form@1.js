@@ -1,4 +1,5 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const F = window.FormEdit, E = window.SheetEngine;
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const str = (v) => (typeof v === 'string' ? v : '');
@@ -93,16 +94,16 @@
       bar.prepend(tools);
       const tabs = h('div', 'fm-tabs', tools);
       tabs.setAttribute('role', 'group');
-      tabs.setAttribute('aria-label', 'Chế độ');
-      for (const [m, t] of [['edit', 'Soạn câu hỏi'], ['fill', 'Xem trước']]) {
+      tabs.setAttribute('aria-label', loc('Chế độ'));
+      for (const [m, t] of [['edit', loc('Soạn câu hỏi')], ['fill', loc('Xem trước')]]) {
         const b = button('fm-btn', tabs, t);
         b.setAttribute('aria-pressed', String(mode === m));
         b.addEventListener('click', () => { mode = m; render(); });
       }
       const s = set(), info = F.sys(state), count = Number.isInteger(info.count) ? info.count : 0;
-      h('span', 'fm-count', tools, `${count.toLocaleString('vi-VN')} câu trả lời`);
+      h('span', 'fm-count', tools, loc(`{0} câu trả lời`, count.toLocaleString('vi-VN')));
       if (info.sheet) {
-        button('fm-btn', tools, 'Mở bảng câu trả lời').addEventListener('click', () => window.parent.postMessage({ k: 'open-page', id: info.sheet }, '*'));
+        button('fm-btn', tools, loc('Mở bảng câu trả lời')).addEventListener('click', () => window.parent.postMessage({ k: 'open-page', id: info.sheet }, '*'));
       }
       if (!me?.owner) return;
       const pub = h('label', 'fm-check', tools);
@@ -111,8 +112,8 @@
       box.checked = s.public === 1;
       box.dataset.k = 'set-public';
       box.addEventListener('change', () => patchSettings({ public: box.checked ? 1 : null }));
-      pub.append(' Nhận câu trả lời qua liên kết công khai');
-      const close = button('fm-btn' + (s.closed === 1 ? ' fm-main-btn' : ''), tools, s.closed === 1 ? 'Mở lại biểu mẫu' : 'Đóng biểu mẫu');
+      pub.append(loc(' Nhận câu trả lời qua liên kết công khai'));
+      const close = button('fm-btn' + (s.closed === 1 ? ' fm-main-btn' : ''), tools, s.closed === 1 ? loc('Mở lại biểu mẫu') : loc('Đóng biểu mẫu'));
       close.addEventListener('click', () => patchSettings({ closed: s.closed === 1 ? null : 1 }));
     }
 
@@ -133,52 +134,52 @@
     function renderEditor() {
       const s = set();
       const head = h('section', 'fm-card fm-head', main);
-      head.setAttribute('aria-label', 'Thông tin biểu mẫu');
-      textInput(head, 'Tiêu đề', str(s.title), 'set-title', (v) => patchSettings({ title: v.trim() ? v.trim() : null }), { max: 200, placeholder: pageTitle });
-      textInput(head, 'Mô tả', str(s.description), 'set-desc', (v) => patchSettings({ description: v.trim() ? v : null }), { long: true, max: 2000 });
-      textInput(head, 'Lời cảm ơn sau khi gửi', str(s.confirm), 'set-confirm', (v) => patchSettings({ confirm: v.trim() ? v.trim() : null }), { max: 500, placeholder: 'Cảm ơn bạn! Câu trả lời đã được ghi nhận.' });
+      head.setAttribute('aria-label', loc('Thông tin biểu mẫu'));
+      textInput(head, loc('Tiêu đề'), str(s.title), 'set-title', (v) => patchSettings({ title: v.trim() ? v.trim() : null }), { max: 200, placeholder: pageTitle });
+      textInput(head, loc('Mô tả'), str(s.description), 'set-desc', (v) => patchSettings({ description: v.trim() ? v : null }), { long: true, max: 2000 });
+      textInput(head, loc('Lời cảm ơn sau khi gửi'), str(s.confirm), 'set-confirm', (v) => patchSettings({ confirm: v.trim() ? v.trim() : null }), { max: 500, placeholder: loc('Cảm ơn bạn! Câu trả lời đã được ghi nhận.') });
       const list = fields();
-      if (!list.length) h('p', 'fm-note', main, 'Chưa có câu hỏi nào. Thêm câu hỏi đầu tiên bên dưới.');
+      if (!list.length) h('p', 'fm-note', main, loc('Chưa có câu hỏi nào. Thêm câu hỏi đầu tiên bên dưới.'));
       list.forEach((f, i) => renderFieldEditor(f, i, list));
       const add = h('div', 'fm-add', main);
       const sel = h('select', 'fm-sel', add);
-      sel.setAttribute('aria-label', 'Loại câu hỏi mới');
+      sel.setAttribute('aria-label', loc('Loại câu hỏi mới'));
       sel.dataset.k = 'add-type';
       for (const [v, t] of F.TYPES) Object.assign(h('option', '', sel, t), { value: v });
       sel.value = addType;
       sel.addEventListener('change', () => { addType = sel.value; });
-      const btn = button('fm-btn fm-main-btn', add, '+ Thêm câu hỏi');
+      const btn = button('fm-btn fm-main-btn', add, loc('+ Thêm câu hỏi'));
       btn.disabled = list.length >= F.LIMITS.fields;
       btn.addEventListener('click', () => send(F.addFieldOps(fields(), addType, fields().length, newId(), keys)));
     }
 
     function renderFieldEditor(f, i, list) {
       const card = h('section', 'fm-card fm-field' + (f.type === 'heading' ? ' fm-is-heading' : ''), main);
-      card.setAttribute('aria-label', `Câu hỏi ${i + 1}`);
+      card.setAttribute('aria-label', loc(`Câu hỏi {0}`, i + 1));
       const top = h('div', 'fm-row', card);
       const sel = h('select', 'fm-sel', top);
-      sel.setAttribute('aria-label', 'Loại câu hỏi');
+      sel.setAttribute('aria-label', loc('Loại câu hỏi'));
       sel.dataset.k = f.id + ':type';
       for (const [v, t] of F.TYPES) Object.assign(h('option', '', sel, t), { value: v });
       sel.value = f.type;
       sel.addEventListener('change', () => send(F.typeOps(f, sel.value)));
       const acts = h('div', 'fm-acts', top);
-      const up = button('fm-ibtn', acts, '↑', 'Chuyển lên');
+      const up = button('fm-ibtn', acts, '↑', loc('Chuyển lên'));
       up.disabled = i === 0;
       up.dataset.k = f.id + ':up';
       up.addEventListener('click', () => send(F.stepFieldOps(fields(), f.id, 'up', keys)));
-      const down = button('fm-ibtn', acts, '↓', 'Chuyển xuống');
+      const down = button('fm-ibtn', acts, '↓', loc('Chuyển xuống'));
       down.disabled = i === list.length - 1;
       down.dataset.k = f.id + ':down';
       down.addEventListener('click', () => send(F.stepFieldOps(fields(), f.id, 'down', keys)));
-      button('fm-ibtn', acts, '✕', 'Xoá câu hỏi').addEventListener('click', () => {
-        if (confirm('Xoá câu hỏi này? Câu trả lời cũ vẫn còn trong bảng câu trả lời.')) send([{ op: 'delete', coll: 'fields', id: f.id }]);
+      button('fm-ibtn', acts, '✕', loc('Xoá câu hỏi')).addEventListener('click', () => {
+        if (confirm(loc('Xoá câu hỏi này? Câu trả lời cũ vẫn còn trong bảng câu trả lời.'))) send([{ op: 'delete', coll: 'fields', id: f.id }]);
       });
-      textInput(card, f.type === 'heading' ? 'Tiêu đề phần' : 'Câu hỏi', str(f.label), f.id + ':label', (v) => {
+      textInput(card, f.type === 'heading' ? loc('Tiêu đề phần') : loc('Câu hỏi'), str(f.label), f.id + ':label', (v) => {
         if (v.trim()) patchField(f.id, { label: v.trim() });
-        else toast('Câu hỏi không được để trống'), render();
+        else toast(loc('Câu hỏi không được để trống')), render();
       }, { max: F.LIMITS.label });
-      textInput(card, 'Gợi ý (không bắt buộc)', str(f.help), f.id + ':help', (v) => patchField(f.id, { help: v.trim() ? v.trim() : null }), { max: F.LIMITS.help });
+      textInput(card, loc('Gợi ý (không bắt buộc)'), str(f.help), f.id + ':help', (v) => patchField(f.id, { help: v.trim() ? v.trim() : null }), { max: F.LIMITS.help });
       if (F.hasOptions(f.type)) renderOptions(card, f);
       if (f.type !== 'heading') {
         const req = h('label', 'fm-check', card);
@@ -187,17 +188,17 @@
         box.checked = f.required === 1;
         box.dataset.k = f.id + ':req';
         box.addEventListener('change', () => patchField(f.id, { required: box.checked ? 1 : null }));
-        req.append(' Bắt buộc');
+        req.append(loc(' Bắt buộc'));
       }
     }
 
     function renderOptions(card, f) {
       const opts = Array.isArray(f.options) ? f.options : [];
       const box = h('fieldset', 'fm-opts', card);
-      h('legend', '', box, 'Lựa chọn');
+      h('legend', '', box, loc('Lựa chọn'));
       const save = (next) => {
         const clean = F.cleanOptions(next);
-        if (!clean.length) return toast('Cần ít nhất một lựa chọn'), render();
+        if (!clean.length) return toast(loc('Cần ít nhất một lựa chọn')), render();
         patchField(f.id, { options: clean });
       };
       opts.forEach((o, j) => {
@@ -207,13 +208,13 @@
         el.value = o;
         el.maxLength = F.LIMITS.option;
         el.dataset.k = `${f.id}:opt${j}`;
-        el.setAttribute('aria-label', `Lựa chọn ${j + 1}`);
+        el.setAttribute('aria-label', loc(`Lựa chọn {0}`, j + 1));
         el.addEventListener('change', () => save(opts.map((x, k) => (k === j ? el.value : x))));
-        const rm = button('fm-ibtn', row, '✕', `Xoá lựa chọn ${j + 1}`);
+        const rm = button('fm-ibtn', row, '✕', loc(`Xoá lựa chọn {0}`, j + 1));
         rm.disabled = opts.length <= 1;
         rm.addEventListener('click', () => save(opts.filter((_, k) => k !== j)));
       });
-      const add = button('fm-btn', box, '+ Thêm lựa chọn');
+      const add = button('fm-btn', box, loc('+ Thêm lựa chọn'));
       add.disabled = opts.length >= F.LIMITS.options;
       add.addEventListener('click', () => save([...opts, F.nextOption(opts)]));
     }
@@ -221,32 +222,32 @@
     function renderFill() {
       const s = set(), list = fields();
       const wrap = h('div', 'fm-fill', main);
-      h('h1', 'fm-title', wrap, str(s.title) || pageTitle || 'Biểu mẫu');
+      h('h1', 'fm-title', wrap, str(s.title) || pageTitle || loc('Biểu mẫu'));
       if (s.description) h('p', 'fm-desc', wrap, s.description);
-      if (canEdit()) h('p', 'fm-note', wrap, 'Xem trước: câu trả lời gửi ở đây được ghi thật vào bảng câu trả lời.');
+      if (canEdit()) h('p', 'fm-note', wrap, loc('Xem trước: câu trả lời gửi ở đây được ghi thật vào bảng câu trả lời.'));
       if (sent != null) {
         const done = h('div', 'fm-done', wrap);
         done.setAttribute('role', 'status');
-        h('h2', '', done, 'Đã gửi');
+        h('h2', '', done, loc('Đã gửi'));
         h('p', '', done, sent);
         if (!final) {
-          const again = button('fm-btn', done, 'Gửi câu trả lời khác');
+          const again = button('fm-btn', done, loc('Gửi câu trả lời khác'));
           again.dataset.k = 'again';
           again.addEventListener('click', () => { sent = null; values = {}; errors = {}; render(); });
         }
         return;
       }
-      if (s.closed === 1) return void h('p', 'fm-closed', wrap, 'Biểu mẫu đã đóng, không nhận thêm câu trả lời.');
-      if (isPublic() && s.public !== 1) return void h('p', 'fm-closed', wrap, 'Biểu mẫu này chỉ nhận câu trả lời của thành viên đã đăng nhập.');
-      if (!list.length) return void h('p', 'fm-note', wrap, 'Biểu mẫu chưa có câu hỏi.');
+      if (s.closed === 1) return void h('p', 'fm-closed', wrap, loc('Biểu mẫu đã đóng, không nhận thêm câu trả lời.'));
+      if (isPublic() && s.public !== 1) return void h('p', 'fm-closed', wrap, loc('Biểu mẫu này chỉ nhận câu trả lời của thành viên đã đăng nhập.'));
+      if (!list.length) return void h('p', 'fm-note', wrap, loc('Biểu mẫu chưa có câu hỏi.'));
       const readOnly = final || (!isPublic() && !liveTok);
-      if (readOnly && !final) h('p', 'fm-closed', wrap, 'Mở trang biểu mẫu để trả lời.');
+      if (readOnly && !final) h('p', 'fm-closed', wrap, loc('Mở trang biểu mẫu để trả lời.'));
       const form = h('form', 'fm-form', wrap);
       form.noValidate = true;
-      if (list.some((f) => f.required === 1)) h('p', 'fm-note', form, 'Câu có dấu * là bắt buộc.');
+      if (list.some((f) => f.required === 1)) h('p', 'fm-note', form, loc('Câu có dấu * là bắt buộc.'));
       for (const f of list) renderQuestion(form, f);
       if (errors['']) h('p', 'fm-error', form, errors['']).setAttribute('role', 'alert');
-      const submit = h('button', 'fm-btn fm-main-btn fm-submit', form, sending ? 'Đang gửi…' : 'Gửi');
+      const submit = h('button', 'fm-btn fm-main-btn fm-submit', form, sending ? loc('Đang gửi…') : loc('Gửi'));
       submit.type = 'submit';
       submit.disabled = sending || readOnly;
       form.addEventListener('submit', (e) => { e.preventDefault(); submitForm(); });
@@ -373,15 +374,15 @@
       }
       sending = false;
       if (r?.status === 201) {
-        sent = str(body.confirm) || 'Cảm ơn bạn! Câu trả lời đã được ghi nhận.';
+        sent = str(body.confirm) || loc('Cảm ơn bạn! Câu trả lời đã được ghi nhận.');
         values = {};
         reportDirty();
         errors = {};
       } else if (r?.status === 400 && isObj(body.fields)) {
         errors = { ...body.fields };
-        if (!Object.keys(errors).length) errors[''] = str(body.error) || 'Câu trả lời không hợp lệ';
+        if (!Object.keys(errors).length) errors[''] = str(body.error) || loc('Câu trả lời không hợp lệ');
       } else {
-        errors = { '': (r ? str(body.error) : '') || 'Không gửi được — kiểm tra kết nối rồi thử lại' };
+        errors = { '': (r ? str(body.error) : '') || loc('Không gửi được — kiểm tra kết nối rồi thử lại') };
       }
       render();
       if (sent == null) focusFirstError();

@@ -1,4 +1,5 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   if (!window.__wbDiagram) return;
   const { detect, parse, layered, layeredRoutes, tree, MAX_CHARS, MAX_NODES } = window.__wbDiagram;
   const GROUP_X = 24, GROUP_TOP = 44;
@@ -353,7 +354,7 @@
         return importParsed(text);
       } catch (err) {
         if (typeof reportError === 'function') reportError(err);
-        api.toast('Không tạo được sơ đồ từ đoạn Mermaid này.');
+        api.toast(loc('Không tạo được sơ đồ từ đoạn Mermaid này.'));
         return false;
       }
     }
@@ -367,17 +368,17 @@
       }
       const { items, skipped } = build(m);
       if (Object.keys(api.elements).length + items.length > MAX_BOARD) {
-        api.toast(`Bảng sẽ vượt quá ${MAX_BOARD} phần tử; hãy dán sơ đồ nhỏ hơn.`);
+        api.toast(loc(`Bảng sẽ vượt quá {0} phần tử; hãy dán sơ đồ nhỏ hơn.`, MAX_BOARD));
         return false;
       }
       const sizes = items.map((i) => utf8Bytes(JSON.stringify(i.el)));
       const held = Object.values(api.elements).reduce((n, el) => n + utf8Bytes(JSON.stringify(el)), 0);
       if (sizes.some((n) => n > MAX_RECORD_BYTES) || sizes.reduce((a, b) => a + b, held) > MAX_PAGE_BYTES) {
-        api.toast('Sơ đồ quá lớn để lưu trên bảng; hãy dán sơ đồ nhỏ hơn.');
+        api.toast(loc('Sơ đồ quá lớn để lưu trên bảng; hãy dán sơ đồ nhỏ hơn.'));
         return false;
       }
       if (!items.length) {
-        api.toast('Không có phần tử nào để tạo từ đoạn Mermaid này.');
+        api.toast(loc('Không có phần tử nào để tạo từ đoạn Mermaid này.'));
         return false;
       }
       const b = bounds(items), c = centre();
@@ -394,7 +395,7 @@
       api.commit(before, ops);
       api.setTool('select');
       api.select([...ids.values()]);
-      api.toast(skipped ? `Đã tạo sơ đồ; bỏ qua ${skipped} dòng Mermaid chưa hỗ trợ.` : 'Đã tạo sơ đồ từ Mermaid.');
+      api.toast(skipped ? loc(`Đã tạo sơ đồ; bỏ qua {0} dòng Mermaid chưa hỗ trợ.`, skipped) : loc('Đã tạo sơ đồ từ Mermaid.'));
       return true;
     }
 
@@ -422,59 +423,60 @@
     const dlg = h('div', 'wb-ui wb-mm-dialog', api.root);
     dlg.hidden = true;
     dlg.setAttribute('role', 'dialog');
-    dlg.setAttribute('aria-label', 'Hộp dán Mermaid');
+    dlg.setAttribute('aria-label', loc('Hộp dán Mermaid'));
     const top = h('div', 'wb-mm-top', dlg);
     const title = h('div', 'wb-mm-title', top);
-    title.textContent = 'Dán sơ đồ Mermaid';
+    title.textContent = loc('Dán sơ đồ Mermaid');
     const close = () => {
+      if (dlg.contains?.(document.activeElement)) api.root.focus();
       dlg.hidden = true;
       api.closeSheet(dlg);
     };
-    button(top, 'wb-mm-close', '✕', 'Đóng hộp Mermaid', close);
+    button(top, 'wb-mm-close', '✕', loc('Đóng hộp Mermaid'), close);
     const ta = h('textarea', 'wb-mm-text', dlg);
-    ta.setAttribute('aria-label', 'Mã Mermaid');
-    ta.placeholder = 'flowchart TD\n  A[Bắt đầu] --> B{Đúng?}\n  B -->|Có| C[Xong]';
+    ta.setAttribute('aria-label', loc('Mã Mermaid'));
+    ta.placeholder = loc('flowchart TD\n  A[Bắt đầu] --> B{Đúng?}\n  B -->|Có| C[Xong]');
     ta.maxLength = MAX_CHARS;
     ta.spellcheck = false;
     const submit = () => { if (importText(ta.value)) close(); };
+    dlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') e.stopPropagation(), close(); });
     ta.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') close();
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit();
     });
     const actions = h('div', 'wb-mm-actions', dlg);
     h('div', 'wb-mm-hint', actions).textContent = 'flowchart, sequenceDiagram, erDiagram, classDiagram';
-    button(actions, 'wb-mm-go', 'Tạo', 'Tạo sơ đồ', submit);
+    button(actions, 'wb-mm-go', loc('Tạo'), loc('Tạo sơ đồ'), submit);
     let aiBusy = false;
-    const aiBtn = button(actions, 'wb-mm-go', 'Vẽ bằng AI', 'Vẽ sơ đồ bằng AI từ mô tả', async () => {
+    const aiBtn = button(actions, 'wb-mm-go', loc('Vẽ bằng AI'), loc('Vẽ sơ đồ bằng AI từ mô tả'), async () => {
       const B = window.AIBridge;
       if (!B?.on) {
-        api.toast(B?.NO_KEY || 'Bạn chưa thêm khoá AI. Vào Cài đặt › Trợ lý AI để thêm khoá của bạn.');
+        api.toast(B?.NO_KEY || loc('Bạn chưa thêm khoá AI. Vào Cài đặt › Trợ lý AI để thêm khoá của bạn.'));
         return;
       }
       const prompt = ta.value.trim();
       if (!prompt) {
-        api.toast('Hãy mô tả sơ đồ bạn muốn vẽ.');
+        api.toast(loc('Hãy mô tả sơ đồ bạn muốn vẽ.'));
         return;
       }
       if (aiBusy) return;
       aiBusy = aiBtn.disabled = true;
-      aiBtn.textContent = 'Đang vẽ…';
+      aiBtn.textContent = loc('Đang vẽ…');
       try {
         const text = await B.ask('board', prompt);
-        if (!detect(text)) api.toast('AI không trả về sơ đồ Mermaid hợp lệ, hãy mô tả lại rõ hơn.');
+        if (!detect(text)) api.toast(loc('AI không trả về sơ đồ Mermaid hợp lệ, hãy mô tả lại rõ hơn.'));
         else if (importText(text)) close();
       } catch (err) {
         api.toast(String(err?.message || err));
       } finally {
         aiBusy = aiBtn.disabled = false;
-        aiBtn.textContent = 'Vẽ bằng AI';
+        aiBtn.textContent = loc('Vẽ bằng AI');
       }
     });
 
     const menu = h('div', 'wb-ui wb-mm-arrange', api.root);
     menu.hidden = true;
     menu.setAttribute('role', 'group');
-    menu.setAttribute('aria-label', 'Hướng sắp xếp');
+    menu.setAttribute('aria-label', loc('Hướng sắp xếp'));
     const runArrange = (dir) => {
       menu.hidden = true;
       api.closeSheet(menu);
@@ -485,29 +487,29 @@
         ops = Object.entries(arrange(api.elements, ids, dir, api.box)).map(([id, f]) => api.patchOp(id, f));
       } catch (err) {
         if (typeof reportError === 'function') reportError(err);
-        api.toast('Không sắp xếp được các phần tử này.');
+        api.toast(loc('Không sắp xếp được các phần tử này.'));
         return;
       }
       if (!ops.length) {
-        api.toast('Không có gì để sắp xếp.');
+        api.toast(loc('Không có gì để sắp xếp.'));
         return;
       }
       const before = api.state;
       api.edit(ops);
       api.commit(before, ops);
     };
-    button(menu, 'wb-mm-dir', '↓ Từ trên xuống', 'Sắp xếp từ trên xuống', () => runArrange('TB'));
-    button(menu, 'wb-mm-dir', '→ Từ trái sang', 'Sắp xếp từ trái sang', () => runArrange('LR'));
+    button(menu, 'wb-mm-dir', loc('↓ Từ trên xuống'), loc('Sắp xếp từ trên xuống'), () => runArrange('TB'));
+    button(menu, 'wb-mm-dir', loc('→ Từ trái sang'), loc('Sắp xếp từ trái sang'), () => runArrange('LR'));
 
-    api.addTool({ id: 'mermaid', label: 'Dán Mermaid', glyph: '⟨/⟩', mobile: 'more', gesture: () => ({}) });
-    api.addTool({ id: 'arrange', label: 'Sắp xếp', glyph: '⊞', mobile: 'more', gesture: () => ({}) });
-    api.addTool({ id: 'ai-draw', label: 'Vẽ bằng AI', glyph: '✦', mobile: 'more', gesture: () => ({}) });
+    api.addTool({ id: 'mermaid', label: loc('Dán Mermaid'), glyph: '⟨/⟩', mobile: 'more', gesture: () => ({}) });
+    api.addTool({ id: 'arrange', label: loc('Sắp xếp'), glyph: '⊞', mobile: 'more', gesture: () => ({}) });
+    api.addTool({ id: 'ai-draw', label: loc('Vẽ bằng AI'), glyph: '✦', mobile: 'more', gesture: () => ({}) });
     api.on('tool', (t) => {
       if (t !== 'mermaid' && t !== 'arrange' && t !== 'ai-draw') return;
       if (api.canEdit() && (t === 'mermaid' || t === 'ai-draw')) {
         const ai = t === 'ai-draw';
-        title.textContent = ai ? 'Vẽ sơ đồ bằng AI' : 'Dán sơ đồ Mermaid';
-        ta.placeholder = ai ? 'Mô tả sơ đồ, ví dụ: quy trình duyệt đơn nghỉ phép có 3 cấp' : 'flowchart TD\n  A[Bắt đầu] --> B{Đúng?}\n  B -->|Có| C[Xong]';
+        title.textContent = ai ? loc('Vẽ sơ đồ bằng AI') : loc('Dán sơ đồ Mermaid');
+        ta.placeholder = ai ? loc('Mô tả sơ đồ, ví dụ: quy trình duyệt đơn nghỉ phép có 3 cấp') : loc('flowchart TD\n  A[Bắt đầu] --> B{Đúng?}\n  B -->|Có| C[Xong]');
         menu.hidden = true;
         dlg.hidden = false;
         api.openSheet(dlg, close);

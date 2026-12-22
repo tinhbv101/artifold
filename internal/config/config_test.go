@@ -211,3 +211,14 @@ func TestLoad_AlertWebhook(t *testing.T) {
 		}
 	}
 }
+
+func TestDebugAddrIsLoopbackOnly(t *testing.T) {
+	for addr, ok := range map[string]bool{"": true, "127.0.0.1:18641": true, "[::1]:18641": true,
+		":18641": false, "0.0.0.0:18641": false, "192.0.2.1:18641": false, "localhost:18641": false, "127.0.0.1": false} {
+		env := validEnv()
+		env["TP_DEBUG_ADDR"] = addr
+		if c, err := Load(getenv(env)); (err == nil) != ok || (ok && c.DebugAddr != addr) {
+			t.Errorf("%q: DebugAddr = %q, err = %v", addr, c.DebugAddr, err)
+		}
+	}
+}

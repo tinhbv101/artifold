@@ -1,4 +1,5 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const STICKY = 160, MIN_BOX = 20, GAP = 16, PAD = 24, MAX_VOTES = 20, MAX_MIN = 120, DEFAULT_MIN = 5;
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const count = (v) => (Number.isInteger(v) && v > 0 ? v : 0);
@@ -55,14 +56,14 @@
     function vote(id, delta) {
       const r = retro(), items = { ...myVotes() }, next = count(items[id]) + delta;
       if (!voting() || next < 0) return;
-      if (delta > 0 && used() >= count(r.votes)) return api.toast(`Bạn đã dùng hết ${count(r.votes)} phiếu`);
+      if (delta > 0 && used() >= count(r.votes)) return api.toast(loc(`Bạn đã dùng hết {0} phiếu`, count(r.votes)));
       if (next) items[id] = next;
       else delete items[id];
       api.edit([{ op: 'set', coll: 'votes', id: myId(), data: { round: r.round, items } }]);
     }
 
     const voteBtn = api.addTool({
-      id: 'vote', label: 'Bỏ phiếu', glyph: '●',
+      id: 'vote', label: loc('Bỏ phiếu'), glyph: '●',
       gesture(p0, e0) {
         return {
           end(moved) {
@@ -75,7 +76,7 @@
     });
 
     api.addTool({
-      id: 'sticky', label: 'Ghi chú', glyph: '▤',
+      id: 'sticky', label: loc('Ghi chú'), glyph: '▤',
       gesture(p0) {
         return {
           move(p) { api.marquee(rectOf(p0, p)); },
@@ -101,7 +102,7 @@
     api.addDecorator((n, el) => {
       if (!isObj(el) || el.hidden === undefined) return;
       n.classList.add(hiddenFor(el) ? 'wb-retro-blur' : 'wb-retro-mine');
-      if (hiddenFor(el)) n.setAttribute('aria-label', 'Ghi chú đang viết ẩn');
+      if (hiddenFor(el)) n.setAttribute('aria-label', loc('Ghi chú đang viết ẩn'));
     });
     api.on('editor', ({ id, ta }) => {
       const locked = hiddenFor(api.elements[id]);
@@ -122,7 +123,7 @@
         const b = boxes.get(id), x = ox + PAD + (i % cols) * (cw + GAP), y = oy + PAD + Math.floor(i / cols) * (ch + GAP);
         ops.push(...api.moveOps([id], x - b.x, y - b.y));
       });
-      const sid = api.newId(), sec = { type: 'container', text: 'Nhóm', x: ox, y: oy, w: 2 * PAD + cols * cw + (cols - 1) * GAP, h: 2 * PAD + rows * ch + (rows - 1) * GAP };
+      const sid = api.newId(), sec = { type: 'container', text: loc('Nhóm'), x: ox, y: oy, w: 2 * PAD + cols * cw + (cols - 1) * GAP, h: 2 * PAD + rows * ch + (rows - 1) * GAP };
       ops.push({ op: 'set', coll: 'elements', id: sid, data: sec });
       api.edit([...ops, api.orderOp([], [sid])]);
       api.commit(before, ops);
@@ -133,36 +134,36 @@
     btn.dataset.glyph = '◎';
     api.addMore(btn);
     const panel = h('aside', 'wb-ui wb-retro-panel', api.root);
-    panel.setAttribute('aria-label', 'Công cụ retro');
+    panel.setAttribute('aria-label', loc('Công cụ retro'));
     api.sheetGrip(panel, () => toggle(false));
     const sec = (title) => {
       const s = h('section', 'wb-retro-sec', panel);
       h('h3', '', s).textContent = title;
       return s;
     };
-    const vs = sec('Bỏ phiếu'), voteInfo = h('p', 'wb-retro-info', vs), voteRow = h('div', 'wb-retro-row', vs);
+    const vs = sec(loc('Bỏ phiếu')), voteInfo = h('p', 'wb-retro-info', vs), voteRow = h('div', 'wb-retro-row', vs);
     const nIn = h('input', 'wb-retro-n', voteRow);
     Object.assign(nIn, { type: 'number', min: 1, max: MAX_VOTES, value: '3' });
-    nIn.setAttribute('aria-label', 'Số phiếu mỗi người');
-    const startVote = button(voteRow, 'Bắt đầu', 'Bắt đầu bỏ phiếu');
-    const endVote = button(voteRow, 'Công bố', 'Kết thúc và công bố kết quả');
-    const ts = sec('Hẹn giờ'), timerRow = h('div', 'wb-retro-row', ts);
+    nIn.setAttribute('aria-label', loc('Số phiếu mỗi người'));
+    const startVote = button(voteRow, loc('Bắt đầu'), loc('Bắt đầu bỏ phiếu'));
+    const endVote = button(voteRow, loc('Công bố'), loc('Kết thúc và công bố kết quả'));
+    const ts = sec(loc('Hẹn giờ')), timerRow = h('div', 'wb-retro-row', ts);
     const minIn = h('input', 'wb-retro-min', timerRow);
     Object.assign(minIn, { type: 'number', min: 1, max: MAX_MIN, value: String(DEFAULT_MIN) });
-    minIn.setAttribute('aria-label', 'Số phút');
-    const startT = button(timerRow, 'Chạy', 'Bắt đầu hẹn giờ'), pauseT = button(timerRow, 'Dừng', 'Tạm dừng hẹn giờ');
-    const resetT = button(timerRow, 'Đặt lại', 'Đặt lại hẹn giờ');
-    const hs = sec('Viết ẩn'), hideRow = h('div', 'wb-retro-row', hs);
-    const hideT = button(hideRow, 'Bật viết ẩn', 'Bật viết ẩn'), revealH = button(hideRow, 'Hiện ghi chú ẩn', 'Hiện ghi chú ẩn');
-    const gs = sec('Gom nhóm');
-    const groupB = button(gs, 'Gom nhóm', 'Gom nhóm');
-    const closeB = button(panel, '×', 'Đóng retro', 'wb-retro-close');
+    minIn.setAttribute('aria-label', loc('Số phút'));
+    const startT = button(timerRow, loc('Chạy'), loc('Bắt đầu hẹn giờ')), pauseT = button(timerRow, loc('Dừng'), loc('Tạm dừng hẹn giờ'));
+    const resetT = button(timerRow, loc('Đặt lại'), loc('Đặt lại hẹn giờ'));
+    const hs = sec(loc('Viết ẩn')), hideRow = h('div', 'wb-retro-row', hs);
+    const hideT = button(hideRow, loc('Bật viết ẩn'), loc('Bật viết ẩn')), revealH = button(hideRow, loc('Hiện ghi chú ẩn'), loc('Hiện ghi chú ẩn'));
+    const gs = sec(loc('Gom nhóm'));
+    const groupB = button(gs, loc('Gom nhóm'), loc('Gom nhóm'));
+    const closeB = button(panel, '×', loc('Đóng retro'), 'wb-retro-close');
     const timerEl = h('div', 'wb-ui wb-retro-timer', api.root);
     timerEl.setAttribute('role', 'timer');
     const badges = h('div', 'wb-retro-votes', api.world);
 
     const selPanel = h('div', 'wb-retro-sel');
-    const groupSel = button(selPanel, 'Gom nhóm', 'Gom nhóm các phần tử đã chọn');
+    const groupSel = button(selPanel, loc('Gom nhóm'), loc('Gom nhóm các phần tử đã chọn'));
     api.addPanel(selPanel, (ids, tool) => tool === 'select' && ids.length > 1);
 
     function toggle(want = !open) {
@@ -202,7 +203,7 @@
       timerEl.hidden = !has;
       if (!has) return;
       const left = remaining(r);
-      timerEl.textContent = (r.run === 1 && left <= 0 ? 'Hết giờ · ' : '⏱ ') + clock(left);
+      timerEl.textContent = (r.run === 1 && left <= 0 ? loc('Hết giờ · ') : '⏱ ') + clock(left);
       timerEl.classList.toggle('wb-retro-done', r.run === 1 && left <= 0);
       timerEl.classList.toggle('wb-retro-paused', r.run !== 1);
     }
@@ -216,7 +217,7 @@
         const d = h('div', 'wb-retro-badge' + (r.revealed === 1 ? '' : ' wb-retro-mine'), badges);
         d.dataset.id = id;
         d.textContent = String(n);
-        d.setAttribute('aria-label', `${n} phiếu`);
+        d.setAttribute('aria-label', loc(`{0} phiếu`, n));
         d.style.left = b.x + b.w + 'px';
         d.style.top = b.y + 'px';
       }
@@ -232,17 +233,17 @@
       voteBtn.hidden = !(voting() && !final);
       if (api.tool === 'vote' && !voting()) api.setTool('select');
       voteInfo.textContent = openVote
-        ? `Đang bỏ phiếu · bạn còn ${Math.max(0, count(r.votes) - used())}/${count(r.votes)} phiếu · Shift+bấm để rút phiếu`
-        : r.revealed === 1 ? 'Đã công bố kết quả' : 'Chưa có vòng bỏ phiếu';
+        ? loc(`Đang bỏ phiếu · bạn còn {0}/{1} phiếu · Shift+bấm để rút phiếu`, Math.max(0, count(r.votes) - used()), count(r.votes))
+        : r.revealed === 1 ? loc('Đã công bố kết quả') : loc('Chưa có vòng bỏ phiếu');
       endVote.hidden = !openVote;
-      startVote.textContent = openVote || r.revealed === 1 ? 'Vòng mới' : 'Bắt đầu';
+      startVote.textContent = openVote || r.revealed === 1 ? loc('Vòng mới') : loc('Bắt đầu');
       startT.hidden = r.run === 1;
       pauseT.hidden = r.run !== 1;
-      hideT.textContent = r.hide === 1 ? 'Tắt viết ẩn' : 'Bật viết ẩn';
+      hideT.textContent = r.hide === 1 ? loc('Tắt viết ẩn') : loc('Bật viết ẩn');
       hideT.setAttribute('aria-pressed', String(r.hide === 1));
       const nHidden = Object.values(api.elements).filter((el) => isObj(el) && el.hidden !== undefined).length;
       revealH.disabled = !nHidden;
-      revealH.textContent = nHidden ? `Hiện ghi chú ẩn · ${nHidden}` : 'Hiện ghi chú ẩn';
+      revealH.textContent = nHidden ? loc(`Hiện ghi chú ẩn · {0}`, nHidden) : loc('Hiện ghi chú ẩn');
       groupB.disabled = api.selection.length < 2;
       paintTimer();
       paintBadges();

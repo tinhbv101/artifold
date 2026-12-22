@@ -1,16 +1,17 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   if (window.PageEmbed) return;
   const PAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   const HTTP = /^https?:\/\/[^\s"<>]+$/i;
   const CHART_ID = /^[A-Za-z0-9_.~:@+-]{1,40}$/;
   const WAIT_MS = 8000, SEARCH_MS = 150, MAX_ITEMS = 10;
-  const NO_ACCESS = 'Không có quyền xem';
-  const CSS = '.pe-box{position:relative;width:100%;height:100%;min-height:120px;border:1px solid #d9d4c7;border-radius:8px;overflow:hidden;background:#fff}' +
+  const NO_ACCESS = loc('Không có quyền xem');
+  const CSS = '.pe-box{position:relative;width:100%;height:100%;min-height:120px;border:1px solid var(--tp-line-strong,#d9d4c7);border-radius:8px;overflow:hidden;background:var(--tp-card,#fff)}' +
     '.pe-box iframe{display:block;width:100%;height:100%;min-height:120px;border:0}' +
-    '.pe-ph{display:flex;align-items:center;justify-content:center;height:100%;min-height:120px;color:#6b6457;font:14px system-ui,sans-serif;padding:12px;text-align:center}' +
-    '.pe-pick{position:fixed;z-index:1000;width:280px;max-height:320px;overflow:auto;background:#fff;border:1px solid #d9d4c7;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.15);font:14px system-ui,sans-serif}' +
-    '.pe-pick input{box-sizing:border-box;width:100%;border:0;border-bottom:1px solid #eee;padding:8px 10px;font:inherit}' +
-    '.pe-opt{padding:7px 10px;cursor:pointer}.pe-opt[aria-selected=true]{background:#f1ede2}.pe-empty{padding:8px 10px;color:#6b6457}';
+    '.pe-ph{display:flex;align-items:center;justify-content:center;height:100%;min-height:120px;color:var(--tp-muted,#6b6457);font:14px system-ui,sans-serif;padding:12px;text-align:center}' +
+    '.pe-pick{position:fixed;z-index:1000;width:280px;max-height:320px;overflow:auto;background:var(--tp-card,#fff);color:var(--tp-ink,#2b2622);border:1px solid var(--tp-line-strong,#d9d4c7);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.15);font:14px system-ui,sans-serif}' +
+    '.pe-pick input{box-sizing:border-box;width:100%;border:0;border-bottom:1px solid var(--tp-line,#eee);padding:8px 10px;background:none;color:inherit;font:inherit}' +
+    '.pe-opt{padding:7px 10px;cursor:pointer}.pe-opt[aria-selected=true]{background:var(--tp-hl,#f1ede2)}.pe-empty{padding:8px 10px;color:var(--tp-muted,#6b6457)}';
   let seq = 0, titles = null, styled = false, current = null;
   const waiting = new Map();
 
@@ -89,12 +90,12 @@
     if (chart && !CHART_ID.test(chart)) return placeholder(box, NO_ACCESS);
     const f = h('iframe', '', null);
     f.setAttribute('sandbox', 'allow-scripts allow-popups');
-    f.setAttribute('title', o.title || 'Trang nhúng');
+    f.setAttribute('title', o.title || loc('Trang nhúng'));
     f.setAttribute('name', frameName());
     f.src = 'about:blank';
     f.hidden = true;
     box.replaceChildren(f);
-    const wait = h('div', 'pe-ph', box, 'Đang tải…');
+    const wait = h('div', 'pe-ph', box, loc('Đang tải…'));
     const msg = { k: 'embed-frame', page, name: f.getAttribute('name') };
     if (chart) msg.chart = chart;
     ask(msg).then((d) => {
@@ -109,21 +110,21 @@
     style();
     const el = h('div', 'pe-pick', document.body);
     el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-label', o.label || 'Chọn trang');
+    el.setAttribute('aria-label', o.label || loc('Chọn trang'));
     el.style.left = (o.x || 0) + 'px';
     el.style.top = (o.y || 0) + 'px';
     const input = o.input ? h('input', '', el) : null;
     if (input) {
       input.type = 'search';
-      input.placeholder = 'Tìm trang…';
-      input.setAttribute('aria-label', 'Tìm trang');
+      input.placeholder = loc('Tìm trang…');
+      input.setAttribute('aria-label', loc('Tìm trang'));
     }
     const list = h('div', '', el);
     list.setAttribute('role', 'listbox');
     let items = [], active = 0, timer = 0, ask0 = 0;
     const paint = () => {
       list.replaceChildren();
-      if (!items.length) h('div', 'pe-empty', list, 'Không có trang phù hợp');
+      if (!items.length) h('div', 'pe-empty', list, loc('Không có trang phù hợp'));
       items.forEach((it, i) => {
         const opt = h('div', 'pe-opt', list, it.title);
         opt.setAttribute('role', 'option');

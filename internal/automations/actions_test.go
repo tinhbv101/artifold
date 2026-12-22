@@ -118,7 +118,7 @@ func TestWorkspaceRuleOnViewOnlyBoardLogsErrorWithoutPausing(t *testing.T) {
 	}
 	board := func(role pages.Role) pages.Page {
 		p := e.page(t, admin, tasks.Kind.Name, "Bảng", `{"cards":[{"column":0,"title":"A"}]}`)
-		if err := e.ps.MoveToWorkspace(ctx, admin, p.ID, ws.ID); err != nil {
+		if err := e.ps.MoveToWorkspace(ctx, admin, p.ID, ws.ID, ""); err != nil {
 			t.Fatal(err)
 		}
 		if err := e.ps.SetShare(ctx, admin, p.ID, owner.Email, role); err != nil {
@@ -192,7 +192,7 @@ func TestNotifyAndChannelNeedEditOnTheTriggerPage(t *testing.T) {
 	}
 	e.f.channels = []channels.Channel{{ID: 1, Name: "Cả đội"}}
 	p := e.page(t, admin, tasks.Kind.Name, "Bảng", `{"cards":[{"column":0,"title":"A"}]}`)
-	if err := e.ps.MoveToWorkspace(ctx, admin, p.ID, ws.ID); err != nil {
+	if err := e.ps.MoveToWorkspace(ctx, admin, p.ID, ws.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.ps.SetShare(ctx, admin, p.ID, viewer.Email, pages.RoleView); err != nil {
@@ -235,7 +235,7 @@ func TestNotifyToATargetStillNeedsEditOnTheTriggerPage(t *testing.T) {
 	trigger := e.page(t, admin, tasks.Kind.Name, "Bảng", "")
 	target := e.page(t, viewer, tasks.Kind.Name, "Của tôi", "")
 	for _, p := range []pages.Page{trigger, target} {
-		if err := e.ps.MoveToWorkspace(ctx, admin, p.ID, ws.ID); err != nil && p.ID == trigger.ID {
+		if err := e.ps.MoveToWorkspace(ctx, admin, p.ID, ws.ID, ""); err != nil && p.ID == trigger.ID {
 			t.Fatal(err)
 		}
 	}

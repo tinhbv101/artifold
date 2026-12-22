@@ -358,7 +358,7 @@ func TestTeamTemplateScopeAndRights(t *testing.T) {
 	if err := e.ps.AddWorkspaceMember(ctx, e.admin, ws2.ID, e.owner.ID, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.ps.MoveToWorkspace(ctx, e.owner, src.ID, ws.ID); err != nil {
+	if err := e.ps.MoveToWorkspace(ctx, e.owner, src.ID, ws.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.team.Save(ctx, e.owner, src.ID, "Lộ ra cả đội", "", 0); !errors.Is(err, pages.ErrForbidden) {

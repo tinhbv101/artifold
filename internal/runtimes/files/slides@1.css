@@ -1,12 +1,12 @@
 /* Artifold Slides runtime: paper look, 1920×1080 slides scaled by slides@1.js. */
 :root{color-scheme:light dark;
---slides-paper:#f7f3ec;--slides-frame:#e3dbcf;--slides-ink:#2b2622;--slides-muted:#7a6f63;
+--slides-paper:#f7f3ec;--slides-frame:#e3dbcf;--slides-ink:#2b2622;--slides-muted:#6b6054;
 --slides-line:#e6dccd;--slides-sunk:#f1ebe1;--slides-clay:#b94e28;--slides-clay-soft:#f3dccf;
 --slides-serif:Georgia,"Times New Roman",serif;
 --slides-sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
 --slides-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 @media screen and (prefers-color-scheme:dark){:root{
---slides-paper:#1b1815;--slides-frame:#0f0d0b;--slides-ink:#ede6db;--slides-muted:#a3978a;
+--slides-paper:#1b1815;--slides-frame:#0f0d0b;--slides-ink:#ede6db;--slides-muted:#ada194;
 --slides-line:#3a332c;--slides-sunk:#2b2621;--slides-clay:#e07a52;--slides-clay-soft:#3d2a20}}
 html{background:var(--slides-frame);color:var(--slides-ink)}
 body{margin:0;font-family:var(--slides-sans)}

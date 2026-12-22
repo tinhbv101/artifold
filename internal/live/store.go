@@ -9,16 +9,20 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"time"
+
+	"teampages/internal/pages"
 )
 
 type Store struct {
-	db  *sql.DB
-	now func() time.Time
+	db    *sql.DB
+	now   func() time.Time
+	colls map[string][]string
 }
 
 func NewStore(db *sql.DB, now func() time.Time) *Store {
-	return &Store{db: db, now: now}
+	return &Store{db: db, now: now, colls: map[string][]string{}}
 }
 
 type key struct{ coll, id string }
@@ -34,9 +38,28 @@ type row struct {
 	changed  bool
 }
 
+func claim(ctx context.Context, tx *sql.Tx, pageID, kind string) (seq, size, records int64, err error) {
+	var current string
+	var stored sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT p.live_kind, s.kind, COALESCE(s.seq, 0), COALESCE(s.bytes, 0), COALESCE(s.records, 0)
+		FROM pages p LEFT JOIN live_stores s ON s.page_id = p.id WHERE p.id = ?`, pageID).Scan(&current, &stored, &seq, &size, &records)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, 0, pages.ErrNotFound
+	}
+	if err == nil && (kind == "" || current != kind || stored.Valid && stored.String != kind) {
+		err = &NotLiveError{Kind: current}
+	}
+	return seq, size, records, err
+}
+
+func (s *Store) serves(kind, coll string) bool {
+	colls := s.colls[kind]
+	return colls == nil || slices.Contains(colls, coll)
+}
+
 // Apply validates and applies ops atomically as one batch with one new page seq.
-func (s *Store) Apply(ctx context.Context, pageID string, by Author, ops []Op, v Validator, lim Limits) (Result, error) {
-	return s.apply(ctx, pageID, by, ops, Kind{Validate: v, Limits: lim}, MaxOps)
+func (s *Store) Apply(ctx context.Context, pageID, kind string, by Author, ops []Op, v Validator, lim Limits) (Result, error) {
+	return s.apply(ctx, pageID, by, ops, Kind{Name: kind, Validate: v, Limits: lim}, MaxOps)
 }
 
 // Seq returns the page seq; 0 means nothing was ever written.
@@ -63,10 +86,8 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, k
 	}
 	defer tx.Rollback()
 
-	var seq, size, records int64
-	err = tx.QueryRowContext(ctx, `SELECT seq, bytes, records FROM live_stores WHERE page_id = ?`, pageID).
-		Scan(&seq, &size, &records)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	seq, size, records, err := claim(ctx, tx, pageID, k.Name)
+	if err != nil {
 		return Result{}, err
 	}
 
@@ -77,6 +98,9 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, k
 	for _, o := range ops {
 		if err := checkOpShape(o); err != nil {
 			return Result{}, err
+		}
+		if k.Colls != nil && !slices.Contains(k.Colls, o.Coll) {
+			return Result{}, refuse(o.ID, "loại trang này không có nhóm dữ liệu đó")
 		}
 		rk := key{o.Coll, o.ID}
 		r, ok := rows[rk]
@@ -150,9 +174,9 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, k
 			return Result{}, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO live_stores (page_id, seq, bytes, records) VALUES (?, ?, ?, ?)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO live_stores (page_id, seq, bytes, records, kind) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(page_id) DO UPDATE SET seq = excluded.seq, bytes = excluded.bytes, records = excluded.records`,
-		pageID, seq, size, records); err != nil {
+		pageID, seq, size, records, k.Name); err != nil {
 		return Result{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -298,7 +322,7 @@ func (s *Store) collection(ctx context.Context, pageID, coll string) ([]Record, 
 	return readColl(ctx, tx, pageID, coll)
 }
 
-// Snapshot returns the page seq and every live record.
+// Snapshot returns the page seq and every live record its kind defines; a page that is no longer of its data's kind has none.
 func (s *Store) Snapshot(ctx context.Context, pageID string) (int64, []Record, error) {
 	seq, _, recs, err := s.query(ctx, pageID, `SELECT coll, id, data, seq, deleted, updated_at FROM live_records
 		WHERE page_id = ? AND deleted = 0 ORDER BY seq, coll, id`, pageID)
@@ -321,9 +345,15 @@ func (s *Store) query(ctx context.Context, pageID, q string, args ...any) (seq, 
 		return 0, 0, nil, err
 	}
 	defer tx.Rollback()
-	err = tx.QueryRowContext(ctx, `SELECT seq, purged_seq FROM live_stores WHERE page_id = ?`, pageID).Scan(&seq, &purged)
+	var kind string
+	var current bool
+	err = tx.QueryRowContext(ctx, `SELECT s.seq, s.purged_seq, s.kind, s.kind <> '' AND s.kind = p.live_kind FROM live_stores s JOIN pages p ON p.id = s.page_id
+		WHERE s.page_id = ?`, pageID).Scan(&seq, &purged, &kind, &current)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return 0, 0, nil, err
+	}
+	if !current {
+		return seq, purged, []Record{}, nil
 	}
 	rs, err := tx.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -336,6 +366,9 @@ func (s *Store) query(ctx context.Context, pageID, q string, args ...any) (seq, 
 		var data sql.NullString
 		if err := rs.Scan(&r.Coll, &r.ID, &data, &r.Seq, &r.Deleted, &r.Updated); err != nil {
 			return 0, 0, nil, err
+		}
+		if !s.serves(kind, r.Coll) {
+			continue
 		}
 		if data.Valid {
 			r.Data = json.RawMessage(data.String)

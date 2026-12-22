@@ -31,7 +31,7 @@ func TestMaintainUsesAdminTrashDays(t *testing.T) {
 		t.Fatal(err)
 	}
 	maintain(ctx, a, time.Now().Add(3*24*time.Hour), cfg.TrashRetention)
-	if err := a.pages.Restore(ctx, u, p.ID); !errors.Is(err, pages.ErrNotFound) {
+	if err := a.pages.Restore(ctx, u, p.ID, ""); !errors.Is(err, pages.ErrNotFound) {
 		t.Fatalf("restore after the admin's 2-day purge = %v", err)
 	}
 }

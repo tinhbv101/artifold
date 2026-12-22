@@ -1,31 +1,76 @@
 {{define "content"}}
 <div class="mx-auto max-w-3xl space-y-6">
   <div class="flex flex-wrap items-end justify-between gap-3">
-    <h1 class="page-title">Hoạt động</h1>
-    {{if .Activity}}
-    <form method="post" action="/activity/read">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button class="btn btn-ghost btn-sm">Đánh dấu đã đọc tất cả</button>
-    </form>
-    {{end}}
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "common.activity"}}</h1>{{template "help-link" "notifications"}}</div>
+    <div class="flex flex-wrap items-center gap-2">
+      <a href="/activity/threads" class="btn btn-ghost btn-sm">{{t "common.my_feedback"}}</a>
+      {{if .Activity}}
+      <form method="post" action="/activity/read">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button class="btn btn-ghost btn-sm">{{t "activity.mark_all_as_read"}}</button>
+      </form>
+      {{end}}
+    </div>
   </div>
   {{if .Activity}}
-  <div class="sheet">
-    {{range .Activity}}{{$actor := or .ActorName "Ai đó"}}
-    <a href="{{.Href}}" class="sheet-row hover:bg-sunk">
+  <div class="sheet overflow-visible">
+    {{range .Activity}}{{$actor := or .ActorName (t "activity.someone")}}
+    <div class="sheet-row hover:bg-sunk">
+    <a href="{{.Href}}" class="flex min-w-0 flex-1 items-center gap-3">
       <span class="avatar{{if .Read}} avatar-muted{{end}}" aria-hidden="true">{{printf "%.1s" $actor}}</span>
       <span class="min-w-0 flex-1">
-        <span class="block text-sm{{if not .Read}} font-medium{{end}}">{{if eq .Kind "automation"}}Tự động hoá: {{slice .Ref 1}}{{if .PageTitle}} —{{end}}{{else if eq .Kind "retention"}}Sẽ vào thùng rác từ {{.Ref}} vì lâu không được sửa:{{else if eq .Kind "due"}}Sắp đến hạn một việc của bạn trong{{else}}{{$actor}} {{if eq .Kind "mention"}}nhắc bạn trong{{else if eq .Kind "reply"}}trả lời bình luận trong{{else if eq .Kind "share"}}chia sẻ{{else if eq .Kind "review_request"}}nhờ bạn duyệt{{else if eq .Kind "review_decision"}}đã phản hồi yêu cầu duyệt{{else if eq .Kind "assign"}}giao việc cho bạn trong{{else if eq .Kind "suggest"}}đề xuất sửa{{else}}bình luận trong{{end}}{{end}} <span class="font-serif">{{.PageTitle}}</span>{{if eq .Kind "share"}} với bạn{{end}}</span>
-        <time class="text-xs text-muted" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{.CreatedAt.Format "Jan 2, 2006 · 15:04"}} UTC">{{ago .CreatedAt}}</time>
+        <span class="block text-sm{{if not .Read}} font-medium{{end}}">{{if eq .Kind "automation"}}{{t "activity.automation"}} {{slice .Ref 1}}{{if .PageTitle}} —{{end}}{{else if eq .Kind "retention"}}{{t "activity.moves_trash_0_because_has" .Ref}}{{else if eq .Kind "due"}}{{t "activity.task_yours_due_soon"}}{{else}}{{$actor}} {{if eq .Kind "mention"}}{{t "activity.mentioned"}}{{else if eq .Kind "reply"}}{{t "activity.replied_comment"}}{{else if eq .Kind "share"}}{{t "activity.shared"}}{{else if eq .Kind "review_request"}}{{t "activity.asked_review"}}{{else if eq .Kind "review_decision"}}{{t "activity.responded_review_request"}}{{else if eq .Kind "assign"}}{{t "activity.assigned_task"}}{{else if eq .Kind "suggest"}}{{t "activity.suggested_edit"}}{{else if eq .Kind "version"}}{{t "activity.published_new_version"}}{{else if eq .Kind "audience"}}{{t "activity.opened_parent_more_people"}}{{else}}{{t "activity.commented"}}{{end}}{{end}} <span class="font-serif">{{.PageTitle}}</span>{{if eq .Kind "share"}} {{t "activity.with_you"}}{{end}}</span>
+        <time class="text-xs text-muted" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .CreatedAt}} UTC">{{ago .CreatedAt}}</time>
       </span>
-      {{if not .Read}}<span class="size-2 shrink-0 rounded-full bg-clay" aria-hidden="true"></span><span class="sr-only">Chưa đọc</span>{{end}}
+      {{if not .Read}}<span class="size-2 shrink-0 rounded-full bg-clay" aria-hidden="true"></span><span class="sr-only">{{t "common.unread"}}</span>{{end}}
     </a>
+    <details class="relative">
+      <summary class="btn-icon" aria-label="{{t "activity.notification_options"}}" title="{{t "activity.notification_options"}}">{{template "icon-dots"}}</summary>
+      <div class="menu">
+        <form method="post" action="/activity/{{.ID}}/snooze">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button class="menu-item" name="preset" value="1h">{{t "activity.snooze_1_hour"}}</button>
+          <button class="menu-item" name="preset" value="tomorrow">{{t "activity.tomorrow_08_00"}}</button>
+          <button class="menu-item" name="preset" value="next_week">{{t "activity.next_monday_08_00"}}</button>
+        </form>
+        {{if .PageTitle}}
+        <form method="post" action="/a/{{.PageID}}/watch">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="back" value="activity">
+          <button class="menu-item" name="mode" value="watch">{{t "activity.follow_this_page"}}</button>
+          <button class="menu-item" name="mode" value="mute">{{t "activity.mute_this_page"}}</button>
+        </form>
+        {{end}}
+      </div>
+    </details>
+    </div>
     {{end}}
   </div>
   {{else}}
   <div class="empty">
-    <p class="text-muted">Chưa có hoạt động nào.</p>
+    <p class="text-muted">{{t "common.no_activity_yet"}}</p>
   </div>
+  {{end}}
+  {{with .Snoozed}}
+  <section class="space-y-3" aria-labelledby="snoozed-title">
+    <h2 id="snoozed-title" class="text-sm font-medium text-muted">{{t "activity.snoozed"}}</h2>
+    <div class="sheet">
+      {{range .}}
+      <div class="sheet-row">
+        <a href="{{.Href}}" class="flex min-w-0 flex-1 items-center gap-3">
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-sm font-serif">{{or .PageTitle (t "activity.automatic_notification")}}</span>
+            <time class="text-xs text-muted" datetime="{{.SnoozedUntil.Format "2006-01-02T15:04:05Z07:00"}}">{{t "activity.remind_at"}} {{.SnoozedUntil.Local.Format "15:04 02/01"}}</time>
+          </span>
+        </a>
+        <form method="post" action="/activity/{{.ID}}/snooze">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button class="btn btn-ghost btn-sm" name="preset" value="off">{{t "activity.show_again_now"}}</button>
+        </form>
+      </div>
+      {{end}}
+    </div>
+  </section>
   {{end}}
 </div>
 {{end}}

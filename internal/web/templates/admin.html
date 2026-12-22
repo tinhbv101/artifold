@@ -1,41 +1,41 @@
 {{define "content"}}
 <div class="mx-auto max-w-3xl space-y-6">
   <div>
-    <h1 class="page-title">Members</h1>
-    <p class="mt-1 text-sm text-muted">Only these emails can sign in. Removing one signs that person out and revokes their API keys; their pages stay.</p>
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "stats.members"}}</h1>{{template "help-link" "admin-members"}}</div>
+    <p class="mt-1 text-sm text-muted">{{t "admin.only_these_emails_can_sign"}}</p>
   </div>
   <form method="post" action="/admin/whitelist" class="card flex flex-col gap-3 sm:flex-row sm:items-end">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label class="block flex-1">
-      <span class="text-sm font-medium">Email</span>
+      <span class="text-sm font-medium">{{t "common.email"}}</span>
       <input name="email" type="email" required placeholder="name@company.com" class="input mt-1" autocomplete="off">
     </label>
-    <button class="btn btn-primary">Add</button>
+    <button class="btn btn-primary">{{t "common.add"}}</button>
   </form>
   <ul class="sheet">
     <li class="sheet-row">
       <span class="avatar" aria-hidden="true">{{printf "%.1s" .AdminEmail}}</span>
       <span class="min-w-0 flex-1 truncate text-sm">{{.AdminEmail}}</span>
-      <span class="badge badge-clay">Admin · always allowed</span>
+      <span class="badge badge-clay">{{t "admin.admin_always_allowed"}}</span>
     </li>
     {{range .Allowed}}{{if ne .Email $.AdminEmail}}
     <li class="sheet-row">
       <span class="avatar" aria-hidden="true">{{printf "%.1s" .Email}}</span>
       <div class="min-w-0 flex-1">
         <p class="truncate text-sm" title="{{.Email}}">{{.Email}}</p>
-        <p class="text-xs text-muted">added {{.AddedAt.UTC.Format "2006-01-02"}}</p>
+        <p class="text-xs text-muted">{{t "admin.added_0" (day .AddedAt.UTC)}}</p>
       </div>
       <div x-data="modal">
-        <button type="button" class="btn btn-ghost btn-sm" x-on:click="open">Remove</button>
+        <button type="button" class="btn btn-ghost btn-sm" x-on:click="open">{{t "sites.remove"}}</button>
         <dialog x-ref="dlg" class="dialog">
           <form method="post" action="/admin/whitelist/delete" class="space-y-5">
-            <h2 class="dialog-title">Remove {{.Email}}?</h2>
-            <p class="text-sm text-muted">They are signed out and their API keys are revoked. Adding them back does not restore the keys.</p>
+            <h2 class="dialog-title">{{t "admin.remove_0" .Email}}</h2>
+            <p class="text-sm text-muted">{{t "admin.they_are_signed_out_and"}}</p>
             <input type="hidden" name="csrf" value="{{$.CSRF}}">
             <input type="hidden" name="email" value="{{.Email}}">
             <div class="flex justify-end gap-2">
-              <button type="button" class="btn btn-ghost" x-on:click="close">Cancel</button>
-              <button class="btn btn-danger">Remove</button>
+              <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+              <button class="btn btn-danger">{{t "sites.remove"}}</button>
             </div>
           </form>
         </dialog>

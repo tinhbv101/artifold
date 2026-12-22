@@ -46,6 +46,7 @@ func (s *Server) Fill(ctx context.Context, userID int64, pageID string, target [
 	if err != nil {
 		return 0, err
 	}
+	k.Binds = nil
 	return s.edit(ctx, pageID, k, a, 2*k.MaxRecords+1, func(_ int64, recs []Record) ([]Op, error) {
 		ops, err := s.ownerOnlyKept(ctx, pageID, k, a, restoreOps(k, recs, k.publicView(target)))
 		if err != nil {

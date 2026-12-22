@@ -17,7 +17,9 @@
   if (typeof parent !== 'undefined' && parent !== self) {
     const ai = document.createElement('script');
     ai.src = dir + 'ai-bridge@1.js';
-    document.head.append(ai);
+    const swap = document.createElement('script');
+    swap.src = dir + 'theme-swap@1.js';
+    document.head.append(ai, swap);
   }
   at.after(...['model', 'geometry', 'draw', 'board', 'ui', 'gestures', 'live'].map((part) => {
     const js = document.createElement('script');

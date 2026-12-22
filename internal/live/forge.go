@@ -25,8 +25,10 @@ func (s *Server) forge(w http.ResponseWriter, r *http.Request, rawTok string) {
 	var uid int64
 	var pageID string
 	if lt, err := content.VerifyLive(s.key, rawTok, now); err == nil {
-		uid, pageID = lt.UserID, lt.PageID
-	} else if ct, err := content.Verify(s.key, rawTok, now); err == nil && !ct.Public && !ct.Render && ct.Snapshot == 0 {
+		if lt.Shell {
+			uid, pageID = lt.UserID, lt.PageID
+		}
+	} else if ct, err := content.Verify(s.key, rawTok, now); err == nil && ct.Shell && !ct.Public && !ct.Render && ct.Snapshot == 0 && (!ct.View || r.Method == http.MethodGet) {
 		uid, pageID = ct.UserID, ct.PageID
 	}
 	if uid == 0 {

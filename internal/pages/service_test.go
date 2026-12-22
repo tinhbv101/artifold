@@ -250,7 +250,7 @@ func TestPermissions(t *testing.T) {
 			{"RemoveShare", e.svc.RemoveShare(ctx, u, p.ID, "c@x.com"), tt.share},
 			{"SetTeamAccess", e.svc.SetTeamAccess(ctx, u, p.ID, RoleView), tt.team},
 			{"Delete", e.svc.Delete(ctx, u, p.ID), tt.del},
-			{"Restore", e.svc.Restore(ctx, u, p.ID), tt.del},
+			{"Restore", e.svc.Restore(ctx, u, p.ID, ""), tt.del},
 		}
 		for _, c := range checks {
 			if !errors.Is(c.got, c.want) || (c.want == nil && c.got != nil) {
@@ -294,7 +294,7 @@ func TestTrash(t *testing.T) {
 	if got, err := e.svc.Get(ctx, owner, p.ID); err != nil || got.DeletedAt == nil {
 		t.Errorf("owner Get on trashed = %+v, %v", got, err)
 	}
-	if err := e.svc.Restore(ctx, owner, p.ID); err != nil {
+	if err := e.svc.Restore(ctx, owner, p.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if ids := listIDs(t, e, owner, TabMine); len(ids) != 2 {

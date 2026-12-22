@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -184,13 +185,14 @@ type keyJSON struct {
 	ID         int64   `json:"id"`
 	Name       string  `json:"name"`
 	Prefix     string  `json:"prefix"`
+	Scope      string  `json:"scope"`
 	CreatedAt  string  `json:"created_at"`
 	LastUsedAt *string `json:"last_used_at"`
 	RevokedAt  *string `json:"revoked_at"`
 }
 
 func toKeyJSON(k apikey.Key) keyJSON {
-	return keyJSON{k.ID, k.Name, k.Prefix, ts(k.CreatedAt), optTS(k.LastUsedAt), optTS(k.RevokedAt)}
+	return keyJSON{k.ID, k.Name, k.Prefix, k.Scope, ts(k.CreatedAt), optTS(k.LastUsedAt), optTS(k.RevokedAt)}
 }
 
 func (a api) listKeys(r *http.Request, u auth.User) (int, any, error) {
@@ -207,11 +209,11 @@ func (a api) listKeys(r *http.Request, u auth.User) (int, any, error) {
 
 // createKey returns the plaintext key once; only its hash is stored.
 func (a api) createKey(r *http.Request, u auth.User) (int, any, error) {
-	var in struct{ Name string }
+	var in struct{ Name, Scope string }
 	if err := readJSON(r, &in); err != nil {
 		return 0, nil, err
 	}
-	plain, k, err := a.d.Keys.Create(r.Context(), u.ID, in.Name)
+	plain, k, err := a.d.Keys.CreateScoped(r.Context(), u.ID, in.Name, cmp.Or(in.Scope, apikey.ScopeFull))
 	if err != nil {
 		return 0, nil, err
 	}

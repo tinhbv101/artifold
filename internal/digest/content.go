@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/url"
 	"slices"
+	"teampages/internal/i18n"
 	"time"
 
 	"teampages/internal/live/tasks"
@@ -107,8 +108,8 @@ func (s *Service) content(ctx context.Context, sub subscriber, now time.Time, bo
 func quote(title string) string { return "“" + title + "”" }
 
 func (s *Service) noteSections(ctx context.Context, sub subscriber) (Section, Section, error) {
-	notes := Section{Title: "Thông báo chưa đọc"}
-	shared := Section{Title: "Trang mới được chia sẻ với bạn"}
+	notes := Section{Title: i18n.Phrase(sub.lang, "Thông báo chưa đọc")}
+	shared := Section{Title: i18n.Phrase(sub.lang, "Trang mới được chia sẻ với bạn")}
 	items, _, err := s.o.Notes.Feed(ctx, s.o.Pages, s.o.Users, sub.id, 0, maxNotes)
 	if err != nil {
 		return notes, shared, err
@@ -116,44 +117,49 @@ func (s *Service) noteSections(ctx context.Context, sub subscriber) (Section, Se
 	for _, it := range items {
 		if it.Kind == "share" {
 			if it.CreatedAt.After(sub.sentAt) {
-				shared.add(it.ActorName+" chia sẻ "+quote(it.PageTitle)+" với bạn", s.link(it.PageID, ""))
+				shared.add(i18n.Phrase(sub.lang, "{0} chia sẻ {1} với bạn", it.ActorName, quote(it.PageTitle)), s.link(it.PageID, ""))
 			}
 			continue
 		}
 		if !it.Read && it.Kind != "review_request" && it.Kind != notify.KindDue {
-			text, fragment := noteLine(it)
+			text, fragment := noteLine(it, sub.lang)
 			notes.add(text, s.link(it.PageID, fragment))
 		}
 	}
 	return notes, shared, nil
 }
 
-func noteLine(it notify.Item) (string, string) {
+func noteLine(it notify.Item, lang string) (string, string) {
 	actor, title := it.ActorName, quote(it.PageTitle)
 	if actor == "" {
-		actor = "Ai đó"
+		actor = i18n.Phrase(lang, "Ai đó")
 	}
+	tr := func(vi string) string { return i18n.Phrase(lang, vi, actor, title) }
 	card := ""
 	if len(it.Ref) > 1 && it.Ref[0] == 'k' {
 		card = "#card=" + url.QueryEscape(it.Ref[1:])
 	}
 	switch it.Kind {
 	case "mention":
-		return actor + " nhắc bạn trong " + title, ""
+		return tr("{0} nhắc bạn trong {1}"), ""
 	case "reply":
-		return actor + " trả lời bình luận trong " + title, ""
+		return tr("{0} trả lời bình luận trong {1}"), ""
 	case "review_decision":
-		return actor + " đã phản hồi yêu cầu duyệt " + title, "#review"
+		return tr("{0} đã phản hồi yêu cầu duyệt {1}"), "#review"
 	case notify.KindAssign:
-		return actor + " giao việc cho bạn trong " + title, card
+		return tr("{0} giao việc cho bạn trong {1}"), card
 	case notify.KindSuggest:
-		return actor + " đề xuất sửa " + title, ""
+		return tr("{0} đề xuất sửa {1}"), ""
+	case notify.KindVersion:
+		return tr("{0} đăng phiên bản mới của {1}"), ""
+	case notify.KindAudience:
+		return tr("{0} cho thêm người xem {1}, qua trang cha"), ""
 	case notify.KindAutomation:
-		return "Tự động hoá: " + it.Ref[min(1, len(it.Ref)):], ""
+		return i18n.Phrase(lang, "Tự động hoá: {0}", it.Ref[min(1, len(it.Ref)):]), ""
 	case notify.KindRetention:
-		return title + " lâu không được sửa và sẽ vào thùng rác từ ngày " + it.Ref, ""
+		return i18n.Phrase(lang, "{0} lâu không được sửa và sẽ vào thùng rác từ ngày {1}", title, it.Ref), ""
 	}
-	return actor + " bình luận trong " + title, ""
+	return tr("{0} bình luận trong {1}"), ""
 }
 
 // canView re-checks access now; a page the user lost or that was trashed gives ok false.
@@ -166,7 +172,7 @@ func (s *Service) canView(ctx context.Context, uid int64, pageID string) (pages.
 }
 
 func (s *Service) taskSection(ctx context.Context, sub subscriber, boards []dueCard) (Section, error) {
-	sec := Section{Title: "Việc đến hạn trong 7 ngày tới"}
+	sec := Section{Title: i18n.Phrase(sub.lang, "Việc đến hạn trong 7 ngày tới")}
 	for _, c := range boards {
 		if !slices.Contains(c.assignees, sub.id) {
 			continue
@@ -182,13 +188,13 @@ func (s *Service) taskSection(ctx context.Context, sub subscriber, boards []dueC
 		if t, err := time.Parse(tasks.DateLayout, c.due); err == nil {
 			day = t.Format("02/01")
 		}
-		sec.add(quote(c.title)+" (hạn "+day+") trong "+quote(p.Title), s.link(c.page, "#card="+url.QueryEscape(c.card)))
+		sec.add(i18n.Phrase(sub.lang, "{0} (hạn {1}) trong {2}", quote(c.title), day, quote(p.Title)), s.link(c.page, "#card="+url.QueryEscape(c.card)))
 	}
 	return sec, nil
 }
 
 func (s *Service) reviewSection(ctx context.Context, sub subscriber) (Section, error) {
-	sec := Section{Title: "Chờ bạn duyệt"}
+	sec := Section{Title: i18n.Phrase(sub.lang, "Chờ bạn duyệt")}
 	rows, err := s.o.DB.QueryContext(ctx, `SELECT r.page_id, rr.requested_by FROM review_reviewers r
 		JOIN review_rounds rr ON rr.page_id = r.page_id AND rr.round = r.round
 		WHERE r.reviewer_id = ? AND r.decision = ?
@@ -226,7 +232,7 @@ func (s *Service) reviewSection(ctx context.Context, sub subscriber) (Section, e
 		if err != nil {
 			return sec, err
 		}
-		sec.add(quote(p.Title)+" – "+name+" nhờ bạn duyệt", s.link(w.page, "#review"))
+		sec.add(i18n.Phrase(sub.lang, "{0} – {1} nhờ bạn duyệt", quote(p.Title), name), s.link(w.page, "#review"))
 	}
 	return sec, nil
 }

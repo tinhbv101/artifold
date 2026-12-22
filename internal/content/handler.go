@@ -1,8 +1,11 @@
 package content
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"io"
 	"mime"
 	"net/http"
 	"net/url"
@@ -13,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"teampages/internal/i18n"
 	"teampages/internal/pages"
 	"teampages/internal/runtimes"
 )
@@ -32,7 +36,11 @@ type LiveServer interface {
 // thumbPath locates the stored thumbnail for /t/{token}/_thumb.jpg, and whether it is replaced in place; nil or "" means none.
 // publicGen reports whether a public token's generation still grants the page (its public link or a published site);
 // a public token it refuses gets 403. nil skips the check.
-func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, thumbPath func(pageID string, version int) (string, bool), data DataServer, live LiveServer, publicGen func(ctx context.Context, pageID string, gen int64) error, now func() time.Time) http.Handler {
+func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, thumbPath func(pageID string, version int) (string, bool), data DataServer, live LiveServer, publicGen func(ctx context.Context, pageID string, gen int64) error, now func() time.Time, opts ...Option) http.Handler {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
 	// No frame-ancestors: sandboxed pages have opaque origins, which no source matches, so it would block nested iframes.
 	// Clickjacking gains nothing here: the content host has no cookies and every URL carries a short-lived token.
 	csp := "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads"
@@ -50,6 +58,8 @@ func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, 
 			return
 		}
 		rawTok, rawPath, ok := strings.Cut(rest, "/")
+		rawTok, pathTheme := cutTheme(rawTok)
+		askedTheme := cmp.Or(r.URL.Query().Get("theme"), pathTheme)
 		// Before the method check: live routes take POST and accept live tokens, which Verify rejects.
 		if liveRest, isLive := strings.CutPrefix(rawPath, "_live/"); ok && isLive {
 			if live == nil {
@@ -57,6 +67,19 @@ func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, 
 			} else {
 				live.ServeLive(w, r, rawTok, liveRest)
 			}
+			return
+		}
+		if attRest, isAtt := strings.CutPrefix(rawPath, "_att/"); ok && isAtt && o.att != nil {
+			if at, err := VerifyAttachment(key, rawTok, now()); err == nil {
+				serveAttachmentRoute(w, r, o.att, attachmentAccess{pageID: at.PageID, attID: at.AttID, userID: at.UserID, comments: at.Comments, lang: o.viewerLang(r, Token{UserID: at.UserID}), theme: o.viewerTheme(r, Token{UserID: at.UserID}, "")}, attRest)
+				return
+			}
+			tok, err := Verify(key, rawTok, now())
+			if err != nil || !tok.Public || (publicGen != nil && publicGen(r.Context(), tok.PageID, tok.LinkGen) != nil) {
+				writeJSONError(w, http.StatusForbidden, "forbidden")
+				return
+			}
+			serveAttachmentRoute(w, r, o.att, attachmentAccess{pageID: tok.PageID, public: true, lang: o.viewerLang(r, Token{})}, attRest)
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -92,14 +115,14 @@ func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, 
 			return
 		}
 		if rt, isRuntime := strings.CutPrefix(p, "_rt/"); isRuntime {
-			runtimes.Serve(w, r, rt)
+			runtimes.Serve(w, r, rt, o.viewerTheme(r, tok, askedTheme))
 			return
 		}
-		serveFile(w, r, fileOnDisk, tok, p)
+		serveFile(w, r, fileOnDisk, tok, p, o.viewerLang(r, tok))
 	})
 }
 
-func serveFile(w http.ResponseWriter, r *http.Request, fileOnDisk func(string, int, string) string, tok Token, p string) {
+func serveFile(w http.ResponseWriter, r *http.Request, fileOnDisk func(string, int, string) string, tok Token, p, lang string) {
 	if p == "" {
 		p = "index.html"
 	}
@@ -115,6 +138,19 @@ func serveFile(w http.ResponseWriter, r *http.Request, fileOnDisk func(string, i
 	}
 	w.Header().Set("Content-Type", ctype)
 	w.Header().Set("Cache-Control", "private, max-age=900") // matches the token TTL
+	if tok.UserID == 0 {
+		w.Header().Set("Vary", "Accept-Language")
+	}
+	if lang == i18n.EN && strings.HasPrefix(ctype, "text/html") {
+		if b, ok := withRuntimeCatalog(f, fi.Size()); ok {
+			http.ServeContent(w, r, "", fi.ModTime(), bytes.NewReader(b))
+			return
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			http.Error(w, "read failed", http.StatusInternalServerError)
+			return
+		}
+	}
 	http.ServeContent(w, r, "", fi.ModTime(), f)
 }
 

@@ -2,30 +2,30 @@
 <div class="space-y-6">
   <div class="flex items-start justify-between gap-4">
     <div class="min-w-0">
-      <h2 class="dialog-title">Share page</h2>
+      <div class="flex items-center gap-1"><h2 class="dialog-title">{{t "common.share_page"}}</h2>{{template "help-link" "share"}}</div>
       <p class="mt-0.5 truncate text-sm text-muted" title="{{.Page.Title}}">{{.Page.Title}}</p>
     </div>
-    <button type="button" class="btn-icon" x-on:click="close" aria-label="Close">{{template "icon-x"}}</button>
+    <button type="button" class="btn-icon" x-on:click="close" aria-label="{{t "common.close"}}">{{template "icon-x"}}</button>
   </div>
 
   <form hx-post="/a/{{.Page.ID}}/shares" hx-target="#share-body" class="flex gap-2">
-    <input name="email" type="email" required list="share-emails" placeholder="Add people by email" aria-label="Email" class="input min-w-0 flex-1" autocomplete="off"
+    <input name="email" type="email" required list="share-emails" placeholder="{{t "share-dialog.add_people_by_email"}}" aria-label="{{t "common.email"}}" class="input min-w-0 flex-1 max-sm:basis-full" autocomplete="off"
       hx-get="/emails" hx-trigger="input changed delay:250ms" hx-target="#share-emails" hx-sync="this:replace">
     <datalist id="share-emails"></datalist>
-    <select name="role" class="select" aria-label="Role">
-      <option value="view">Viewer</option>
-      <option value="edit">Editor</option>
+    <select name="role" class="select" aria-label="{{t "common.role"}}">
+      <option value="view">{{t "common.viewer"}}</option>
+      <option value="edit">{{t "common.editor"}}</option>
     </select>
-    <button class="btn btn-primary h-10 rounded-xl">Invite</button>
+    <button class="btn btn-primary h-10 rounded-xl">{{t "externals.invite"}}</button>
   </form>
 
   <section>
-    <h3 class="text-xs font-medium tracking-wide text-muted uppercase">People with access</h3>
+    <h3 class="text-xs font-medium tracking-wide text-muted uppercase">{{t "share-dialog.people_with_access"}}</h3>
     <ul class="mt-2 space-y-1">
       <li class="flex items-center gap-3 py-1.5">
         <span class="avatar" aria-hidden="true">{{printf "%.1s" .Page.OwnerEmail}}</span>
         <span class="min-w-0 flex-1 truncate text-sm">{{.Page.OwnerEmail}}</span>
-        <span class="px-3 text-[13px] text-muted">Owner</span>
+        <span class="px-3 text-[13px] text-muted">{{t "common.owner"}}</span>
       </li>
       {{range .Shares}}
       <li class="flex items-center gap-3 py-1.5">
@@ -33,14 +33,14 @@
         <span class="min-w-0 flex-1 truncate text-sm" title="{{.Email}}">{{.Email}}</span>
         <form hx-post="/a/{{$.Page.ID}}/shares" hx-trigger="change" hx-target="#share-body">
           <input type="hidden" name="email" value="{{.Email}}">
-          <select name="role" class="select select-quiet" aria-label="Role for {{.Email}}">
-            <option value="view"{{if eq .Role.String "view"}} selected{{end}}>Viewer</option>
-            <option value="edit"{{if eq .Role.String "edit"}} selected{{end}}>Editor</option>
+          <select name="role" class="select select-quiet" aria-label="{{t "share-dialog.role_for_0" .Email}}">
+            <option value="view"{{if eq .Role.String "view"}} selected{{end}}>{{t "common.viewer"}}</option>
+            <option value="edit"{{if eq .Role.String "edit"}} selected{{end}}>{{t "common.editor"}}</option>
           </select>
         </form>
         <form hx-post="/a/{{$.Page.ID}}/shares/delete" hx-target="#share-body">
           <input type="hidden" name="email" value="{{.Email}}">
-          <button class="btn-icon" aria-label="Remove {{.Email}}" title="Remove access">{{template "icon-x"}}</button>
+          <button class="btn-icon" aria-label="{{t "common.remove_0" .Email}}" title="{{t "common.remove_access"}}">{{template "icon-x"}}</button>
         </form>
       </li>
       {{end}}
@@ -49,17 +49,17 @@
 
   {{if or .Groups .GroupShares}}
   <section aria-labelledby="share-groups-title">
-    <h3 id="share-groups-title" class="text-xs font-medium tracking-wide text-muted uppercase">Nhóm</h3>
+    <h3 id="share-groups-title" class="text-xs font-medium tracking-wide text-muted uppercase">{{t "common.group"}}</h3>
     {{if .Groups}}
     <form hx-post="/a/{{.Page.ID}}/group-shares" hx-target="#share-body" class="mt-2 flex gap-2">
-      <select name="group" class="select min-w-0 flex-1" aria-label="Chọn nhóm" required>
-        {{range .Groups}}<option value="{{.ID}}">{{.Name}} ({{len .Members}} người)</option>{{end}}
+      <select name="group" class="select min-w-0 flex-1" aria-label="{{t "share-dialog.choose_group"}}" required>
+        {{range .Groups}}<option value="{{.ID}}">{{t "share-dialog.0_1_people" .Name (len .Members)}}</option>{{end}}
       </select>
-      <select name="role" class="select" aria-label="Quyền của nhóm">
-        <option value="view">Xem</option>
-        <option value="edit">Sửa</option>
+      <select name="role" class="select" aria-label="{{t "share-dialog.group_permission"}}">
+        <option value="view">{{t "common.view"}}</option>
+        <option value="edit">{{t "common.edit"}}</option>
       </select>
-      <button class="btn btn-primary h-10 rounded-xl">Thêm nhóm</button>
+      <button class="btn btn-primary h-10 rounded-xl">{{t "common.add_group"}}</button>
     </form>
     {{end}}
     <ul class="mt-2 space-y-1">
@@ -69,15 +69,15 @@
         <span class="min-w-0 flex-1 truncate text-sm" title="{{.Name}}">{{.Name}}</span>
         <form hx-post="/a/{{$.Page.ID}}/group-shares" hx-trigger="change" hx-target="#share-body">
           <input type="hidden" name="group" value="{{.GroupID}}">
-          <select name="role" class="select select-quiet" aria-label="Quyền của nhóm {{.Name}}">
-            <option value="view"{{if eq .Role.String "view"}} selected{{end}}>Xem</option>
-            <option value="edit"{{if eq .Role.String "edit"}} selected{{end}}>Sửa</option>
+          <select name="role" class="select select-quiet" aria-label="{{t "share-dialog.permission_group_0" .Name}}">
+            <option value="view"{{if eq .Role.String "view"}} selected{{end}}>{{t "common.view"}}</option>
+            <option value="edit"{{if eq .Role.String "edit"}} selected{{end}}>{{t "common.edit"}}</option>
           </select>
         </form>
         <form hx-post="/a/{{$.Page.ID}}/group-shares" hx-target="#share-body">
           <input type="hidden" name="group" value="{{.GroupID}}">
           <input type="hidden" name="role" value="off">
-          <button class="btn-icon" aria-label="Bỏ chia sẻ với nhóm {{.Name}}" title="Bỏ quyền">{{template "icon-x"}}</button>
+          <button class="btn-icon" aria-label="{{t "share-dialog.stop_sharing_group_0" .Name}}" title="{{t "share-dialog.remove_access"}}">{{template "icon-x"}}</button>
         </form>
       </li>
       {{end}}
@@ -87,85 +87,87 @@
 
   {{if or .Workspaces .Page.WorkspaceID}}
   <section aria-labelledby="share-ws-title">
-    <h3 id="share-ws-title" class="text-xs font-medium tracking-wide text-muted uppercase">Không gian làm việc</h3>
+    <h3 id="share-ws-title" class="text-xs font-medium tracking-wide text-muted uppercase">{{t "common.workspace"}}</h3>
     <form hx-post="/a/{{.Page.ID}}/workspace" hx-trigger="change" hx-target="#share-body" class="mt-2">
-      <select name="workspace" class="select w-full" aria-label="Không gian làm việc của trang">
-        <option value=""{{if not .Page.WorkspaceID}} selected{{end}}>Không thuộc không gian nào (cả nhóm)</option>
+      <select name="workspace" class="select w-full" aria-label="{{t "share-dialog.page_workspace"}}">
+        <option value=""{{if not .Page.WorkspaceID}} selected{{end}}>{{t "share-dialog.no_workspace_whole_team"}}</option>
         {{range .Workspaces}}<option value="{{.ID}}"{{if eq .ID $.Page.WorkspaceID}} selected{{end}}>{{.Name}}</option>{{end}}
       </select>
     </form>
-    {{if .Page.WorkspaceID}}<p class="mt-1.5 text-xs text-muted">Chuyển trang ra khỏi không gian sẽ mở quyền "cả nhóm" cho mọi thành viên.</p>{{end}}
+    {{if .Page.WorkspaceID}}<p class="mt-1.5 text-xs text-muted">{{t "share-dialog.moving_page_out_workspace_opens"}} "{{t "common.whole_team_2"}}" {{t "share-dialog.permission_every_member"}}</p>{{end}}
   </section>
   {{end}}
 
   <section>
-    <h3 class="text-xs font-medium tracking-wide text-muted uppercase">General access</h3>
+    <h3 class="text-xs font-medium tracking-wide text-muted uppercase">{{t "common.general_access"}}</h3>
     {{$team := .Page.TeamAccess.String}}
     <form hx-post="/a/{{.Page.ID}}/team-access" hx-trigger="change" hx-target="#share-body" class="mt-2 flex items-center gap-3 rounded-xl bg-paper px-3 py-2.5">
       <span class="avatar{{if ne $team "none"}} avatar-on{{end}}" aria-hidden="true">{{template "icon-team"}}</span>
       <div class="min-w-0 flex-1">
         {{if .WorkspaceName}}
-        <p class="text-sm font-medium">Không gian {{.WorkspaceName}}</p>
+        <p class="text-sm font-medium">{{t "common.workspace_0" .WorkspaceName}}</p>
         <p class="text-xs text-muted">
-          {{if eq $team "view"}}Mọi thành viên của không gian có thể xem{{else if eq $team "edit"}}Mọi thành viên của không gian có thể sửa{{else}}Only people added above{{end}}
+          {{if eq $team "view"}}{{t "share-dialog.every_workspace_member_can_view"}}{{else if eq $team "edit"}}{{t "share-dialog.every_workspace_member_can_edit"}}{{else}}{{t "share-dialog.only_people_added_above"}}{{end}}
         </p>
         {{else}}
-        <p class="text-sm font-medium">Whole team</p>
+        <p class="text-sm font-medium">{{t "organize.whole_team"}}</p>
         <p class="text-xs text-muted">
-          {{if eq $team "view"}}Everyone on the whitelist can view{{else if eq $team "edit"}}Everyone on the whitelist can edit{{else}}Only people added above{{end}}
+          {{if eq $team "view"}}{{t "share-dialog.everyone_on_the_whitelist_can"}}{{else if eq $team "edit"}}{{t "share-dialog.everyone_on_the_whitelist_can_2"}}{{else}}{{t "share-dialog.only_people_added_above"}}{{end}}
         </p>
         {{end}}
       </div>
-      <select name="role" class="select select-quiet" aria-label="Team access">
-        <option value="off"{{if eq $team "none"}} selected{{end}}>Off</option>
-        <option value="view"{{if eq $team "view"}} selected{{end}}>Viewer</option>
-        <option value="edit"{{if eq $team "edit"}} selected{{end}}>Editor</option>
+      <select name="role" class="select select-quiet" aria-label="{{t "common.team_access"}}">
+        <option value="off"{{if eq $team "none"}} selected{{end}}>{{t "common.off"}}</option>
+        <option value="view"{{if eq $team "view"}} selected{{end}}>{{t "common.viewer"}}</option>
+        <option value="edit"{{if eq $team "edit"}} selected{{end}}>{{t "common.editor"}}</option>
       </select>
     </form>
     <form hx-post="/a/{{.Page.ID}}/public" hx-trigger="change" hx-target="#share-body" class="mt-2 flex items-center gap-3 rounded-xl bg-paper px-3 py-2.5">
       <span class="avatar{{if .PublicToken}} avatar-on{{end}}" aria-hidden="true">{{template "icon-globe"}}</span>
       <div class="min-w-0 flex-1">
-        <p class="text-sm font-medium">Anyone with the link</p>
-        <p class="text-xs text-muted">{{if .PublicToken}}Can view without signing in{{else}}Off. Only signed-in members with access{{end}}</p>
+        <div class="flex items-center gap-1"><p class="text-sm font-medium">{{t "share-dialog.anyone_with_the_link"}}</p>{{template "help-link" "public-link"}}</div>
+        <p class="text-xs text-muted">{{if .PublicToken}}{{t "share-dialog.can_view_without_signing_in"}}{{else}}{{t "share-dialog.off_only_signed_in_members"}}{{end}}</p>
       </div>
-      <select name="on" class="select select-quiet" aria-label="Public link">
-        <option value="0"{{if not .PublicToken}} selected{{end}}>Off</option>
-        <option value="1"{{if .PublicToken}} selected{{end}}>Viewer</option>
+      <select name="on" class="select select-quiet" aria-label="{{t "stats.public_link"}}">
+        <option value="0"{{if not .PublicToken}} selected{{end}}>{{t "common.off"}}</option>
+        <option value="1"{{if .PublicToken}} selected{{end}}>{{t "common.viewer"}}</option>
       </select>
     </form>
-    {{if .Sources}}<p class="mt-1.5 text-xs text-muted">Notion data is not shown through a public link</p>{{end}}
+    {{if .Sources}}<p class="mt-1.5 text-xs text-muted">{{t "share-dialog.notion_data_is_not_shown"}}</p>{{end}}
     {{with .PublicToken}}
     <div class="mt-2 flex items-center gap-2">
-      <input class="input h-9 min-w-0 flex-1 font-mono text-xs" value="{{$.AppOrigin}}/p/{{.}}" readonly aria-label="Public link">
-      <button type="button" class="btn btn-ghost btn-sm" x-data="copy" data-copy="{{$.AppOrigin}}/p/{{.}}" data-done="Public link copied" x-on:click="copy">{{template "icon-link"}} Copy</button>
+      <input class="input h-9 min-w-0 flex-1 font-mono text-xs" value="{{$.AppOrigin}}/p/{{.}}" readonly aria-label="{{t "stats.public_link"}}">
+      <button type="button" class="btn btn-ghost btn-sm" x-data="copy" data-copy="{{$.AppOrigin}}/p/{{.}}" data-done="{{t "share-dialog.public_link_copied"}}" x-on:click="copy">{{template "icon-link"}} {{t "common.copy"}}</button>
     </div>
-    <p class="mt-1.5 text-xs text-muted">Turning it off, or changing its password or expiry, stops new visits and live updates; a tab already open keeps showing what it loaded.</p>
+    <p class="mt-1.5 text-xs text-muted">{{t "share-dialog.turning_it_off_or_changing"}}</p>
     <form hx-post="/a/{{$.Page.ID}}/public/options" hx-target="#share-body" class="mt-3 space-y-2 rounded-xl bg-paper px-3 py-2.5">
       <label class="flex items-center justify-between gap-3 text-sm">
-        <span>Hết hạn sau ngày</span>
-        <input name="expires" type="date" value="{{$.Link.ExpiresDate}}" class="input h-9 w-44" aria-label="Ngày hết hạn của liên kết">
+        <span>{{t "common.expires_after"}}</span>
+        <input name="expires" type="date" value="{{$.Link.ExpiresDate}}" class="input h-9 w-44" aria-label="{{t "share-dialog.link_expiry_date"}}">
       </label>
       <label class="flex items-center justify-between gap-3 text-sm">
-        <span>{{if $.Link.HasPassword}}Đổi mật khẩu{{else}}Đặt mật khẩu{{end}}</span>
-        <input name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="{{if $.Link.HasPassword}}Giữ mật khẩu hiện tại{{else}}Không có mật khẩu{{end}}" class="input h-9 w-44" aria-label="Mật khẩu của liên kết">
+        <span>{{if $.Link.HasPassword}}{{t "share-dialog.change_password"}}{{else}}{{t "share-dialog.set_password"}}{{end}}</span>
+        <input name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="{{if $.Link.HasPassword}}{{t "share-dialog.keep_current_password"}}{{else}}{{t "share-dialog.no_password"}}{{end}}" class="input h-9 w-44" aria-label="{{t "share-dialog.link_password"}}">
       </label>
       {{if $.Link.HasPassword}}
-      <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="clear_password" value="1"> Bỏ mật khẩu</label>
+      <label class="check"><input type="checkbox" name="clear_password" value="1"> {{t "share-dialog.remove_password"}}</label>
       {{end}}
-      <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="guests" value="1"{{if $.Link.Guests}} checked{{end}}> Cho khách bình luận (tên khách, không cần đăng nhập)</label>
-      <div class="flex justify-end"><button class="btn btn-ghost btn-sm">Lưu tuỳ chọn liên kết</button></div>
+      {{if or (eq $.Page.LiveKind "") (eq $.Page.LiveKind "board") (eq $.Page.LiveKind "design")}}
+      <label class="check"><input type="checkbox" name="guests" value="1"{{if $.Link.Guests}} checked{{end}}> {{t "share-dialog.let_guests_comment_guest_name"}}</label>
+      {{end}}
+      <div class="flex justify-end"><button class="btn btn-ghost btn-sm">{{t "share-dialog.save_link_options"}}</button></div>
     </form>
     <details class="mt-2">
-      <summary class="cursor-pointer text-sm font-medium">Nhúng</summary>
-      <textarea readonly rows="3" class="input mt-2 h-auto py-2 font-mono text-xs" aria-label="Mã nhúng">&lt;iframe src="{{$.AppOrigin}}/p/{{.}}?embed=1" width="100%" height="600" style="border:0" allow="fullscreen" loading="lazy"&gt;&lt;/iframe&gt;</textarea>
-      <button type="button" class="btn btn-ghost btn-sm mt-1" x-data="copy" data-copy='&lt;iframe src="{{$.AppOrigin}}/p/{{.}}?embed=1" width="100%" height="600" style="border:0" allow="fullscreen" loading="lazy"&gt;&lt;/iframe&gt;' data-done="Đã chép mã nhúng" x-on:click="copy">{{template "icon-link"}} Chép mã nhúng</button>
+      <summary class="min-h-6 cursor-pointer text-sm font-medium">{{t "share-dialog.embed"}}</summary>
+      <textarea readonly rows="3" class="input mt-2 h-auto py-2 font-mono text-xs" aria-label="{{t "share-dialog.embed_code"}}">&lt;iframe src="{{$.AppOrigin}}/p/{{.}}?embed=1" width="100%" height="600" style="border:0" allow="fullscreen" loading="lazy"&gt;&lt;/iframe&gt;</textarea>
+      <button type="button" class="btn btn-ghost btn-sm mt-1" x-data="copy" data-copy='&lt;iframe src="{{$.AppOrigin}}/p/{{.}}?embed=1" width="100%" height="600" style="border:0" allow="fullscreen" loading="lazy"&gt;&lt;/iframe&gt;' data-done="{{t "share-dialog.embed_code_copied"}}" x-on:click="copy">{{template "icon-link"}} {{t "share-dialog.copy_embed_code"}}</button>
     </details>
     {{end}}
   </section>
 
   <div class="flex items-center justify-between gap-2 border-t border-line pt-4">
-    <button type="button" class="btn btn-ghost btn-sm text-clay-ink" x-data="copy" data-copy="{{.AppOrigin}}/a/{{.Page.ID}}" data-done="Link copied" x-on:click="copy">{{template "icon-link"}} Copy link</button>
-    <button type="button" class="btn btn-ghost btn-sm" x-on:click="close">Done</button>
+    <button type="button" class="btn btn-ghost btn-sm text-clay-ink" x-data="copy" data-copy="{{.AppOrigin}}/a/{{.Page.ID}}" data-done="{{t "common.link_copied"}}" x-on:click="copy">{{template "icon-link"}} {{t "common.copy_link"}}</button>
+    <button type="button" class="btn btn-ghost btn-sm" x-on:click="close">{{t "common.done"}}</button>
   </div>
 </div>
 {{end}}

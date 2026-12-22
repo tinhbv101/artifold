@@ -1,14 +1,15 @@
 package web
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"html/template"
 	"log"
 	"net/http"
 	"strconv"
 	"strings"
+	"teampages/internal/i18n"
 	"time"
 
 	"teampages/internal/auth"
@@ -26,7 +27,9 @@ type accentOpt struct{ ID, Label string }
 
 var accentLabels = map[string]string{"clay": "Đất nung", "blue": "Xanh dương", "green": "Xanh lá", "violet": "Tím", "rose": "Hồng", "slate": "Xám"}
 
-var sitesTmpl = template.Must(template.Must(tmpl["error"].Clone()).ParseFS(templateFS, "templates/sites.html", "templates/site.html"))
+var sitesTmpl = perLang(func(lang string) *template.Template {
+	return template.Must(template.Must(tmpl[lang]["error"].Clone()).ParseFS(templateFS, "templates/sites.html", "templates/site.html"))
+})
 
 // sitesView feeds the owner's "Trang web" pages.
 type sitesView struct {
@@ -45,6 +48,7 @@ type sitesView struct {
 
 // siteView feeds a site as visitors see it; Base is "/s/<slug>/" on the app host and "/" on a custom host.
 type siteView struct {
+	Lang                   string
 	Site                   pages.Site
 	Base, Endpoint         string
 	Current                pages.SiteEntry
@@ -55,6 +59,7 @@ type siteView struct {
 	Searched, Missing      bool
 	Preview, Empty, IsHome bool
 	AssetVersion           string
+	Attachments            []siteAttachment
 }
 
 type siteHandlers struct {
@@ -78,10 +83,11 @@ func staticHandler() http.HandlerFunc {
 	}
 }
 
-func renderSiteTmpl(w http.ResponseWriter, block string, status int, v any) {
+func renderSiteTmpl(w http.ResponseWriter, lang, block string, status int, v any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Add("Vary", "Accept-Language")
 	w.WriteHeader(status)
-	if err := sitesTmpl.ExecuteTemplate(w, block, v); err != nil {
+	if err := sitesTmpl.For(lang).ExecuteTemplate(w, block, v); err != nil {
 		log.Printf("render %s: %v", block, err)
 	}
 }
@@ -89,7 +95,7 @@ func renderSiteTmpl(w http.ResponseWriter, block string, status int, v any) {
 func (h siteHandlers) manage(r *http.Request, title string) sitesView {
 	v := sitesView{viewData: h.data(r, title), Themes: pages.SiteThemes}
 	for _, a := range pages.SiteAccents {
-		v.Accents = append(v.Accents, accentOpt{a, accentLabels[a]})
+		v.Accents = append(v.Accents, accentOpt{a, i18n.Phrase(v.Lang, accentLabels[a])})
 	}
 	v.AssetVersion = assetVersion
 	return v
@@ -100,14 +106,14 @@ func (h siteHandlers) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h siteHandlers) renderList(w http.ResponseWriter, r *http.Request, status int, msg string) {
-	v := h.manage(r, "Trang web")
+	v := h.manage(r, "nav.sites")
 	var err error
 	if v.Sites, err = h.d.Pages.Sites(r.Context(), v.User); err != nil {
 		h.fail(w, r, err)
 		return
 	}
 	v.Error = msg
-	renderSiteTmpl(w, "layout", status, v)
+	renderSiteTmpl(w, v.Lang, "layout", status, v)
 }
 
 func (h siteHandlers) create(w http.ResponseWriter, r *http.Request) {
@@ -115,7 +121,7 @@ func (h siteHandlers) create(w http.ResponseWriter, r *http.Request) {
 	slug, title := strings.TrimSpace(r.PostFormValue("slug")), r.PostFormValue("title")
 	st, err := h.d.Pages.WriteSite(r.Context(), u, 0, pages.SitePatch{Slug: &slug, Title: &title})
 	if errors.Is(err, pages.ErrInvalid) {
-		h.renderList(w, r, http.StatusBadRequest, err.Error())
+		h.renderList(w, r, http.StatusBadRequest, i18n.LocalizePage(err, reqLang(r)))
 		return
 	}
 	if err != nil {
@@ -138,7 +144,7 @@ func (h siteHandlers) edit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h siteHandlers) renderEdit(w http.ResponseWriter, r *http.Request, status int, msg string) {
-	v := h.manage(r, "Trang web")
+	v := h.manage(r, "nav.sites")
 	id, err := siteIDOf(r)
 	if err != nil {
 		h.fail(w, r, err)
@@ -166,7 +172,7 @@ func (h siteHandlers) renderEdit(w http.ResponseWriter, r *http.Request, status 
 			v.Warn = append(v.Warn, e.Name())
 		}
 	}
-	renderSiteTmpl(w, "layout", status, v)
+	renderSiteTmpl(w, v.Lang, "layout", status, v)
 }
 
 func (h siteHandlers) save(w http.ResponseWriter, r *http.Request) {
@@ -184,20 +190,20 @@ func (h siteHandlers) save(w http.ResponseWriter, r *http.Request) {
 		return &s
 	}
 	if err := r.ParseForm(); err != nil {
-		h.fail(w, r, fmt.Errorf("%w: biểu mẫu không đọc được", pages.ErrInvalid))
+		h.fail(w, r, i18n.Wrap(pages.ErrInvalid, "biểu mẫu không đọc được"))
 		return
 	}
 	p := pages.SitePatch{Slug: f("slug"), Title: f("title"), Theme: f("theme"), Accent: f("accent"), Home: f("home")}
 	if raw := r.PostFormValue("nav"); raw != "" {
 		var nav []pages.SiteNav
 		if err := json.Unmarshal([]byte(raw), &nav); err != nil {
-			h.fail(w, r, fmt.Errorf("%w: danh sách trang không hợp lệ", pages.ErrInvalid))
+			h.fail(w, r, i18n.Wrap(pages.ErrInvalid, "danh sách trang không hợp lệ"))
 			return
 		}
 		p.Nav = &nav
 	}
 	if _, err := h.d.Pages.WriteSite(r.Context(), u, id, p); errors.Is(err, pages.ErrInvalid) {
-		h.renderEdit(w, r, http.StatusBadRequest, err.Error())
+		h.renderEdit(w, r, http.StatusBadRequest, i18n.LocalizePage(err, reqLang(r)))
 		return
 	} else if err != nil {
 		h.fail(w, r, err)
@@ -248,8 +254,9 @@ func (h siteHandlers) preview(frame bool) http.HandlerFunc {
 		}
 		sign := func(e pages.SiteEntry) string {
 			tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: e.PageID, Version: e.Version,
-				Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), UserID: u.ID, View: true})
-			return content.URL(h.d.Cfg.ContentOrigin, tok, "index.html")
+				Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), UserID: u.ID, View: true,
+				Shell: h.d.Pages.ShellVersion(e.PageID, e.Version)})
+			return content.URL(h.d.Cfg.ContentOrigin, content.WithTheme(tok, cmp.Or(st.Theme, pages.SiteThemes[0])), "index.html")
 		}
 		h.serve(w, r, st, "/sites/"+strconv.FormatInt(id, 10)+"/preview/", frame, true, sign)
 	}
@@ -272,7 +279,7 @@ func (h siteHandlers) public(hostSite int64, frame bool) http.HandlerFunc {
 			}
 		}
 		if errors.Is(err, pages.ErrNotFound) {
-			renderSiteTmpl(w, "site", http.StatusNotFound, siteView{Missing: true, Base: base, AssetVersion: assetVersion})
+			renderSiteTmpl(w, i18n.ForRequest(r, ""), "site", http.StatusNotFound, siteView{Missing: true, Base: base, AssetVersion: assetVersion})
 			return
 		}
 		if err != nil {
@@ -282,8 +289,9 @@ func (h siteHandlers) public(hostSite int64, frame bool) http.HandlerFunc {
 		}
 		sign := func(e pages.SiteEntry) string {
 			tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: e.PageID, Version: e.Version,
-				Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), Public: true, LinkGen: st.Gen})
-			return content.URL(h.d.Cfg.ContentOrigin, tok, "index.html")
+				Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), Public: true, LinkGen: st.Gen,
+				Shell: h.d.Pages.ShellVersion(e.PageID, e.Version)})
+			return content.URL(h.d.Cfg.ContentOrigin, content.WithTheme(tok, cmp.Or(st.Theme, pages.SiteThemes[0])), "index.html")
 		}
 		h.serve(w, r, st, base, frame, false, sign)
 	}
@@ -316,7 +324,7 @@ func (h siteHandlers) siteHeaders(w http.ResponseWriter) {
 }
 
 func (h siteHandlers) serve(w http.ResponseWriter, r *http.Request, st pages.Site, base string, frame, preview bool, sign func(pages.SiteEntry) string) {
-	v := siteView{Site: st, Base: base, Preview: preview, AssetVersion: assetVersion}
+	v := siteView{Lang: i18n.ForRequest(r, ""), Site: st, Base: base, Preview: preview, AssetVersion: assetVersion}
 	rest := r.PathValue("page")
 	var e pages.SiteEntry
 	var ok bool
@@ -333,7 +341,7 @@ func (h siteHandlers) serve(w http.ResponseWriter, r *http.Request, st pages.Sit
 		v.IsHome = true
 		if !ok && !frame {
 			v.Empty = true
-			renderSiteTmpl(w, "site", http.StatusOK, v)
+			renderSiteTmpl(w, v.Lang, "site", http.StatusOK, v)
 			return
 		}
 	default:
@@ -345,7 +353,7 @@ func (h siteHandlers) serve(w http.ResponseWriter, r *http.Request, st pages.Sit
 			return
 		}
 		v.Missing = true
-		renderSiteTmpl(w, "site", http.StatusNotFound, v)
+		renderSiteTmpl(w, v.Lang, "site", http.StatusNotFound, v)
 		return
 	}
 	if frame {
@@ -357,14 +365,17 @@ func (h siteHandlers) serve(w http.ResponseWriter, r *http.Request, st pages.Sit
 	}
 	v.Current, v.FrameURL = e, sign(e)
 	v.Endpoint, v.RefreshMs = base+e.Path()+siteFrameSuffix, refreshMs(h.d.Cfg.ContentTokenTTL)
-	renderSiteTmpl(w, "site", http.StatusOK, v)
+	if !preview {
+		v.Attachments = h.siteAttachments(r.Context(), st, e)
+	}
+	renderSiteTmpl(w, v.Lang, "site", http.StatusOK, v)
 }
 
 func (h siteHandlers) search(w http.ResponseWriter, r *http.Request, v siteView) {
 	v.Query, v.Searched = strings.TrimSpace(r.URL.Query().Get("q")), true
 	if v.Query != "" {
 		if !h.searches.Allow(ratelimit.ClientIP(r)) {
-			http.Error(w, "Tìm quá nhanh, hãy đợi một phút.", http.StatusTooManyRequests)
+			http.Error(w, i18n.Phrase(reqLang(r), "Tìm quá nhanh, hãy đợi một phút."), http.StatusTooManyRequests)
 			return
 		}
 		var err error
@@ -374,7 +385,7 @@ func (h siteHandlers) search(w http.ResponseWriter, r *http.Request, v siteView)
 			return
 		}
 	}
-	renderSiteTmpl(w, "site", http.StatusOK, v)
+	renderSiteTmpl(w, v.Lang, "site", http.StatusOK, v)
 }
 
 func (h siteHandlers) routes(mux *http.ServeMux, read, write func(http.HandlerFunc) http.Handler) {

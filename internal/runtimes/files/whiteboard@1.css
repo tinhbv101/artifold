@@ -1,12 +1,6 @@
 /* Artifold Whiteboard runtime: board canvas drawn by whiteboard@1.js. */
-:root{color-scheme:light dark;
---wb-paper:#f7f3ec;--wb-dot:#ddd2c2;--wb-card:#fffdf9;--wb-ink:#2b2622;--wb-muted:#7a6f63;
---wb-line:#e6dccd;--wb-line-strong:#d6c8b4;--wb-sel:#3a6ea5;--wb-section:rgb(255 253 249/.6);--wb-clay:#b94e28;--wb-lost:#b3261e;--wb-tint:45%;
---wb-sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
---wb-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-@media (prefers-color-scheme:dark){:root{
---wb-paper:#1b1815;--wb-dot:#3a332c;--wb-card:#24201c;--wb-ink:#ede6db;--wb-muted:#a3978a;
---wb-line:#3a332c;--wb-line-strong:#4a4138;--wb-sel:#7aa7dc;--wb-section:rgb(36 32 28/.6);--wb-clay:#e07a52;--wb-lost:#ff8a80;--wb-tint:20%}}
+:root,.tp-light{--wb-paper:var(--tp-paper);--wb-dot:var(--tp-line-strong);--wb-card:var(--tp-card);--wb-ink:var(--tp-ink);--wb-muted:var(--tp-muted);--wb-line:var(--tp-line);--wb-line-strong:var(--tp-line-strong);--wb-control:var(--tp-control);--wb-sel:var(--tp-sel);--wb-clay:var(--tp-clay);--wb-lost:var(--tp-danger);--wb-sans:var(--tp-sans);--wb-mono:var(--tp-mono);--wb-section:rgb(255 253 249/.6);--wb-tint:45%}
+@media screen and (prefers-color-scheme:dark){:root{--wb-section:rgb(36 32 28/.6);--wb-tint:20%}}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--wb-paper)}
 
 #board.wb-on{position:fixed;inset:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;
@@ -58,7 +52,7 @@ color:#fff;font:600 12px/1.5 var(--wb-sans);white-space:nowrap}
 .wb-ui{position:absolute;z-index:2;font:500 13px/1.4 var(--wb-sans);cursor:default}
 #board [hidden]{display:none!important}
 .wb-head{left:var(--wb-sl);top:var(--wb-st);display:flex;align-items:center;gap:8px;max-width:calc(100% - 200px)}
-.wb-name{min-width:0;padding:5px 12px;border:1px solid var(--wb-line);border-radius:10px;background:var(--wb-card);
+.wb-name{min-width:0;padding:5px 12px;border:1px solid var(--wb-line);border-radius:12px;background:var(--wb-card);
 font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wb-status{flex:none;padding:3px 10px;border:1px solid var(--wb-line);border-radius:999px;background:var(--wb-card);color:var(--wb-muted)}
 .wb-status.wb-lost{color:var(--wb-lost);border-color:currentColor}
@@ -66,8 +60,8 @@ font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:
 .wb-avatar{display:grid;place-items:center;width:30px;height:30px;margin-left:-6px;border:2px solid var(--wb-paper);border-radius:50%;
 color:#fff;font-weight:650;box-sizing:border-box}
 .wb-avatar.wb-more{background:var(--wb-muted)}
-.wb-zoom{right:var(--wb-sr);bottom:var(--wb-sb);display:flex;border:1px solid var(--wb-line);border-radius:10px;background:var(--wb-card);
-box-shadow:0 2px 10px rgb(0 0 0/.08);overflow:hidden}
+.wb-zoom{right:var(--wb-sr);bottom:var(--wb-sb);display:flex;border:1px solid var(--wb-line);border-radius:12px;background:var(--wb-card);
+box-shadow:var(--tp-shadow-2);overflow:hidden}
 .wb-zoom button{min-width:36px;height:36px;padding:0 8px;border:0;background:none;color:var(--wb-ink);font:inherit;font-size:16px;cursor:pointer}
 .wb-zoom button.wb-pct{min-width:56px;font-size:13px;font-variant-numeric:tabular-nums}
 .wb-zoom button:hover{background:rgb(127 127 127/.12)}
@@ -95,21 +89,21 @@ line-height:1.35;resize:none;overflow:hidden;user-select:text;-webkit-user-selec
 .wb-ed-container{padding:0 2px;font-weight:600;line-height:1.4;color:var(--wb-muted)}
 .wb-ed-arrow{padding:1px 6px;background:var(--wb-paper)}
 .wb-tools,.wb-colors{left:50%;transform:translateX(-50%);display:flex;align-items:center;border:1px solid var(--wb-line);
-border-radius:12px;background:var(--wb-card);box-shadow:0 2px 10px rgb(0 0 0/.08)}
+border-radius:12px;background:var(--wb-card);box-shadow:var(--tp-shadow-2)}
 .wb-tools{bottom:var(--wb-sb);padding:3px}
-.wb-tools button{min-width:36px;height:36px;padding:0 8px;border:0;border-radius:9px;background:none;color:var(--wb-ink);font:inherit;font-size:17px;cursor:pointer}
-.wb-tools button[aria-pressed=true]{background:var(--wb-sel);color:#fff}
+.wb-tools button{min-width:36px;height:36px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--wb-ink);font:inherit;font-size:17px;cursor:pointer}
+.wb-tools button[aria-pressed=true]{background:var(--wb-sel);color:var(--tp-on-sel)}
 .wb-tools button:focus-visible,.wb-swatch:focus-visible{outline:2px solid var(--wb-clay);outline-offset:1px}
 .wb-sep{width:1px;height:22px;margin:0 4px;background:var(--wb-line)}
 .wb-colors{bottom:calc(var(--wb-sb) + 50px);gap:6px;padding:6px 8px}
 .wb-panels{left:50%;top:calc(var(--wb-st) + 44px);transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;max-width:calc(100% - 24px)}
-.wb-swatch{width:24px;height:24px;padding:0;border:1.5px solid rgb(0 0 0/.18);border-radius:50%;cursor:pointer}
-.wb-toast{left:50%;bottom:calc(var(--wb-sb) + 116px);transform:translateX(-50%);max-width:min(480px,calc(100% - 24px));padding:8px 14px;border-radius:10px;
-background:var(--wb-ink);color:var(--wb-paper);box-shadow:0 4px 16px rgb(0 0 0/.18)}
+.wb-swatch{width:24px;height:24px;padding:0;border:1.5px solid var(--wb-control);border-radius:50%;cursor:pointer}
+.wb-toast{left:50%;bottom:calc(var(--wb-sb) + 116px);transform:translateX(-50%);max-width:min(480px,calc(100% - 24px));padding:8px 14px;border-radius:12px;
+background:var(--wb-ink);color:var(--wb-paper);box-shadow:var(--tp-shadow-2)}
 /* Floating action bar on the selection (touch) */
 .wb-actions{display:flex;gap:2px;padding:3px;border:1px solid var(--wb-line);border-radius:12px;background:var(--wb-card);
-box-shadow:0 4px 16px rgb(0 0 0/.14);white-space:nowrap}
-.wb-actions button{height:40px;padding:0 11px;border:0;border-radius:9px;background:none;color:var(--wb-ink);font:inherit;font-size:14px;cursor:pointer}
+box-shadow:var(--tp-shadow-2);white-space:nowrap}
+.wb-actions button{height:40px;padding:0 11px;border:0;border-radius:8px;background:none;color:var(--wb-ink);font:inherit;font-size:14px;cursor:pointer}
 /* Touch would leave :hover stuck on the last tapped button. */
 @media (hover:hover){.wb-tools button:hover,.wb-actions button:hover{background:rgb(127 127 127/.12)}}
 .wb-actions button.wb-danger{color:var(--wb-lost)}
@@ -120,6 +114,8 @@ box-shadow:0 4px 16px rgb(0 0 0/.14);white-space:nowrap}
 .wb-handle::after,.wb-dot::after{content:"";position:absolute;left:50%;top:50%;box-sizing:border-box;width:calc(14px/var(--wb-z,1));height:calc(14px/var(--wb-z,1));
 transform:translate(-50%,-50%);border:calc(2px/var(--wb-z,1)) solid var(--wb-sel);border-radius:inherit;background:var(--wb-card)}
 .wb-dot{transform:translate(calc(var(--nx)*30px/var(--wb-z,1) - 50%),calc(var(--ny)*30px/var(--wb-z,1) - 50%))}}
+@media (min-width:820px) and (max-width:1280px){.wb-tools{left:calc(var(--wb-sl) + 56px);transform:none;max-width:calc(100% - var(--wb-sl) - var(--wb-sr) - 250px);
+box-sizing:border-box;overflow-x:auto;scrollbar-width:thin}.wb-tools button,.wb-sep{flex:none}}
 /* Phones (incl. landscape with notch insets) and narrow tablets: zoom moves under the avatars so the bottom toolbar has the width; it scrolls if still too wide. */
 @media (max-width:819px),(max-height:500px){
 .wb-zoom{top:calc(var(--wb-st) + 40px);bottom:auto}
@@ -134,8 +130,8 @@ box-sizing:border-box;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}
 #board.wb-phone .wb-actions button{padding:0 8px}
 #board.wb-phone :is(.wb-sheet,.wb-panels){left:var(--wb-sl);right:var(--wb-sr);top:auto;bottom:calc(var(--wb-sb) + 58px);z-index:3;transform:none;
 max-width:none;max-height:calc(100% - var(--wb-st) - var(--wb-sb) - 102px);box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;
-display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:0 8px 8px;border:1px solid var(--wb-line);border-radius:14px;
-background:var(--wb-card);box-shadow:0 -2px 16px rgb(0 0 0/.14)}
+display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:0 8px 8px;border:1px solid var(--wb-line);border-radius:12px;
+background:var(--wb-card);box-shadow:var(--tp-shadow-2)}
 #board.wb-phone .wb-panels>:not(.wb-sheet-head){max-width:none;border:0;box-shadow:none;background:none}
 #board.wb-phone .wb-sheet-head{position:sticky;top:0;z-index:1;display:flex;flex:none;align-items:center;min-height:40px;margin:0 -8px;padding-left:14px;
 background:var(--wb-card)}
@@ -148,8 +144,8 @@ font:inherit;font-size:15px;cursor:pointer}
 .wb-sheet-close:focus-visible,.wb-more-item:focus-visible{outline:2px solid var(--wb-clay);outline-offset:-2px}
 .wb-more-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:4px}
 .wb-more-item{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:60px;padding:6px 4px;border:0;
-border-radius:10px;background:none;color:var(--wb-ink);font:inherit;cursor:pointer}
-.wb-more-item[aria-pressed=true]{background:var(--wb-sel);color:#fff}
+border-radius:12px;background:none;color:var(--wb-ink);font:inherit;cursor:pointer}
+.wb-more-item[aria-pressed=true]{background:var(--wb-sel);color:var(--tp-on-sel)}
 .wb-more-glyph{font-size:19px;line-height:1.2}
 .wb-more-label{font-size:12px;line-height:1.25;text-align:center}
 #board.wb-phone.wb-sheet-open :is(.wb-zoom,.wb-minimap,.wb-cbtn,.wb-nav,.wb-gridbar){display:none}

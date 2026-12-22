@@ -1,8 +1,9 @@
 window.Whiteboard.register((api) => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const { isObj, h } = api;
   const SNAP = 8, TAP_MS = 400, MAX_WAY = 50, LABEL_LIFT = 18;
-  const ROUTES = [['orthogonal', 'Nối gấp khúc', '┐'], ['straight', 'Nối thẳng', '╲'], ['curved', 'Nối cong', '∿']];
-  const MSGS = [['sync', 'Gọi đồng bộ'], ['async', 'Gọi bất đồng bộ'], ['return', 'Trả về'], ['create', 'Tạo đối tượng']];
+  const ROUTES = [['orthogonal', loc('Nối gấp khúc'), '┐'], ['straight', loc('Nối thẳng'), '╲'], ['curved', loc('Nối cong'), '∿']];
+  const MSGS = [['sync', loc('Gọi đồng bộ')], ['async', loc('Gọi bất đồng bộ')], ['return', loc('Trả về')], ['create', loc('Tạo đối tượng')]];
   const round = (v, d = 1000) => Math.round(v * d) / d;
   const labelOf = (el) => api.str(el.label) || api.str(el.text);
   const labelT = (el) => (Number.isFinite(el.labelAt) ? api.clamp(el.labelAt, 0, 1) : 0.5);
@@ -160,7 +161,7 @@ window.Whiteboard.register((api) => {
 
   const panel = h('div', 'wb-conn'), painters = [];
   panel.setAttribute('role', 'toolbar');
-  panel.setAttribute('aria-label', 'Kiểu đường nối');
+  panel.setAttribute('aria-label', loc('Kiểu đường nối'));
   for (const [v, label, glyph] of ROUTES) {
     const b = h('button', 'wb-pb', panel);
     b.type = 'button';
@@ -174,9 +175,9 @@ window.Whiteboard.register((api) => {
     painters.push((el) => b.setAttribute('aria-pressed', String((el.route || 'orthogonal') === v)));
   }
   const msg = h('select', 'wb-psel', panel);
-  msg.setAttribute('aria-label', 'Kiểu thông điệp');
-  msg.title = 'Kiểu thông điệp';
-  for (const [v, text] of [['', 'Thông điệp: không'], ...MSGS]) {
+  msg.setAttribute('aria-label', loc('Kiểu thông điệp'));
+  msg.title = loc('Kiểu thông điệp');
+  for (const [v, text] of [['', loc('Thông điệp: không')], ...MSGS]) {
     const o = h('option', '', msg);
     o.value = v;
     o.textContent = text;

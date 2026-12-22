@@ -6,10 +6,10 @@ import { boot } from './testdata/fakedom.mjs';
 
 const read = (f) => readFileSync(new URL('./files/' + f, import.meta.url), 'utf8');
 
-function load() {
+function load(extra = {}) {
   // readyState 'loading' with a no-op listener keeps init() from touching the stub DOM.
   const window = {};
-  const ctx = { window, document: { readyState: 'loading', addEventListener() {} } };
+  const ctx = { window, document: { readyState: 'loading', addEventListener() {} }, ...extra };
   vm.createContext(ctx);
   for (const f of ['live@1.js', 'sheet-engine@1.js', 'sheet-edit@1.js', 'sheet@1.js']) vm.runInContext(read(f), ctx);
   return { U: window.SheetUI, E: window.SheetEngine };
@@ -233,4 +233,14 @@ test('sheet: a final hello paints no selection box; a normal read-only hello doe
   ro.streams[0].emit('hello', { seq: 1, me, snapshot });
   await ro.tick(100);
   assert.equal(ro.find('sh-sel').hidden, false);
+});
+
+test('a cell with only a background gets readable ink, and only a text colour is lifted on dark paper', () => {
+  const readable = (st) => plain(U.readable(st));
+  assert.deepEqual(readable({ background: '#fdecea' }), { background: '#fdecea', color: '#2b2622' });
+  assert.deepEqual(readable({ background: '#1f2937' }), { background: '#1f2937', color: '#ffffff' });
+  assert.deepEqual(readable({ background: '#ddf3e4', color: '#1d6b37' }), { background: '#ddf3e4', color: '#1d6b37' });
+  assert.deepEqual(readable({ fontWeight: '650' }), { fontWeight: '650' });
+  assert.equal(readable({ color: '#000000' }).color, '#000000');
+  assert.equal(load({ CSS: { supports: () => true } }).U.readable({ color: '#000000' }).color, 'oklch(from #000000 max(l, var(--tp-min-l)) c h)');
 });

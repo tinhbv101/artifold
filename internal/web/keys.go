@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -10,7 +11,7 @@ import (
 )
 
 func (h pageHandlers) keys(w http.ResponseWriter, r *http.Request) {
-	v := h.data(r, "Settings")
+	v := h.data(r, "nav.settings")
 	list, err := h.d.Keys.List(r.Context(), v.User.ID)
 	if err != nil {
 		h.fail(w, r, err)
@@ -39,12 +40,8 @@ func (h pageHandlers) keys(w http.ResponseWriter, r *http.Request) {
 
 // createKey shows the plaintext once; the response must not be cached.
 func (h pageHandlers) createKey(w http.ResponseWriter, r *http.Request) {
-	v := h.data(r, "Settings")
-	scope := ""
-	if r.PostFormValue("scope") == apikey.ScopeClips {
-		scope = apikey.ScopeClips
-	}
-	plain, k, err := h.d.Keys.CreateScoped(r.Context(), v.User.ID, r.PostFormValue("name"), scope)
+	v := h.data(r, "nav.settings")
+	plain, k, err := h.d.Keys.CreateScoped(r.Context(), v.User.ID, r.PostFormValue("name"), cmp.Or(r.PostFormValue("scope"), apikey.ScopeFull))
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -54,7 +51,9 @@ func (h pageHandlers) createKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.NewKey, v.NewKeyName = plain, k.Name
-	v.Command = fmt.Sprintf(`claude mcp add --transport http pages %s/mcp --header "Authorization: Bearer %s"`, h.d.Cfg.AppOrigin, plain)
+	if k.Scope != apikey.ScopeClips {
+		v.Command = fmt.Sprintf(`claude mcp add --transport http pages %s/mcp --header "Authorization: Bearer %s"`, h.d.Cfg.AppOrigin, plain)
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	render(w, "keys", "key-created", http.StatusOK, v)
 }
@@ -93,7 +92,7 @@ func (h pageHandlers) disconnectNotion(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h pageHandlers) notionSection(w http.ResponseWriter, r *http.Request, unreadable []livedata.Source) {
-	v := h.data(r, "Settings")
+	v := h.data(r, "nav.settings")
 	var err error
 	if v.Notion, err = h.d.Data.Connection(r.Context(), v.User); err != nil {
 		h.fail(w, r, err)

@@ -1,80 +1,114 @@
 {{define "content"}}
 <div class="mx-auto max-w-3xl space-y-10">
-  <h1 class="page-title">Settings</h1>
+  <div class="flex items-center gap-1"><h1 class="page-title">{{t "common.settings"}}</h1>{{template "help-link" "settings"}}</div>
   <section class="space-y-2" aria-labelledby="usage-title">
-    <h2 id="usage-title" class="font-serif text-xl">Dung lượng</h2>
-    <p class="text-sm">Đã dùng <strong class="font-medium">{{bytes .Used}}</strong>{{if .Quota}} trên <strong class="font-medium">{{bytes .Quota}}</strong> được cấp{{else}}, không giới hạn{{end}}.</p>
-    <p class="text-xs text-muted">Tính trên các trang của bạn chưa vào thùng rác: mọi phiên bản đã đăng cộng dữ liệu trực tiếp.</p>
+    <h2 id="usage-title" class="font-serif text-xl">{{t "common.storage"}}</h2>
+    <p class="text-sm">{{t "keys.used"}} <strong class="font-medium">{{bytes .Used}}</strong>{{if .Quota}} {{t "keys.of"}} <strong class="font-medium">{{bytes .Quota}}</strong> {{t "keys.allowed"}}{{else}}{{t "keys.unlimited"}}{{end}}.</p>
+    <p class="text-xs text-muted">{{t "keys.counts_pages_not_trash_every"}}</p>
   </section>
   <section class="space-y-4" aria-labelledby="keys-title">
   <div>
-    <h2 id="keys-title" class="font-serif text-xl">API keys</h2>
-    <p class="mt-1 text-sm text-muted">A key lets Claude Code publish and update pages for you over MCP. Treat it like a password.</p>
+    <div class="flex items-center gap-1"><h2 id="keys-title" class="font-serif text-xl">{{t "common.api_keys"}}</h2>{{template "help-link" "mcp"}}</div>
+    <p class="mt-1 text-sm text-muted">{{t "keys.a_key_lets_claude_code"}}</p>
+    <p class="mt-1 text-sm text-muted">{{t "keys.keys_also_work"}} <a class="underline" href="/docs/api">{{t "common.public_api"}}</a>.</p>
   </div>
   <form hx-post="/keys" hx-target="#key-created" data-reset class="card flex flex-col gap-3 sm:flex-row sm:items-end">
     <label class="block flex-1">
-      <span class="text-sm font-medium">Key name</span>
-      <input name="name" required maxlength="100" placeholder="Work laptop" class="input mt-1" autocomplete="off">
+      <span class="text-sm font-medium">{{t "common.key_name"}}</span>
+      <input name="name" required maxlength="100" placeholder="{{t "common.work_laptop"}}" class="input mt-1" autocomplete="off">
     </label>
-    <label class="flex items-center gap-2 text-sm">
-      <input type="checkbox" name="scope" value="clips">
-      <span>Extension only (Lưu vào Artifold)</span>
+    <label class="block">
+      <span class="text-sm font-medium">{{t "keys.key_scope"}}</span>
+      <select name="scope" class="input mt-1" aria-label="{{t "keys.key_scope"}}">
+        <option value="full">{{t "keys.full_access_mcp_api"}}</option>
+        <option value="read">{{t "keys.read_only_api_get_mcp"}}</option>
+        <option value="clips">{{t "keys.save_artifold_clipper_only"}}</option>
+      </select>
     </label>
-    <button class="btn btn-primary">Create key</button>
+    <button class="btn btn-primary">{{t "common.create_key"}}</button>
   </form>
   <div id="key-created"></div>
   <div id="key-list">{{template "key-list" .}}</div>
   </section>
   <section class="space-y-4" aria-labelledby="notion-title">
     <div>
-      <h2 id="notion-title" class="font-serif text-xl">Notion</h2>
-      <p class="mt-1 text-sm text-muted">Connect a Notion integration so your pages can show live data from databases shared with it.</p>
+      <div class="flex items-center gap-1"><h2 id="notion-title" class="font-serif text-xl">Notion</h2>{{template "help-link" "notion"}}</div>
+      <p class="mt-1 text-sm text-muted">{{t "keys.connect_a_notion_integration_so"}}</p>
     </div>
     <div id="notion-section">{{template "notion-section" .}}</div>
   </section>
   <section class="space-y-4" aria-labelledby="ai-title">
     <div>
-      <h2 id="ai-title" class="font-serif text-xl">Trợ lý AI</h2>
-      <p class="mt-1 text-sm text-muted">Dùng Claude, GPT, Gemini, OpenRouter hoặc máy chủ tương thích OpenAI bằng khoá API của chính bạn.</p>
+      <h2 id="ai-title" class="font-serif text-xl">{{t "common.ai_assistant"}}</h2>
+      <p class="mt-1 text-sm text-muted">{{t "keys.use_claude_gpt_gemini_openrouter"}}</p>
     </div>
-    <a href="/settings/ai" class="btn btn-ghost">Quản lý khoá AI</a>
+    <a href="/settings/ai" class="btn btn-ghost">{{t "keys.manage_ai_keys"}}</a>
   </section>
   <section class="space-y-4" aria-labelledby="hooks-title">
     <div>
-      <h2 id="hooks-title" class="font-serif text-xl">Webhook và lịch</h2>
-      <p class="mt-1 text-sm text-muted">Nhận dữ liệu từ hệ thống khác, gửi sự kiện ra ngoài, hoặc đưa hạn chót công việc vào ứng dụng lịch.</p>
+      <h2 id="hooks-title" class="font-serif text-xl">{{t "common.webhooks_calendar"}}</h2>
+      <p class="mt-1 text-sm text-muted">{{t "keys.receive_data_from_other_systems"}}</p>
     </div>
-    <a href="/settings/webhooks" class="btn btn-ghost">Quản lý webhook và lịch</a>
+    <a href="/settings/webhooks" class="btn btn-ghost">{{t "keys.manage_webhooks_calendar"}}</a>
   </section>
   <section class="space-y-4" aria-labelledby="autos-title">
     <div>
-      <h2 id="autos-title" class="font-serif text-xl">Tự động hoá và GitHub/GitLab</h2>
-      <p class="mt-1 text-sm text-muted">Quy tắc "khi … thì …" trên trang hoặc không gian, và khoá truy cập để thẻ việc hiện trạng thái PR/MR.</p>
+      <h2 id="autos-title" class="font-serif text-xl">{{t "keys.automations_github_gitlab"}}</h2>
+      <p class="mt-1 text-sm text-muted">{{t "common.rules"}} "{{t "common.when_then"}}" {{t "keys.pages_or_workspaces_access_tokens"}}</p>
     </div>
-    <a href="/automations" class="btn btn-ghost">Tự động hoá</a>
-    <a href="/settings/forges" class="btn btn-ghost">GitHub và GitLab</a>
+    <a href="/automations" class="btn btn-ghost">{{t "common.automations"}}</a>
+    <a href="/settings/forges" class="btn btn-ghost">{{t "common.github_gitlab"}}</a>
+  </section>
+  <section class="space-y-4" aria-labelledby="lang-title">
+    <h2 id="lang-title" class="font-serif text-xl">{{t "settings.language"}}</h2>
+    <form method="post" action="/settings/lang" class="card flex flex-col gap-3 sm:flex-row sm:items-end">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label class="block flex-1">
+        <span class="text-sm font-medium">{{t "settings.interface_language"}}</span>
+        <select name="lang" class="input mt-1">
+          <option value="vi"{{if eq .Lang "vi"}} selected{{end}}>Tiếng Việt</option>
+          <option value="en"{{if eq .Lang "en"}} selected{{end}}>English</option>
+        </select>
+      </label>
+      <button class="btn btn-primary">{{t "common.save"}}</button>
+    </form>
+  </section>
+  <section class="space-y-4" aria-labelledby="theme-title">
+    <h2 id="theme-title" class="font-serif text-xl">{{t "settings.appearance"}}</h2>
+    <form method="post" action="/settings/theme" class="card space-y-4">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <fieldset>
+        <legend class="text-sm text-muted">{{t "settings.theme_hint"}}</legend>
+        <div class="mt-3 flex flex-wrap gap-x-6 gap-y-2">
+          <label class="check"><input type="radio" name="theme" value="system"{{if eq .User.Theme "system"}} checked{{end}}> {{t "settings.theme_system"}}</label>
+          <label class="check"><input type="radio" name="theme" value="light"{{if eq .User.Theme "light"}} checked{{end}}> {{t "settings.theme_light"}}</label>
+          <label class="check"><input type="radio" name="theme" value="dark"{{if eq .User.Theme "dark"}} checked{{end}}> {{t "settings.theme_dark"}}</label>
+        </div>
+      </fieldset>
+      <button class="btn btn-primary">{{t "common.save"}}</button>
+    </form>
   </section>
   {{with .Digest}}
   <section class="space-y-4" aria-labelledby="digest-title">
     <div>
-      <h2 id="digest-title" class="font-serif text-xl">Email tóm tắt</h2>
-      <p class="mt-1 text-sm text-muted">Nhận email lúc 8 giờ sáng liệt kê thông báo chưa đọc, việc sắp đến hạn, trang chờ bạn duyệt và trang mới được chia sẻ. Hằng tuần gửi vào thứ Hai.</p>
+      <h2 id="digest-title" class="font-serif text-xl">{{t "keys.digest_email"}}</h2>
+      <p class="mt-1 text-sm text-muted">{{t "keys.get_email_at_8_m"}}</p>
     </div>
     {{if .Enabled}}
     <form method="post" action="/settings/digest" class="card flex flex-col gap-3 sm:flex-row sm:items-end">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
       <label class="block flex-1">
-        <span class="text-sm font-medium">Tần suất</span>
+        <span class="text-sm font-medium">{{t "keys.frequency"}}</span>
         <select name="freq" class="input mt-1">
-          <option value="off"{{if eq .Freq "off"}} selected{{end}}>Tắt</option>
-          <option value="daily"{{if eq .Freq "daily"}} selected{{end}}>Hằng ngày</option>
-          <option value="weekly"{{if eq .Freq "weekly"}} selected{{end}}>Hằng tuần</option>
+          <option value="off"{{if eq .Freq "off"}} selected{{end}}>{{t "common.turn_off"}}</option>
+          <option value="daily"{{if eq .Freq "daily"}} selected{{end}}>{{t "common.daily"}}</option>
+          <option value="weekly"{{if eq .Freq "weekly"}} selected{{end}}>{{t "common.weekly"}}</option>
         </select>
       </label>
-      <button class="btn btn-primary">Lưu</button>
+      <button class="btn btn-primary">{{t "common.save"}}</button>
     </form>
     {{else}}
-    <p class="text-sm text-muted" role="status">Máy chủ chưa được cấu hình gửi email, nên chưa bật được email tóm tắt.</p>
+    <p class="text-sm text-muted" role="status">{{t "keys.server_not_set_up_send"}}</p>
     {{end}}
   </section>
   {{end}}
@@ -85,34 +119,34 @@
 {{if .Notion.Connected}}
 <div class="card space-y-4">
   {{if .Notion.Unreadable}}
-  <p class="text-sm font-medium text-danger" role="alert">Reconnect Notion: the saved token can no longer be read</p>
+  <p class="text-sm font-medium text-danger" role="alert">{{t "keys.reconnect_notion_the_saved_token"}}</p>
   {{else}}
-  <p class="text-sm font-medium">Connected to {{.Notion.Workspace}}</p>
+  <p class="text-sm font-medium">{{t "keys.connected_to_0" .Notion.Workspace}}</p>
   {{end}}
   {{with .Unreadable}}
   <div class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="status">
-    <p>The new token cannot read these sources:</p>
+    <p>{{t "keys.the_new_token_cannot_read"}}</p>
     <ul class="mt-1 list-disc pl-5">{{range .}}<li>{{.Name}} ({{.Title}})</li>{{end}}</ul>
   </div>
   {{end}}
   <form hx-post="/settings/notion" hx-target="#notion-section" class="flex flex-col gap-3 sm:flex-row sm:items-end">
     <label class="block flex-1">
-      <span class="text-sm font-medium">Replace token</span>
-      <input name="token" type="password" required autocomplete="off" placeholder="New integration token" class="input mt-1">
+      <span class="text-sm font-medium">{{t "common.replace_token"}}</span>
+      <input name="token" type="password" required autocomplete="off" placeholder="{{t "keys.new_integration_token"}}" class="input mt-1">
     </label>
-    <button class="btn btn-ghost">Replace</button>
+    <button class="btn btn-ghost">{{t "common.replace"}}</button>
   </form>
-  <form hx-post="/settings/notion/delete" hx-target="#notion-section" hx-confirm="Disconnect Notion? Your pages stop showing Notion data until you connect again.">
-    <button class="btn btn-ghost btn-sm text-danger">Disconnect</button>
+  <form hx-post="/settings/notion/delete" hx-target="#notion-section" hx-confirm="{{t "keys.disconnect_notion_your_pages_stop"}}">
+    <button class="btn btn-ghost btn-sm text-danger">{{t "common.disconnect"}}</button>
   </form>
 </div>
 {{else}}
 <form hx-post="/settings/notion" hx-target="#notion-section" class="card flex flex-col gap-3 sm:flex-row sm:items-end">
   <label class="block flex-1">
-    <span class="text-sm font-medium">Integration token</span>
-    <input name="token" type="password" required autocomplete="off" placeholder="Paste your Notion integration token" class="input mt-1">
+    <span class="text-sm font-medium">{{t "keys.integration_token"}}</span>
+    <input name="token" type="password" required autocomplete="off" placeholder="{{t "keys.paste_your_notion_integration_token"}}" class="input mt-1">
   </label>
-  <button class="btn btn-primary">Connect</button>
+  <button class="btn btn-primary">{{t "common.connect"}}</button>
 </form>
 {{end}}
 {{end}}
@@ -123,25 +157,25 @@
   {{range .Keys}}
   <li class="sheet-row{{if .RevokedAt}} opacity-60{{end}}">
     <div class="min-w-0 flex-1">
-      <p class="truncate text-[15px] font-medium" title="{{.Name}}">{{.Name}}{{if eq .Scope "clips"}} <span class="badge">Extension only</span>{{end}}</p>
+      <p class="truncate text-[15px] font-medium" title="{{.Name}}">{{.Name}}{{if eq .Scope "clips"}} <span class="badge">{{t "common.clipper_only"}}</span>{{else if eq .Scope "read"}} <span class="badge">{{t "common.read_only"}}</span>{{end}}</p>
       <p class="mt-0.5 text-xs text-muted">
-        <code class="font-mono text-[12px]">tp_{{.Prefix}}_…</code> · created {{.CreatedAt.Format "2006-01-02"}} ·
-        {{with .LastUsedAt}}last used {{.Format "2006-01-02 15:04"}} UTC{{else}}never used{{end}}
+        <code class="font-mono text-[12px]">tp_{{.Prefix}}_…</code> · {{t "keys.created_0" (day .CreatedAt)}} ·
+        {{with .LastUsedAt}}{{t "keys.last_used_0_utc" (when .)}}{{else}}{{t "common.never_used"}}{{end}}
       </p>
     </div>
     {{if .RevokedAt}}
-    <span class="badge">Revoked</span>
+    <span class="badge">{{t "common.revoked"}}</span>
     {{else}}
     <div x-data="modal">
-      <button type="button" class="btn btn-ghost btn-sm" x-on:click="open">Revoke</button>
+      <button type="button" class="btn btn-ghost btn-sm" x-on:click="open">{{t "externals.revoke"}}</button>
       <dialog x-ref="dlg" class="dialog">
         <form method="post" action="/keys/{{.ID}}/revoke" class="space-y-5">
-          <h2 class="dialog-title">Revoke “{{.Name}}”?</h2>
-          <p class="text-sm text-muted">Claude Code stops working with this key right away. This cannot be undone.</p>
+          <h2 class="dialog-title">{{t "keys.revoke_0" .Name}}</h2>
+          <p class="text-sm text-muted">{{t "keys.claude_code_stops_working_with"}}</p>
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <div class="flex justify-end gap-2">
-            <button type="button" class="btn btn-ghost" x-on:click="close">Cancel</button>
-            <button class="btn btn-danger">Revoke key</button>
+            <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+            <button class="btn btn-danger">{{t "common.revoke_key"}}</button>
           </div>
         </form>
       </dialog>
@@ -152,8 +186,8 @@
 </ul>
 {{else}}
 <div class="empty py-12">
-  <p class="font-serif text-xl">No API keys yet</p>
-  <p class="mt-1 text-sm text-muted">Create one to connect Claude Code.</p>
+  <p class="font-serif text-xl">{{t "common.no_api_keys_yet"}}</p>
+  <p class="mt-1 text-sm text-muted">{{t "keys.create_one_to_connect_claude"}}</p>
 </div>
 {{end}}
 {{end}}

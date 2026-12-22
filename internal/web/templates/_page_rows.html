@@ -14,11 +14,11 @@
       <p class="card-meta">
         {{with index $.LiveLabels .LiveKind}}<span class="badge badge-ok">{{.}}</span>{{end}}
         {{if and .Review (ne .Review "draft")}}<span class="badge{{if eq .Review "approved"}} badge-ok{{else}} badge-clay{{end}}">{{reviewLabel .Review}}</span>{{end}}
-        {{if .DeletedAt}}In trash
-        {{else if eq .MyRole.String "owner"}}{{if .Public}}<span class="text-clay-ink">Public link</span>{{else if eq .TeamAccess.String "none"}}Private{{else}}<span class="text-clay-ink">Team</span>{{end}}
-        {{else}}<span class="truncate" title="{{.OwnerEmail}}">{{.OwnerEmail}}</span>{{end}}
-        <span aria-hidden="true">·</span>
-        <time class="whitespace-nowrap" datetime="{{.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{.UpdatedAt.Format "Jan 2, 2006 · 15:04"}} UTC">{{ago .UpdatedAt}}</time>
+        {{if .DeletedAt}}{{t "common.in_trash"}}
+        {{else if eq .MyRole.String "owner"}}{{if .Public}}<span class="text-clay-ink">{{t "stats.public_link"}}</span>{{else if eq .TeamAccess.String "none"}}{{t "common.private"}}{{else}}<span class="text-clay-ink">{{t "common.team"}}</span>{{end}}
+        {{else if .OwnerEmail}}<span class="truncate" title="{{.OwnerEmail}}">{{.OwnerEmail}}</span>{{end}}
+        {{if or .DeletedAt .OwnerEmail (eq .MyRole.String "owner")}}<span aria-hidden="true">·</span>{{end}}
+        <time class="whitespace-nowrap" datetime="{{.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .UpdatedAt}} UTC">{{ago .UpdatedAt}}</time>
       </p>
       {{if .SnippetMatch}}<p class="card-snippet">{{slice .Snippet 0 (index .SnippetMatch 0)}}<mark>{{slice .Snippet (index .SnippetMatch 0) (index .SnippetMatch 1)}}</mark>{{slice .Snippet (index .SnippetMatch 1)}}</p>
       {{else if .Snippet}}<p class="card-snippet">{{.Snippet}}</p>{{end}}
@@ -27,13 +27,13 @@
     <form method="post" action="/a/{{.ID}}/pin" hx-post="/a/{{.ID}}/pin" hx-swap="none" class="card-pin{{if .Pinned}} card-pin-on{{end}}">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
       <input type="hidden" name="on" value="{{if .Pinned}}0{{else}}1{{end}}">
-      <button class="btn-icon" aria-pressed="{{.Pinned}}" aria-label="{{if .Pinned}}Unpin{{else}}Pin{{end}} {{.Title}}" title="{{if .Pinned}}Unpin{{else}}Pin to top{{end}}">{{template "icon-pin"}}</button>
+      <button class="btn-icon" aria-pressed="{{.Pinned}}" aria-label="{{if .Pinned}}{{t "common.unpin"}}{{else}}{{t "common.pin"}}{{end}} {{.Title}}" title="{{if .Pinned}}{{t "common.unpin"}}{{else}}{{t "common.pin_to_top"}}{{end}}">{{template "icon-pin"}}</button>
     </form>
     {{end}}
     {{if .DeletedAt}}
     <form method="post" action="/a/{{.ID}}/restore" class="card-action">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
-      <button class="btn btn-ghost btn-sm">Restore</button>
+      <button class="btn btn-ghost btn-sm">{{t "history-dialog.restore"}}</button>
     </form>
     {{end}}
   </li>
@@ -42,21 +42,21 @@
 {{else}}
 <div class="empty mt-2">
   {{if .Query}}
-  <p class="font-serif text-xl">No pages match “{{.Query}}”</p>
-  <p class="mt-1 text-sm text-muted">Try other words.</p>
+  <p class="font-serif text-xl">{{t "list.no_pages_match_0" .Query}}</p>
+  <p class="mt-1 text-sm text-muted">{{t "list.try_other_words"}}</p>
   {{else if eq .Tab "shared"}}
-  <p class="font-serif text-xl">Nothing shared with you yet</p>
-  <p class="mt-1 text-sm text-muted">Pages teammates share with you show up here.</p>
+  <p class="font-serif text-xl">{{t "list.nothing_shared_with_you_yet"}}</p>
+  <p class="mt-1 text-sm text-muted">{{t "list.pages_teammates_share_with_you"}}</p>
   {{else if eq .Tab "team"}}
-  <p class="font-serif text-xl">No team pages yet</p>
-  <p class="mt-1 text-sm text-muted">Pages opened to the whole team show up here.</p>
+  <p class="font-serif text-xl">{{t "list.no_team_pages_yet"}}</p>
+  <p class="mt-1 text-sm text-muted">{{t "list.pages_opened_to_the_whole"}}</p>
   {{else if eq .Tab "trash"}}
-  <p class="font-serif text-xl">Trash is empty</p>
-  <p class="mt-1 text-sm text-muted">Deleted pages stay here for a while before they are removed.</p>
+  <p class="font-serif text-xl">{{t "common.trash_is_empty"}}</p>
+  <p class="mt-1 text-sm text-muted">{{t "list.deleted_pages_stay_here_for"}}</p>
   {{else}}
-  <p class="font-serif text-xl">Publish your first page</p>
-  <p class="mt-1 text-sm text-muted">Upload an HTML file or a folder, or let Claude Code publish one with an API key.</p>
-  <a href="/new" class="btn btn-primary mt-5">New page</a>
+  <p class="font-serif text-xl">{{t "list.publish_your_first_page"}}</p>
+  <p class="mt-1 text-sm text-muted">{{t "list.upload_an_html_file_or"}}</p>
+  <a href="/new" class="btn btn-primary mt-5">{{t "common.new_page"}}</a>
   {{end}}
 </div>
 {{end}}

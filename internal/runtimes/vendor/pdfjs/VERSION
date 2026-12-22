@@ -1,0 +1,12 @@
+pdfjs-dist 6.5.438 (Mozilla pdf.js, build 0a4153349), Apache-2.0, see LICENSE.
+Source: https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-6.5.438.tgz
+Tarball sha1 e7f8986ec4ea04057b5d9d2f0e5b63ea94d2303f (matches the registry's dist.shasum)
+Tarball integrity sha512-vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA== (matches dist.integrity)
+Tarball sha256 7461aefcd27c4ef0dd76f9ca5760f09466eb6b3f934432670c12132e7b3d6faa
+
+Vendored files, unmodified, served from internal/runtimes/files:
+legacy/build/pdf.min.mjs        -> pdfjs@6.5.438.mjs         sha256 522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42
+legacy/build/pdf.worker.min.mjs -> pdfjs-worker@6.5.438.mjs  sha256 b4c8353ded0d88d2e2009574a29eb4e0c3ff7e942ecdf51ef5f71566a9667f31
+
+To upgrade: download the new tarball, check it against the registry's dist.integrity, copy the same two files under
+names carrying the new version, update PDFJS and PDFJS_WORKER in attach-viewer@1.js and this note.

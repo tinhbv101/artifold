@@ -64,7 +64,7 @@ func newHTTPEnv(t *testing.T) *httpEnv {
 	e.hub = NewHub()
 	e.ps.OnAccessChange(e.hub.CloseAll)
 	board := Board
-	board.Validate = nil
+	board.Validate, board.Colls = nil, nil
 	e.srv = NewServer(NewStore(d, e.clock.now), e.hub, testAccess{e.ps, e.users}, e.key, []Kind{board}, e.clock.now)
 	e.owner, e.editor, e.viewer = e.user(t, "owner@example.com"), e.user(t, "editor@example.com"), e.user(t, "viewer@example.com")
 	ctx := context.Background()
@@ -111,11 +111,11 @@ func (e *httpEnv) user(t *testing.T, email string) auth.User {
 }
 
 func (e *httpEnv) memberTok(pageID string, uid int64) string {
-	return content.Sign(e.key, content.Token{PageID: pageID, Version: 1, Exp: e.clock.now().Add(15 * time.Minute), UserID: uid})
+	return content.Sign(e.key, content.Token{PageID: pageID, Version: 1, Exp: e.clock.now().Add(15 * time.Minute), UserID: uid, Shell: true})
 }
 
 func (e *httpEnv) liveTok(pageID string, uid int64) string {
-	return content.SignLive(e.key, content.LiveToken{PageID: pageID, UserID: uid, Exp: e.clock.now().Add(LiveTokenTTL)})
+	return content.SignLive(e.key, content.LiveToken{PageID: pageID, UserID: uid, Exp: e.clock.now().Add(LiveTokenTTL), Shell: true})
 }
 
 type sseEvent struct {
@@ -165,8 +165,13 @@ type presenceMsg struct {
 // openStream returns the status and, on 200, a live event reader.
 func (e *httpEnv) openStream(t *testing.T, tok string, since int64) (int, *sseConn) {
 	t.Helper()
+	return e.openRoute(t, fmt.Sprintf("stream?since=%d", since), tok)
+}
+
+func (e *httpEnv) openRoute(t *testing.T, route, tok string) (int, *sseConn) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	req, _ := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("%s/t/%s/_live/stream?since=%d", e.url, tok, since), nil)
+	req, _ := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("%s/t/%s/_live/%s", e.url, tok, route), nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		cancel()

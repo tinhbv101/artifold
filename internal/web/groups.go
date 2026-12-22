@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"teampages/internal/i18n"
 
 	"teampages/internal/auth"
 	"teampages/internal/pages"
@@ -39,13 +40,13 @@ func (h pageHandlers) userIDByEmail(r *http.Request) (int64, error) {
 	}
 	u, err := h.d.Auth.UserByEmail(r.Context(), email)
 	if !ok || errors.Is(err, sql.ErrNoRows) {
-		return 0, fmt.Errorf("%w: %q chưa có trong danh sách thành viên hoặc chưa đăng nhập lần nào", pages.ErrInvalid, email)
+		return 0, i18n.Wrap(pages.ErrInvalid, "{0} chưa có trong danh sách thành viên hoặc chưa đăng nhập lần nào", strconv.Quote(email))
 	}
 	return u.ID, err
 }
 
 func (h pageHandlers) adminGroups(w http.ResponseWriter, r *http.Request) {
-	v := h.data(r, "Nhóm")
+	v := h.data(r, "title.groups")
 	var err error
 	if v.Groups, err = h.d.Pages.Groups(r.Context()); err != nil {
 		h.fail(w, r, err)
@@ -55,7 +56,7 @@ func (h pageHandlers) adminGroups(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h pageHandlers) adminWorkspaces(w http.ResponseWriter, r *http.Request) {
-	v := h.data(r, "Không gian làm việc")
+	v := h.data(r, "title.workspaces")
 	var err error
 	if v.Workspaces, err = h.d.Pages.Workspaces(r.Context(), v.User); err != nil {
 		h.fail(w, r, err)
@@ -176,5 +177,5 @@ func (h pageHandlers) moveWorkspace(r *http.Request, u auth.User, id string) err
 	if err != nil {
 		return err
 	}
-	return h.d.Pages.MoveToWorkspace(r.Context(), u, id, wid)
+	return h.d.Pages.MoveToWorkspace(r.Context(), u, id, wid, r.PostFormValue("confirm"))
 }

@@ -1,4 +1,5 @@
 window.Whiteboard.register((api) => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const { isObj, num, str, h } = api;
   const REC_W = 220, HEAD = 34, STEREO = 16, ROW = 26, PAD = 8, BAND = 32, EDGE = 8, MIN_LANE = 40;
   const POOL_W = 640, POOL_H = 360, INK_ON_FILL = '#2b2622', MAX_ROWS = 200, MAX_LANES = 20;
@@ -169,7 +170,7 @@ window.Whiteboard.register((api) => {
     const input = h('input', 'wb-rec-input', wrap);
     input.value = valueOf(el, t);
     input.maxLength = 2000;
-    input.setAttribute('aria-label', t.title ? 'Sửa tiêu đề' : t.lane !== undefined ? 'Sửa tên làn' : 'Sửa hàng');
+    input.setAttribute('aria-label', t.title ? loc('Sửa tiêu đề') : t.lane !== undefined ? loc('Sửa tên làn') : loc('Sửa hàng'));
     const me = { id, t, input, before: api.state, key: t.row !== undefined ? str(recordLayout(el).rows[t.row].row.key) : '' };
     if (t.row !== undefined) keyButton(wrap, me);
     input.addEventListener('keydown', (e) => onKey(me, e));
@@ -185,7 +186,7 @@ window.Whiteboard.register((api) => {
     b.type = 'button';
     const paint = () => {
       b.textContent = (BADGES[me.key] || ['—']).join(' ');
-      b.setAttribute('aria-label', 'Đổi khoá: ' + b.textContent);
+      b.setAttribute('aria-label', loc('Đổi khoá: ') + b.textContent);
     };
     paint();
     b.addEventListener('mousedown', (e) => e.preventDefault());
@@ -417,7 +418,7 @@ window.Whiteboard.register((api) => {
 
   const panel = h('div', 'wb-lanes-panel');
   panel.setAttribute('role', 'toolbar');
-  panel.setAttribute('aria-label', 'Làn');
+  panel.setAttribute('aria-label', loc('Làn'));
   function pbtn(label, glyph, run) {
     const b = h('button', 'wb-lanes-btn', panel);
     b.type = 'button';
@@ -460,13 +461,13 @@ window.Whiteboard.register((api) => {
     const [id, el] = poolNow();
     if (!id) return;
     const list = lanesOf(el), last = list.length - 1;
-    const before = api.state, ops = guardedOps(id, laneCount(grow, grow ? `Làn ${list.length + 1}` : str(list[last]?.title), last));
+    const before = api.state, ops = guardedOps(id, laneCount(grow, grow ? loc(`Làn {0}`, list.length + 1) : str(list[last]?.title), last));
     if (!ops.length) return;
     api.edit(ops);
     api.commit(before, ops);
   }
-  const addBtn = pbtn('Thêm làn', '+ Làn', () => resizeLanes(true));
-  const removeBtn = pbtn('Bớt làn', '− Làn', () => resizeLanes(false));
+  const addBtn = pbtn(loc('Thêm làn'), loc('+ Làn'), () => resizeLanes(true));
+  const removeBtn = pbtn(loc('Bớt làn'), loc('− Làn'), () => resizeLanes(false));
   api.addPanel(panel, (ids, tool) => {
     const [, el] = poolNow();
     if (tool !== 'select' || !el) return false;
@@ -477,15 +478,15 @@ window.Whiteboard.register((api) => {
 
   const rec = (name, en, el) => ({ name, en, el: { type: 'record', w: REC_W, ...el } });
   const pool = (name, en, orientation) => ({
-    name, en, el: { type: 'lanes', w: orientation === 'vertical' ? 480 : POOL_W, h: orientation === 'vertical' ? POOL_W : 320, orientation, title: 'Quy trình', color: 'blue', lanes: [{ title: 'Làn 1' }, { title: 'Làn 2' }, { title: 'Làn 3' }] },
+    name, en, el: { type: 'lanes', w: orientation === 'vertical' ? 480 : POOL_W, h: orientation === 'vertical' ? POOL_W : 320, orientation, title: loc('Quy trình'), color: 'blue', lanes: [{ title: loc('Làn 1') }, { title: loc('Làn 2') }, { title: loc('Làn 3') }] },
   });
   const items = [
     ['UML', [
-      rec('Lớp UML', 'uml class', { title: 'Lớp', color: 'blue', sections: [[{ text: '- thuộc tính: kiểu' }], [{ text: '+ phương thức(): kiểu' }]] }),
-      rec('Interface UML', 'uml interface', { title: 'Giao diện', stereotype: '«interface»', color: 'purple', sections: [[{ text: '+ phương thức(): kiểu' }]] }),
+      rec(loc('Lớp UML'), 'uml class', { title: loc('Lớp'), color: 'blue', sections: [[{ text: loc('- thuộc tính: kiểu') }], [{ text: loc('+ phương thức(): kiểu') }]] }),
+      rec('Interface UML', 'uml interface', { title: loc('Giao diện'), stereotype: '«interface»', color: 'purple', sections: [[{ text: loc('+ phương thức(): kiểu') }]] }),
     ]],
-    ['ER', [rec('Bảng ER', 'er entity table database', { title: 'bang', color: 'green', sections: [[{ text: 'id int', key: 'pk' }, { text: 'ten varchar' }, { text: 'nhom_id int', key: 'fk' }]] })]],
-    ['BPMN', [pool('Pool ngang', 'bpmn pool lanes swimlane horizontal', 'horizontal'), pool('Pool dọc', 'bpmn pool lanes swimlane vertical', 'vertical')]],
+    ['ER', [rec(loc('Bảng ER'), 'er entity table database', { title: 'bang', color: 'green', sections: [[{ text: 'id int', key: 'pk' }, { text: 'ten varchar' }, { text: 'nhom_id int', key: 'fk' }]] })]],
+    ['BPMN', [pool('Pool ngang', 'bpmn pool lanes swimlane horizontal', 'horizontal'), pool(loc('Pool dọc'), 'bpmn pool lanes swimlane vertical', 'vertical')]],
   ];
   if (api.library) for (const [cat, list] of items) api.library.add(cat, list);
   else (api.libraryQueue ||= []).push(...items);

@@ -1,0 +1,88 @@
+{{define "content"}}
+{{with .Docs}}
+<div class="mx-auto max-w-3xl space-y-10">
+  <header class="space-y-3">
+    <h1 class="page-title">{{t "common.public_api"}}</h1>
+    <p class="text-sm text-muted">{{.Description}}</p>
+    <p class="text-sm">{{t "api-docs.machine_readable_spec"}} <a class="underline" href="/api/v1/openapi.json">/api/v1/openapi.json</a> {{t "api-docs.openapi_3_1_examples_use"}} <code class="font-mono">{{.Server}}</code>{{t "api-docs.replace_server_address"}}</p>
+  </header>
+
+  <section class="card space-y-3" aria-labelledby="auth-title">
+    <h2 id="auth-title" class="font-serif text-xl">{{t "api-docs.authentication_key_scopes"}}</h2>
+    <p class="text-sm">{{t "common.send"}} <code class="font-mono">Authorization: Bearer &lt;token&gt;</code>{{t "api-docs.token_mobile_app_session_or"}} <a class="underline" href="/keys">{{t "common.settings"}}</a>.</p>
+    <ul class="list-disc space-y-1 pl-5 text-sm">
+      <li><strong class="font-medium">{{t "api-docs.full_access"}}</strong>{{t "api-docs.every_path_every_mcp_tool"}}</li>
+      <li><strong class="font-medium">{{t "common.read_only"}}</strong>{{t "api-docs.get_requests_only_only_mcp"}}</li>
+      <li><strong class="font-medium">{{t "common.clipper_only"}}</strong>{{t "api-docs.only"}} <code class="font-mono">/api/v1/clips</code>{{t "api-docs.save_artifold_browser_extension"}}</li>
+    </ul>
+    <p class="text-sm text-muted">{{t "api-docs.missing_or_wrong_key_returns"}}</p>
+  </section>
+
+  <nav aria-label="{{t "api-docs.api_groups"}}" class="flex flex-wrap gap-2">
+    {{range .Tags}}<a class="badge" href="#tag-{{.Name}}">{{.Name}}</a>{{end}}
+    <a class="badge" href="#schemas">{{t "common.schemas"}}</a>
+  </nav>
+
+  {{range .Tags}}
+  <section id="tag-{{.Name}}" class="space-y-4" aria-labelledby="tag-{{.Name}}-title">
+    <h2 id="tag-{{.Name}}-title" class="font-serif text-2xl">{{.Name}}</h2>
+    {{range .Ops}}
+    <article class="card space-y-3" aria-label="{{.Method}} {{.Path}}">
+      <h3 class="flex flex-wrap items-center gap-2"><span class="badge font-mono">{{.Method}}</span><code class="font-mono text-sm break-all">{{.Path}}</code></h3>
+      <p class="font-medium">{{.Summary}}</p>
+      {{with .Description}}<p class="text-sm text-muted">{{.}}</p>{{end}}
+      <p class="text-xs text-muted">{{tv .Access (tvJoin .AccessScopes)}}</p>
+      {{with .Params}}
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <caption class="text-left text-xs font-medium uppercase text-muted">{{t "api-docs.parameters"}}</caption>
+          <tbody>
+            {{range .}}<tr class="border-t"><td class="py-1"><code class="font-mono">{{.Name}}</code>{{if .Required}} *{{end}}</td><td class="py-1 text-xs text-muted">{{.In}}</td><td class="py-1">{{template "api-type" .Type}}</td><td class="py-1 text-muted">{{.Description}}</td></tr>{{end}}
+          </tbody>
+        </table>
+      </div>
+      {{end}}
+      {{with .Body}}
+      <div class="space-y-1 text-sm">
+        <p class="text-xs font-medium uppercase text-muted">{{t "api-docs.request_body_0" .ContentType}}</p>
+        <p>{{template "api-type" .Type}}</p>
+        {{with .Fields}}{{template "api-fields" .}}{{end}}
+      </div>
+      {{end}}
+      <div class="space-y-1 text-sm">
+        <p class="text-xs font-medium uppercase text-muted">{{t "api-docs.responses"}}</p>
+        <ul class="space-y-1">
+          {{range .Responses}}<li><code class="font-mono">{{.Code}}</code> {{.Description}}{{if .Type.Text}} · {{template "api-type" .Type}}{{end}}</li>{{end}}
+        </ul>
+      </div>
+      <pre class="code whitespace-pre-wrap break-all" aria-label="{{t "api-docs.curl_example"}}">{{.Curl}}</pre>
+    </article>
+    {{end}}
+  </section>
+  {{end}}
+
+  <section id="schemas" class="space-y-4" aria-labelledby="schemas-title">
+    <h2 id="schemas-title" class="font-serif text-2xl">{{t "common.schemas"}}</h2>
+    {{range .Schemas}}
+    <article id="schema-{{.Name}}" class="card space-y-2" aria-label="{{.Name}}">
+      <h3 class="font-mono font-medium">{{.Name}}</h3>
+      {{with .Description}}<p class="text-sm text-muted">{{.}}</p>{{end}}
+      {{if .Fields}}{{template "api-fields" .Fields}}{{else}}<p class="text-sm">{{template "api-type" .Type}}</p>{{end}}
+    </article>
+    {{end}}
+  </section>
+</div>
+{{end}}
+{{end}}
+
+{{define "api-type"}}{{if .Ref}}<a class="font-mono underline" href="#schema-{{.Ref}}">{{.Text}}</a>{{else}}<code class="font-mono">{{.Text}}</code>{{end}}{{end}}
+
+{{define "api-fields"}}
+<div class="overflow-x-auto">
+  <table class="w-full text-left text-sm">
+    <tbody>
+      {{range .}}<tr class="border-t"><td class="py-1"><code class="font-mono">{{.Name}}</code>{{if .Required}} *{{end}}</td><td class="py-1">{{template "api-type" .Type}}</td><td class="py-1 text-muted">{{.Description}}</td></tr>{{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}

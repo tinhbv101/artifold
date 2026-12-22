@@ -21,7 +21,8 @@ import (
 )
 
 var Kind = live.Kind{Name: "db", Marker: "_rt/db@1.js", SeedFile: "db.json", Label: "Cơ sở dữ liệu",
-	Validate: Validate, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, Guard: Guard, Targets: Targets, Import: Import,
+	Colls:    []string{"props", "rows", "views", "body", "comments"},
+	Validate: Validate, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, Guard: Guard, Targets: Targets, Import: Import, Check: CheckDeps,
 	Private: []string{"comments"}, RefColls: []string{"props", "rows"},
 	Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 16 << 20, MaxRecordBytes: 256 << 10}}
 
@@ -45,13 +46,13 @@ const (
 
 var (
 	Types      = []string{"text", "number", "select", "multi", "date", "person", "checkbox", "url", "relation", "rollup"}
-	ViewTypes  = []string{"table", "board", "calendar", "gallery"}
+	ViewTypes  = []string{"table", "board", "calendar", "gallery", "timeline"}
 	Fns        = []string{"count", "sum", "avg", "min", "max"}
 	FilterOps  = []string{"eq", "neq", "contains", "empty", "notempty", "gt", "lt", "checked", "unchecked"}
 	Colors     = []string{"gray", "yellow", "peach", "pink", "green", "blue", "purple"}
 	pageRe     = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	propFields = []string{"at", "name", "type", "options", "target", "rollup"}
-	viewFields = []string{"at", "name", "type", "filters", "sorts", "group", "date", "props"}
+	viewFields = []string{"at", "name", "type", "filters", "sorts", "group", "date", "end", "deps", "props"}
 	suggestRun = []string{"s", "k", "u", "n", "w"}
 )
 
@@ -231,7 +232,7 @@ func validView(d map[string]json.RawMessage) error {
 	if !slices.Contains(ViewTypes, str(d["type"])) {
 		return fmt.Errorf("chế độ xem chỉ nhận %s", strings.Join(ViewTypes, ", "))
 	}
-	for _, f := range []string{"group", "date"} {
+	for _, f := range []string{"group", "date", "end", "deps"} {
 		if raw, ok := d[f]; ok && !live.ValidID(str(raw)) {
 			return fmt.Errorf("%s phải là mã thuộc tính", f)
 		}

@@ -52,6 +52,7 @@ type pageDetailJSON struct {
 	pageJSON
 	FrameURL       string `json:"frame_url"`
 	RefreshAfterMs int64  `json:"refresh_after_ms"`
+	Shell          bool   `json:"shell"`
 }
 
 // Wire role names differ from the internal view/edit.
@@ -80,7 +81,7 @@ func visibility(p pages.Page) string {
 	return "private"
 }
 
-func (a api) pageJSON(p pages.Page, uid int64) pageJSON {
+func (a api) pageJSON(r *http.Request, p pages.Page) pageJSON {
 	out := pageJSON{ID: p.ID, Title: p.Title, Version: p.CurrentVersion, Owner: personJSON{p.OwnerEmail, p.OwnerName},
 		Role: wireRoles[p.MyRole], Visibility: visibility(p), Pinned: p.Pinned, DeletedAt: optTS(p.DeletedAt), UpdatedAt: ts(p.UpdatedAt), Kind: p.LiveKind,
 		Snippet: p.Snippet, SnippetMatch: p.SnippetMatch, Exports: []string{}, Tags: append([]string{}, p.Tags...), Review: cmp.Or(p.Review, pages.ReviewDraft)}
@@ -91,7 +92,7 @@ func (a api) pageJSON(p pages.Page, uid int64) pageJSON {
 	// Null until the JPEG exists so clients never cache an error response as the thumbnail.
 	if p.DeletedAt == nil && a.d.Thumbs != nil {
 		if rev := a.d.Thumbs.Rev(p.ID, p.CurrentVersion, p.LiveKind != ""); rev != 0 {
-			thumb := a.contentURL(p.ID, p.CurrentVersion, uid, "_thumb.jpg")
+			thumb := a.contentURL(r, p.ID, p.CurrentVersion, "_thumb.jpg")
 			out.ThumbURL, out.ThumbRev = &thumb, &rev
 		}
 	}
@@ -158,7 +159,7 @@ func (a api) reply(r *http.Request, u auth.User, id string) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, a.pageJSON(p, u.ID), nil
+	return http.StatusOK, a.pageJSON(r, p), nil
 }
 
 func (a api) listPages(r *http.Request, u auth.User) (int, any, error) {
@@ -172,7 +173,7 @@ func (a api) listPages(r *http.Request, u auth.User) (int, any, error) {
 	}
 	out := make([]pageJSON, 0, len(list))
 	for _, p := range list {
-		out = append(out, a.pageJSON(p, u.ID))
+		out = append(out, a.pageJSON(r, p))
 	}
 	return http.StatusOK, map[string]any{"pages": out, "unread": a.badge(r.Context(), u.ID)}, nil
 }
@@ -190,7 +191,7 @@ func (a api) createPage(r *http.Request, u auth.User) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusCreated, a.pageJSON(p, u.ID), nil
+	return http.StatusCreated, a.pageJSON(r, p), nil
 }
 
 func (a api) getPage(r *http.Request, u auth.User) (int, any, error) {
@@ -201,7 +202,7 @@ func (a api) getPage(r *http.Request, u auth.User) (int, any, error) {
 	if err := a.d.Pages.Visit(r.Context(), u, p.ID); err != nil {
 		log.Printf("api visit: %v", err)
 	}
-	return http.StatusOK, pageDetailJSON{a.pageJSON(p, u.ID), a.frameURL(p.ID, p.CurrentVersion, u.ID), a.refreshMs()}, nil
+	return http.StatusOK, pageDetailJSON{a.pageJSON(r, p), a.frameURL(r, p.ID, p.CurrentVersion), a.refreshMs(), a.d.Pages.ShellVersion(p.ID, p.CurrentVersion)}, nil
 }
 
 func (a api) frameURLHandler(r *http.Request, u auth.User) (int, any, error) {
@@ -209,7 +210,8 @@ func (a api) frameURLHandler(r *http.Request, u auth.User) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, map[string]any{"url": a.frameURL(p.ID, p.CurrentVersion, u.ID), "refresh_after_ms": a.refreshMs()}, nil
+	return http.StatusOK, map[string]any{"url": a.frameURL(r, p.ID, p.CurrentVersion), "refresh_after_ms": a.refreshMs(),
+		"version": p.CurrentVersion, "shell": a.d.Pages.ShellVersion(p.ID, p.CurrentVersion)}, nil
 }
 
 func (a api) renamePage(r *http.Request, u auth.User) (int, any, error) {
@@ -232,7 +234,15 @@ func (a api) trashPage(r *http.Request, u auth.User) (int, any, error) {
 
 func (a api) restorePage(r *http.Request, u auth.User) (int, any, error) {
 	id := r.PathValue("id")
-	if err := a.d.Pages.Restore(r.Context(), u, id); err != nil {
+	var in struct {
+		Confirm string `json:"confirm"`
+	}
+	if r.ContentLength != 0 {
+		if err := readJSON(r, &in); err != nil {
+			return 0, nil, err
+		}
+	}
+	if err := a.d.Pages.Restore(r.Context(), u, id, in.Confirm); err != nil {
 		return 0, nil, err
 	}
 	return a.reply(r, u, id)
@@ -255,7 +265,7 @@ func (a api) newVersion(r *http.Request, u auth.User) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, a.pageJSON(p, u.ID), nil
+	return http.StatusOK, a.pageJSON(r, p), nil
 }
 
 func (a api) listVersions(r *http.Request, u auth.User) (int, any, error) {
@@ -272,7 +282,7 @@ func (a api) listVersions(r *http.Request, u auth.User) (int, any, error) {
 	}
 	out := make([]versionJSON, 0, len(versions))
 	for _, v := range versions {
-		out = append(out, versionJSON{v.Number, ts(v.CreatedAt), v.AuthorEmail, a.frameURL(id, v.Number, u.ID)})
+		out = append(out, versionJSON{v.Number, ts(v.CreatedAt), v.AuthorEmail, a.frameURL(r, id, v.Number)})
 	}
 	return http.StatusOK, map[string]any{"versions": out}, nil
 }
@@ -286,7 +296,7 @@ func (a api) restoreVersion(r *http.Request, u auth.User) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, a.pageJSON(p, u.ID), nil
+	return http.StatusOK, a.pageJSON(r, p), nil
 }
 
 func (a api) pin(on bool) handler {

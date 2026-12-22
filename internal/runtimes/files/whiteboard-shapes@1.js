@@ -1,8 +1,9 @@
 window.Whiteboard.register((api) => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const KINDS = [
-    ['rect', 'Chữ nhật'], ['rounded', 'Bo góc'], ['ellipse', 'Elip'], ['diamond', 'Hình thoi'], ['pill', 'Viên thuốc'],
-    ['triangle', 'Tam giác'], ['hexagon', 'Lục giác'], ['star', 'Ngôi sao'], ['parallelogram', 'Hình bình hành'],
-    ['cylinder', 'Hình trụ'], ['cloud', 'Đám mây'], ['callout', 'Khung thoại'],
+    ['rect', loc('Chữ nhật')], ['rounded', loc('Bo góc')], ['ellipse', 'Elip'], ['diamond', loc('Hình thoi')], ['pill', loc('Viên thuốc')],
+    ['triangle', loc('Tam giác')], ['hexagon', loc('Lục giác')], ['star', loc('Ngôi sao')], ['parallelogram', loc('Hình bình hành')],
+    ['cylinder', loc('Hình trụ')], ['cloud', loc('Đám mây')], ['callout', loc('Khung thoại')],
   ];
   const DEFAULT_W = 160, DEFAULT_H = 80, MIN_DRAG = 20, CALLOUT_BODY = 0.78;
 
@@ -106,7 +107,7 @@ window.Whiteboard.register((api) => {
   }
 
   const btn = api.addTool({
-    id: 'block', label: 'Hình', glyph: '◇', key: 'r', mobile: 'primary',
+    id: 'block', label: loc('Hình'), glyph: '◇', key: 'r', mobile: 'primary',
     gesture(p0) {
       let last = null;
       return {
@@ -132,7 +133,7 @@ window.Whiteboard.register((api) => {
   const pop = api.h('div', 'wb-ui wb-shape-pick', api.root);
   pop.hidden = true;
   pop.setAttribute('role', 'group');
-  pop.setAttribute('aria-label', 'Chọn hình');
+  pop.setAttribute('aria-label', loc('Chọn hình'));
   btn.setAttribute('aria-haspopup', 'true');
   btn.setAttribute('aria-expanded', 'false');
 

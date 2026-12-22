@@ -9,7 +9,7 @@ import (
 
 func guardedBoard(seen *[]int64) Kind {
 	k := Board
-	k.Validate = nil
+	k.Validate, k.Colls = nil, nil
 	k.Guard = func(ops []Op, canView func(uid int64) (bool, error)) error {
 		for _, o := range ops {
 			var d struct{ Who int64 }
@@ -109,7 +109,7 @@ func TestRestoreRunsTheKindGuards(t *testing.T) {
 func TestProtectedReadsCommittedRecordsAndLetsTheOwnerPass(t *testing.T) {
 	e := newHTTPEnv(t)
 	k := Board
-	k.Validate = nil
+	k.Validate, k.Colls = nil, nil
 	k.Protected = func(uid int64, read func(coll string) ([]Record, error), ops []Op) error {
 		locks, err := read("lock")
 		if err != nil {
@@ -144,7 +144,7 @@ func TestProtectedReadsCommittedRecordsAndLetsTheOwnerPass(t *testing.T) {
 func TestProtectedRunsUnderTheWriteLock(t *testing.T) {
 	e := newHTTPEnv(t)
 	k := Board
-	k.Validate = nil
+	k.Validate, k.Colls = nil, nil
 	calls, unlocked := 0, 0
 	k.Protected = func(uid int64, read func(coll string) ([]Record, error), ops []Op) error {
 		calls++

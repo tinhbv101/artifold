@@ -1,6 +1,7 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const K = window.__wbCore;
-  const { h, isObj, TYPES, colorOf, GRIP_CLOSE_PX, placeBar, str, arrowPoints, pathMid, labelT, boxOf, TITLE, fontPx, align, inkOn, FILLS,
+  const { h, isObj, TYPES, colorOf, GRIP_CLOSE_PX, placeBar, str, arrowPoints, pathMid, labelT, boxOf, TITLE, fontPx, align, inkOn, onPaper, FILLS,
     num } = K;
   K.board.push((C) => {
     const { root, undo, emit, undoStack, redoStack, nodes, select, settle, toast, selected, elsNow, pOp, edit, commit, panels, duplicate,
@@ -20,13 +21,13 @@
       b.addEventListener('click', () => { b.blur(); fn(); });
       return b;
     };
-    for (const [t, label, glyph] of [['select', 'Chọn', '↖'], ['block', 'Khối', '▭'], ['sticky', 'Ghi chú', '▤'], ['text', 'Chữ', 'T'],
-      ['section', 'Khung', '⬚'], ['arrow', 'Mũi tên', '↗'], ['pen', 'Bút', '✎']]) toolBtns.set(t, tbtn(label, glyph, () => setTool(t)));
+    for (const [t, label, glyph] of [['select', loc('Chọn'), '↖'], ['block', loc('Khối'), '▭'], ['sticky', loc('Ghi chú'), '▤'], ['text', loc('Chữ'), 'T'],
+      ['section', loc('Khung'), '⬚'], ['arrow', loc('Mũi tên'), '↗'], ['pen', loc('Bút'), '✎']]) toolBtns.set(t, tbtn(label, glyph, () => setTool(t)));
     for (const t of ['select', 'block', 'text', 'arrow', 'pen']) toolBtns.get(t).dataset.mobile = 'primary';
     const toolSep = h('span', 'wb-sep', tools);
-    tbtn('Hoàn tác', '↶', () => undo(false)).dataset.mobile = 'primary';
-    tbtn('Làm lại', '↷', () => undo(true));
-    const moreBtn = tbtn('Thêm', '⋯', () => setMore(moreSheet.hidden));
+    tbtn(loc('Hoàn tác'), '↶', () => undo(false)).dataset.mobile = 'primary';
+    tbtn(loc('Làm lại'), '↷', () => undo(true));
+    const moreBtn = tbtn(loc('Thêm'), '⋯', () => setMore(moreSheet.hidden));
     moreBtn.dataset.mobile = 'primary';
     moreBtn.hidden = true;
     moreBtn.setAttribute('aria-haspopup', 'dialog');
@@ -71,11 +72,11 @@
       C.tool = 'select';
       select([]);
       settle(ids);
-      if (had && ids.length) toast('Bạn không còn quyền sửa — các thay đổi chưa lưu đã bị huỷ');
+      if (had && ids.length) toast(loc('Bạn không còn quyền sửa — các thay đổi chưa lưu đã bị huỷ'));
     }
 
-    const FILL_NAMES = { yellow: 'Vàng', peach: 'Cam đào', pink: 'Hồng', green: 'Xanh lá', blue: 'Xanh dương', purple: 'Tím', white: 'Trắng' };
-    const STROKE_NAMES = { ink: 'Mực', terracotta: 'Đất nung', blue: 'Xanh dương', green: 'Xanh lá', purple: 'Tím' };
+    const FILL_NAMES = { yellow: loc('Vàng'), peach: loc('Cam đào'), pink: loc('Hồng'), green: loc('Xanh lá'), blue: loc('Xanh dương'), purple: loc('Tím'), white: loc('Trắng') };
+    const STROKE_NAMES = { ink: loc('Mực'), terracotta: loc('Đất nung'), blue: loc('Xanh dương'), green: loc('Xanh lá'), purple: loc('Tím') };
     const colors = h('div', 'wb-ui wb-colors', root);
     colors.hidden = true;
     let colorMode = '';
@@ -98,7 +99,7 @@
         const b = h('button', 'wb-swatch', colors);
         b.type = 'button';
         b.title = label;
-        b.setAttribute('aria-label', 'Màu ' + label.toLowerCase());
+        b.setAttribute('aria-label', loc('Màu ') + label.toLowerCase());
         b.style.background = colorOf(c, mode);
         b.addEventListener('click', () => {
           const before = C.state, ops = [...selected].filter((id) => colorable(elsNow()[id], mode)).map((id) => pOp(id, { color: c }));
@@ -164,7 +165,7 @@
     const panelsClose = h('button', 'wb-sheet-close', panelsHead);
     panelsClose.type = 'button';
     panelsClose.textContent = '✕';
-    panelsClose.setAttribute('aria-label', 'Đóng bảng tuỳ chọn');
+    panelsClose.setAttribute('aria-label', loc('Đóng bảng tuỳ chọn'));
     panelsClose.addEventListener('click', () => {
       panelsClose.blur();
       closePanels();
@@ -174,13 +175,13 @@
     const moreSheet = h('div', 'wb-ui wb-sheet wb-more', root);
     moreSheet.hidden = true;
     moreSheet.setAttribute('role', 'dialog');
-    moreSheet.setAttribute('aria-label', 'Thêm công cụ');
+    moreSheet.setAttribute('aria-label', loc('Thêm công cụ'));
     const moreHead = h('div', 'wb-sheet-head', moreSheet);
-    h('div', 'wb-sheet-title', moreHead).textContent = 'Thêm';
+    h('div', 'wb-sheet-title', moreHead).textContent = loc('Thêm');
     const moreClose = h('button', 'wb-sheet-close', moreHead);
     moreClose.type = 'button';
     moreClose.textContent = '✕';
-    moreClose.setAttribute('aria-label', 'Đóng');
+    moreClose.setAttribute('aria-label', loc('Đóng'));
     moreClose.addEventListener('click', () => setMore(false));
     sheetGrip(moreHead, () => setMore(false));
     const moreList = h('div', 'wb-more-list', moreSheet);
@@ -218,7 +219,7 @@
     const actions = h('div', 'wb-ui wb-actions', root);
     actions.hidden = true;
     actions.setAttribute('role', 'toolbar');
-    actions.setAttribute('aria-label', 'Thao tác với phần đã chọn');
+    actions.setAttribute('aria-label', loc('Thao tác với phần đã chọn'));
     const abtn = (text, fn) => {
       const b = h('button', '', actions);
       b.type = 'button';
@@ -226,19 +227,19 @@
       b.addEventListener('click', fn);
       return b;
     };
-    const colorBtn = abtn('Màu', () => {
+    const colorBtn = abtn(loc('Màu'), () => {
       C.colorsOpen = !C.colorsOpen;
       updatePalette();
       placeActions();
     });
-    const styleBtn = abtn('Kiểu', () => {
+    const styleBtn = abtn(loc('Kiểu'), () => {
       panelsOpen = !panelsOpen;
       refreshPanels();
     });
     styleBtn.hidden = true;
-    abtn('Nhân bản', duplicate);
-    abtn('Đưa lên trên', toFront);
-    abtn('Xoá', removeSelected).classList.add('wb-danger');
+    abtn(loc('Nhân bản'), duplicate);
+    abtn(loc('Đưa lên trên'), toFront);
+    abtn(loc('Xoá'), removeSelected).classList.add('wb-danger');
 
     // At most once per frame, and only when the selection's screen box or the free area changed.
     let actFrame = 0, actKey = '';
@@ -292,7 +293,7 @@
       ta.value = fromText ? str(el.text) : str(el[field]);
       ta.maxLength = 4000;
       ta.rows = 1;
-      ta.setAttribute('aria-label', 'Sửa chữ');
+      ta.setAttribute('aria-label', loc('Sửa chữ'));
       C.editing = { id, field, ta, before, created };
       nodes.get(id)?.classList.add('wb-editing');
       placeEditor();
@@ -345,7 +346,7 @@
       const wrap = t === 'text' && num(el.wrap, 0) > 0;
       ta.wrap = t === 'text' && !wrap ? 'off' : 'soft';
       st.width = (wrap ? el.wrap : t === 'text' ? Math.max(b.w, 40) : b.w) + 'px';
-      if (t === 'text') st.color = colorOf(el.color, 'stroke') || '';
+      if (t === 'text') st.color = onPaper(el.color) || '';
       st.height = 'auto';
       st.height = ta.scrollHeight + 'px';
       if (t === 'text' && !wrap) st.width = Math.max(40, ta.scrollWidth + 2) + 'px';

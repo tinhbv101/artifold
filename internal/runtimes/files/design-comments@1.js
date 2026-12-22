@@ -1,5 +1,6 @@
 // Artifold Design comments: pins on artboards and a thread panel (reply, resolve, edit, delete). Loaded before design@1.js.
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const MAX_TEXT = 4000, GUEST_TEXT = 1000, GUEST_NAME = 50, GUEST_POLL_MS = 30000, NARROW = 640, ARM_MS = 3000, PIN_PX = 28;
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const own = (o, k) => (isObj(o) && Object.hasOwn(o, k) ? o[k] : undefined);
@@ -60,7 +61,7 @@
     if (!counts.length && !canReact) return null;
     const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text ?? '' });
     const row = el('div', 'rx');
-    row.setAttribute('aria-label', 'Cảm xúc');
+    row.setAttribute('aria-label', loc('Cảm xúc'));
     parent.append(row);
     const btn = (box, text, label, cls) => {
       const b = el('button', cls, text);
@@ -71,13 +72,13 @@
       return b;
     };
     for (const c of counts) {
-      const b = btn(row, `${c.emoji} ${c.count}`, `${c.emoji} ${c.count} người${c.mine ? ', có bạn' : ''}`, c.mine ? 'rx-chip rx-on' : 'rx-chip');
+      const b = btn(row, `${c.emoji} ${c.count}`, loc(`{0} {1} người{2}`, c.emoji, c.count, c.mine ? loc(', có bạn') : ''), c.mine ? 'rx-chip rx-on' : 'rx-chip');
       b.setAttribute('aria-pressed', String(c.mine));
       b.disabled = !canReact;
       b.addEventListener('click', () => onPick(c.emoji));
     }
     if (!canReact) return row;
-    const add = btn(row, '☺+', 'Thêm cảm xúc', 'rx-chip rx-add'), pick = el('div', 'rx-pick');
+    const add = btn(row, '☺+', loc('Thêm cảm xúc'), 'rx-chip rx-add'), pick = el('div', 'rx-pick');
     pick.hidden = true;
     row.append(pick);
     add.setAttribute('aria-expanded', 'false');
@@ -85,7 +86,7 @@
       pick.hidden = !pick.hidden;
       add.setAttribute('aria-expanded', String(!pick.hidden));
     });
-    for (const e of REACTIONS) btn(pick, e, 'Thả ' + e, 'rx-opt').addEventListener('click', () => onPick(e));
+    for (const e of REACTIONS) btn(pick, e, loc('Thả ') + e, 'rx-opt').addEventListener('click', () => onPick(e));
     return row;
   }
 
@@ -164,35 +165,35 @@
     const mlist = h('ul', 'dz-mpick', root);
     mlist.id = 'dz-mpick';
     mlist.setAttribute('role', 'listbox');
-    mlist.setAttribute('aria-label', 'Nhắc đến');
+    mlist.setAttribute('aria-label', loc('Nhắc đến'));
     mlist.hidden = true;
 
     const grp = h('div', 'dz-grp dz-cgrp');
     api.bar.insertBefore(grp, api.side);
-    const tBtn = button(grp, 'Bình luận', 'Bình luận (C)');
-    const oBtn = button(api.obar, 'Bình luận', 'Bình luận', 'dz-btn dz-ocmt');
+    const tBtn = button(grp, loc('Bình luận'), loc('Bình luận (C)'));
+    const oBtn = button(api.obar, loc('Bình luận'), loc('Bình luận'), 'dz-btn dz-ocmt');
     api.obar.insertBefore(oBtn, api.oBefore);
 
     const panel = h('aside', 'dz-cpanel', root), head = h('div', 'dz-chead', panel);
-    panel.setAttribute('aria-label', 'Bình luận');
-    h('div', 'dz-ctitle', head).textContent = 'Bình luận';
+    panel.setAttribute('aria-label', loc('Bình luận'));
+    h('div', 'dz-ctitle', head).textContent = loc('Bình luận');
     const pick1 = h('select', 'dz-cfilter', head);
-    pick1.setAttribute('aria-label', 'Lọc theo artboard');
-    const addBtn = button(head, '+ Ghim', 'Ghim bình luận mới (C)'), xBtn = button(head, '×', 'Đóng');
+    pick1.setAttribute('aria-label', loc('Lọc theo artboard'));
+    const addBtn = button(head, loc('+ Ghim'), loc('Ghim bình luận mới (C)')), xBtn = button(head, '×', loc('Đóng'));
     const note = h('div', 'dz-cnote', panel), hint = h('div', 'dz-cnote', panel);
-    note.textContent = 'Chỉ xem: cần quyền sửa để bình luận';
+    note.textContent = loc('Chỉ xem: cần quyền sửa để bình luận');
     const nameIn = h('input', 'dz-cname', panel);
     nameIn.maxLength = GUEST_NAME;
-    nameIn.placeholder = 'Tên của bạn (khách)';
+    nameIn.placeholder = loc('Tên của bạn (khách)');
     nameIn.autocomplete = 'name';
-    nameIn.setAttribute('aria-label', 'Tên của bạn');
+    nameIn.setAttribute('aria-label', loc('Tên của bạn'));
     nameIn.addEventListener('keydown', (e) => e.stopPropagation());
-    hint.textContent = 'Bấm vào một điểm trên artboard để ghim bình luận';
+    hint.textContent = loc('Bấm vào một điểm trên artboard để ghim bình luận');
     const compose = h('div', 'dz-compose', panel), cLabel = h('div', 'dz-cmeta', compose);
     const cText = textBox(compose, () => submitNew(), () => { draft = null; paint(true); });
     const cRow = h('div', 'dz-crow', compose);
-    button(cRow, 'Huỷ', '').addEventListener('click', () => { draft = null; paint(true); });
-    button(cRow, 'Gửi', 'Gửi (Enter)', 'dz-btn dz-cmain').addEventListener('click', () => submitNew());
+    button(cRow, loc('Huỷ'), '').addEventListener('click', () => { draft = null; paint(true); });
+    button(cRow, loc('Gửi'), loc('Gửi (Enter)'), 'dz-btn dz-cmain').addEventListener('click', () => submitNew());
     const list = h('div', 'dz-clist', panel), overLayer = layer(h('div', 'dz-pins'));
     panel.hidden = grp.hidden = oBtn.hidden = true;
 
@@ -266,7 +267,7 @@
     function textBox(parent, ok, cancel) {
       const ta = h('textarea', 'dz-cinput', parent);
       ta.rows = 3;
-      ta.setAttribute('aria-label', 'Nội dung bình luận');
+      ta.setAttribute('aria-label', loc('Nội dung bình luận'));
       ta.setAttribute('aria-autocomplete', 'list');
       ta.setAttribute('aria-controls', mlist.id);
       ta.setAttribute('aria-expanded', 'false');
@@ -288,7 +289,7 @@
     const send = (ops) => (can() ? api.send(ops) : null);
     const take = (ta) => {
       const t = cleanText(ta.value);
-      if (!t) api.toast(`Bình luận dài 1–${MAX_TEXT.toLocaleString('vi-VN')} ký tự`);
+      if (!t) api.toast(loc(`Bình luận dài 1–{0} ký tự`, MAX_TEXT.toLocaleString('vi-VN')));
       const AI = window.AIBridge;
       if (t && AI?.isAsk(t) && !AI.on) api.toast(AI.NO_KEY);
       return t;
@@ -307,13 +308,13 @@
     }
     async function postGuest(body, ta) {
       const name = cleanText(nameIn.value, GUEST_NAME), text = cleanText(ta.value, GUEST_TEXT);
-      if (!name) return api.toast(`Hãy nhập tên (tối đa ${GUEST_NAME} ký tự)`), false;
-      if (!text) return api.toast(`Bình luận dài 1–${GUEST_TEXT.toLocaleString('vi-VN')} ký tự`), false;
+      if (!name) return api.toast(loc(`Hãy nhập tên (tối đa {0} ký tự)`, GUEST_NAME)), false;
+      if (!text) return api.toast(loc(`Bình luận dài 1–{0} ký tự`, GUEST_TEXT.toLocaleString('vi-VN'))), false;
       try {
         const r = await fetch(guestURL, { method: 'POST', body: JSON.stringify({ name, text, ...body }) });
-        if (!r.ok) return api.toast((await r.json().catch(() => null))?.error || 'Không gửi được bình luận'), false;
+        if (!r.ok) return api.toast((await r.json().catch(() => null))?.error || loc('Không gửi được bình luận')), false;
       } catch (_) {
-        return api.toast('Không gửi được bình luận'), false;
+        return api.toast(loc('Không gửi được bình luận')), false;
       }
       ta.value = '';
       await loadGuests();
@@ -342,7 +343,7 @@
       ed = null;
       if (!typed) return;
       cText.value = cText.value.trim() ? cText.value + '\n' + typed : typed;
-      api.toast('Bình luận này không còn — nội dung bạn gõ đã được giữ ở ô soạn mới');
+      api.toast(loc('Bình luận này không còn — nội dung bạn gõ đã được giữ ở ô soạn mới'));
     }
     async function submitEd() {
       if (!target(ed)) return strand(), paint(true);
@@ -464,7 +465,7 @@
       if (!shown()) return;
       const W = flip ? l.clientWidth : 0, H = flip ? l.clientHeight : 0;
       const put = (t, label, id) => {
-        const p = button(l, label, 'Bình luận ' + label, 'dz-pin');
+        const p = button(l, label, loc('Bình luận ') + label, 'dz-pin');
         Object.assign(p.style, { left: t.x * 100 + '%', top: t.y * 100 + '%' });
         p.classList.toggle('dz-fy', Boolean(flip) && t.y * H < PIN_PX);
         p.classList.toggle('dz-fx', Boolean(flip) && (1 - t.x) * W < PIN_PX);
@@ -475,53 +476,53 @@
       if (draft?.board === l.dataset.id) put(draft, '+', '').classList.add('dz-cur');
     }
 
-    const boardName = (id) => api.d().byId(id)?.name || 'Không tên';
-    const author = (c) => (c.by || (isOwn(c, me()) ? me().name : 'Thành viên')) + (c.guest ? ' · Khách' : '');
-    const when = (c) => (c.at === null ? 'Đang gửi…'
+    const boardName = (id) => api.d().byId(id)?.name || loc('Không tên');
+    const author = (c) => (c.by || (isOwn(c, me()) ? me().name : loc('Thành viên'))) + (c.guest ? loc(' · Khách') : '');
+    const when = (c) => (c.at === null ? loc('Đang gửi…')
       : new Date(c.at * 1000).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }));
 
     // One comment: meta line, text (as text), own actions and the open editor for it.
     function entry(parent, c, root) {
       const el = h('div', root ? 'dz-cbody' : 'dz-reply', parent), meta = h('div', 'dz-cmeta', el);
       meta.textContent = (root ? boardName(c.board) + ' · ' : '') + author(c) + ' · ' + when(c);
-      if (root && c.resolved) h('span', 'dz-cdone', meta).textContent = 'Đã xong';
+      if (root && c.resolved) h('span', 'dz-cdone', meta).textContent = loc('Đã xong');
       if (ed?.kind === 'edit' && ed.id === c.id) return editor(el);
       h('div', 'dz-ctext', el).append(...mentionParts(c.text, people).map((p) => (p.m ? Object.assign(h('span', 'mention'), { textContent: p.t }) : document.createTextNode(p.t))));
       reactRow(el, c.re, me()?.id, can(), (e) => send(reactOps(c.id, c.re, e, me().id)));
       const mine = isOwn(c, me());
       if (!can() || !(mine || c.guest || c.bot)) return;
       const row = h('div', 'dz-crow', el);
-      if (mine) button(row, 'Sửa', '', 'dz-btn dz-clink').addEventListener('click', () => startEd('edit', c.id, root ? c.id : null, c.text));
-      button(row, armed === c.id ? 'Xoá thật?' : 'Xoá', '', 'dz-btn dz-clink dz-danger').addEventListener('click', () => remove(c.id));
+      if (mine) button(row, loc('Sửa'), '', 'dz-btn dz-clink').addEventListener('click', () => startEd('edit', c.id, root ? c.id : null, c.text));
+      button(row, armed === c.id ? loc('Xoá thật?') : loc('Xoá'), '', 'dz-btn dz-clink dz-danger').addEventListener('click', () => remove(c.id));
     }
     function editor(parent) {
       parent.append(ed.ta);
       const row = h('div', 'dz-crow', parent);
-      button(row, 'Huỷ', '').addEventListener('click', () => { ed = null; paint(true); });
-      button(row, ed.kind === 'reply' ? 'Trả lời' : 'Lưu', '', 'dz-btn dz-cmain').addEventListener('click', submitEd);
+      button(row, loc('Huỷ'), '').addEventListener('click', () => { ed = null; paint(true); });
+      button(row, ed.kind === 'reply' ? loc('Trả lời') : loc('Lưu'), '', 'dz-btn dz-cmain').addEventListener('click', submitEd);
     }
     function card(t) {
       const c = h('article', 'dz-card', list), top = h('div', 'dz-ctop', c);
       c.dataset.id = t.id;
       c.classList.toggle('dz-cur', t.id === pick);
       c.classList.toggle('dz-done', t.resolved);
-      const num = button(top, String(t.n), 'Mở artboard của bình luận ' + t.n, 'dz-cnum');
+      const num = button(top, String(t.n), loc('Mở artboard của bình luận ') + t.n, 'dz-cnum');
       num.addEventListener('click', () => { pick = t.id; api.open(t.board); paint(true); });
       entry(top, t, true);
       for (const r of t.replies) entry(c, r, false);
       if (ed?.kind === 'reply' && ed.root === t.id) return editor(c);
       if (!can() && !(guest() && t.guest)) return;
       const row = h('div', 'dz-crow', c);
-      button(row, 'Trả lời', '', 'dz-btn dz-clink').addEventListener('click', () => startEd('reply', null, t.id, ''));
-      if (can()) button(row, t.resolved ? 'Mở lại' : 'Xong', '', 'dz-btn dz-clink').addEventListener('click', () => send(resolveOps(t.id, !t.resolved)));
+      button(row, loc('Trả lời'), '', 'dz-btn dz-clink').addEventListener('click', () => startEd('reply', null, t.id, ''));
+      if (can()) button(row, t.resolved ? loc('Mở lại') : loc('Xong'), '', 'dz-btn dz-clink').addEventListener('click', () => send(resolveOps(t.id, !t.resolved)));
     }
 
     function renderPanel() {
       const d = api.d(), boards = d.order(), shown = forBoard(last, filter || null);
       pick1.replaceChildren();
       const opt = (v, text) => Object.assign(h('option', '', pick1), { value: v, textContent: text });
-      opt('', 'Tất cả artboard');
-      for (const b of boards) opt(b.id, `${b.name || 'Không tên'} (${last.filter((t) => t.board === b.id && !t.resolved).length})`);
+      opt('', loc('Tất cả artboard'));
+      for (const b of boards) opt(b.id, `${b.name || loc('Không tên')} (${last.filter((t) => t.board === b.id && !t.resolved).length})`);
       pick1.value = filter;
       addBtn.hidden = !canWrite();
       addBtn.setAttribute('aria-pressed', String(cmode));
@@ -529,11 +530,11 @@
       nameIn.hidden = !guest();
       hint.hidden = !cmode || Boolean(draft);
       compose.hidden = !draft;
-      if (draft) cLabel.textContent = 'Bình luận mới · ' + boardName(draft.board);
+      if (draft) cLabel.textContent = loc('Bình luận mới · ') + boardName(draft.board);
       const typing = ed && document.activeElement === ed.ta ? [ed.ta.selectionStart, ed.ta.selectionEnd] : null;
       list.replaceChildren();
       shown.forEach(card);
-      if (!shown.length) h('div', 'dz-cnote', list).textContent = 'Chưa có bình luận nào';
+      if (!shown.length) h('div', 'dz-cnote', list).textContent = loc('Chưa có bình luận nào');
       if (ed && !ed.ta.isConnected) strand();
       if (typing && ed) ed.ta.focus(), ed.ta.setSelectionRange(...typing);
     }
@@ -563,7 +564,7 @@
       if (k === key && !force && !fresh) return;
       key = k;
       const nOpen = last.filter((t) => !t.resolved).length;
-      tBtn.textContent = oBtn.textContent = nOpen ? `Bình luận · ${nOpen}` : 'Bình luận';
+      tBtn.textContent = oBtn.textContent = nOpen ? loc(`Bình luận · {0}`, nOpen) : loc('Bình luận');
       tBtn.setAttribute('aria-pressed', String(open));
       root.classList.toggle('dz-cmode', cmode);
       panel.hidden = !open;

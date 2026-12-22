@@ -34,7 +34,7 @@ func TestAuditHooks(t *testing.T) {
 		func() error { _, err := e.svc.EnablePublicLink(ctx, owner, p.ID); return err },
 		func() error { return e.svc.DisablePublicLink(ctx, owner, p.ID) },
 		func() error { return e.svc.Delete(ctx, owner, p.ID) },
-		func() error { return e.svc.Restore(ctx, owner, p.ID) },
+		func() error { return e.svc.Restore(ctx, owner, p.ID, "") },
 	}
 	for i, s := range steps {
 		if err := s(); err != nil {

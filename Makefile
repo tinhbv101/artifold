@@ -1,4 +1,4 @@
-.PHONY: css build test
+.PHONY: css build test e2e
 
 css:
 	tailwindcss -i internal/web/tailwind.css -o internal/web/static/app.css --minify
@@ -8,3 +8,6 @@ build: css
 
 test:
 	go test ./...
+
+e2e:
+	node e2e/run.mjs "$(ONLY)"

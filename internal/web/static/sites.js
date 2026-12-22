@@ -1,5 +1,6 @@
 (function () {
   "use strict";
+  var loc = function (s) { var a = arguments; return String((globalThis.TP_I18N || {})[s] ?? s).replace(/\{(\d+)\}/g, function (m, i) { return +i + 1 < a.length ? a[+i + 1] : m; }); };
   var form = document.querySelector("[data-site-form]");
   if (!form) return;
   var list = form.querySelector("[data-site-nav]");
@@ -12,7 +13,7 @@
     if (depth === 1 && !li.previousElementSibling) depth = 0;
     li.dataset.depth = String(depth);
     var b = li.querySelector("[data-indent]");
-    if (b) b.textContent = depth === 1 ? "Đưa ra" : "Lồng vào";
+    if (b) b.textContent = depth === 1 ? loc("Đưa ra") : loc("Lồng vào");
   }
 
   function normalize() {

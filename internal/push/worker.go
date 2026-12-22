@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"teampages/internal/i18n"
 	"time"
 
 	"teampages/internal/notify"
@@ -172,6 +173,10 @@ func (w *Worker) message(ctx context.Context, n notify.Note) (Message, bool, err
 	if err != nil {
 		return Message{}, false, err
 	}
+	recipient, err := w.users.UserByID(ctx, n.UserID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return Message{}, false, err
+	}
 	actor, err := w.users.UserByID(ctx, n.ActorID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return Message{}, false, err
@@ -181,7 +186,7 @@ func (w *Worker) message(ctx context.Context, n notify.Note) (Message, bool, err
 		name = actor.Email
 	}
 	if n.ActorID == 0 {
-		name = notify.GuestName
+		name = i18n.Phrase(recipient.Lang, notify.GuestName)
 	}
 	// Same viewable count as the in-app badge, so the icon matches the bell.
 	_, unread, err := w.notes.Feed(ctx, w.pages, w.users, n.UserID, 0, 0)
@@ -192,34 +197,42 @@ func (w *Worker) message(ctx context.Context, n notify.Note) (Message, bool, err
 	if p.MyRole < pages.RoleEdit {
 		card = ""
 	}
-	return Message{Title: p.Title, Body: actionLine(n.Kind, name), PageID: n.PageID, Ref: n.Ref, Collapse: n.PageID, Badge: unread,
+	return Message{Title: p.Title, Body: actionLine(n.Kind, name, recipient.Lang), PageID: n.PageID, Ref: n.Ref, Collapse: n.PageID, Badge: unread,
 		Kind: n.Kind, Round: round, Card: card}, true, nil
 }
 
-func actionLine(kind, name string) string {
+func actionLine(kind, name, lang string) string {
+	return i18n.Phrase(lang, actionText(kind), name)
+}
+
+func actionText(kind string) string {
 	switch kind {
 	case notify.KindAutomation:
 		return "Thông báo tự động"
 	case notify.KindRetention:
 		return "Trang sắp được chuyển vào thùng rác"
 	case "mention":
-		return name + " nhắc bạn"
+		return "{0} nhắc bạn"
 	case "reply":
-		return name + " trả lời bình luận của bạn"
+		return "{0} trả lời bình luận của bạn"
 	case "share":
-		return name + " chia sẻ trang với bạn"
+		return "{0} chia sẻ trang với bạn"
 	case notify.KindReviewRequest:
-		return name + " nhờ bạn duyệt trang"
+		return "{0} nhờ bạn duyệt trang"
 	case notify.KindReviewDecision:
-		return name + " đã phản hồi yêu cầu duyệt của bạn"
+		return "{0} đã phản hồi yêu cầu duyệt của bạn"
 	case notify.KindAssign:
-		return name + " giao việc cho bạn"
+		return "{0} giao việc cho bạn"
 	case notify.KindDue:
 		return "Một việc của bạn sắp đến hạn"
 	case notify.KindSuggest:
-		return name + " đề xuất sửa tài liệu"
+		return "{0} đề xuất sửa tài liệu"
+	case notify.KindVersion:
+		return "{0} đăng phiên bản mới"
+	case notify.KindAudience:
+		return "{0} cho thêm người xem trang của bạn, qua trang cha"
 	}
-	return name + " bình luận"
+	return "{0} bình luận"
 }
 
 // send tries once more after retryDelay when the first attempt hit a 5xx or timed out.

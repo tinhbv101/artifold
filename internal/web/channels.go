@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"teampages/internal/i18n"
 
 	"teampages/internal/audit"
 	"teampages/internal/auth"
@@ -18,7 +19,7 @@ func (h pageHandlers) channels(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	v := h.data(r, "Kênh thông báo")
+	v := h.data(r, "common.notification_channels")
 	v.Channels = list
 	if v.Workspaces, err = h.d.Pages.Workspaces(r.Context(), v.User); err != nil {
 		h.fail(w, r, err)
@@ -26,9 +27,9 @@ func (h pageHandlers) channels(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Query().Get("test") {
 	case "ok":
-		v.Msg = "Đã gửi tin nhắn thử."
+		v.Msg = i18n.Phrase(v.Lang, "Đã gửi tin nhắn thử.")
 	case "fail":
-		v.Msg = "Gửi thử thất bại. Kiểm tra lại webhook hoặc bot, rồi thử lại."
+		v.Msg = i18n.Phrase(v.Lang, "Gửi thử thất bại. Kiểm tra lại webhook hoặc bot, rồi thử lại.")
 	}
 	render(w, "channels", "layout", http.StatusOK, v)
 }
@@ -39,7 +40,7 @@ func (h pageHandlers) addChannel(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	in := channels.Input{Kind: r.PostFormValue("kind"), Name: r.PostFormValue("name"), WebhookURL: r.PostFormValue("webhook_url"),
+	in := channels.Input{Lang: reqLang(r), Kind: r.PostFormValue("kind"), Name: r.PostFormValue("name"), WebhookURL: r.PostFormValue("webhook_url"),
 		BotToken: r.PostFormValue("bot_token"), ChatID: r.PostFormValue("chat_id"), WorkspaceID: ws}
 	if err := h.d.Channels.Add(r.Context(), in); err != nil {
 		h.fail(w, r, err)

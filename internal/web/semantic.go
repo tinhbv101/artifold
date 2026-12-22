@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"teampages/internal/i18n"
 
 	"teampages/internal/ai"
 	"teampages/internal/auth"
@@ -101,7 +102,7 @@ func (h pageHandlers) semStatus(w http.ResponseWriter, r *http.Request) {
 
 func (h pageHandlers) semFail(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, semantic.ErrOff) {
-		http.Error(w, semOffMsg, http.StatusConflict)
+		http.Error(w, i18n.Phrase(reqLang(r), semOffMsg), http.StatusConflict)
 		return
 	}
 	h.aiFail(w, r, err)
@@ -116,7 +117,7 @@ func (h pageHandlers) semQuestion(w http.ResponseWriter, r *http.Request) (auth.
 		Q string `json:"q"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, aiBodyLimit)).Decode(&in); err != nil {
-		http.Error(w, "Yêu cầu không hợp lệ.", http.StatusBadRequest)
+		http.Error(w, i18n.Phrase(reqLang(r), "Yêu cầu không hợp lệ."), http.StatusBadRequest)
 		return auth.User{}, "", false
 	}
 	u, _ := auth.UserFrom(r.Context())
@@ -176,7 +177,7 @@ func (h pageHandlers) semAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		enc.Encode(map[string]string{"error": ai.UserMessage(err)})
+		enc.Encode(map[string]string{"error": i18n.LocalizeText(ai.UserMessage(err), reqLang(r))})
 		return
 	}
 	enc.Encode(map[string]bool{"done": true})

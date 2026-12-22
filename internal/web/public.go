@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"teampages/internal/i18n"
 	"time"
 
 	"teampages/internal/auth"
@@ -75,7 +76,7 @@ func (h linkHandlers) lookup(w http.ResponseWriter, r *http.Request, plain bool)
 		if plain {
 			http.Error(w, "link expired", http.StatusGone)
 		} else {
-			render(w, "public", "layout", http.StatusGone, viewData{Title: "Liên kết đã hết hạn", Link: linkView{Expired: true}})
+			render(w, "public", "layout", http.StatusGone, viewData{Lang: i18n.ForRequest(r, ""), Title: i18n.T(i18n.ForRequest(r, ""), "public.link_expired"), Link: linkView{Expired: true}})
 		}
 	case !errors.Is(err, pages.ErrNotFound):
 		log.Printf("public link: %v", err)
@@ -83,7 +84,7 @@ func (h linkHandlers) lookup(w http.ResponseWriter, r *http.Request, plain bool)
 	case plain || r.Header.Get("X-Requested-With") == "fetch":
 		http.Error(w, "page not found", http.StatusNotFound)
 	default:
-		render(w, "error", "layout", http.StatusNotFound, viewData{Title: "Not found", Status: http.StatusNotFound, Msg: "this link is not active"})
+		render(w, "error", "layout", http.StatusNotFound, viewData{Lang: i18n.ForRequest(r, ""), Title: i18n.T(i18n.ForRequest(r, ""), "title.not_found"), Status: http.StatusNotFound, Msg: i18n.T(i18n.ForRequest(r, ""), "error.link_inactive")})
 	}
 	return p, false
 }
@@ -102,7 +103,7 @@ func (h linkHandlers) resolve(w http.ResponseWriter, r *http.Request, plain bool
 }
 
 func (h linkHandlers) passwordForm(w http.ResponseWriter, r *http.Request, status int, msg string) {
-	v := viewData{Title: "Cần mật khẩu", PublicToken: r.PathValue("token"), Link: linkView{Locked: true, Embed: isEmbed(r), Error: msg}}
+	v := viewData{Lang: i18n.ForRequest(r, ""), Title: i18n.T(i18n.ForRequest(r, ""), "title.password_required"), PublicToken: r.PathValue("token"), Link: linkView{Locked: true, Embed: isEmbed(r), Error: msg}}
 	if v.Link.Embed {
 		allowEmbed(w)
 	}
@@ -155,7 +156,7 @@ func (h linkHandlers) unlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.unlockFails.Spent(token) || !h.unlockIP.Allow(ratelimit.ClientIP(r)) {
-		h.passwordForm(w, r, http.StatusTooManyRequests, "Thử quá nhiều lần. Hãy đợi 15 phút rồi thử lại.")
+		h.passwordForm(w, r, http.StatusTooManyRequests, i18n.Phrase(reqLang(r), "Thử quá nhiều lần. Hãy đợi 15 phút rồi thử lại."))
 		return
 	}
 	right, err := h.d.Pages.CheckLinkPassword(r.Context(), token, r.PostFormValue("password"))
@@ -166,7 +167,7 @@ func (h linkHandlers) unlock(w http.ResponseWriter, r *http.Request) {
 	}
 	if !right {
 		h.unlockFails.Allow(token)
-		h.passwordForm(w, r, http.StatusUnauthorized, "Mật khẩu không đúng.")
+		h.passwordForm(w, r, http.StatusUnauthorized, i18n.Phrase(reqLang(r), "Mật khẩu không đúng."))
 		return
 	}
 	exp := strconv.FormatInt(time.Now().Add(linkCookieTTL).Unix(), 10)
@@ -175,12 +176,13 @@ func (h linkHandlers) unlock(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, publicPath(token, embed), http.StatusSeeOther)
 }
 
-func (h linkHandlers) linkFrameURL(p pages.PublicPage) string {
+func (h linkHandlers) linkFrameURL(p pages.PublicPage, shell bool) string {
 	exp := time.Now().Add(h.d.Cfg.ContentTokenTTL)
 	if !p.ExpiresAt.IsZero() && p.ExpiresAt.Before(exp) {
 		exp = p.ExpiresAt
 	}
-	tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: p.ID, Version: p.CurrentVersion, Exp: exp, Public: true, LinkGen: p.Gen})
+	tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: p.ID, Version: p.CurrentVersion, Exp: exp, Public: true, LinkGen: p.Gen,
+		Shell: shell && h.d.Pages.ShellVersion(p.ID, p.CurrentVersion)})
 	return content.URL(h.d.Cfg.ContentOrigin, tok, "index.html")
 }
 
@@ -193,7 +195,7 @@ func (h linkHandlers) publicView(w http.ResponseWriter, r *http.Request) {
 		h.d.Views.Public(p.ID)
 	}
 	token := r.PathValue("token")
-	v := viewData{Title: p.Title, Page: pages.Page{Title: p.Title, LiveKind: p.LiveKind}, FrameURL: h.linkFrameURL(p),
+	v := viewData{Lang: i18n.ForRequest(r, ""), Title: p.Title, Page: pages.Page{Title: p.Title, LiveKind: p.LiveKind}, FrameURL: h.linkFrameURL(p, true),
 		RefreshMs: refreshMs(h.d.Cfg.ContentTokenTTL), PublicToken: token, Live: p.LiveKind != "", Link: linkView{Embed: isEmbed(r)}}
 	if v.Link.Embed {
 		allowEmbed(w)
@@ -211,7 +213,7 @@ func (h linkHandlers) publicView(w http.ResponseWriter, r *http.Request) {
 
 func (h linkHandlers) publicFrameURLJSON(w http.ResponseWriter, r *http.Request) {
 	if p, ok := h.resolve(w, r, true); ok {
-		writeFrameURL(w, h.linkFrameURL(p))
+		writeFrameURL(w, h.linkFrameURL(p, ownFrame(r)))
 	}
 }
 
@@ -236,15 +238,15 @@ func (h linkHandlers) guestComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !h.guests.Allow(ratelimit.ClientIP(r) + "|" + token) {
-		http.Error(w, "Bạn bình luận quá nhanh, hãy đợi một phút.", http.StatusTooManyRequests)
+		http.Error(w, i18n.Phrase(reqLang(r), "Bạn bình luận quá nhanh, hãy đợi một phút."), http.StatusTooManyRequests)
 		return
 	}
 	if !h.guestLinks.Allow(token) {
-		http.Error(w, "Trang đang nhận quá nhiều bình luận của khách, hãy thử lại sau.", http.StatusTooManyRequests)
+		http.Error(w, i18n.Phrase(reqLang(r), "Trang đang nhận quá nhiều bình luận của khách, hãy thử lại sau."), http.StatusTooManyRequests)
 		return
 	}
 	if _, err := h.d.Pages.AddGuestComment(r.Context(), token, r.PostFormValue("name"), r.PostFormValue("body")); errors.Is(err, pages.ErrGuestLimit) {
-		http.Error(w, err.Error(), http.StatusTooManyRequests)
+		http.Error(w, i18n.LocalizePage(err, reqLang(r)), http.StatusTooManyRequests)
 		return
 	} else if err != nil {
 		h.fail(w, r, err)
@@ -255,6 +257,9 @@ func (h linkHandlers) guestComment(w http.ResponseWriter, r *http.Request) {
 
 func (h pageHandlers) setPublicLink(r *http.Request, u auth.User, id string) error {
 	if r.PostFormValue("on") == "1" {
+		if err := h.confirmExposed(r, u, id); err != nil {
+			return err
+		}
 		_, err := h.d.Pages.EnablePublicLink(r.Context(), u, id)
 		return err
 	}

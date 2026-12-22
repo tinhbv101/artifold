@@ -37,7 +37,9 @@ type Config struct {
 	// networks; loopback, link-local and metadata addresses stay blocked.
 	WebhooksAllowPrivate bool
 	// SiteHosts maps a lower-case custom host (TP_SITE_HOSTS) to the slug of the published site it serves at "/".
-	SiteHosts                                            map[string]string
+	SiteHosts map[string]string
+	// DebugAddr (TP_DEBUG_ADDR) serves profiles and process counters without login, so only a loopback IP is accepted; empty turns it off.
+	DebugAddr                                            string
 	SMTP                                                 SMTP
 	MSClientID, MSClientSecret, MSTenant                 string
 	GitHubClientID, GitHubClientSecret                   string
@@ -127,6 +129,11 @@ func Load(getenv func(string) string) (Config, error) {
 	c.WebhooksAllowPrivate = getenv("TP_WEBHOOKS_ALLOW_PRIVATE") == "1"
 	if c.SiteHosts, err = parseSiteHosts(getenv("TP_SITE_HOSTS"), c.AppOrigin, c.ContentOrigin); err != nil {
 		return Config{}, err
+	}
+	if c.DebugAddr = getenv("TP_DEBUG_ADDR"); c.DebugAddr != "" {
+		if a, err := netip.ParseAddrPort(c.DebugAddr); err != nil || !a.Addr().IsLoopback() {
+			return Config{}, fmt.Errorf("TP_DEBUG_ADDR must be a loopback IP and port like 127.0.0.1:18641")
+		}
 	}
 	if c.SMTP, err = loadSMTP(getenv); err != nil {
 		return Config{}, err

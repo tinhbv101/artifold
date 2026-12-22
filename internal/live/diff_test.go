@@ -115,7 +115,7 @@ func TestDiffSidesHidesPrivateCollections(t *testing.T) {
 	e.write(t, `[{"op":"set","coll":"elements","id":"a","data":{"text":"một"}}]`)
 	e.clock.add(time.Minute)
 	e.write(t, `[{"op":"set","coll":"elements","id":"a","data":{"text":"hai"}}]`)
-	_, err := e.srv.store.Apply(c, e.page.ID, Author{ID: e.editor.ID}, []Op{set("comments", "c1", `{"text":"bí mật"}`)}, nil, Board.Limits)
+	_, err := e.srv.store.apply(c, e.page.ID, Author{ID: e.editor.ID}, []Op{set("comments", "c1", `{"text":"bí mật"}`)}, Kind{Name: Board.Name, Limits: Board.Limits}, MaxOps)
 	must(t, err)
 	snap := strconv.FormatInt(e.snapshots(t)[0].ID, 10)
 	_, before, after, err := e.srv.DiffSides(c, e.viewer.ID, e.page.ID, snap, "current")

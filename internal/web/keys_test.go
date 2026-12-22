@@ -71,7 +71,35 @@ func TestExtensionOnlyKey(t *testing.T) {
 	if _, err := e.keys.Verify(context.Background(), key); err == nil {
 		t.Fatal("extension-only key works on MCP")
 	}
-	if !strings.Contains(u.get("/keys").Body.String(), "Extension only") {
+	if !strings.Contains(u.get("/keys").Body.String(), "Chỉ tiện ích") {
 		t.Error("list does not mark the extension-only key")
+	}
+	if strings.Contains(w.Body.String(), "claude mcp add") {
+		t.Error("extension-only key offered as an MCP command")
+	}
+}
+
+func TestReadOnlyKey(t *testing.T) {
+	e := newTestEnv(t)
+	u := e.login(t, "owner@x.com")
+	w := u.form("/keys", url.Values{"name": {"CI"}, "scope": {"read"}})
+	key := plaintextKey.FindString(w.Body.String())
+	if w.Code != http.StatusOK || key == "" {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	if _, scope, err := e.keys.Lookup(context.Background(), key); err != nil || scope != "read" {
+		t.Fatalf("scope = %q %v", scope, err)
+	}
+	if !strings.Contains(u.get("/keys").Body.String(), "Chỉ đọc") {
+		t.Error("list does not mark the read-only key")
+	}
+	if w := u.form("/keys", url.Values{"name": {"x"}, "scope": {"admin"}}); w.Code != http.StatusBadRequest {
+		t.Errorf("unknown scope = %d", w.Code)
+	}
+	full := u.form("/keys", url.Values{"name": {"laptop"}})
+	if k := plaintextKey.FindString(full.Body.String()); k == "" {
+		t.Fatalf("default create: %s", full.Body)
+	} else if _, scope, _ := e.keys.Lookup(context.Background(), k); scope != "full" {
+		t.Errorf("default scope = %q", scope)
 	}
 }

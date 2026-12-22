@@ -2,7 +2,7 @@
 .wb-seq-text.wb-seq-under{top:48px;height:18px;white-space:nowrap}
 .wb-seq-ftext{position:absolute;font-size:12px;line-height:16px;color:var(--wb-ink);white-space:nowrap;pointer-events:none}
 .wb-seq-kind{font-weight:700}
-.wb-seq-panel{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;max-width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--wb-line);border-radius:12px;background:var(--wb-card);box-shadow:0 2px 10px rgb(0 0 0/.08)}
+.wb-seq-panel{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;max-width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--wb-line);border-radius:12px;background:var(--wb-card);box-shadow:var(--tp-shadow-2)}
 .wb-seq-btn{height:28px;padding:0 10px;border:1px solid var(--wb-line);border-radius:8px;background:none;color:var(--wb-ink);font:inherit;font-size:13px;cursor:pointer}
 .wb-seq-btn:focus-visible,.wb-seq-input:focus-visible{outline:2px solid var(--wb-clay);outline-offset:1px}
 .wb-seq-input{width:120px;height:28px;padding:0 8px;box-sizing:border-box;border:1px solid var(--wb-line);border-radius:8px;background:var(--wb-paper);color:var(--wb-ink);font:inherit;font-size:13px}

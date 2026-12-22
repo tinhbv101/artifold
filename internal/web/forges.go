@@ -8,13 +8,16 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"teampages/internal/i18n"
 
 	"teampages/internal/auth"
 	"teampages/internal/forges"
 	"teampages/internal/pages"
 )
 
-var forgesTmpl = template.Must(template.Must(tmpl["error"].Clone()).ParseFS(templateFS, "templates/forges.html"))
+var forgesTmpl = perLang(func(lang string) *template.Template {
+	return template.Must(template.Must(tmpl[lang]["error"].Clone()).ParseFS(templateFS, "templates/forges.html"))
+})
 
 type forgeView struct {
 	viewData
@@ -41,7 +44,7 @@ func (h forgeHandlers) routes(mux *http.ServeMux, read, write func(http.HandlerF
 }
 
 func (h forgeHandlers) view(r *http.Request) (forgeView, error) {
-	v := forgeView{viewData: h.data(r, "GitHub và GitLab")}
+	v := forgeView{viewData: h.data(r, "common.github_gitlab")}
 	v.AssetVersion = assetVersion
 	ctx, u := r.Context(), v.User
 	var err error
@@ -66,7 +69,7 @@ func (h forgeHandlers) show(w http.ResponseWriter, r *http.Request, status int, 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	if err := forgesTmpl.ExecuteTemplate(w, "layout", v); err != nil {
+	if err := forgesTmpl.For(v.Lang).ExecuteTemplate(w, "layout", v); err != nil {
 		log.Printf("render forges: %v", err)
 	}
 }
@@ -77,7 +80,7 @@ func (h forgeHandlers) failForm(w http.ResponseWriter, r *http.Request, err erro
 		return
 	}
 	h.show(w, r, http.StatusBadRequest, func(v *forgeView) {
-		v.Error = strings.TrimPrefix(err.Error(), pages.ErrInvalid.Error()+": ")
+		v.Error = strings.TrimPrefix(i18n.LocalizePage(err, v.Lang), pages.ErrInvalid.Error()+": ")
 	})
 }
 

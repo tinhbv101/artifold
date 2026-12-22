@@ -38,6 +38,10 @@ type Author struct {
 	Guest bool
 	// ViewOnly marks a view-role member writing to a kind with ViewerWrites; the kind's Stamp limits what it may change.
 	ViewOnly bool
+	// Scripted marks a browser write from a page that runs its author's own script, which may act without the member knowing.
+	Scripted bool
+	// Restore marks a history restore, whose records carry stamps the server made earlier.
+	Restore bool
 	// Source is set by WithSource on the write's context, such as SourceAutomation.
 	Source string
 }
@@ -74,6 +78,8 @@ type Kind struct {
 	Marker   string // runtime path whose reference in the root index.html makes a page this kind
 	SeedFile string // root file that seeds a never-written store
 	Label    string // badge text in the app
+	// Colls are the only collections a page of this kind stores and serves. nil: any.
+	Colls    []string
 	Validate Validator
 	Limits
 	ParseSeed func([]byte) ([]Op, error) // nil: the kind never seeds; gets nil when the seed file is missing
@@ -94,6 +100,9 @@ type Kind struct {
 	// Import reads an uploaded file once; the returned func turns a snapshot into one batch and names what it added.
 	// nil: the kind takes no uploads.
 	Import func(file []byte) (func(recs []Record, newID func() string) ([]Op, string, error), error)
+	// Binds lists the pages a member's batch newly points records at, given the committed records; the writer must be
+	// able to view each, the page owner included. Restores and template copies skip it. nil: no check.
+	Binds func(read func(coll string) ([]Record, error), ops []Op) ([]string, error)
 	// Guard checks a member's batch before the store transaction, so canView may read the database; system edits and
 	// restores skip it. nil: no check.
 	Guard func(ops []Op, canView func(uid int64) (bool, error)) error
@@ -110,6 +119,8 @@ type Kind struct {
 	RefColls []string
 	// PublicRecord returns the copy of a live record that public-link viewers get; it must not change r. nil: as stored.
 	PublicRecord func(r Record) Record
+	// Draft lets editors keep a private draft of one collection and publish it as one batch. nil: no drafts.
+	Draft *DraftRules
 }
 
 // public drops records of the kind's private collections.

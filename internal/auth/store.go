@@ -10,11 +10,22 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
+
+	"teampages/internal/i18n"
 )
 
 var ErrNoSession = errors.New("no session")
+
+var ErrBadLang = errors.New("unsupported language")
+
+// ErrBadTheme marks a colour theme outside Themes.
+var ErrBadTheme = errors.New("unsupported theme")
+
+// Themes are the colour themes a user can pick; "system" follows the device.
+var Themes = []string{"system", "light", "dark"}
 
 type User struct {
 	ID        int64
@@ -23,6 +34,8 @@ type User struct {
 	AvatarURL string
 	IsAdmin   bool
 	External  bool
+	Lang      string
+	Theme     string
 }
 
 type AllowedEmail struct {
@@ -114,6 +127,9 @@ func (s *Store) RemoveAllowed(ctx context.Context, email string) error {
 		(SELECT p.id FROM pages p JOIN users u ON u.id = p.owner_id WHERE u.email = ?)`, email); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `UPDATE pages SET attachments_public = 0 WHERE owner_id IN (SELECT id FROM users WHERE email = ?)`, email); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -157,8 +173,8 @@ func (s *Store) UpsertUser(ctx context.Context, email, name, avatarURL string) (
 
 func (s *Store) UserByID(ctx context.Context, id int64) (User, error) {
 	u := User{ID: id}
-	err := s.db.QueryRowContext(ctx, `SELECT email, name, avatar_url, `+isGuestSQL+` FROM users u WHERE id = ?`, id).
-		Scan(&u.Email, &u.Name, &u.AvatarURL, &u.External)
+	err := s.db.QueryRowContext(ctx, `SELECT email, name, avatar_url, lang, theme, `+isGuestSQL+` FROM users u WHERE id = ?`, id).
+		Scan(&u.Email, &u.Name, &u.AvatarURL, &u.Lang, &u.Theme, &u.External)
 	if err != nil {
 		return User{}, fmt.Errorf("user %d: %w", id, err)
 	}
@@ -166,10 +182,28 @@ func (s *Store) UserByID(ctx context.Context, id int64) (User, error) {
 	return u, nil
 }
 
+// SetLang saves the user's interface language.
+func (s *Store) SetLang(ctx context.Context, id int64, lang string) error {
+	if !slices.Contains(i18n.Langs, lang) {
+		return fmt.Errorf("%w: %q", ErrBadLang, lang)
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET lang = ? WHERE id = ?`, lang, id)
+	return err
+}
+
+// SetTheme saves the user's colour theme.
+func (s *Store) SetTheme(ctx context.Context, id int64, theme string) error {
+	if !slices.Contains(Themes, theme) {
+		return fmt.Errorf("%w: %q", ErrBadTheme, theme)
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET theme = ? WHERE id = ?`, theme, id)
+	return err
+}
+
 func (s *Store) UserByEmail(ctx context.Context, email string) (User, error) {
 	u := User{Email: NormalizeEmail(email)}
-	err := s.db.QueryRowContext(ctx, `SELECT id, name, avatar_url, `+isGuestSQL+` FROM users u WHERE email = ?`, u.Email).
-		Scan(&u.ID, &u.Name, &u.AvatarURL, &u.External)
+	err := s.db.QueryRowContext(ctx, `SELECT id, name, avatar_url, lang, theme, `+isGuestSQL+` FROM users u WHERE email = ?`, u.Email).
+		Scan(&u.ID, &u.Name, &u.AvatarURL, &u.Lang, &u.Theme, &u.External)
 	if err != nil {
 		return User{}, fmt.Errorf("user %s: %w", u.Email, err)
 	}
@@ -202,9 +236,9 @@ func (s *Store) CreateSession(ctx context.Context, userID int64) (string, error)
 func (s *Store) SessionUser(ctx context.Context, token string) (User, error) {
 	var u User
 	err := s.db.QueryRowContext(ctx, `
-		SELECT u.id, u.email, u.name, u.avatar_url FROM sessions s JOIN users u ON u.id = s.user_id
+		SELECT u.id, u.email, u.name, u.avatar_url, u.lang, u.theme FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ? AND s.expires_at > ?`, hashToken(token), s.now().Unix()).
-		Scan(&u.ID, &u.Email, &u.Name, &u.AvatarURL)
+		Scan(&u.ID, &u.Email, &u.Name, &u.AvatarURL, &u.Lang, &u.Theme)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNoSession
 	}

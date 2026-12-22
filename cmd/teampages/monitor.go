@@ -13,6 +13,8 @@ import (
 	"teampages/internal/thumbs"
 )
 
+var statfs func(path string) (free, total uint64, err error)
+
 func newMonitor(cfg config.Config, d *sql.DB, r thumbs.Renderer) *monitor.Monitor {
 	chrome := monitor.ChromeOK
 	switch {
@@ -22,7 +24,7 @@ func newMonitor(cfg config.Config, d *sql.DB, r thumbs.Renderer) *monitor.Monito
 		chrome = monitor.ChromeFailing
 	}
 	return monitor.New(monitor.Options{
-		DB: d, DataDir: cfg.DataDir, Chrome: chrome, Version: monitor.BuildVersion(),
+		DB: d, DataDir: cfg.DataDir, Chrome: chrome, Version: monitor.BuildVersion(), Statfs: statfs,
 		Alert: monitor.NewAlerter(cfg.AlertWebhook, hostOf(cfg.AppOrigin), time.Now),
 	})
 }

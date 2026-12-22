@@ -58,7 +58,10 @@ func TestValidate(t *testing.T) {
 		{"row bool", "rows", `{"at":"a0","p1":true}`, false},
 		{"row null", "rows", `{"at":"a0","p1":null}`, false},
 		{"view", "views", `{"at":"a0","name":"Bảng","type":"board","group":"p1","filters":[{"prop":"title","op":"contains","val":"x"}],"sorts":[{"prop":"p2","dir":"desc"}],"props":["title","p2"]}`, true},
-		{"view bad type", "views", `{"at":"a0","name":"Bảng","type":"timeline"}`, false},
+		{"view bad type", "views", `{"at":"a0","name":"Bảng","type":"gantt"}`, false},
+		{"view timeline", "views", `{"at":"a0","name":"Tiến độ","type":"timeline","date":"p1","end":"p2","deps":"p3"}`, true},
+		{"view timeline bad end", "views", `{"at":"a0","name":"Tiến độ","type":"timeline","end":"a b"}`, false},
+		{"view timeline bad deps", "views", `{"at":"a0","name":"Tiến độ","type":"timeline","deps":["p3"]}`, false},
 		{"view bad op", "views", `{"at":"a0","name":"B","type":"table","filters":[{"prop":"p1","op":"like"}]}`, false},
 		{"view bad dir", "views", `{"at":"a0","name":"B","type":"table","sorts":[{"prop":"p1","dir":"up"}]}`, false},
 		{"body", "body", `{"row":"r1","at":"a0","type":"paragraph","runs":[{"t":"xin chào","b":1}]}`, true},
@@ -244,5 +247,42 @@ func TestParseSeed(t *testing.T) {
 	}
 	if _, err := ParseSeed([]byte(`{`)); err != nil {
 		t.Fatalf("broken seed should fall back: %v", err)
+	}
+}
+
+func TestCheckRefusesDependencyCycles(t *testing.T) {
+	recs := map[string][]live.Record{
+		"views": {{ID: "v1", Data: json.RawMessage(`{"type":"timeline","deps":"after"}`)}},
+		"rows":  {{ID: "a", Data: json.RawMessage(`{"after":["b"]}`)}, {ID: "b", Data: json.RawMessage(`{"after":["c"],"other":["a"]}`)}, {ID: "c", Data: json.RawMessage(`{"title":"C"}`)}},
+	}
+	reads := 0
+	check := func(ops ...live.Op) error {
+		reads = 0
+		return CheckDeps(func(coll string) ([]live.Record, error) { reads++; return recs[coll], nil }, ops)
+	}
+	rowOp := live.Op{Op: "patch", Coll: "rows", ID: "c", Fields: map[string]json.RawMessage{"after": json.RawMessage(`["a"]`)}}
+	if err := check(rowOp); err != nil {
+		t.Fatalf("a chain is not a cycle: %v", err)
+	}
+	recs["rows"][2].Data = json.RawMessage(`{"after":["a"]}`)
+	var refused *live.RefusedError
+	if err := check(rowOp); !errors.As(err, &refused) {
+		t.Errorf("cycle through a row = %v", err)
+	}
+	if err := check(live.Op{Op: "patch", Coll: "views", ID: "v1", Fields: map[string]json.RawMessage{"deps": json.RawMessage(`"after"`)}}); !errors.As(err, &refused) {
+		t.Errorf("a view that turns a cycle into dependencies = %v", err)
+	}
+	if err := check(live.Op{Op: "patch", Coll: "rows", ID: "c", Fields: map[string]json.RawMessage{"title": json.RawMessage(`"x"`)}}); err != nil {
+		t.Errorf("an edit of another field = %v", err)
+	}
+	if err := check(live.Op{Op: "set", Coll: "comments", ID: "m"}); err != nil || reads != 0 {
+		t.Errorf("a comment read %d collections: %v", reads, err)
+	}
+	recs["rows"][2].Data = json.RawMessage(`{"after":["c"]}`)
+	if err := check(rowOp); !errors.As(err, &refused) {
+		t.Errorf("a row that depends on itself = %v", err)
+	}
+	if Kind.Check == nil {
+		t.Error("the check is not wired")
 	}
 }

@@ -1,10 +1,11 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const K = window.__wbCore;
   const { PRESENCE_MS, toBoard, HEARTBEAT_MS, HEX, str, h, s, num, report, NORMAL, anchor, isObj, PEER_TTL, applyOps, recordsToOps,
     PUBLIC_TTL, MAX_RETRY, hitTest, arrowPoints, pathMid, rowBoxOf, TYPES, inBox, drawEl, clamp, MINZ, MAXZ, SHAPES, DECOR, HIT_FRAMES,
     moveSet, shifted, colorOf, fontPx, strokePoints, nearLine, dims, FILLS, STROKES, invert, Outbox, netSkipped, viewportContent, dupEls,
     orderWith, placeBar, layoutText, routeArrow, parseInline, zOrder, boxOf, routeConnector, SELF, plugins } = K;
-  const MODULES = ['shapes', 'lines', 'images', 'props', 'layout', 'nav', 'library', 'stencils', 'connectors', 'records', 'sequence', 'diagram-parse', 'mermaid', 'export', 'comments', 'follow', 'retro', 'links', 'present'], MODULE_WAIT_MS = 2000;
+  const MODULES = ['shapes', 'lines', 'images', 'props', 'layout', 'nav', 'library', 'stencils', 'connectors', 'records', 'sequence', 'diagram-parse', 'mermaid', 'export', 'comments', 'follow', 'retro', 'links', 'present', 'keys'], MODULE_WAIT_MS = 2000;
   let pluginApi = null;
   K.board.push((C) => {
     const { selected, pointers, view, peers, cursorLayer, selLayer, knobGestures, elBox, placeActions, handleHooks, resizable, boxed,
@@ -51,7 +52,7 @@
     setInterval(() => { if ((canSend() || lasering()) && Date.now() - lastSent > HEARTBEAT_MS - 500) flushPresence(); }, HEARTBEAT_MS);
 
     const peerColor = (p) => (HEX.test(p.by?.color) ? p.by.color : '#7a6f63');
-    const peerName = (p) => str(p.by?.name) || 'Thành viên';
+    const peerName = (p) => str(p.by?.name) || loc('Thành viên');
 
     function renderCursors() {
       for (const [client, p] of peers) {
@@ -139,11 +140,11 @@
         const a = h('div', 'wb-avatar', people), name = peerName(p);
         a.style.background = peerColor(p);
         a.textContent = ([...name.trim()][0] || '?').toUpperCase();
-        a.title = p.self ? name + ' (bạn)' : name;
+        a.title = p.self ? name + loc(' (bạn)') : name;
         if (p.self) continue;
         a.dataset.client = p.client;
         a.setAttribute('role', 'button');
-        a.setAttribute('aria-label', 'Theo dõi ' + name);
+        a.setAttribute('aria-label', loc('Theo dõi ') + name);
         a.tabIndex = 0;
         a.addEventListener('click', () => emit('avatar', p.client));
         a.addEventListener('keydown', (e) => {
@@ -188,7 +189,7 @@
     function setStatus(text) {
       statusEl.textContent = text;
       statusEl.hidden = !text;
-      statusEl.classList.toggle('wb-lost', text !== '' && text !== 'Đang kết nối…');
+      statusEl.classList.toggle('wb-lost', text !== '' && text !== loc('Đang kết nối…'));
     }
 
     function onHello(h0) {
@@ -291,7 +292,7 @@
     }
 
     function connect() {
-      setStatus('Đang kết nối…');
+      setStatus(loc('Đang kết nối…'));
       live = false;
       const url = (liveTok ? '/t/' + liveTok : base) + '/_live/stream' + (seq ? '?since=' + seq : '');
       const src = C.es = new EventSource(url);
@@ -309,11 +310,11 @@
         if (C.es !== src) return;
         C.es = null;
         live = false;
-        if (!liveTok && Date.now() - loadedAt > PUBLIC_TTL) return setStatus('Mất kết nối · tải lại trang để xem tiếp');
-        setStatus('Mất kết nối');
+        if (!liveTok && Date.now() - loadedAt > PUBLIC_TTL) return setStatus(loc('Mất kết nối · tải lại trang để xem tiếp'));
+        setStatus(loc('Mất kết nối'));
         if (++retry >= MAX_RETRY && await refused(url)) {
           revoke();
-          return setStatus('Mất quyền truy cập hoặc phiên đã hết — tải lại trang');
+          return setStatus(loc('Mất quyền truy cập hoặc phiên đã hết — tải lại trang'));
         }
         setTimeout(connect, Math.min(30000, 1000 * 2 ** (retry - 1)) * (0.5 + Math.random() / 2));
       };
@@ -349,6 +350,7 @@
         extent: elExtent,
         hitTest: (x, y, inner) => hitTest(C.state, x, y, measure, inner),
         targetAt,
+        placeAt: C.placeAt,
         arrowPoints: (el) => (isObj(el) && el.type === 'arrow' ? arrowPoints(C.state, el, measure) : null),
         pathAt: pathMid,
         rowBox: (id, row) => rowBoxOf(C.state, id, row),
@@ -429,7 +431,7 @@
         },
         get peers() { return peers; },
         liveFetch: (path, init) => (liveTok ? fetch(`/t/${liveTok}/_live/${path}`, init) : null),
-        colorOf, fontPx, strokePoints, nearLine, dims, isObj, num, str, clamp, h, s, FILLS, STROKES,
+        colorOf, onPaper: K.onPaper, inkOn: K.inkOn, fontPx, strokePoints, nearLine, dims, isObj, num, str, clamp, h, s, FILLS, STROKES,
       };
     }
 

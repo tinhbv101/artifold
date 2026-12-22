@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -33,8 +34,15 @@ const (
 	lastUsedEvery = 60 // seconds
 )
 
-// ScopeClips limits a key to the browser extension's clip endpoints.
-const ScopeClips = "clips"
+// Key scopes: full access, read-only (GET routes and read tools), or the browser extension's clip endpoints.
+const (
+	ScopeFull  = "full"
+	ScopeRead  = "read"
+	ScopeClips = "clips"
+)
+
+// Scopes lists every scope a key can have.
+var Scopes = []string{ScopeFull, ScopeRead, ScopeClips}
 
 type Key struct {
 	ID                    int64
@@ -60,12 +68,12 @@ func hashKey(plaintext string) string {
 
 // Create returns the plaintext key once; only its hash is stored.
 func (s *Service) Create(ctx context.Context, userID int64, name string) (string, Key, error) {
-	return s.CreateScoped(ctx, userID, name, "")
+	return s.CreateScoped(ctx, userID, name, ScopeFull)
 }
 
-// CreateScoped is Create for a key limited to scope ("" for full access, or ScopeClips).
+// CreateScoped is Create for a key with one of Scopes.
 func (s *Service) CreateScoped(ctx context.Context, userID int64, name, scope string) (string, Key, error) {
-	if scope != "" && scope != ScopeClips {
+	if !slices.Contains(Scopes, scope) {
 		return "", Key{}, fmt.Errorf("%w: unknown scope", ErrBadName)
 	}
 	name = strings.TrimSpace(name)
@@ -92,13 +100,18 @@ func (s *Service) CreateScoped(ctx context.Context, userID int64, name, scope st
 // Verify returns the owner of a full-access key, or ErrInvalidKey for any malformed, wrong, revoked, scoped or
 // de-whitelisted key.
 func (s *Service) Verify(ctx context.Context, plaintext string) (auth.User, error) {
-	return s.VerifyScope(ctx, plaintext, "")
+	u, scope, err := s.Lookup(ctx, plaintext)
+	if err == nil && scope != ScopeFull {
+		return auth.User{}, ErrInvalidKey
+	}
+	return u, err
 }
 
-// VerifyScope is Verify that also accepts keys limited to scope.
-func (s *Service) VerifyScope(ctx context.Context, plaintext, scope string) (auth.User, error) {
+// Lookup returns the owner and scope of a valid key, or ErrInvalidKey for any malformed, wrong, revoked or
+// de-whitelisted key; callers enforce the scope.
+func (s *Service) Lookup(ctx context.Context, plaintext string) (auth.User, string, error) {
 	if len(plaintext) != plaintextLen || !strings.HasPrefix(plaintext, keyPrefix) || plaintext[len(keyPrefix)+prefixHexLen] != '_' {
-		return auth.User{}, ErrInvalidKey
+		return auth.User{}, "", ErrInvalidKey
 	}
 	prefix := plaintext[len(keyPrefix) : len(keyPrefix)+prefixHexLen]
 	var (
@@ -111,31 +124,31 @@ func (s *Service) VerifyScope(ctx context.Context, plaintext, scope string) (aut
 		`SELECT id, user_id, key_hash, last_used_at, revoked_at, scope FROM api_keys WHERE prefix = ?`, prefix).
 		Scan(&id, &userID, &hash, &lastUsed, &revoked, &kind)
 	if errors.Is(err, sql.ErrNoRows) {
-		return auth.User{}, ErrInvalidKey
+		return auth.User{}, "", ErrInvalidKey
 	}
 	if err != nil {
-		return auth.User{}, err
+		return auth.User{}, "", err
 	}
-	if subtle.ConstantTimeCompare([]byte(hash), []byte(hashKey(plaintext))) != 1 || revoked.Valid || kind != "" && kind != scope {
-		return auth.User{}, ErrInvalidKey
+	if subtle.ConstantTimeCompare([]byte(hash), []byte(hashKey(plaintext))) != 1 || revoked.Valid {
+		return auth.User{}, "", ErrInvalidKey
 	}
 	u, err := s.users.UserByID(ctx, userID)
 	if err != nil {
-		return auth.User{}, err
+		return auth.User{}, "", err
 	}
 	ok, err := s.users.IsAllowed(ctx, u.Email)
 	if err != nil {
-		return auth.User{}, err
+		return auth.User{}, "", err
 	}
 	if !ok {
-		return auth.User{}, ErrInvalidKey
+		return auth.User{}, "", ErrInvalidKey
 	}
 	if now := s.now().Unix(); !lastUsed.Valid || now-lastUsed.Int64 >= lastUsedEvery {
 		if _, err := s.db.ExecContext(ctx, `UPDATE api_keys SET last_used_at = ? WHERE id = ?`, now, id); err != nil {
-			return auth.User{}, err
+			return auth.User{}, "", err
 		}
 	}
-	return u, nil
+	return u, kind, nil
 }
 
 func (s *Service) List(ctx context.Context, userID int64) ([]Key, error) {

@@ -2,46 +2,46 @@
 <div class="space-y-5">
   <div class="flex items-start justify-between gap-4">
     <div class="min-w-0">
-      <h2 class="dialog-title">Lịch sử</h2>
+      <div class="flex items-center gap-1"><h2 class="dialog-title">{{t "common.history"}}</h2>{{template "help-link" "history"}}</div>
       <p class="mt-0.5 truncate text-sm text-muted" title="{{.Page.Title}}">{{.Page.Title}}</p>
     </div>
-    <button type="button" class="btn-icon" x-on:click="close" aria-label="Đóng">{{template "icon-x"}}</button>
+    <button type="button" class="btn-icon" x-on:click="close" aria-label="{{t "common.close"}}">{{template "icon-x"}}</button>
   </div>
   {{if .Snapshots}}
-  <ul class="max-h-[40vh] divide-y divide-line overflow-y-auto" aria-label="Các bản lưu">
+  <ul class="max-h-[40vh] divide-y divide-line overflow-y-auto" aria-label="{{t "history-dialog.snapshots"}}">
     {{range .Snapshots}}
     <li class="flex items-center gap-3 py-2.5">
       <div class="min-w-0 flex-1">
-        <p class="truncate text-sm">{{if .Author}}{{.Author}}{{else}}Hệ thống{{end}}</p>
-        <p class="text-xs text-muted"><time datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.Format "15:04 02/01/2006"}} UTC</time> · {{index $.Reasons .Reason}} · {{.Records}} phần tử</p>
+        <p class="truncate text-sm">{{if .Author}}{{.Author}}{{else}}{{t "history-dialog.system"}}{{end}}</p>
+        <p class="text-xs text-muted"><time datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{when .At}} UTC</time> · {{tv (index $.Reasons .Reason)}} {{t "history-dialog.0_items" .Records}}</p>
       </div>
-      <button type="button" class="btn btn-ghost btn-sm" hx-get="/a/{{$.Page.ID}}/history/{{.ID}}/preview" hx-target="#history-preview" aria-label="Xem trước bản lưu {{.At.Format "15:04 02/01/2006"}}">Xem trước</button>
+      <button type="button" class="btn btn-ghost btn-sm" hx-get="/a/{{$.Page.ID}}/history/{{.ID}}/preview" hx-target="#history-preview" aria-label="{{t "history-dialog.snapshot_preview"}} {{when .At}}">{{t "common.preview"}}</button>
       {{if $.CanEdit}}
-      <form method="post" action="/a/{{$.Page.ID}}/history/{{.ID}}/restore" hx-post="/a/{{$.Page.ID}}/history/{{.ID}}/restore" hx-target="#history-body" hx-confirm="Khôi phục trang về bản lưu lúc {{.At.Format "15:04 02/01/2006"}} UTC? Mọi người đang xem sẽ thấy ngay; trạng thái hiện tại được lưu lại để có thể khôi phục.">
+      <form method="post" action="/a/{{$.Page.ID}}/history/{{.ID}}/restore" hx-post="/a/{{$.Page.ID}}/history/{{.ID}}/restore" hx-target="#history-body" hx-confirm="{{t "history-dialog.restore_page_snapshot_from"}} {{when .At}} {{t "history-dialog.utc_everyone_viewing_will_see"}}">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <button class="btn btn-ghost btn-sm">Khôi phục</button>
+        <button class="btn btn-ghost btn-sm">{{t "history-dialog.restore"}}</button>
       </form>
       {{end}}
     </li>
     {{end}}
   </ul>
   <div id="history-preview" aria-live="polite"></div>
-  <form class="flex flex-wrap items-end gap-2 border-t border-line pt-4" hx-get="/a/{{.Page.ID}}/diff" hx-target="#diff-result" aria-label="So sánh hai bản lưu">
-    <label class="text-sm">Từ
-      <select name="from" class="select">{{range $i, $s := .Snapshots}}<option value="{{$s.ID}}"{{if eq $i 0}} selected{{end}}>{{$s.At.Format "15:04 02/01/2006"}}</option>{{end}}</select>
+  <form class="flex flex-wrap items-end gap-2 border-t border-line pt-4" hx-get="/a/{{.Page.ID}}/diff" hx-target="#diff-result" aria-label="{{t "history-dialog.compare_two_snapshots"}}">
+    <label class="text-sm">{{t "common.from"}}
+      <select name="from" class="select">{{range $i, $s := .Snapshots}}<option value="{{$s.ID}}"{{if eq $i 0}} selected{{end}}>{{when $s.At}}</option>{{end}}</select>
     </label>
-    <label class="text-sm">Đến
-      <select name="to" class="select"><option value="current" selected>Hiện tại</option>{{range .Snapshots}}<option value="{{.ID}}">{{.At.Format "15:04 02/01/2006"}}</option>{{end}}</select>
+    <label class="text-sm">{{t "common.to"}}
+      <select name="to" class="select"><option value="current" selected>{{t "history-dialog.current"}}</option>{{range .Snapshots}}<option value="{{.ID}}">{{when .At}}</option>{{end}}</select>
     </label>
-    <button class="btn btn-ghost btn-sm">So sánh</button>
+    <button class="btn btn-ghost btn-sm">{{t "common.compare"}}</button>
   </form>
   <div id="diff-result" aria-live="polite"></div>
   {{else}}
-  <p class="text-sm text-muted">Chưa có bản lưu nào. Trang được lưu tự động tối đa 10 phút một lần khi có người sửa.</p>
+  <p class="text-sm text-muted">{{t "history-dialog.no_snapshots_yet_page_saved"}}</p>
   {{end}}
 </div>
 {{end}}
 
 {{define "history-preview"}}
-<iframe src="{{.URL}}" title="Xem trước bản lưu" sandbox="allow-scripts" class="block h-[40vh] w-full rounded-xl border border-line bg-white"></iframe>
+<iframe src="{{.URL}}" title="{{t "history-dialog.snapshot_preview"}}" sandbox="allow-scripts" class="block h-[40vh] w-full rounded-xl border border-line bg-white"></iframe>
 {{end}}

@@ -10,6 +10,7 @@ import (
 	"net/mail"
 	"sync"
 	"sync/atomic"
+	"teampages/internal/i18n"
 	"time"
 
 	"teampages/internal/live"
@@ -149,12 +150,13 @@ func (s *Service) Unsubscribe(ctx context.Context, token string, now time.Time) 
 type subscriber struct {
 	id                int64
 	email, name, freq string
+	lang              string
 	period            string
 	sentAt            time.Time
 }
 
 func (s *Service) due(ctx context.Context, now time.Time) ([]subscriber, error) {
-	rows, err := s.o.DB.QueryContext(ctx, `SELECT u.id, u.email, u.name, d.freq, d.period, d.sent_at
+	rows, err := s.o.DB.QueryContext(ctx, `SELECT u.id, u.email, u.name, u.lang, d.freq, d.period, d.sent_at
 		FROM digest_settings d JOIN users u ON u.id = d.user_id WHERE d.freq != 'off' ORDER BY u.id`)
 	if err != nil {
 		return nil, err
@@ -164,7 +166,7 @@ func (s *Service) due(ctx context.Context, now time.Time) ([]subscriber, error) 
 	for rows.Next() {
 		var sub subscriber
 		var sentAt int64
-		if err := rows.Scan(&sub.id, &sub.email, &sub.name, &sub.freq, &sub.period, &sentAt); err != nil {
+		if err := rows.Scan(&sub.id, &sub.email, &sub.name, &sub.lang, &sub.freq, &sub.period, &sentAt); err != nil {
 			return nil, err
 		}
 		sub.sentAt = time.Unix(sentAt, 0)
@@ -237,7 +239,7 @@ func (s *Service) send(ctx context.Context, sub subscriber, c Content, now time.
 	if sub.freq == Weekly {
 		period, subject = "tuần này", "Tóm tắt hoạt động tuần này trên Artifold"
 	}
-	c.Period = period
+	c.Period, c.Lang, subject = i18n.Phrase(sub.lang, period), sub.lang, i18n.Phrase(sub.lang, subject)
 	m := Mail{From: s.o.From, To: mail.Address{Name: sub.name, Address: sub.email}, Subject: subject, Date: now,
 		Unsub: s.o.AppOrigin + "/digest/unsubscribe/" + UnsubscribeToken(s.o.Key, sub.id, now), Content: c}
 	raw, err := m.Build()

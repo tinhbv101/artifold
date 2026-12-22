@@ -1,5 +1,6 @@
 // Artifold live sync core: the page's live records via <base>/_live/ (stream, ops, presence). Copied from whiteboard@1.js.
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const FLUSH_MS = 100, PRESENCE_MS = 125, HEARTBEAT_MS = 10000, PUBLIC_TTL = 14 * 60000, MAX_RETRY = 5;
 
   const num = (v, d) => (Number.isFinite(v) ? v : d);
@@ -239,7 +240,8 @@
     const onHello = on('onHello'), onBatch = on('onBatch'), onPresence = on('onPresence'), onGone = on('onGone');
     const onStatus = on('onStatus'), onSettle = on('onSettle'), onNotice = on('onNotice');
     const base = opts.base ?? location.pathname.split('/').slice(0, 3).join('/'), loadedAt = Date.now();
-    let seq = 0, me = null, liveTok = null, es = null, live = false, retry = 0, batchN = 0, closed = false, view = null;
+    const route = opts.draft ? 'draft/' : '';
+    let seq = 0, me = null, liveTok = opts.liveToken || null, es = null, live = false, retry = 0, batchN = 0, closed = false, view = null;
     let outbox = Outbox({});
     // 'wait' while the reconnect a 403 triggered is pending, so its own hello doesn't re-arm a retry loop.
     let flushTimer = 0, lastFlush = 0, failures = 0, retried403 = false;
@@ -280,7 +282,7 @@
 
     function send(ops) {
       if (!Array.isArray(ops) || !ops.length) return Promise.resolve({ ok: true, refused: [], skipped: [] });
-      if (!writer() || closed) return Promise.resolve({ ok: false, refused: opIds(ops), skipped: [], error: 'Bạn không có quyền sửa' });
+      if (!writer() || closed) return Promise.resolve({ ok: false, refused: opIds(ops), skipped: [], error: loc('Bạn không có quyền sửa') });
       for (const o of ops) {
         if (!colls.has(o.id)) colls.set(o.id, new Set());
         colls.get(o.id).add(o.coll);
@@ -314,7 +316,7 @@
       let r = null, body = {};
       try {
         // A hung request would block the outbox; a timeout turns it into a retry.
-        r = await post('ops', { ops, client_batch_id: `${me.client}:${++batchN}` }, AbortSignal.timeout(15000));
+        r = await post(route + 'ops', { ops, client_batch_id: `${me.client}:${++batchN}` }, AbortSignal.timeout(15000));
         body = await r.json().catch(() => ({}));
       } catch (_) {
         r = null;
@@ -322,15 +324,21 @@
       if (r?.ok) {
         failures = 0;
         const skipped = Array.isArray(body.skipped) ? body.skipped : [], gone = netSkipped(ops, skipped);
-        const at = num(body.seq, 0), open0 = outbox.open(), done = outbox.ack(at, skipped, blame('skipped')), open1 = outbox.open();
+        const at = num(body.seq, 0), open0 = outbox.open();
+        let done = outbox.ack(at, skipped, blame('skipped'));
+        const open1 = outbox.open();
+        if (opts.draft) {
+          done = [...new Set([...done, ...outbox.remote(at, ops.filter((o) => !gone.includes(o.id)))])];
+          seq = Math.max(seq, at);
+        }
         for (const g of open0) if (!open1.has(g) && waiters.get(g)?.guarded) waiters.get(g).seq = at;
         settle(done);
-        if (gone.length) onNotice('Một số thay đổi không được lưu vì dữ liệu đã bị xoá');
+        if (gone.length) onNotice(loc('Một số thay đổi không được lưu vì dữ liệu đã bị xoá'));
       } else if (!r || r.status === 429 || r.status >= 500) {
         // Rate limit, outage or server error: keep the edits and resend later.
         outbox.retry();
         failures++;
-        if (failures >= 3 && r?.status !== 429) onNotice('Chưa lưu được — đang thử lại');
+        if (failures >= 3 && r?.status !== 429) onNotice(loc('Chưa lưu được — đang thử lại'));
         return scheduleFlush(Math.min(10000, FLUSH_MS * 2 ** failures));
       } else if (r.status === 403 && !retried403 && es) {
         // Maybe a stale live token or a role change: reconnect for a fresh hello, then retry once.
@@ -350,7 +358,7 @@
           : r.status === 413 && sets.length && sets.length < opIds(ops).length ? sets : null;
         const msg = typeof body.error === 'string' && body.error ? body.error : '';
         settle(outbox.refuse(ids, blame('refused', msg)));
-        onNotice('Không lưu được thay đổi' + (msg ? ': ' + msg : ''));
+        onNotice(loc('Không lưu được thay đổi') + (msg ? ': ' + msg : ''));
       }
       if (r.ok) retried403 = false;
       scheduleFlush();
@@ -365,10 +373,10 @@
     function lostRights(wasEditor) {
       const had = outbox.pending;
       outbox.retry();
-      const ids = outbox.dropAll(blame('refused', 'Bạn không còn quyền sửa'));
+      const ids = outbox.dropAll(blame('refused', loc('Bạn không còn quyền sửa')));
       settle(ids);
       if (wasEditor || ids.length) onGone(refsOf(ids));
-      if (had && ids.length) onNotice('Bạn không còn quyền sửa — các thay đổi chưa lưu đã bị huỷ');
+      if (had && ids.length) onNotice(loc('Bạn không còn quyền sửa — các thay đổi chưa lưu đã bị huỷ'));
     }
 
     // ---- presence ----
@@ -382,6 +390,7 @@
     }
     function flushPresence() {
       presTimer = 0;
+      if (opts.draft) return;
       if (viewing()) {
         lastSent = Date.now();
         return post('presence', { client: me.client, view: presBody.view }).catch(() => {});
@@ -460,9 +469,9 @@
 
     function open() {
       if (closed) return;
-      onStatus('Đang kết nối…');
+      onStatus(loc('Đang kết nối…'));
       live = false;
-      const url = (liveTok ? '/t/' + liveTok : base) + '/_live/stream' + (seq ? '?since=' + seq : '');
+      const url = (liveTok ? '/t/' + liveTok : base) + '/_live/' + route + 'stream' + (seq && !opts.draft ? '?since=' + seq : '');
       const src = es = new EventSource(url);
       listen(src, 'hello', hello);
       listen(src, 'batch', (b) => {
@@ -475,17 +484,18 @@
       listen(src, 'presence', (p) => {
         if (p?.client && p.client !== me?.client) onPresence(p);
       });
+      for (const [name, fn] of Object.entries(isObj(opts.events) ? opts.events : {})) if (typeof fn === 'function') listen(src, name, fn);
       // EventSource would retry the first URL forever; reconnect by hand with the live token and since.
       src.onerror = async () => {
         src.close();
         if (es !== src) return;
         es = null;
         live = false;
-        if (!liveTok && Date.now() - loadedAt > PUBLIC_TTL) return onStatus('Mất kết nối · tải lại trang để xem tiếp');
-        onStatus('Mất kết nối');
+        if (!liveTok && Date.now() - loadedAt > PUBLIC_TTL) return onStatus(loc('Mất kết nối · tải lại trang để xem tiếp'));
+        onStatus(loc('Mất kết nối'));
         if (++retry >= MAX_RETRY && await refused(url)) {
           revoke();
-          return onStatus('Mất quyền truy cập hoặc phiên đã hết — tải lại trang');
+          return onStatus(loc('Mất quyền truy cập hoặc phiên đã hết — tải lại trang'));
         }
         setTimeout(open, Math.min(30000, 1000 * 2 ** (retry - 1)) * (0.5 + Math.random() / 2));
       };
@@ -512,8 +522,10 @@
       get state() { return state(); },
       get seq() { return seq; },
       get live() { return live; },
+      get liveToken() { return liveTok; },
       get outbox() { return outbox; },
       send, presence, revoke, close,
+      request: (path, body) => post(path, body ?? {}),
     };
     conns.add(api);
     return api;
@@ -525,7 +537,9 @@
   if (liveDir && typeof parent !== 'undefined' && parent !== self) {
     const js = document.createElement('script');
     js.src = liveDir + 'ai-bridge@1.js';
-    document.head.append(js);
+    const swap = document.createElement('script');
+    swap.src = liveDir + 'theme-swap@1.js';
+    document.head.append(js, swap);
   }
 
   if (typeof parent !== 'undefined' && parent !== self && typeof addEventListener === 'function') {
@@ -535,4 +549,13 @@
       parent.postMessage({ k: 'quick-open' }, '*');
     });
   }
+})();
+(() => {
+  globalThis.document?.addEventListener?.('keydown', (e) => {
+    const by = { ArrowDown: 1, ArrowUp: -1, Home: 'first', End: 'last' }[e.key], menu = by && e.target?.closest?.('[role=menu]');
+    if (!menu) return;
+    const items = [...menu.querySelectorAll('[role=menuitem]:not(:disabled)')], i = items.indexOf(e.target);
+    (by === 'first' ? items[0] : by === 'last' ? items.at(-1) : items[(i + by + items.length) % items.length])?.focus();
+    e.preventDefault();
+  });
 })();

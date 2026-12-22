@@ -30,6 +30,10 @@ func (s *Service) Automation(ctx context.Context, pageID string, ownerID int64, 
 			notes = append(notes, Note{UserID: v.ID, ActorID: ownerID, Kind: KindAutomation, PageID: pageID, Ref: automationRef("a", msg)})
 		}
 	}
+	notes, err = s.store.unmuted(ctx, notes)
+	if err != nil {
+		return 0, err
+	}
 	return len(notes), s.insert(ctx, notes)
 }
 
@@ -40,8 +44,9 @@ func (s *Service) AutomationNotice(ctx context.Context, ownerID int64, pageID, m
 }
 
 func (s *Service) insert(ctx context.Context, notes []Note) error {
-	if len(notes) == 0 {
-		return nil
+	notes, err := s.store.unmuted(ctx, notes)
+	if err != nil || len(notes) == 0 {
+		return err
 	}
 	out, err := s.store.Insert(ctx, notes)
 	if err == nil && s.onNew != nil {

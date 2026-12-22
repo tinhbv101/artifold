@@ -1,4 +1,5 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const K = window.__wbCore;
   const { moveSet, shifted, invert, boxOf, TYPES, wayPoints, clamp, dict, isObj, num, drawEl, MAX_PEN, hitTest, zOrder, hits, inBox,
     arrowPoints, toBoard } = K;
@@ -158,7 +159,7 @@
     const PRESET = {
       block: [{ type: 'shape', kind: 'rounded', color: 'green' }, 160, 80],
       sticky: [{ type: 'shape', kind: 'rounded', color: 'yellow' }, 160, 160],
-      section: [{ type: 'container', text: 'Khung mới' }, 400, 300],
+      section: [{ type: 'container', text: loc('Khung mới') }, 400, 300],
       text: [{ type: 'text', text: '' }, 0, 20],
     };
     // Click places a default size; drag draws the box.
@@ -386,6 +387,7 @@
     document.addEventListener('keydown', (e) => {
       if (typing(e.target)) return;
       if (e.key === ' ') {
+        if (e.target.closest?.('button, a, summary')?.matches(':focus-visible')) return;
         e.preventDefault();
         spaceDown = true;
         root.classList.add('wb-space');
@@ -430,6 +432,10 @@
       fitOnce();
       schedule();
     });
-    Object.assign(C, { pointers, dragEdit, dropDrag, flushDrag, showMarq, targetAt, stopGesture });
+    const placeAt = (p) => {
+      const e = { target: root, button: 0, shiftKey: false, pointerType: 'mouse', preventDefault() {} };
+      startGesture(e, p).end?.(false, p, e);
+    };
+    Object.assign(C, { placeAt, pointers, dragEdit, dropDrag, flushDrag, showMarq, targetAt, stopGesture });
   });
 })();

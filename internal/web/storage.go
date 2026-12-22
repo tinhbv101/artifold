@@ -1,9 +1,9 @@
 package web
 
 import (
-	"fmt"
 	"net/http"
 	"strconv"
+	"teampages/internal/i18n"
 
 	"teampages/internal/auth"
 	"teampages/internal/pages"
@@ -21,13 +21,13 @@ func (h storageHandlers) routes(mux *http.ServeMux, read, write func(http.Handle
 func formInt(r *http.Request, key string) (int64, error) {
 	n, err := strconv.ParseInt(r.PostFormValue(key), 10, 64)
 	if err != nil || n < 0 {
-		return 0, fmt.Errorf("%w: %s phải là số không âm", pages.ErrInvalid, key)
+		return 0, i18n.Wrap(pages.ErrInvalid, "{0} phải là số không âm", key)
 	}
 	return n, nil
 }
 
 func (h storageHandlers) page(w http.ResponseWriter, r *http.Request) {
-	v := h.data(r, "Dung lượng")
+	v := h.data(r, "common.storage")
 	var err error
 	if v.Usages, err = h.d.Pages.Usages(r.Context(), v.User); err != nil {
 		h.fail(w, r, err)
@@ -56,7 +56,7 @@ func (h storageHandlers) setQuota(r *http.Request, u auth.User) (string, error) 
 	}
 	mb, err := formInt(r, "mb")
 	if err != nil || mb > 1<<30 {
-		return "", fmt.Errorf("%w: hạn mức phải là số MB không âm", pages.ErrInvalid)
+		return "", i18n.Wrap(pages.ErrInvalid, "hạn mức phải là số MB không âm")
 	}
 	return "/admin/storage", h.d.Pages.SetQuota(r.Context(), u, uid, mb<<20)
 }

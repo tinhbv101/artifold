@@ -1,7 +1,8 @@
 // Artifold Design text editing: "Sửa chữ" in the focus view (see design spec "Text editing"). Loaded before design@1.js.
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const WAIT = 1000, MAX_HTML = 700 << 10, LB = '\u2028';
-  const CHANGED = 'changed', BOX = 'Nội dung đã thay đổi, bạn sửa lại nhé';
+  const CHANGED = 'changed', BOX = loc('Nội dung đã thay đổi, bạn sửa lại nhé');
 
   // Vietnamese IME sends Enter (keyCode 229) to confirm a word; that must not commit.
   function editKey(e) {
@@ -82,6 +83,10 @@
     addEventListener('focusout', (e) => { if (e.target === cur) finish(true); }, true);
     addEventListener('keydown', (e) => {
       if (!cur) return;
+      if (e.key === ' ' && !e.isComposing && cur.closest('button,summary')) {
+        e.preventDefault();
+        return void document.execCommand('insertText', false, ' ');
+      }
       const k = editKey(e);
       if (!k) return;
       e.preventDefault();
@@ -137,7 +142,7 @@
       let html = b.html;
       for (const m of steps) if (html !== null) html = apply(html, m.path, m.old, m.text, m);
       if (html === null) return void o.onRefused(id, text, CHANGED);
-      if (bytes(html) > max) return void o.onRefused(id, text, `HTML của artboard tối đa ${MAX_HTML >> 10} KB`);
+      if (bytes(html) > max) return void o.onRefused(id, text, loc(`HTML của artboard tối đa {0} KB`, MAX_HTML >> 10));
       const entry = { id, edits };
       if (!undo && undos.push(entry) > 100) undos.shift();
       inflight.set(id, html);
@@ -204,16 +209,16 @@
   function mount(api) {
     const { h, button } = api;
     let on = false;
-    const btn = button(api.obar, 'Sửa chữ', 'Sửa chữ (T)'), undoBtn = button(api.obar, '↶', 'Hoàn tác sửa chữ (Ctrl+Z)');
+    const btn = button(api.obar, loc('Sửa chữ'), loc('Sửa chữ (T)')), undoBtn = button(api.obar, '↶', loc('Hoàn tác sửa chữ (Ctrl+Z)'));
     api.obar.insertBefore(btn, api.oBefore);
     api.obar.insertBefore(undoBtn, api.oBefore);
     btn.setAttribute('aria-pressed', 'false');
     // On the root, not the focus overlay: a refusal may land after the person left the focus view.
     const box = h('div', 'dz-tbox', api.root), boxTitle = h('div', 'dz-ttitle', box), ta = h('textarea', 'dz-cinput', box);
-    const row = h('div', 'dz-crow', box), copy = button(row, 'Chép', 'Chép chữ của bạn'), close = button(row, 'Đóng', 'Đóng');
+    const row = h('div', 'dz-crow', box), copy = button(row, loc('Chép'), loc('Chép chữ của bạn')), close = button(row, loc('Đóng'), loc('Đóng'));
     ta.readOnly = true;
     ta.rows = 4;
-    ta.setAttribute('aria-label', 'Chữ bạn đã sửa');
+    ta.setAttribute('aria-label', loc('Chữ bạn đã sửa'));
     box.setAttribute('role', 'alert');
     box.hidden = true;
 
@@ -223,7 +228,7 @@
       onSent: (id, html, undo, b) => { if (!undo) api.shown(id, html, b); paint(); },
       onDone: () => paint(),
       onRefused(id, text, why) {
-        boxTitle.textContent = why === CHANGED ? BOX : 'Không lưu được: ' + why;
+        boxTitle.textContent = why === CHANGED ? BOX : loc('Không lưu được: ') + why;
         ta.value = text;
         box.hidden = false;
         api.reload();
@@ -251,11 +256,11 @@
       paint();
       // Not forced: the dropped edit frame stays heard briefly for a blur commit.
       api.refresh();
-      if (v) api.toast('Bấm vào chữ để sửa · Enter lưu · Shift+Enter xuống dòng · Esc thôi · Alt+bấm để chọn khối', 3000);
+      if (v) api.toast(loc('Bấm vào chữ để sửa · Enter lưu · Shift+Enter xuống dòng · Esc thôi · Alt+bấm để chọn khối'), 3000);
     }
     function undo() {
       if (w.undo()) return paint();
-      if (w.busy) api.toast('Đang lưu, thử lại sau giây lát');
+      if (w.busy) api.toast(loc('Đang lưu, thử lại sau giây lát'));
     }
     btn.addEventListener('click', () => set(!on));
     undoBtn.addEventListener('click', undo);

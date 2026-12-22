@@ -12,6 +12,7 @@ import (
 	"net/mail"
 	"net/textproto"
 	"strings"
+	"teampages/internal/i18n"
 	texttemplate "text/template"
 	"time"
 )
@@ -29,6 +30,7 @@ type Section struct {
 // Content is everything a digest shows; it never carries page content beyond titles.
 type Content struct {
 	Greeting, Period string
+	Lang             string
 	Sections         []Section
 	Settings, Unsub  string
 }
@@ -45,32 +47,32 @@ type Mail struct {
 
 var oneLine = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ")
 
-var funcs = map[string]any{"line": oneLine.Replace}
+var funcs = map[string]any{"line": oneLine.Replace, "tv": i18n.Phrase}
 
-var textBody = texttemplate.Must(texttemplate.New("text").Funcs(funcs).Parse(`Chào {{line .Greeting}},
+var textBody = texttemplate.Must(texttemplate.New("text").Funcs(funcs).Parse(`{{tv .Lang "Chào {0}," (line .Greeting)}}
 
-Đây là tóm tắt hoạt động {{.Period}} của bạn trên Artifold.
+{{tv .Lang "Đây là tóm tắt hoạt động {0} của bạn trên Artifold." .Period}}
 {{range .Sections}}
 {{.Title}}
 {{range .Items}}- {{line .Text}}
   {{.URL}}
-{{end}}{{if .More}}... và {{.More}} mục khác
+{{end}}{{if .More}}{{tv $.Lang "... và {0} mục khác" .More}}
 {{end}}{{end}}
-Đổi tần suất email: {{.Settings}}
-Huỷ đăng ký: {{.Unsub}}
+{{tv .Lang "Đổi tần suất email: {0}" .Settings}}
+{{tv .Lang "Huỷ đăng ký: {0}" .Unsub}}
 `))
 
 var htmlBody = htmltemplate.Must(htmltemplate.New("html").Funcs(funcs).Parse(`<!DOCTYPE html>
-<html lang="vi"><head><meta charset="utf-8"><title>Tóm tắt Artifold</title></head>
+<html lang="{{if eq .Lang "en"}}en{{else}}vi{{end}}"><head><meta charset="utf-8"><title>{{tv .Lang "Tóm tắt Artifold"}}</title></head>
 <body style="font-family:sans-serif;color:#222;max-width:600px;margin:0 auto;padding:16px">
-<p>Chào {{line .Greeting}},</p>
-<p>Đây là tóm tắt hoạt động {{.Period}} của bạn trên Artifold.</p>
+<p>{{tv .Lang "Chào {0}," (line .Greeting)}}</p>
+<p>{{tv .Lang "Đây là tóm tắt hoạt động {0} của bạn trên Artifold." .Period}}</p>
 {{range .Sections}}<h2 style="font-size:16px;margin:24px 0 8px">{{.Title}}</h2>
 <ul style="padding-left:20px;margin:0">
 {{range .Items}}<li style="margin:4px 0"><a href="{{.URL}}">{{line .Text}}</a></li>
-{{end}}{{if .More}}<li style="margin:4px 0;color:#666">... và {{.More}} mục khác</li>
+{{end}}{{if .More}}<li style="margin:4px 0;color:#666">{{tv $.Lang "... và {0} mục khác" .More}}</li>
 {{end}}</ul>
-{{end}}<p style="margin-top:32px;font-size:12px;color:#666"><a href="{{.Settings}}">Đổi tần suất email</a> · <a href="{{.Unsub}}">Huỷ đăng ký</a></p>
+{{end}}<p style="margin-top:32px;font-size:12px;color:#666"><a href="{{.Settings}}">{{tv .Lang "Đổi tần suất email"}}</a> · <a href="{{.Unsub}}">{{tv .Lang "Huỷ đăng ký"}}</a></p>
 </body></html>
 `))
 

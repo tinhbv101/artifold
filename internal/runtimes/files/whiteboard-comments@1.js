@@ -1,4 +1,5 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const MAX_TEXT = 2000, GUEST_TEXT = 1000, GUEST_NAME = 50, GUEST_POLL_MS = 30000, ARM_MS = 3000, POP_W = 300, ID = /^[A-Za-z0-9_.~:@+-]{1,40}$/;
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -44,7 +45,7 @@
     if (!counts.length && !canReact) return null;
     const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text ?? '' });
     const row = el('div', 'rx');
-    row.setAttribute('aria-label', 'Cảm xúc');
+    row.setAttribute('aria-label', loc('Cảm xúc'));
     parent.append(row);
     const btn = (box, text, label, cls) => {
       const b = el('button', cls, text);
@@ -55,13 +56,13 @@
       return b;
     };
     for (const c of counts) {
-      const b = btn(row, `${c.emoji} ${c.count}`, `${c.emoji} ${c.count} người${c.mine ? ', có bạn' : ''}`, c.mine ? 'rx-chip rx-on' : 'rx-chip');
+      const b = btn(row, `${c.emoji} ${c.count}`, loc(`{0} {1} người{2}`, c.emoji, c.count, c.mine ? loc(', có bạn') : ''), c.mine ? 'rx-chip rx-on' : 'rx-chip');
       b.setAttribute('aria-pressed', String(c.mine));
       b.disabled = !canReact;
       b.addEventListener('click', () => onPick(c.emoji));
     }
     if (!canReact) return row;
-    const add = btn(row, '☺+', 'Thêm cảm xúc', 'rx-chip rx-add'), pick = el('div', 'rx-pick');
+    const add = btn(row, '☺+', loc('Thêm cảm xúc'), 'rx-chip rx-add'), pick = el('div', 'rx-pick');
     pick.hidden = true;
     row.append(pick);
     add.setAttribute('aria-expanded', 'false');
@@ -69,7 +70,7 @@
       pick.hidden = !pick.hidden;
       add.setAttribute('aria-expanded', String(!pick.hidden));
     });
-    for (const e of REACTIONS) btn(pick, e, 'Thả ' + e, 'rx-opt').addEventListener('click', () => onPick(e));
+    for (const e of REACTIONS) btn(pick, e, loc('Thả ') + e, 'rx-opt').addEventListener('click', () => onPick(e));
     return row;
   }
 
@@ -133,35 +134,35 @@
     const on = (b, fn) => b.addEventListener('click', (e) => { e.stopPropagation?.(); fn(); b.blur(); });
 
     const pins = h('div', 'wb-cpins', api.world);
-    const listBtn = button(api.root, 'Bình luận', 'Danh sách bình luận', 'wb-ui wb-cbtn');
+    const listBtn = button(api.root, loc('Bình luận'), loc('Danh sách bình luận'), 'wb-ui wb-cbtn');
     const panel = h('aside', 'wb-ui wb-cpanel', api.root), head = h('div', 'wb-chead', panel);
-    panel.setAttribute('aria-label', 'Bình luận');
-    h('div', 'wb-ctitle', head).textContent = 'Bình luận';
+    panel.setAttribute('aria-label', loc('Bình luận'));
+    h('div', 'wb-ctitle', head).textContent = loc('Bình luận');
     const pick = h('select', 'wb-cfilter', head);
-    pick.setAttribute('aria-label', 'Lọc bình luận');
-    for (const [v, t] of [['open', 'Đang mở'], ['done', 'Đã xong'], ['all', 'Tất cả']]) Object.assign(h('option', '', pick), { value: v, textContent: t });
-    const newBtn = button(head, 'Bình luận mới', 'Bình luận mới');
+    pick.setAttribute('aria-label', loc('Lọc bình luận'));
+    for (const [v, t] of [['open', loc('Đang mở')], ['done', loc('Đã xong')], ['all', loc('Tất cả')]]) Object.assign(h('option', '', pick), { value: v, textContent: t });
+    const newBtn = button(head, loc('Bình luận mới'), loc('Bình luận mới'));
     newBtn.hidden = true;
-    const closePanel = button(head, '×', 'Đóng danh sách');
+    const closePanel = button(head, '×', loc('Đóng danh sách'));
     const list = h('div', 'wb-clist', panel);
     const pop = h('div', 'wb-ui wb-cpop', api.root);
     pop.setAttribute('role', 'dialog');
-    pop.setAttribute('aria-label', 'Chuỗi bình luận');
+    pop.setAttribute('aria-label', loc('Chuỗi bình luận'));
     const mlist = h('ul', 'wb-ui wb-mpick', api.root);
     mlist.id = 'wb-mpick';
     mlist.setAttribute('role', 'listbox');
-    mlist.setAttribute('aria-label', 'Nhắc đến');
+    mlist.setAttribute('aria-label', loc('Nhắc đến'));
     panel.hidden = pop.hidden = mlist.hidden = true;
 
     const nameIn = h('input', 'wb-cname');
     nameIn.maxLength = GUEST_NAME;
-    nameIn.placeholder = 'Tên của bạn';
+    nameIn.placeholder = loc('Tên của bạn');
     nameIn.autocomplete = 'name';
-    nameIn.setAttribute('aria-label', 'Tên của bạn');
+    nameIn.setAttribute('aria-label', loc('Tên của bạn'));
     nameIn.addEventListener('keydown', (e) => e.stopPropagation());
     const ta = h('textarea', 'wb-cinput');
     ta.rows = 3;
-    ta.setAttribute('aria-label', 'Nội dung bình luận');
+    ta.setAttribute('aria-label', loc('Nội dung bình luận'));
     ta.setAttribute('aria-autocomplete', 'list');
     ta.setAttribute('aria-controls', mlist.id);
     ta.addEventListener('input', () => mFind());
@@ -279,24 +280,24 @@
     }
     async function submitGuest() {
       const name = cleanText(nameIn.value, GUEST_NAME), text = cleanText(ta.value, GUEST_TEXT);
-      if (!name) return api.toast(`Hãy nhập tên (tối đa ${GUEST_NAME} ký tự)`);
-      if (!text) return api.toast(`Bình luận dài 1–${GUEST_TEXT.toLocaleString('vi-VN')} ký tự`);
+      if (!name) return api.toast(loc(`Hãy nhập tên (tối đa {0} ký tự)`, GUEST_NAME));
+      if (!text) return api.toast(loc(`Bình luận dài 1–{0} ký tự`, GUEST_TEXT.toLocaleString('vi-VN')));
       const body = cur?.draft ? { name, text, x: Math.round(cur.x), y: Math.round(cur.y) } : { name, text, parent: cur.id };
       try {
         const r = await fetch(guestURL, { method: 'POST', body: JSON.stringify(body) });
-        if (!r.ok) return api.toast((await r.json().catch(() => null))?.error || 'Không gửi được bình luận');
+        if (!r.ok) return api.toast((await r.json().catch(() => null))?.error || loc('Không gửi được bình luận'));
         const { id } = await r.json();
         ta.value = '';
         cur = cur?.draft && typeof id === 'string' ? { id } : cur;
       } catch (_) {
-        return api.toast('Không gửi được bình luận');
+        return api.toast(loc('Không gửi được bình luận'));
       }
       await loadGuests();
     }
     function submit() {
       if (guest()) return submitGuest();
       const text = cleanText(ta.value);
-      if (!text) return api.toast(`Bình luận dài 1–${MAX_TEXT.toLocaleString('vi-VN')} ký tự`);
+      if (!text) return api.toast(loc(`Bình luận dài 1–{0} ký tự`, MAX_TEXT.toLocaleString('vi-VN')));
       const AI = window.AIBridge, asEdit = Boolean(ed);
       if (!ed && AI?.isAsk(text) && !AI.on) api.toast(AI.NO_KEY);
       if (cur?.draft) {
@@ -323,7 +324,7 @@
       paint(true);
     }
 
-    api.addTool({ id: 'comment', label: 'Bình luận', glyph: '❝', key: 'c', gesture: (p0) => ({
+    api.addTool({ id: 'comment', label: loc('Bình luận'), glyph: '❝', key: 'c', gesture: (p0) => ({
       end() {
         api.setTool('select');
         place(p0);
@@ -335,8 +336,8 @@
       return true;
     });
 
-    const author = (c) => (c.by || (isOwn(c, me()) ? me().name : 'Thành viên')) + (c.guest ? ' · Khách' : '');
-    const when = (c) => (c.at === null ? 'Đang gửi…'
+    const author = (c) => (c.by || (isOwn(c, me()) ? me().name : loc('Thành viên'))) + (c.guest ? loc(' · Khách') : '');
+    const when = (c) => (c.at === null ? loc('Đang gửi…')
       : new Date(c.at * 1000).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }));
     function textInto(parent, text) {
       parent.append(...mentionParts(text, people).map((p) => (p.m ? Object.assign(h('span', 'mention'), { textContent: p.t }) : document.createTextNode(p.t))));
@@ -350,14 +351,14 @@
       const own = isOwn(c, me());
       if (!can() || !(own || c.guest || c.bot)) return;
       const row = h('div', 'wb-crow', el);
-      if (own) on(button(row, 'Sửa', '', 'wb-cb wb-clink'), () => { ed = c.id; ta.value = c.text; paint(true); ta.focus(); });
-      on(button(row, armed === c.id ? 'Xoá thật?' : 'Xoá', '', 'wb-cb wb-clink wb-cdanger'), () => remove(c.id));
+      if (own) on(button(row, loc('Sửa'), '', 'wb-cb wb-clink'), () => { ed = c.id; ta.value = c.text; paint(true); ta.focus(); });
+      on(button(row, armed === c.id ? loc('Xoá thật?') : loc('Xoá'), '', 'wb-cb wb-clink wb-cdanger'), () => remove(c.id));
     }
     function buildPop(t) {
       pop.replaceChildren();
       const top = h('div', 'wb-crow wb-ctop', pop);
-      h('div', 'wb-ctitle', top).textContent = t ? `Bình luận ${t.n}` + (t.resolved ? ' · Đã xong' : '') : 'Bình luận mới';
-      on(button(top, '×', 'Đóng'), close);
+      h('div', 'wb-ctitle', top).textContent = t ? loc(`Bình luận {0}`, t.n) + (t.resolved ? loc(' · Đã xong') : '') : loc('Bình luận mới');
+      on(button(top, '×', loc('Đóng')), close);
       if (t) {
         entry(pop, t);
         for (const r of t.replies) entry(pop, r);
@@ -369,9 +370,9 @@
       if (guest()) pop.append(nameIn);
       if (!ed) pop.append(ta);
       const row = h('div', 'wb-crow', pop);
-      if (ed) on(button(row, 'Huỷ', ''), () => { ed = null; ta.value = ''; paint(true); });
-      if (t && !ed && can()) on(button(row, t.resolved ? 'Mở lại' : 'Xong', ''), () => patch(t.id, { resolved: t.resolved ? null : 1 }));
-      on(button(row, ed ? 'Lưu' : t ? 'Trả lời' : 'Gửi', '', 'wb-cb wb-cmain'), submit);
+      if (ed) on(button(row, loc('Huỷ'), ''), () => { ed = null; ta.value = ''; paint(true); });
+      if (t && !ed && can()) on(button(row, t.resolved ? loc('Mở lại') : loc('Xong'), ''), () => patch(t.id, { resolved: t.resolved ? null : 1 }));
+      on(button(row, ed ? loc('Lưu') : t ? loc('Trả lời') : loc('Gửi'), '', 'wb-cb wb-cmain'), submit);
     }
     function placePop() {
       const t = cur?.id ? last.find((x) => x.id === cur.id) : null, p = t ? pinAt(t) : cur?.draft ? pinAt(cur) : null;
@@ -383,7 +384,7 @@
       pop.style.top = Math.max(8, Math.min(sy - 12, r.height - 160)) + 'px';
     }
     function pin(x, y, label, id) {
-      const p = button(pins, label, 'Bình luận ' + label, 'wb-ui wb-cpin');
+      const p = button(pins, label, loc('Bình luận ') + label, 'wb-ui wb-cpin');
       p.style.left = x + 'px';
       p.style.top = y + 'px';
       p.dataset.id = id;
@@ -412,13 +413,13 @@
         const c = h('article', 'wb-ccard', list);
         c.dataset.id = t.id;
         c.classList.toggle('wb-ccur', t.id === cur?.id);
-        const go = button(c, `${t.n}. ${author(t)}`, 'Mở bình luận ' + t.n, 'wb-cb wb-clink');
+        const go = button(c, `${t.n}. ${author(t)}`, loc('Mở bình luận ') + t.n, 'wb-cb wb-clink');
         on(go, () => openThread(t.id, true));
         textInto(h('div', 'wb-ctext', c), t.text);
         const n = t.replies.length;
-        h('div', 'wb-cmeta', c).textContent = when(t) + (n ? ` · ${n} trả lời` : '') + (t.el && !api.box(t.el) ? ' · phần tử đã xoá' : '');
+        h('div', 'wb-cmeta', c).textContent = when(t) + (n ? loc(` · {0} trả lời`, n) : '') + (t.el && !api.box(t.el) ? loc(' · phần tử đã xoá') : '');
       }
-      if (!shown.length) h('div', 'wb-cmeta', list).textContent = 'Chưa có bình luận nào';
+      if (!shown.length) h('div', 'wb-cmeta', list).textContent = loc('Chưa có bình luận nào');
     }
 
     function paint(force) {
@@ -434,7 +435,7 @@
       const nOpen = last.filter((t) => !t.resolved).length;
       listBtn.hidden = !shown();
       newBtn.hidden = !guest();
-      listBtn.textContent = nOpen ? `Bình luận · ${nOpen}` : 'Bình luận';
+      listBtn.textContent = nOpen ? loc(`Bình luận · {0}`, nOpen) : loc('Bình luận');
       listBtn.setAttribute('aria-pressed', String(open));
       panel.hidden = !open;
       if (open) api.openSheet(panel, closeList);

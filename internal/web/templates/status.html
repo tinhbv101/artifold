@@ -2,83 +2,83 @@
 {{with .Health}}
 <div class="mx-auto max-w-3xl space-y-6">
   <div>
-    <h1 class="page-title">Tình trạng</h1>
-    <p class="mt-1 text-sm text-muted">Số liệu từ lúc máy chủ khởi động. Phiên bản {{.Version}}, đã chạy {{.Uptime}}.</p>
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "common.status"}}</h1>{{template "help-link" "admin-status"}}</div>
+    <p class="mt-1 text-sm text-muted">{{t "status.figures_since_server_started_version" .Version .Uptime}}</p>
   </div>
-  <dl class="grid grid-cols-2 gap-3" aria-label="Tổng quan">
-    <div class="card"><dt class="text-xs text-muted">Cơ sở dữ liệu</dt><dd class="font-serif">{{size .DBBytes}}</dd></div>
-    <div class="card"><dt class="text-xs text-muted">Ổ đĩa còn trống</dt><dd class="font-serif">{{.DiskFreePct}}% ({{size .DiskFreeBytes}})</dd></div>
-    <div class="card"><dt class="text-xs text-muted">Trang</dt><dd class="font-serif">{{.Pages}} (trực tiếp: {{.LivePages}})</dd></div>
-    <div class="card"><dt class="text-xs text-muted">Người dùng</dt><dd class="font-serif">{{.Users}}</dd></div>
-    <div class="card"><dt class="text-xs text-muted">Chrome</dt><dd class="font-serif">{{if eq .Chrome "ok"}}Hoạt động{{else if eq .Chrome "off"}}Tắt{{else}}Đang lỗi{{end}}</dd></div>
+  <dl class="grid grid-cols-2 gap-3" aria-label="{{t "status.overview"}}">
+    <div class="card"><dt class="text-xs text-muted">{{t "status.database"}}</dt><dd class="font-serif">{{size .DBBytes}}</dd></div>
+    <div class="card"><dt class="text-xs text-muted">{{t "status.free_disk_space"}}</dt><dd class="font-serif">{{.DiskFreePct}}% ({{size .DiskFreeBytes}})</dd></div>
+    <div class="card"><dt class="text-xs text-muted">{{t "organize.pages"}}</dt><dd class="font-serif">{{t "status.0_live_1" .Pages .LivePages}}</dd></div>
+    <div class="card"><dt class="text-xs text-muted">{{t "status.users"}}</dt><dd class="font-serif">{{.Users}}</dd></div>
+    <div class="card"><dt class="text-xs text-muted">Chrome</dt><dd class="font-serif">{{if eq .Chrome "ok"}}{{t "common.activity"}}{{else if eq .Chrome "off"}}{{t "common.turn_off"}}{{else}}{{t "status.failing"}}{{end}}</dd></div>
   </dl>
   <section class="space-y-2" aria-labelledby="jobs-title">
-    <h2 id="jobs-title" class="font-medium">Tác vụ nền</h2>
+    <h2 id="jobs-title" class="font-medium">{{t "status.background_jobs"}}</h2>
     <ul class="sheet">
       {{range .Counters}}
       <li class="sheet-row">
-        <span class="min-w-0 flex-1 truncate text-sm">{{.Name}}</span>
-        <span class="text-sm">{{.OK}} thành công · {{.Failed}} lỗi</span>
-        {{if .LastErr}}<span class="text-xs text-muted">lỗi gần nhất: {{.LastErr}}, {{ago .LastErrAt}}</span>{{end}}
+        <span class="min-w-0 flex-1 truncate leading-6 text-sm">{{tv .Name}}</span>
+        <span class="text-sm">{{t "status.0_succeeded_1_failed" .OK .Failed}}</span>
+        {{if .LastErr}}<span class="text-xs text-muted">{{t "status.last_error_0_1" (tm .LastErr) (ago .LastErrAt)}}</span>{{end}}
       </li>
       {{end}}
     </ul>
   </section>
   <section class="space-y-2" aria-labelledby="backup-title">
-    <h2 id="backup-title" class="font-medium">Sao lưu</h2>
+    <h2 id="backup-title" class="font-medium">{{t "status.backups"}}</h2>
     {{with .Backup}}
     <p class="text-sm">{{if .Failed}}<span class="badge badge-clay">{{.Result}}</span>{{else}}{{.Result}}{{end}} · {{ago .At}}{{if .Bytes}} · {{size .Bytes}}{{end}}</p>
     {{else}}
-    <p class="text-sm text-muted">Chưa có bản sao lưu.</p>
+    <p class="text-sm text-muted">{{t "status.no_backups_yet"}}</p>
     {{end}}
   </section>
   <section class="space-y-2" aria-labelledby="storage-title">
-    <h2 id="storage-title" class="font-medium">Dung lượng theo người dùng</h2>
-    <p class="text-xs text-muted">Mọi phiên bản và dữ liệu trực tiếp của trang người đó sở hữu, kể cả thùng rác.</p>
+    <h2 id="storage-title" class="font-medium">{{t "status.storage_by_user"}}</h2>
+    <p class="text-xs text-muted">{{t "status.every_version_live_data_pages"}}</p>
     {{if .Storage}}
     <ul class="sheet">
       {{range .Storage}}
       <li class="sheet-row">
-        <span class="min-w-0 flex-1 truncate text-sm">{{.Email}}</span>
-        <span class="text-xs text-muted">{{.Pages}} trang</span>
+        <span class="min-w-0 flex-1 truncate leading-6 text-sm">{{.Email}}</span>
+        <span class="text-xs text-muted">{{t "common.0_pages" .Pages}}</span>
         <span class="text-sm">{{size .Bytes}}</span>
       </li>
       {{end}}
     </ul>
     {{else}}
-    <p class="text-sm text-muted">Chưa có trang nào.</p>
+    <p class="text-sm text-muted">{{t "common.no_pages_yet"}}</p>
     {{end}}
   </section>
   <section class="space-y-2" aria-labelledby="top-title">
-    <h2 id="top-title" class="font-medium">Trang được xem nhiều</h2>
-    <p class="text-xs text-muted">30 ngày gần nhất: số người-ngày của thành viên và số lượt mở liên kết công khai.</p>
+    <h2 id="top-title" class="font-medium">{{t "status.most_viewed_pages"}}</h2>
+    <p class="text-xs text-muted">{{t "status.last_30_days_member_person"}}</p>
     {{if .Top}}
     <ol class="sheet">
       {{range .Top}}
       <li class="sheet-row">
-        <a href="/a/{{.ID}}" class="min-w-0 flex-1 truncate text-sm hover:underline">{{.Title}}</a>
-        <span class="text-xs text-muted">{{.Members}} thành viên · {{.Public}} công khai</span>
+        <a href="/a/{{.ID}}" class="min-w-0 flex-1 truncate leading-6 text-sm hover:underline">{{.Title}}</a>
+        <span class="text-xs text-muted">{{t "status.0_members_1_public" .Members .Public}}</span>
       </li>
       {{end}}
     </ol>
     {{else}}
-    <p class="text-sm text-muted">Chưa có lượt xem nào.</p>
+    <p class="text-sm text-muted">{{t "status.no_views_yet"}}</p>
     {{end}}
   </section>
   <section class="space-y-2" aria-labelledby="errors-title">
-    <h2 id="errors-title" class="font-medium">Lỗi máy chủ gần đây</h2>
+    <h2 id="errors-title" class="font-medium">{{t "status.recent_server_errors"}}</h2>
     {{if .Errors}}
     <ul class="sheet">
       {{range .Errors}}
       <li class="sheet-row">
-        <span class="min-w-0 flex-1 truncate text-sm">{{.Where}}</span>
+        <span class="min-w-0 flex-1 truncate leading-6 text-sm">{{.Where}}</span>
         <span class="badge badge-clay">{{.Status}}</span>
         <span class="text-xs text-muted">{{ago .At}}</span>
       </li>
       {{end}}
     </ul>
     {{else}}
-    <p class="text-sm text-muted">Chưa có lỗi nào.</p>
+    <p class="text-sm text-muted">{{t "status.no_errors_yet"}}</p>
     {{end}}
   </section>
 </div>

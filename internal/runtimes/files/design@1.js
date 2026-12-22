@@ -1,5 +1,6 @@
 // Artifold Design runtime: a live canvas of HTML artboards, each in a sandboxed blob: iframe (see design spec).
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const KINDS = { web: [1440, 900], mobile: [390, 844], slide: [1920, 1080], doc: [1200, 1600], other: [1440, 900] };
   const MAX_FRAMES = 12, MIN_FRAME_PX = 120, MAX_H = 10000, GROW_STEP = 32, MAX_GROWS = 3, MINZ = 0.1, FIT_MINZ = 0.02, MAXZ = 2, PEER_TTL = 30000;
   const MAX_NEST = 8, UNDO_MAX = 100, DRAG_PX = 3, EDIT_MIN_W = 640, TAP_PX = 8, TAP_MS = 500, SWIPE_PX = 50;
@@ -422,41 +423,41 @@
   }
   const HEX = /^#[0-9a-f]{6}$/i;
   const peerColor = (p) => (HEX.test(p.by?.color) ? p.by.color : '#7a6f63');
-  const peerName = (p) => (typeof p.by?.name === 'string' && p.by.name) || 'Thành viên';
+  const peerName = (p) => (typeof p.by?.name === 'string' && p.by.name) || loc('Thành viên');
 
   function init() {
     const root = document.getElementById('design');
     if (!root) return;
     if (!window.Live) {
-      root.textContent = 'Thiếu _rt/live@1.js';
+      root.textContent = loc('Thiếu _rt/live@1.js');
       return;
     }
     const vpm = document.querySelector('meta[name=viewport]');
     if (vpm && !/maximum-scale/.test(vpm.content)) vpm.content += ', viewport-fit=cover, maximum-scale=1';
     root.classList.add('dz-on');
-    root.setAttribute('aria-label', 'Thiết kế');
+    root.setAttribute('aria-label', loc('Thiết kế'));
     root.replaceChildren();
 
     const bar = h('div', 'dz-bar', root), titleEl = h('div', 'dz-title', bar);
     const zoomG = h('div', 'dz-grp', bar);
-    const zOut = button(zoomG, '−', 'Thu nhỏ', 'dz-btn dz-zstep'), zPct = button(zoomG, '100%', 'Về 100%', 'dz-btn dz-zstep');
-    const zIn = button(zoomG, '+', 'Phóng to', 'dz-btn dz-zstep'), zFit = button(zoomG, 'Vừa màn hình', 'Vừa màn hình', 'dz-btn dz-icon');
+    const zOut = button(zoomG, '−', loc('Thu nhỏ'), 'dz-btn dz-zstep'), zPct = button(zoomG, '100%', loc('Về 100%'), 'dz-btn dz-zstep');
+    const zIn = button(zoomG, '+', loc('Phóng to'), 'dz-btn dz-zstep'), zFit = button(zoomG, loc('Vừa màn hình'), loc('Vừa màn hình'), 'dz-btn dz-icon');
     zFit.dataset.icon = '⤢';
-    const editG = h('div', 'dz-grp', bar), undoBtn = button(editG, '↶', 'Hoàn tác (Ctrl+Z)'), redoBtn = button(editG, '↷', 'Làm lại (Ctrl+Y)');
+    const editG = h('div', 'dz-grp', bar), undoBtn = button(editG, '↶', loc('Hoàn tác (Ctrl+Z)')), redoBtn = button(editG, '↷', loc('Làm lại (Ctrl+Y)'));
     const runG = h('div', 'dz-grp', bar);
-    const protoBtn = button(runG, 'Chạy thử', 'Chạy thử nguyên mẫu'), presentBtn = button(runG, 'Trình chiếu', 'Trình chiếu các slide');
+    const protoBtn = button(runG, loc('Chạy thử'), loc('Chạy thử nguyên mẫu')), presentBtn = button(runG, loc('Trình chiếu'), loc('Trình chiếu các slide'));
     const side = h('div', 'dz-side', bar), statusEl = h('div', 'dz-status', side), roEl = h('div', 'dz-status dz-ro', side);
     const people = h('div', 'dz-people', side);
-    roEl.textContent = 'Chỉ xem';
+    roEl.textContent = loc('Chỉ xem');
     const canvas = h('div', 'dz-canvas', root), world = h('div', 'dz-world', canvas), emptyEl = h('div', 'dz-empty', canvas);
-    canvas.setAttribute('aria-label', 'Khung vẽ');
-    emptyEl.textContent = 'Chưa có artboard nào';
+    canvas.setAttribute('aria-label', loc('Khung vẽ'));
+    emptyEl.textContent = loc('Chưa có artboard nào');
     const over = h('div', 'dz-over', root), obar = h('div', 'dz-obar', over);
-    const backBtn = button(obar, '‹ Quay lại', 'Quay lại'), oname = h('div', 'dz-oname', obar);
-    const prevBtn = button(obar, '‹', 'Trang trước'), counter = h('div', 'dz-count', obar), nextBtn = button(obar, '›', 'Trang sau');
+    const backBtn = button(obar, loc('‹ Quay lại'), loc('Quay lại')), oname = h('div', 'dz-oname', obar);
+    const prevBtn = button(obar, '‹', loc('Trang trước')), counter = h('div', 'dz-count', obar), nextBtn = button(obar, '›', loc('Trang sau'));
     counter.setAttribute('aria-live', 'polite');
     over.tabIndex = -1;
-    const dlBtn = button(obar, 'Tải .html', 'Tải artboard dạng .html'), pngBtn = button(obar, 'Tải PNG', 'Tải artboard dạng PNG'), exitBtn = button(obar, 'Thoát', 'Thoát (Esc)');
+    const dlBtn = button(obar, loc('Tải .html'), loc('Tải artboard dạng .html')), pngBtn = button(obar, loc('Tải PNG'), loc('Tải artboard dạng PNG')), exitBtn = button(obar, loc('Thoát'), loc('Thoát (Esc)'));
     const stage = h('div', 'dz-stage', over), fitBox = h('div', 'dz-fit', stage), strip = h('div', 'dz-strip', over);
     const toastEl = h('div', 'dz-toast', root);
     toastEl.setAttribute('role', 'status');
@@ -565,8 +566,8 @@
     // ---- canvas ----
     function makeNode(id) {
       const el = h('div', 'dz-board', world), head = h('div', 'dz-head', el), name = h('span', 'dz-name', head);
-      const tag = h('span', 'dz-tag', head), more = button(head, '⋯', 'Thao tác', 'dz-hbtn dz-mbtn');
-      const open = button(head, 'Mở', 'Mở lớn', 'dz-hbtn'), dl = button(head, '⤓', 'Tải .html', 'dz-hbtn');
+      const tag = h('span', 'dz-tag', head), more = button(head, '⋯', loc('Thao tác'), 'dz-hbtn dz-mbtn');
+      const open = button(head, loc('Mở'), loc('Mở lớn'), 'dz-hbtn'), dl = button(head, '⤓', loc('Tải .html'), 'dz-hbtn');
       const body = h('div', 'dz-body', el), ph = h('div', 'dz-ph', body);
       el.dataset.id = id;
       open.addEventListener('click', () => openMode('focus', id));
@@ -582,14 +583,14 @@
     function rebuild() {
       d = load(state);
       const boards = d.order();
-      titleEl.textContent = d.title || document.title || 'Thiết kế';
+      titleEl.textContent = d.title || document.title || loc('Thiết kế');
       const seen = new Set();
       boards.forEach((b, i) => {
         let n = nodes.get(b.id);
         if (!n) nodes.set(b.id, n = makeNode(b.id));
         seen.add(b.id);
         Object.assign(n.el.style, { left: px(b.x), top: px(b.y), width: px(b.w), height: px(heightOf(b)), zIndex: String(boards.length - i) });
-        n.name.textContent = n.ph.textContent = b.name || 'Không tên';
+        n.name.textContent = n.ph.textContent = b.name || loc('Không tên');
         n.el.classList.toggle('dz-start', b.start);
         n.el.classList.toggle('dz-sel', sel.has(b.id));
         n.el.dataset.kind = b.kind;
@@ -798,16 +799,16 @@
         const list = slides(), i = list.findIndex((s) => s.id === mode.id);
         if (!list.length) {
           closeMode();
-          return toast('Không còn slide nào để trình chiếu');
+          return toast(loc('Không còn slide nào để trình chiếu'));
         }
         if (i < 0) b = list[0], mode.id = b.id;
         counter.textContent = `${Math.max(i, 0) + 1} / ${list.length}`;
       }
       if (!b) {
         closeMode();
-        return toast('Artboard này đã bị xoá');
+        return toast(loc('Artboard này đã bị xoá'));
       }
-      oname.textContent = b.name || 'Không tên';
+      oname.textContent = b.name || loc('Không tên');
       backBtn.hidden = mode.k !== 'proto';
       backBtn.disabled = !mode.path.length;
       prevBtn.hidden = nextBtn.hidden = counter.hidden = mode.k !== 'present';
@@ -839,14 +840,14 @@
     function paintStrip(cur) {
       strip.replaceChildren();
       for (const b of d.order()) {
-        const n = button(strip, b.name || 'Không tên', 'Mở ' + (b.name || 'artboard'), 'dz-chip');
+        const n = button(strip, b.name || loc('Không tên'), loc('Mở ') + (b.name || 'artboard'), 'dz-chip');
         n.setAttribute('aria-current', String(b.id === cur));
         n.addEventListener('click', () => { mode.id = b.id; showBoard(); sendPresence(); });
       }
     }
     function goto(name) {
       const b = d.byName(name);
-      if (!b) return toast(`Không có artboard tên “${name}”`);
+      if (!b) return toast(loc(`Không có artboard tên “{0}”`, name));
       if (mode.k === 'proto') mode.path.push(mode.id);
       mode.id = b.id;
       showBoard();
@@ -927,6 +928,7 @@
     document.addEventListener('click', () => { if (mode && overFrame && stale(overFrame)) showBoard(); });
 
     function download(id) {
+      TX?.writer.flush();
       const b = d.byId(id);
       if (!b) return;
       const a = h('a', '', root), url = URL.createObjectURL(new Blob(['\ufeff' + standalone(d.html(id), d.comps())], { type: 'text/html;charset=utf-8' }));
@@ -938,18 +940,18 @@
     }
 
     const KP = (() => {
-      const barBtn = button(editG, 'Thành phần', 'Thành phần (component)'), oBtn = button(obar, 'Thành phần', 'Thành phần (component)');
-      const mkBtn = button(obar, 'Tạo component', 'Tạo component từ khối đã chọn (Alt+bấm để chọn khối)');
-      const unBtn = button(obar, 'Tách khỏi component', 'Tách khỏi component (Alt+bấm một khối trong component)');
+      const barBtn = button(editG, loc('Thành phần'), loc('Thành phần (component)')), oBtn = button(obar, loc('Thành phần'), loc('Thành phần (component)'));
+      const mkBtn = button(obar, loc('Tạo component'), loc('Tạo component từ khối đã chọn (Alt+bấm để chọn khối)'));
+      const unBtn = button(obar, loc('Tách khỏi component'), loc('Tách khỏi component (Alt+bấm một khối trong component)'));
       for (const b of [oBtn, mkBtn, unBtn]) obar.insertBefore(b, dlBtn);
       const panel = h('div', 'dz-kpanel', root), head = h('div', 'dz-chead', panel), title = h('div', 'dz-ctitle', head);
-      const closeBtn = button(head, '×', 'Đóng'), list = h('div', 'dz-klist', panel);
-      title.textContent = 'Thành phần';
+      const closeBtn = button(head, '×', loc('Đóng')), list = h('div', 'dz-klist', panel);
+      title.textContent = loc('Thành phần');
       panel.setAttribute('role', 'dialog');
-      panel.setAttribute('aria-label', 'Thành phần');
+      panel.setAttribute('aria-label', loc('Thành phần'));
       panel.hidden = mkBtn.hidden = unBtn.hidden = oBtn.hidden = true;
       let picked = null, editing = null;
-      const named = (c) => (typeof c.name === 'string' && c.name) || 'Không tên';
+      const named = (c) => (typeof c.name === 'string' && c.name) || loc('Không tên');
       function paint() {
         const on = editable();
         barBtn.hidden = !on;
@@ -964,17 +966,17 @@
       function fillList() {
         list.replaceChildren();
         const all = Object.entries(d.comps()).filter(([, c]) => isObj(c));
-        if (!all.length) h('div', 'dz-cnote', list).textContent = 'Chưa có component. Tạo từ menu ⋯ của artboard, hoặc Alt+bấm một khối khi sửa chữ.';
+        if (!all.length) h('div', 'dz-cnote', list).textContent = loc('Chưa có component. Tạo từ menu ⋯ của artboard, hoặc Alt+bấm một khối khi sửa chữ.');
         for (const [id, c] of all) {
           const row = h('div', 'dz-krow', list), name = h('span', 'dz-kname', row);
           name.textContent = named(c);
-          const ins = button(row, 'Chèn', 'Chèn vào artboard đang mở'), ed = button(row, 'Sửa', 'Sửa ' + named(c));
+          const ins = button(row, loc('Chèn'), loc('Chèn vào artboard đang mở')), ed = button(row, loc('Sửa'), loc('Sửa ') + named(c));
           ins.disabled = mode?.k !== 'focus';
           ins.addEventListener('click', () => insert(id));
           ed.addEventListener('click', () => edit(id));
-          button(row, 'Xoá', 'Xoá ' + named(c)).addEventListener('click', () => {
+          button(row, loc('Xoá'), loc('Xoá ') + named(c)).addEventListener('click', () => {
             act([{ op: 'delete', coll: 'components', id }]);
-            toast('Đã xoá ' + named(c) + '. Các bản sao của nó sẽ trống hoặc hiện nội dung đã lưu; Ctrl+Z để hoàn tác.');
+            toast(loc('Đã xoá ') + named(c) + loc('. Các bản sao của nó sẽ trống hoặc hiện nội dung đã lưu; Ctrl+Z để hoàn tác.'));
           });
         }
       }
@@ -991,13 +993,13 @@
           if (tag === 'textarea') n.rows = 8;
           return n;
         };
-        const nm = field('Tên', c.name, 'input'), ht = field('HTML (data-slot="tên" cho chữ thay được)', c.html, 'textarea'), cs = field('CSS', c.css, 'textarea');
-        const row = h('div', 'dz-crow', list), save = button(row, 'Lưu', 'Lưu component'), cancel = button(row, 'Huỷ', 'Huỷ');
+        const nm = field(loc('Tên'), c.name, 'input'), ht = field(loc('HTML (data-slot="tên" cho chữ thay được)'), c.html, 'textarea'), cs = field('CSS', c.css, 'textarea');
+        const row = h('div', 'dz-crow', list), save = button(row, loc('Lưu'), loc('Lưu component')), cancel = button(row, loc('Huỷ'), loc('Huỷ'));
         const done = () => { editing = null; fillList(); };
         cancel.addEventListener('click', done);
         save.addEventListener('click', () => {
           const name = [...nm.value.trim()].slice(0, 100).join('');
-          if (!name) return toast('Component cần có tên');
+          if (!name) return toast(loc('Component cần có tên'));
           if (!d.comps()[id]) return done();
           act([{ op: 'patch', coll: 'components', id, fields: { name, html: ht.value, css: cs.value } }]);
           done();
@@ -1005,7 +1007,7 @@
         nm.focus();
       }
       async function writeHtml(id, html, extra = []) {
-        if (TX?.writer.busy) return toast('Đang lưu, thử lại sau giây lát');
+        if (TX?.writer.busy) return toast(loc('Đang lưu, thử lại sau giây lát'));
         const base = overFrame?.id === id && overFrame.html === d.html(id) ? overFrame.base : null;
         const op = { op: 'patch', coll: 'html', id, fields: { html } };
         if (base?.seq) op.if_seq = base.seq;
@@ -1018,7 +1020,7 @@
         changed(live.state);
         if (r.refused?.length || r.skipped?.length) {
           entry.changes = E.forget(entry, [...r.refused, ...r.skipped]).changes;
-          toast('Artboard vừa được sửa ở nơi khác, thử lại nhé');
+          toast(loc('Artboard vừa được sửa ở nơi khác, thử lại nhé'));
         }
       }
       function insert(cid) {
@@ -1038,17 +1040,17 @@
         const p = picked;
         if (!p || p.f !== overFrame || p.inst >= 0 || !editable()) return;
         const cid = newId(), r = extract(overFrame.html, p.path, cid);
-        if (!r) return toast('Không tạo được component từ khối này');
+        if (!r) return toast(loc('Không tạo được component từ khối này'));
         picked = null;
         const m = fromArtboard(standalone(r.fragment, d.comps()));
         writeHtml(overFrame.id, r.html, [{ op: 'set', coll: 'components', id: cid, data: { name: nextName(), html: m.html, css: m.css } }]);
-        toast('Đã tạo component · sửa và chèn ở bảng Thành phần');
+        toast(loc('Đã tạo component · sửa và chèn ở bảng Thành phần'));
       }
       function split() {
         const p = picked;
         if (!p || p.f !== overFrame || p.inst < 0 || !editable()) return;
         const html = detach(overFrame.html, p.inst, d.comps());
-        if (html === null) return toast('Không tìm thấy component này nữa');
+        if (html === null) return toast(loc('Không tìm thấy component này nữa'));
         picked = null;
         writeHtml(overFrame.id, html);
       }
@@ -1068,7 +1070,7 @@
           if (!b || !editable()) return;
           const m = fromArtboard(standalone(d.html(id), d.comps()));
           act([{ op: 'set', coll: 'components', id: newId(), data: { name: [...(b.name || nextName())].slice(0, 100).join(''), html: m.html, css: m.css } }]);
-          toast('Đã tạo component · chèn vào artboard khác ở bảng Thành phần');
+          toast(loc('Đã tạo component · chèn vào artboard khác ở bảng Thành phần'));
           panel.hidden = false;
           paint();
         },
@@ -1118,7 +1120,7 @@
       if (!from.length || !editable() || drag) return;
       const entry = from.pop(), { ops, skipped } = E.revert(entry, state, dir);
       to.push(entry);
-      if (skipped) toast(`${skipped} mục đã được người khác sửa sau bạn nên giữ nguyên`);
+      if (skipped) toast(loc(`{0} mục đã được người khác sửa sau bạn nên giữ nguyên`, skipped));
       if (ops.length) await sendFor(entry, ops);
       else rebuild();
     }
@@ -1165,7 +1167,7 @@
       renaming?.done(false);
       const inp = h('input', 'dz-rename');
       inp.value = b.name;
-      inp.setAttribute('aria-label', 'Tên artboard');
+      inp.setAttribute('aria-label', loc('Tên artboard'));
       n.name.after(inp);
       n.name.hidden = true;
       const done = (ok) => {
@@ -1191,7 +1193,7 @@
       if (!ops.length) return;
       select([]);
       act(ops);
-      toast(`Đã xoá ${ops.length} artboard · Ctrl+Z để hoàn tác`);
+      toast(loc(`Đã xoá {0} artboard · Ctrl+Z để hoàn tác`, ops.length));
     }
     function duplicate(id) {
       let nid;
@@ -1212,14 +1214,14 @@
       el.setAttribute('role', 'menu');
       menu = { id, el };
       const items = [
-        ['Đổi tên', () => startRename(id)],
-        ['Nhân bản', () => duplicate(id)],
-        ['Đưa lên trước', () => act(E.stepOps(state, id, -1)), !E.stepOps(state, id, -1).length],
-        ['Đưa ra sau', () => act(E.stepOps(state, id, 1)), !E.stepOps(state, id, 1).length],
-        ['Đặt làm màn hình bắt đầu', () => act(E.startOps(state, id)), !E.startOps(state, id).length],
-        ['Tạo component', () => KP.fromBoard(id), many],
-        ['Tải .html', () => download(id), many],
-        [many ? `Xoá ${sel.size} artboard` : 'Xoá', () => remove([...sel]), false, 'dz-danger'],
+        [loc('Đổi tên'), () => startRename(id)],
+        [loc('Nhân bản'), () => duplicate(id)],
+        [loc('Đưa lên trước'), () => act(E.stepOps(state, id, -1)), !E.stepOps(state, id, -1).length],
+        [loc('Đưa ra sau'), () => act(E.stepOps(state, id, 1)), !E.stepOps(state, id, 1).length],
+        [loc('Đặt làm màn hình bắt đầu'), () => act(E.startOps(state, id)), !E.startOps(state, id).length],
+        [loc('Tạo component'), () => KP.fromBoard(id), many],
+        [loc('Tải .html'), () => download(id), many],
+        [many ? loc(`Xoá {0} artboard`, sel.size) : loc('Xoá'), () => remove([...sel]), false, 'dz-danger'],
       ];
       for (const [label, fn, off, cls] of items) {
         const it = button(el, label, '', 'dz-btn dz-mi' + (cls ? ' ' + cls : ''));
@@ -1269,7 +1271,7 @@
     const views = new Map(), followers = new Set();
     let lead = null, idleTimer = 0, applying = false, lastView = '';
     const followBar = h('div', 'dz-follow-bar', root), followText = h('span', '', followBar);
-    const stopFollow = button(followBar, 'Dừng', 'Dừng theo dõi');
+    const stopFollow = button(followBar, loc('Dừng'), loc('Dừng theo dõi'));
     const followedEl = h('div', 'dz-followed', root);
     followBar.setAttribute('role', 'status');
     followedEl.setAttribute('role', 'status');
@@ -1326,9 +1328,9 @@
     function paintFollow() {
       for (const c of followers) if (!peers.has(c)) followers.delete(c);
       followBar.hidden = final || !lead;
-      if (lead) followText.textContent = `Đang theo dõi ${peerName(peers.get(lead) || {})} · Esc để dừng`;
+      if (lead) followText.textContent = loc(`Đang theo dõi {0} · Esc để dừng`, peerName(peers.get(lead) || {}));
       followedEl.hidden = final || !followers.size;
-      followedEl.textContent = followers.size > 1 ? `Bạn đang được theo dõi · ${followers.size}` : 'Bạn đang được theo dõi';
+      followedEl.textContent = followers.size > 1 ? loc(`Bạn đang được theo dõi · {0}`, followers.size) : loc('Bạn đang được theo dõi');
     }
     stopFollow.addEventListener('click', unfollow);
     for (const b of [zOut, zPct, zIn, zFit]) b.addEventListener('click', unfollow);
@@ -1358,11 +1360,11 @@
         const a = h('div', 'dz-avatar', people), name = peerName(p);
         a.style.background = peerColor(p);
         a.textContent = ([...name.trim()][0] || '?').toUpperCase();
-        a.title = p.self ? name + ' (bạn)' : name;
+        a.title = p.self ? name + loc(' (bạn)') : name;
         if (p.self) continue;
         a.dataset.client = p.client;
         a.setAttribute('role', 'button');
-        a.setAttribute('aria-label', 'Theo dõi ' + name);
+        a.setAttribute('aria-label', loc('Theo dõi ') + name);
         a.tabIndex = 0;
         a.addEventListener('click', () => follow(p.client));
         a.addEventListener('keydown', (e) => {
@@ -1399,7 +1401,7 @@
     function setStatus(text) {
       statusEl.textContent = statusEl.title = text;
       statusEl.hidden = !text;
-      statusEl.classList.toggle('dz-lost', text !== '' && text !== 'Đang kết nối…');
+      statusEl.classList.toggle('dz-lost', text !== '' && text !== loc('Đang kết nối…'));
     }
     function changed(st) {
       state = st;

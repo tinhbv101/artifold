@@ -1,165 +1,189 @@
 {{define "content"}}
-<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{if not (or .Version .Page.DeletedAt)}} data-ai="/a/{{.Page.ID}}/ai"{{end}}{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live{{end}}{{if and .Live (or (eq .Page.LiveKind "design") (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc") (eq .Page.LiveKind "tasks") (eq .Page.LiveKind "db") (eq .Page.LiveKind "sheet"))}} data-people="/a/{{.Page.ID}}/people"{{end}}{{if and .Live (eq .Page.LiveKind "form")}} data-form{{end}}{{if .TrustedRuntime}} data-ai-frame{{if .CanEdit}} data-page-search{{end}}{{if or (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc")}} data-embeds{{end}}{{end}} class="space-y-5{{if .Live}} board-full{{end}}">
+<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{if not (or .Version .Page.DeletedAt)}} data-ai="/a/{{.Page.ID}}/ai"{{end}}{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live{{end}}{{if and .Live (or (eq .Page.LiveKind "design") (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc") (eq .Page.LiveKind "tasks") (eq .Page.LiveKind "db") (eq .Page.LiveKind "sheet"))}} data-people="/a/{{.Page.ID}}/people"{{end}}{{if and .Live (eq .Page.LiveKind "form")}} data-form data-frame-version="{{.Page.CurrentVersion}}"{{end}}{{if .TrustedRuntime}} data-ai-frame{{if .CanEdit}} data-page-search{{end}}{{if or (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc")}} data-embeds{{end}}{{end}} class="space-y-5{{if .Live}} board-full{{end}}">
   {{if .Page.DeletedAt}}
   <div class="flex items-center justify-between gap-4 rounded-2xl border border-line bg-clay-soft px-5 py-3 text-sm text-clay-ink">
-    <span>This page is in the trash.</span>
+    <span>{{t "view.this_page_is_in_the"}}</span>
     <form method="post" action="/a/{{.Page.ID}}/restore">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button class="btn btn-ghost btn-sm">Restore</button>
+      <button class="btn btn-ghost btn-sm">{{t "history-dialog.restore"}}</button>
     </form>
   </div>
   {{end}}
   {{with .Version}}
   <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-sunk px-5 py-3 text-sm">
-    <span>You are viewing <strong class="font-medium">version {{.}}</strong>. The current version is v{{$.Page.CurrentVersion}}.</span>
+    <span>{{t "view.you_are_viewing_version_0" . $.Page.CurrentVersion}}</span>
     <div class="flex items-center gap-2">
-      <a href="/a/{{$.Page.ID}}" class="btn btn-ghost btn-sm">Back to current</a>
+      <a href="/a/{{$.Page.ID}}" class="btn btn-ghost btn-sm">{{t "common.back_to_current"}}</a>
       {{if $.CanEdit}}
       <form method="post" action="/a/{{$.Page.ID}}/versions/{{.}}/restore">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <button class="btn btn-primary btn-sm"{{if $.Page.Public}} title="Shown at once to anyone with the public link"{{end}}>Restore this version</button>
+        <button class="btn btn-primary btn-sm"{{if $.Page.Public}} title="{{t "view.shown_at_once_to_anyone"}}"{{end}}>{{t "view.restore_this_version"}}</button>
       </form>
       {{end}}
     </div>
   </div>
   {{end}}
-  <a href="/" class="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-ink">{{template "icon-arrow-left"}} Pages</a>
+  <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <a href="/" class="back-link">{{template "icon-arrow-left"}} {{t "organize.pages"}}</a>
+    {{template "tree-panel" .}}
+    {{template "breadcrumb" .}}
+  </div>
   <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
     <div class="min-w-0">
       <h1 class="page-title truncate" title="{{.Page.Title}}">{{.Page.Title}}</h1>
       <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
         {{if .User.External}}<span class="badge">v{{.Page.CurrentVersion}}</span>{{else}}
         <span x-data="modal">
-          <button type="button" class="badge badge-button" x-on:click="open" hx-get="/a/{{.Page.ID}}/versions" hx-target="#versions-body" title="Version history">{{template "icon-history"}} v{{.Page.CurrentVersion}}</button>
-          <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="Version history">
+          <button type="button" class="badge badge-button" x-on:click="open" hx-get="/a/{{.Page.ID}}/versions" hx-target="#versions-body" title="{{t "common.version_history"}}">{{template "icon-history"}} v{{.Page.CurrentVersion}}</button>
+          <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="{{t "common.version_history"}}">
             <div id="versions-body">{{template "dialog-skeleton"}}</div>
           </dialog>
         </span>
         {{end}}
         {{if and .Live (not .User.External)}}
         <span x-data="modal">
-          <button type="button" class="badge badge-button" x-on:click="open" hx-get="/a/{{.Page.ID}}/history" hx-target="#history-body" aria-label="Lịch sử bản lưu">{{template "icon-history"}} Lịch sử</button>
-          <dialog x-ref="dlg" class="dialog max-w-2xl" aria-label="Lịch sử">
+          <button type="button" class="badge badge-button" x-on:click="open" hx-get="/a/{{.Page.ID}}/history" hx-target="#history-body" aria-label="{{t "view.snapshot_history"}}">{{template "icon-history"}} {{t "common.history"}}</button>
+          <dialog x-ref="dlg" class="dialog max-w-2xl" aria-label="{{t "common.history"}}">
             <div id="history-body">{{template "dialog-skeleton"}}</div>
           </dialog>
         </span>
         {{end}}
         {{with index .LiveLabels .Page.LiveKind}}<span class="badge badge-ok">{{.}}</span>{{end}}
+        {{if .Live}}{{template "help-link" .Page.LiveKind}}{{end}}
         {{template "review-badge" .}}
-        {{if .Page.Public}}<span class="badge badge-clay" title="Anyone with the link can view the current version">{{template "icon-globe"}} Public link on</span>{{end}}
-        {{if .IsOwner}}<span>Owned by you</span>{{else}}<span>{{.Page.OwnerEmail}}</span><span aria-hidden="true">·</span><span>Can {{.Page.MyRole.String}}</span>{{end}}
+        {{if .Page.Public}}<span class="badge badge-clay" title="{{t "view.anyone_with_the_link_can"}}">{{template "icon-globe"}} {{t "common.public_link_on"}}</span>{{end}}
+        {{if .IsOwner}}<span>{{t "common.owned_by_you"}}</span>{{else}}{{with .Page.OwnerEmail}}<span>{{.}}</span><span aria-hidden="true">·</span>{{end}}<span>{{if eq .Page.MyRole.String "edit"}}{{t "view.can_edit"}}{{else}}{{t "view.can_view"}}{{end}}</span>{{end}}
         <span aria-hidden="true">·</span>
-        <span>Updated {{.Page.UpdatedAt.Format "Jan 2, 2006 · 15:04"}} UTC</span>
+        <span>{{t "view.updated_0_utc" (when .Page.UpdatedAt)}}</span>
       </div>
     </div>
     <div class="flex flex-wrap items-center gap-2">
+      {{with .Online}}
+      <span class="mr-1 flex items-center gap-2" title="{{t "view.viewing"}} {{range $i, $a := .}}{{if $i}}, {{end}}{{$a.Name}}{{end}}">
+        <span class="flex -space-x-2" aria-hidden="true">{{range $i, $a := .}}{{if lt $i 4}}<span class="avatar avatar-on size-7 ring-2 ring-paper">{{printf "%.1s" $a.Name}}</span>{{end}}{{end}}</span>
+        <span class="text-[13px] text-muted">{{len .}} {{t "view.viewing_2"}}<span class="sr-only">: {{range $i, $a := .}}{{if $i}}, {{end}}{{$a.Name}}{{end}}</span></span>
+      </span>
+      {{end}}
       {{if not .Page.DeletedAt}}
       <form method="post" action="/a/{{.Page.ID}}/pin">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <input type="hidden" name="on" value="{{if .Page.Pinned}}0{{else}}1{{end}}">
-        <button class="btn btn-ghost btn-sm{{if .Page.Pinned}} text-clay-ink{{end}}" aria-pressed="{{.Page.Pinned}}">{{template "icon-pin"}} {{if .Page.Pinned}}Unpin{{else}}Pin{{end}}</button>
+        <button class="btn btn-ghost btn-sm{{if .Page.Pinned}} text-clay-ink{{end}}">{{template "icon-pin"}} {{if .Page.Pinned}}{{t "common.unpin"}}{{else}}{{t "common.pin"}}{{end}}</button>
       </form>
-      {{end}}
-      <button type="button" class="btn btn-ghost btn-sm" x-on:click="openFull">{{template "icon-external"}} Open in new tab</button>
-      {{if not (or .Version .Page.DeletedAt .User.External)}}<button type="button" class="btn btn-ghost btn-sm" data-ai-summary aria-controls="ai-panel" aria-expanded="false">Tóm tắt AI</button>{{end}}
-      {{with .ExportURL}}<a href="{{.}}" class="btn btn-ghost btn-sm" download>Tải .xlsx</a>{{end}}
-      {{with .ExportCSV}}<a href="{{.}}" class="btn btn-ghost btn-sm" download>Tải .csv</a>{{end}}
-      {{with .Exports}}
       <details class="relative">
-        <summary class="btn btn-ghost btn-sm">Tải về</summary>
-        <div class="menu">
-          {{range .}}<a href="{{.URL}}" class="menu-item" data-export download>{{.Label}}</a>{{end}}
+        <summary class="btn btn-ghost btn-sm">{{template "icon-bell"}} {{if eq .Watch "watch"}}{{t "view.following"}}{{else if eq .Watch "mute"}}{{t "view.muted"}}{{else}}{{t "view.notifications"}}{{end}}</summary>
+        <form method="post" action="/a/{{.Page.ID}}/watch" class="menu menu-sheet">
+          <input type="hidden" name="csrf" value="{{.CSRF}}">
+          <button class="menu-item" name="mode" value="default" aria-pressed="{{eq .Watch "default"}}">{{t "common.default"}}</button>
+          <button class="menu-item" name="mode" value="watch" aria-pressed="{{eq .Watch "watch"}}">{{t "view.follow_every_comment_version"}}</button>
+          <button class="menu-item" name="mode" value="mute" aria-pressed="{{eq .Watch "mute"}}">{{t "view.mute_notifications_unless_mentioned"}}</button>
+        </form>
+      </details>
+      {{end}}
+      {{if not (or .Version .Page.DeletedAt .User.External)}}<button type="button" class="btn btn-ghost btn-sm" data-ai-summary aria-controls="ai-panel" aria-expanded="false">{{t "view.ai_summary"}}</button>{{end}}
+      {{if or .ExportURL .ExportCSV .Exports}}
+      <details class="relative">
+        <summary class="btn btn-ghost btn-sm">{{t "view.download"}}</summary>
+        <div class="menu menu-sheet">
+          {{with .ExportURL}}<a href="{{.}}" class="menu-item" download>{{t "view.download_xlsx"}}</a>{{end}}
+          {{with .ExportCSV}}<a href="{{.}}" class="menu-item" download>{{t "view.download_csv"}}</a>{{end}}
+          {{range .Exports}}<a href="{{.URL}}" class="menu-item" data-export download>{{tv .Label}}</a>{{end}}
         </div>
       </details>
       {{end}}
-      {{if .CanEdit}}
-      <div x-data="modal">
-        <button type="button" class="btn btn-ghost btn-sm" x-on:click="open">Upload new version</button>
-        <dialog x-ref="dlg" class="dialog">
-          <form method="post" action="/a/{{.Page.ID}}/versions" enctype="multipart/form-data" class="space-y-5" x-data="upload" {{template "limits" .}} x-on:submit.prevent="submit">
-            <h2 class="dialog-title">Upload new version</h2>
-            <input type="hidden" name="csrf" value="{{.CSRF}}">
-            <input type="hidden" name="base_version" value="{{.Page.CurrentVersion}}">
-            {{if .Page.Public}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-xs text-clay-ink">This page has a public link: the new version is shown at once to anyone with the public link.</p>{{end}}
-            {{template "picker"}}
-            <div class="flex justify-end gap-2">
-              <button type="button" class="btn btn-ghost" x-on:click="close">Cancel</button>
-              <button class="btn btn-primary" x-bind:disabled="busy">Publish</button>
-            </div>
-          </form>
-        </dialog>
-      </div>
-      {{end}}
-      {{template "review-button" .}}
-      {{with .Online}}
-      <span class="mr-1 flex items-center gap-2" title="Đang xem: {{range $i, $a := .}}{{if $i}}, {{end}}{{$a.Name}}{{end}}">
-        <span class="flex -space-x-2" aria-hidden="true">{{range $i, $a := .}}{{if lt $i 4}}<span class="avatar avatar-on size-7 ring-2 ring-paper">{{printf "%.1s" $a.Name}}</span>{{end}}{{end}}</span>
-        <span class="text-[13px] text-muted">{{len .}} đang xem<span class="sr-only">: {{range $i, $a := .}}{{if $i}}, {{end}}{{$a.Name}}{{end}}</span></span>
-      </span>
-      {{end}}
-      {{if .CanInvite}}
-      <div x-data="modal">
-        <button type="button" class="btn btn-ghost btn-sm" x-on:click="open" hx-get="/a/{{.Page.ID}}/guests" hx-target="#guests-body">Mời khách</button>
-        <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="Mời khách">
-          <div id="guests-body">{{template "dialog-skeleton"}}</div>
-        </dialog>
-      </div>
-      {{end}}
       {{if .IsOwner}}
       <div x-data="modal">
-        <button type="button" class="btn btn-primary btn-sm" x-on:click="open" hx-get="/a/{{.Page.ID}}/share" hx-target="#share-body">{{template "icon-team"}} Share</button>
-        <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="Share">
+        <button type="button" class="btn btn-primary btn-sm" x-on:click="open" hx-get="/a/{{.Page.ID}}/share" hx-target="#share-body">{{template "icon-team"}} {{t "common.share"}}</button>
+        <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="{{t "common.share"}}">
           <div id="share-body">{{template "dialog-skeleton"}}</div>
         </dialog>
       </div>
       {{end}}
-      {{if or .CanEdit .IsOwner}}
-      <details class="relative">
-        <summary class="btn-icon" aria-label="More actions" title="More actions">{{template "icon-dots"}}</summary>
-        <div class="menu">
-          {{if .CanEdit}}
-          <div x-data="modal">
-            <button type="button" class="menu-item" x-on:click="open">Rename</button>
-            <dialog x-ref="dlg" class="dialog">
-              <form method="post" action="/a/{{.Page.ID}}/rename" class="space-y-5">
-                <h2 class="dialog-title">Rename page</h2>
-                <input type="hidden" name="csrf" value="{{.CSRF}}">
-                <input name="title" value="{{.Page.Title}}" required maxlength="200" class="input" aria-label="Title" autocomplete="off">
-                <div class="flex justify-end gap-2">
-                  <button type="button" class="btn btn-ghost" x-on:click="close">Cancel</button>
-                  <button class="btn btn-primary">Save</button>
-                </div>
-              </form>
-            </dialog>
-          </div>
-          {{if not (or .Page.DeletedAt .User.External)}}
-          <div x-data="modal">
-            <button type="button" class="menu-item" x-on:click="open" hx-get="/a/{{.Page.ID}}/save-template" hx-target="#save-template-body">Lưu làm mẫu</button>
-            <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="Lưu làm mẫu">
-              <div id="save-template-body">{{template "dialog-skeleton"}}</div>
-            </dialog>
-          </div>
-          {{end}}
+      <details class="relative" data-more>
+        <summary class="btn-icon" aria-label="{{t "common.more_actions"}}" title="{{t "common.more_actions"}}">{{template "icon-dots"}}</summary>
+        <div class="menu menu-sheet menu-wide">
+          <section aria-labelledby="more-page">
+            <h2 id="more-page" class="menu-heading">{{t "view.menu_page"}}</h2>
+            <button type="button" class="menu-item" x-on:click="openFull">{{t "common.open_in_new_tab"}}</button>
+            {{template "tree-actions" .}}
+            {{if .CanEdit}}
+            <div x-data="modal">
+              <button type="button" class="menu-item" x-on:click="open">{{t "common.rename"}}</button>
+              <dialog x-ref="dlg" class="dialog" aria-labelledby="rename-title">
+                <form method="post" action="/a/{{.Page.ID}}/rename" class="space-y-5">
+                  <h2 id="rename-title" class="dialog-title">{{t "common.rename_page"}}</h2>
+                  <input type="hidden" name="csrf" value="{{.CSRF}}">
+                  <input name="title" value="{{.Page.Title}}" required maxlength="200" class="input" aria-label="{{t "common.title"}}" autocomplete="off">
+                  <div class="flex justify-end gap-2">
+                    <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+                    <button class="btn btn-primary">{{t "common.save"}}</button>
+                  </div>
+                </form>
+              </dialog>
+            </div>
+            <div x-data="modal">
+              <button type="button" class="menu-item" x-on:click="open">{{t "view.upload_new_version"}}</button>
+              <dialog x-ref="dlg" class="dialog" aria-labelledby="upload-title">
+                <form method="post" action="/a/{{.Page.ID}}/versions" enctype="multipart/form-data" class="space-y-5" x-data="upload" {{template "limits" .}} x-on:submit.prevent="submit">
+                  <h2 id="upload-title" class="dialog-title">{{t "view.upload_new_version"}}</h2>
+                  <input type="hidden" name="csrf" value="{{.CSRF}}">
+                  <input type="hidden" name="base_version" value="{{.Page.CurrentVersion}}">
+                  {{if .Page.Public}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-xs text-clay-ink">{{t "view.this_page_has_a_public"}}</p>{{end}}
+                  {{template "picker"}}
+                  <div class="flex justify-end gap-2">
+                    <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+                    <button class="btn btn-primary" x-bind:disabled="busy">{{t "common.publish"}}</button>
+                  </div>
+                </form>
+              </dialog>
+            </div>
+            {{if not (or .Page.DeletedAt .User.External)}}
+            <div x-data="modal">
+              <button type="button" class="menu-item" x-on:click="open" hx-get="/a/{{.Page.ID}}/save-template" hx-target="#save-template-body">{{t "common.save_as_template"}}</button>
+              <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="{{t "common.save_as_template"}}">
+                <div id="save-template-body">{{template "dialog-skeleton"}}</div>
+              </dialog>
+            </div>
+            {{end}}
+            {{end}}
+          </section>
+          {{$review := false}}{{with .Review}}{{$review = or .CanRequest .CanDecide}}{{end}}
+          {{if or .CanInvite $review}}
+          <section aria-labelledby="more-people">
+            <h2 id="more-people" class="menu-heading">{{t "view.menu_people"}}</h2>
+            {{template "review-button" .}}
+            {{if .CanInvite}}
+            <div x-data="modal">
+              <button type="button" class="menu-item" x-on:click="open" hx-get="/a/{{.Page.ID}}/guests" hx-target="#guests-body">{{t "common.invite_guest"}}</button>
+              <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="{{t "common.invite_guest"}}">
+                <div id="guests-body">{{template "dialog-skeleton"}}</div>
+              </dialog>
+            </div>
+            {{end}}
+          </section>
           {{end}}
           {{if and .IsOwner (not .Page.DeletedAt)}}
-          <div x-data="modal">
-            <button type="button" class="menu-item" x-on:click="open" hx-get="/a/{{.Page.ID}}/data-sources" hx-target="#data-sources-body">Data sources</button>
-            <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="Data sources">
-              <div id="data-sources-body">{{template "dialog-skeleton"}}</div>
-            </dialog>
-          </div>
-          <a href="/a/{{.Page.ID}}/audit" class="menu-item">Hoạt động của trang</a>
-          <a href="/a/{{.Page.ID}}/stats" class="menu-item">Lượt xem</a>
-          <div x-data="modal">
-            <button type="button" class="menu-item text-danger" x-on:click="open">Move to trash</button>
-            <dialog x-ref="dlg" class="dialog">
+          <section aria-labelledby="more-info">
+            <h2 id="more-info" class="menu-heading">{{t "view.menu_info"}}</h2>
+            <a href="/a/{{.Page.ID}}/stats" class="menu-item">{{t "common.views"}}</a>
+            <a href="/a/{{.Page.ID}}/audit" class="menu-item">{{t "common.page_activity"}}</a>
+            <div x-data="modal">
+              <button type="button" class="menu-item" x-on:click="open" hx-get="/a/{{.Page.ID}}/data-sources" hx-target="#data-sources-body">{{t "common.data_sources"}}</button>
+              <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="{{t "common.data_sources"}}">
+                <div id="data-sources-body">{{template "dialog-skeleton"}}</div>
+              </dialog>
+            </div>
+          </section>
+          <div x-data="modal" class="border-t border-line pt-1">
+            <button type="button" class="menu-item text-danger" x-on:click="open">{{t "common.move_to_trash"}}</button>
+            <dialog x-ref="dlg" class="dialog" aria-labelledby="trash-title">
               <form method="post" action="/a/{{.Page.ID}}/delete" class="space-y-5">
-                <h2 class="dialog-title">Move to trash?</h2>
-                <p class="text-sm text-muted">You can restore it from the Trash tab.</p>
+                <h2 id="trash-title" class="dialog-title">{{t "common.move_to_trash_2"}}</h2>
+                <p class="text-sm text-muted">{{t "view.you_can_restore_it_from"}}</p>
                 <input type="hidden" name="csrf" value="{{.CSRF}}">
                 <div class="flex justify-end gap-2">
-                  <button type="button" class="btn btn-ghost" x-on:click="close">Cancel</button>
-                  <button class="btn btn-danger">Move to trash</button>
+                  <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+                  <button class="btn btn-danger">{{t "common.move_to_trash"}}</button>
                 </div>
               </form>
             </dialog>
@@ -167,32 +191,32 @@
           {{end}}
         </div>
       </details>
-      {{end}}
     </div>
   </div>
   <div class="sheet mt-2 p-1.5 sm:p-2{{if .Live}} board-frame{{end}}">
-    {{if .Live}}<div class="board-bar"><a href="/" class="btn-icon size-11" aria-label="Về danh sách trang">{{template "icon-arrow-left"}}</a><span class="truncate text-sm font-medium">{{.Page.Title}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="false" aria-label="Hiện trang đầy đủ" title="Hiện trang đầy đủ">{{template "icon-dots"}}</button></div>{{end}}
-    <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="block h-[78vh] w-full rounded-xl bg-white"></iframe>
+    {{if .Live}}<div class="board-bar"><a href="/" class="btn-icon size-11" aria-label="{{t "view.back_page_list"}}">{{template "icon-arrow-left"}}</a><span class="truncate text-sm font-medium">{{.Page.Title}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="false" aria-label="{{t "common.show_full_page"}}" title="{{t "common.show_full_page"}}">{{template "icon-dots"}}</button></div>{{end}}
+    {{template "tour" .}}
+    <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="block h-[78vh] w-full rounded-xl {{if .TrustedRuntime}}bg-paper{{else}}bg-white{{end}}"></iframe>
   </div>
   {{if not (or .Version .Page.DeletedAt)}}
-  <aside id="ai-panel" class="ai-panel" aria-label="Tóm tắt AI" hidden>
+  <aside id="ai-panel" class="ai-panel" aria-label="{{t "view.ai_summary"}}" hidden>
     <div class="flex items-center justify-between gap-2">
-      <h2 class="font-serif text-lg">Tóm tắt AI</h2>
-      <button type="button" class="btn-icon" data-ai-close aria-label="Đóng tóm tắt AI">{{template "icon-x"}}</button>
+      <h2 class="font-serif text-lg">{{t "view.ai_summary"}}</h2>
+      <button type="button" class="btn-icon" data-ai-close aria-label="{{t "view.close_ai_summary"}}">{{template "icon-x"}}</button>
     </div>
     <div class="ai-panel-out" data-ai-out aria-live="polite"></div>
-    <div class="flex justify-end gap-2"><button type="button" class="btn btn-ghost btn-sm" data-ai-again>Tóm tắt lại</button></div>
+    <div class="flex justify-end gap-2"><button type="button" class="btn btn-ghost btn-sm" data-ai-again>{{t "view.summarize_again"}}</button></div>
   </aside>
   {{if .TrustedRuntime}}
   <dialog id="ai-ask" class="dialog max-w-lg" aria-labelledby="ai-ask-title">
     <div class="space-y-4">
-      <h2 id="ai-ask-title" class="dialog-title">Gửi yêu cầu tới trợ lý AI?</h2>
+      <h2 id="ai-ask-title" class="dialog-title">{{t "view.send_request_ai_assistant"}}</h2>
       <p class="text-sm" data-ai-ask-task></p>
       <div class="ai-panel-out overflow-auto" data-ai-ask-input></div>
-      <p class="text-xs text-muted">Nội dung trên do trang này đưa lên và sẽ được gửi tới nhà cung cấp AI bằng khoá của bạn. Chỉ bấm Gửi nếu bạn vừa yêu cầu việc này.</p>
+      <p class="text-xs text-muted">{{t "view.content_above_was_put_there"}}</p>
       <div class="flex justify-end gap-2">
-        <button type="button" class="btn btn-ghost btn-sm" data-ai-ask-cancel autofocus>Huỷ</button>
-        <button type="button" class="btn btn-primary btn-sm" data-ai-ask-send>Gửi</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-ai-ask-cancel autofocus>{{t "common.cancel"}}</button>
+        <button type="button" class="btn btn-primary btn-sm" data-ai-ask-send>{{t "common.send"}}</button>
       </div>
     </div>
   </dialog>
@@ -201,13 +225,14 @@
   {{template "page-organize" .}}
   {{with .Backlinks}}
   <section class="mx-auto max-w-3xl pt-6" aria-labelledby="backlinks-title">
-    <h2 id="backlinks-title" class="font-serif text-xl">Được nhắc đến ở <span class="text-muted">· {{len .}}</span></h2>
+    <h2 id="backlinks-title" class="font-serif text-xl">{{t "view.mentioned"}} <span class="text-muted">· {{len .}}</span></h2>
     <ul class="mt-3 space-y-1">
       {{range .}}<li><a href="/a/{{.ID}}" class="underline-offset-2 hover:underline">{{.Title}}</a></li>{{end}}
     </ul>
   </section>
   {{end}}
   {{template "review-panel" .}}
+  <section id="attachments" class="mx-auto max-w-3xl pt-6" aria-labelledby="attachments-title" hx-get="/a/{{.Page.ID}}/attachments" hx-trigger="load" hx-swap="innerHTML"></section>
   <section id="comments" class="mx-auto max-w-3xl pt-6" aria-labelledby="comments-title">
     {{template "comments" .}}
   </section>
@@ -215,7 +240,7 @@
 {{end}}
 
 {{define "comments"}}
-<h2 id="comments-title" class="font-serif text-xl">Comments{{with .Comments}} <span class="text-muted">· {{len .}}</span>{{end}}</h2>
+<div class="flex items-center gap-1"><h2 id="comments-title" class="font-serif text-xl">{{t "public.comments"}}{{with .Comments}} <span class="text-muted">· {{len .}}</span>{{end}}</h2>{{template "help-link" "comments"}}</div>
 {{if .Comments}}
 <ul class="mt-4 space-y-4">
   {{range .Comments}}
@@ -225,17 +250,17 @@
     <div class="min-w-0 flex-1">
       <div class="flex items-center gap-2 text-[13px] text-muted">
         <span class="truncate font-medium text-ink">{{.AuthorName}}</span>
-        <span class="badge">Khách</span>{{if .Hidden}}<span class="badge">Đã ẩn với khách</span>{{end}}
-        <time class="whitespace-nowrap" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{.CreatedAt.Format "Jan 2, 2006 · 15:04"}} UTC">{{ago .CreatedAt}}</time>
+        <span class="badge">{{t "common.guests"}}</span>{{if .Hidden}}<span class="badge">{{t "view.hidden_from_guests"}}</span>{{end}}
+        <time class="whitespace-nowrap" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .CreatedAt}} UTC">{{ago .CreatedAt}}</time>
         {{if .CanDelete}}
         <form method="post" action="/a/{{$.Page.ID}}/guest-comments/{{.ID}}/hide" hx-post="/a/{{$.Page.ID}}/guest-comments/{{.ID}}/hide" hx-target="#comments" class="ml-auto">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="hidden" value="{{if .Hidden}}0{{else}}1{{end}}">
-          <button class="text-xs text-muted hover:text-ink">{{if .Hidden}}Hiện lại{{else}}Ẩn{{end}}</button>
+          <button class="link-quiet">{{if .Hidden}}{{t "view.show_again"}}{{else}}{{t "view.hide"}}{{end}}</button>
         </form>
-        <form method="post" action="/a/{{$.Page.ID}}/guest-comments/{{.ID}}/delete" hx-post="/a/{{$.Page.ID}}/guest-comments/{{.ID}}/delete" hx-target="#comments" hx-confirm="Xoá bình luận của khách?">
+        <form method="post" action="/a/{{$.Page.ID}}/guest-comments/{{.ID}}/delete" hx-post="/a/{{$.Page.ID}}/guest-comments/{{.ID}}/delete" hx-target="#comments" hx-confirm="{{t "view.delete_guest_s_comment"}}">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
-          <button class="text-xs text-muted hover:text-danger" aria-label="Xoá bình luận của khách">Xoá</button>
+          <button class="link-quiet min-w-6 justify-center hover:text-danger" aria-label="{{t "view.delete_guest_s_comment_2"}}">{{t "common.delete"}}</button>
         </form>
         {{end}}
       </div>
@@ -247,22 +272,22 @@
     <span class="avatar" aria-hidden="true">{{printf "%.1s" .AuthorEmail}}</span>
     <div class="min-w-0 flex-1">
       <div class="flex items-center gap-2 text-[13px] text-muted">
-        {{if .Bot}}<span class="truncate font-medium text-ink" title="Trả lời bằng khoá AI của {{.AuthorEmail}}">{{.Bot}}</span><span class="badge">AI</span>{{else}}<span class="truncate font-medium text-ink" title="{{.AuthorEmail}}">{{.AuthorEmail}}</span>{{end}}
-        <time class="whitespace-nowrap" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{.CreatedAt.Format "Jan 2, 2006 · 15:04"}} UTC">{{ago .CreatedAt}}</time>
+        {{if .Bot}}<span class="truncate font-medium text-ink" title="{{t "view.reply_ai_key_0" .AuthorEmail}}">{{.Bot}}</span><span class="badge">AI</span>{{else}}<span class="truncate font-medium text-ink" title="{{.AuthorEmail}}">{{.AuthorEmail}}</span>{{end}}
+        <time class="whitespace-nowrap" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .CreatedAt}} UTC">{{ago .CreatedAt}}</time>
         {{if .CanDelete}}
-        <form method="post" action="/a/{{$.Page.ID}}/comments/{{.ID}}/delete" hx-post="/a/{{$.Page.ID}}/comments/{{.ID}}/delete" hx-target="#comments" hx-confirm="Delete this comment?" class="ml-auto">
+        <form method="post" action="/a/{{$.Page.ID}}/comments/{{.ID}}/delete" hx-post="/a/{{$.Page.ID}}/comments/{{.ID}}/delete" hx-target="#comments" hx-confirm="{{t "view.delete_this_comment"}}" class="ml-auto">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
-          <button class="text-xs text-muted hover:text-danger" aria-label="Delete comment">Delete</button>
+          <button class="link-quiet min-w-6 justify-center hover:text-danger" aria-label="{{t "common.delete_comment"}}">{{t "common.delete"}}</button>
         </form>
         {{end}}
       </div>
       <p class="mt-1 text-sm break-words whitespace-pre-wrap" data-mentions="/a/{{$.Page.ID}}/people">{{.Body}}</p>
       {{if not $.Page.DeletedAt}}
-      <form method="post" action="/a/{{$.Page.ID}}/comments/{{.ID}}/react" hx-post="/a/{{$.Page.ID}}/comments/{{.ID}}/react" hx-target="#comments" class="mt-1 flex flex-wrap items-center gap-1" aria-label="Cảm xúc">
+      <form method="post" action="/a/{{$.Page.ID}}/comments/{{.ID}}/react" hx-post="/a/{{$.Page.ID}}/comments/{{.ID}}/react" hx-target="#comments" class="mt-1 flex flex-wrap items-center gap-1" aria-label="{{t "view.reactions"}}">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        {{range .Reactions}}{{if .Count}}<button name="emoji" value="{{.Emoji}}" aria-pressed="{{if .Mine}}true{{else}}false{{end}}" aria-label="{{.Emoji}} {{.Count}} người" class="rounded-full border px-2 text-xs{{if .Mine}} border-clay bg-clay-soft{{else}} border-line{{end}}">{{.Emoji}} {{.Count}}</button>{{end}}{{end}}
-        <details class="relative"><summary class="cursor-pointer rounded-full border border-line px-2 text-xs text-muted" aria-label="Thêm cảm xúc">☺+</summary>
-          <div class="absolute mt-1 flex gap-1 rounded-lg border border-line bg-paper p-1 shadow">{{range .Reactions}}<button name="emoji" value="{{.Emoji}}" aria-label="Thả {{.Emoji}}" class="rounded px-1 hover:bg-sunk">{{.Emoji}}</button>{{end}}</div>
+        {{range .Reactions}}{{if .Count}}<button name="emoji" value="{{.Emoji}}" aria-pressed="{{if .Mine}}true{{else}}false{{end}}" aria-label="{{t "view.0_1_people" .Emoji .Count}}" class="reaction{{if .Mine}} border-clay bg-clay-soft text-clay-ink{{end}}">{{.Emoji}} {{.Count}}</button>{{end}}{{end}}
+        <details class="relative"><summary class="reaction text-muted" aria-label="{{t "view.add_reaction"}}">☺+</summary>
+          <div class="absolute z-20 mt-1 flex gap-1 rounded-xl border border-line bg-card p-1 shadow-lg shadow-black/5">{{range .Reactions}}<button name="emoji" value="{{.Emoji}}" aria-label="{{t "view.react_0" .Emoji}}" class="grid size-8 place-items-center rounded hover:bg-sunk">{{.Emoji}}</button>{{end}}</div>
         </details>
       </form>
       {{end}}
@@ -271,14 +296,14 @@
   {{end}}{{end}}
 </ul>
 {{else}}
-<p class="mt-2 text-sm text-muted">No comments yet.</p>
+<p class="mt-2 text-sm text-muted">{{t "view.no_comments_yet"}}</p>
 {{end}}
 {{if not .Page.DeletedAt}}
 <form method="post" action="/a/{{.Page.ID}}/comments" hx-post="/a/{{.Page.ID}}/comments" hx-target="#comments" class="relative mt-5 space-y-2">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <textarea name="body" required maxlength="2000" rows="3" placeholder="Add a comment" aria-label="Comment" class="input h-auto py-2.5" data-mention="/a/{{.Page.ID}}/people" aria-autocomplete="list" aria-controls="mention-list" aria-expanded="false"></textarea>
-  <ul id="mention-list" role="listbox" aria-label="Nhắc đến" class="mention-list" hidden></ul>
-  <div class="flex justify-end"><button class="btn btn-primary btn-sm">Comment</button></div>
+  <textarea name="body" required maxlength="2000" rows="3" placeholder="{{t "common.add_a_comment"}}" aria-label="{{t "common.comment"}}" class="input h-auto py-2.5" data-mention="/a/{{.Page.ID}}/people" aria-autocomplete="list" aria-controls="mention-list" aria-expanded="false"></textarea>
+  <ul id="mention-list" role="listbox" aria-label="{{t "view.mentioned_2"}}" class="mention-list" hidden></ul>
+  <div class="flex justify-end"><button class="btn btn-primary btn-sm">{{t "common.comment"}}</button></div>
 </form>
 {{end}}
 {{end}}

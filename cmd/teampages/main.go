@@ -32,6 +32,7 @@ import (
 	"teampages/internal/forges"
 	"teampages/internal/importer"
 	"teampages/internal/live"
+	"teampages/internal/live/dashboard"
 	livedb "teampages/internal/live/db"
 	"teampages/internal/live/design"
 	"teampages/internal/live/doc"
@@ -63,6 +64,7 @@ const (
 	idleTimeout      = 2 * time.Minute
 	shutdownGrace    = 30 * time.Second
 	maintenanceEvery = time.Hour
+	wakeEvery        = time.Minute
 	// Long enough for any reconnecting client to have seen the delete.
 	tombstoneRetention = 30 * 24 * time.Hour
 	chromeCheckTimeout = 30 * time.Second
@@ -122,7 +124,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	if err != nil {
 		return app{}, err
 	}
-	kinds := []live.Kind{live.Board, sheet.Kind, design.Kind, doc.Kind, tasks.Kind, form.Kind, livedb.Kind}
+	kinds := []live.Kind{live.Board, sheet.Kind, design.Kind, doc.Kind, tasks.Kind, form.Kind, livedb.Kind, dashboard.Kind}
 	ps := pages.NewService(d, store, cfg.DataDir,
 		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, live.Markers(kinds), time.Now)
 	keys := apikey.NewService(d, store, time.Now)
@@ -152,6 +154,12 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	})
 	liveSrv := live.NewServer(liveStore, hub, liveAccess{ps, store}, cfg.SigningKey,
 		kinds, time.Now)
+	dashboards := dashboard.NewService(liveSrv, func(id string) { hub.Publish(id, live.Event{Name: "computed", Data: []byte("{}")}) }, liveAccess{ps, store}.UserName)
+	liveSrv.OnCompute(dashboards.Compute)
+	liveSrv.SetUserLang(func(ctx context.Context, id int64) (string, error) {
+		u, err := store.UserByID(ctx, id)
+		return u.Lang, err
+	})
 	forms := form.NewService(d, ps, store, liveSrv, liveStore, func(title string) []pages.File { return templates.Shell(sheet.Kind.Name, title, nil) }, time.Now)
 	ps.OnNewLiveVersion(func(id string) {
 		th.EnqueueLiveNow(id)
@@ -179,6 +187,17 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		autos.Comment(id, u.ID, c.Body)
 	})
 	ps.OnShare(func(id string, u auth.User, email string) { nt.Share(context.Background(), id, u, email) })
+	ps.OnAttachmentComment(func(id string, u auth.User, c pages.AttachmentComment, participants []int64) {
+		nt.AttachmentComment(context.Background(), id, u, c.AttachmentID, c.Body, participants)
+	})
+	bus.Subscribe(func(ev events.Event) {
+		if v, ok := ev.Data["version"].(int); ok && ev.Type == events.PageVersioned {
+			go nt.Version(context.Background(), ev.PageID, ev.ActorID, v)
+		}
+	})
+	ps.OnSubpageOpened(func(id, _ string, owner int64, actor auth.User) {
+		nt.SubpageOpened(context.Background(), id, owner, actor.ID)
+	})
 	ps.OnRetentionWarning(func(id string, owner int64, at time.Time) {
 		if err := nt.Retention(context.Background(), owner, id, at); err != nil {
 			log.Printf("retention warning %s: %v", id, err)
@@ -209,6 +228,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	watchPush(mon, cfg, providers, pw)
 	liveSrv.OnCommit(func(id, kind string, a live.Author, res live.Result) {
 		idx.EnqueueLive(id)
+		dashboards.Changed(id)
 		sem.Changed(id)
 		th.EnqueueLive(id)
 		// Off the write lock: reading viewers and the thread must not stall every live writer.
@@ -222,6 +242,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		if kind == tasks.Kind.Name {
 			moves.Committed(id, a, res.Applied)
 			go notifyAssignments(context.Background(), nt, liveStore, id, a, res.Applied)
+			recurAfter(liveSrv, ps, id, res.Applied)
 		}
 		if kind == form.Kind.Name {
 			go forms.Committed(context.Background(), id, a, res)
@@ -251,8 +272,15 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	team := templates.NewTeam(d, ps, liveSrv, time.Now)
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Logins: auth.Providers(cfg, store), Keys: keys, Pages: ps,
-		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, ps.PublicGenValid, time.Now),
-		MCP:     mcpserver.New(keys, ps, data, liveSrv, exp, notes, store, cfg.AppOrigin, mcpserver.WithImporter(imp), mcpserver.WithWebhooks(hooks, cal), mcpserver.WithTeamTemplates(team), mcpserver.WithAutomations(autos)),
+		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, ps.PublicGenValid, time.Now, content.WithAttachments(ps),
+			content.WithUserLang(func(ctx context.Context, id int64) (string, error) {
+				u, err := store.UserByID(ctx, id)
+				return u.Lang, err
+			}), content.WithUserTheme(func(ctx context.Context, id int64) (string, error) {
+				u, err := store.UserByID(ctx, id)
+				return u.Theme, err
+			})),
+		MCP: mcpserver.New(keys, ps, data, liveSrv, exp, notes, store, cfg.AppOrigin, mcpserver.WithImporter(imp), mcpserver.WithWebhooks(hooks, cal), mcpserver.WithTeamTemplates(team), mcpserver.WithAutomations(autos)),
 		API: api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes,
 			Devices: devices, Push: providers, Import: imp, Webhooks: hooks, Calendar: cal, Automations: autos}),
 		Import:     imp,
@@ -401,7 +429,7 @@ func signFrame(ctx context.Context, cfg config.Config, ps *pages.Service, id str
 	if err != nil {
 		return pages.Page{}, "", err
 	}
-	t := content.Token{PageID: id, Version: p.CurrentVersion, Exp: time.Now().Add(renderTokenTTL)}
+	t := content.Token{PageID: id, Version: p.CurrentVersion, Exp: time.Now().Add(renderTokenTTL), Shell: ps.ShellVersion(id, p.CurrentVersion)}
 	if p.LiveKind != "" {
 		t.Render, t.RenderFor = true, owner
 	}
@@ -552,6 +580,9 @@ func maintain(ctx context.Context, a app, now time.Time, retention time.Duration
 	if _, err := a.live.PurgeTombstones(ctx, now.Add(-tombstoneRetention)); err != nil {
 		log.Printf("purge tombstones: %v", err)
 	}
+	if _, err := a.live.PurgeDrafts(ctx, now.Add(-live.DraftTTL)); err != nil {
+		log.Printf("purge drafts: %v", err)
+	}
 	if err := a.notify.Purge(ctx); err != nil {
 		log.Printf("purge notifications: %v", err)
 	}
@@ -587,11 +618,33 @@ func maintain(ctx context.Context, a app, now time.Time, retention time.Duration
 	}
 }
 
+func wakeSnoozed(ctx context.Context, a app) {
+	if woke, err := a.notify.Wake(ctx); err != nil {
+		log.Printf("wake snoozed notifications: %v", err)
+	} else if a.push != nil {
+		a.push.Enqueue(woke)
+	}
+}
+
 func maintainLoop(ctx context.Context, a app, retention time.Duration) {
 	t := time.NewTicker(maintenanceEvery)
 	defer t.Stop()
+	go every(ctx, wakeEvery, func() { wakeSnoozed(ctx, a) })
 	for {
 		maintain(ctx, a, time.Now(), retention)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func every(ctx context.Context, gap time.Duration, do func()) {
+	t := time.NewTicker(gap)
+	defer t.Stop()
+	for {
+		do()
 		select {
 		case <-ctx.Done():
 			return
@@ -641,6 +694,11 @@ func run() error {
 			cleanExit()
 		}
 	}()
+	closeDebug, err := startDebug(cfg.DebugAddr, d)
+	if err != nil {
+		return err
+	}
+	defer closeDebug()
 	go maintainLoop(ctx, a, cfg.TrashRetention)
 
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: a.handler, ReadHeaderTimeout: readHeaderTimeout,

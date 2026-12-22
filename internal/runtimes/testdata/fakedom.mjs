@@ -36,6 +36,7 @@ export function boot(srcs, rootId, opts = {}) {
     prepend(c) { this.kids.unshift(c); c.parentNode = this; }
     insertBefore(c) { return this.appendChild(c); }
     replaceChildren(...c) { this.kids = []; this.append(...c); }
+    after(n) { const kids = this.parentNode.kids; kids.splice(kids.indexOf(this) + 1, 0, n); n.parentNode = this.parentNode; }
     remove() {}
     replaceWith(n) {
       const kids = this.parentNode?.kids, i = kids ? kids.indexOf(this) : -1;
@@ -127,5 +128,5 @@ export function boot(srcs, rootId, opts = {}) {
   // Calls every window listener for type, as a dispatched event would.
   const emit = (type, e) => (winOn[type] || []).forEach((fn) => fn(e));
   const emitDoc = (type, e) => (docOn[type] || []).forEach((fn) => fn(e));
-  return { window, root, streams, posts, tick, find, emit, emitDoc, head: ctx.document.head, script: ctx.document.currentScript };
+  return { window, context: ctx, root, streams, posts, tick, find, emit, emitDoc, head: ctx.document.head, script: ctx.document.currentScript };
 }

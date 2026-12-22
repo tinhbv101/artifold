@@ -2,12 +2,18 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
 	"log"
+	"slices"
+	"strconv"
 	"time"
 
 	"teampages/internal/live"
 	"teampages/internal/live/tasks"
 	"teampages/internal/notify"
+	"teampages/internal/pages"
 )
 
 func notifyAssignments(ctx context.Context, nt *notify.Service, ls *live.Store, pageID string, a live.Author, applied []live.Record) {
@@ -49,4 +55,35 @@ func remindDue(ctx context.Context, a app, now time.Time) {
 			a.notifier.TaskDue(ctx, id, d.Card, d.Due, d.Assignees)
 		}
 	}
+}
+
+func recurTasks(ctx context.Context, srv *live.Server, ps *pages.Service, pageID string, now time.Time) {
+	prefix, n := "r"+rand.Text()[:10]+":", 0
+	ids := func() string { n++; return prefix + strconv.Itoa(n) }
+	today := now.Format(tasks.DateLayout)
+	canView := func(uid int64) bool {
+		_, err := ps.Access(ctx, uid, pageID)
+		return !errors.Is(err, pages.ErrNotFound)
+	}
+	if _, err := srv.EditAsSystem(ctx, pageID, tasks.Kind.Name, tasks.MaxRecords, func(_ int64, recs []live.Record) ([]live.Op, error) {
+		return tasks.RecurOps(recs, ids, today, canView)
+	}); err != nil {
+		log.Printf("recurring tasks %s: %v", pageID, err)
+	}
+}
+
+func recurAfter(srv *live.Server, ps *pages.Service, pageID string, applied []live.Record) {
+	if mayRecur(applied) {
+		go recurTasks(context.Background(), srv, ps, pageID, time.Now())
+	}
+}
+
+func mayRecur(applied []live.Record) bool {
+	return slices.ContainsFunc(applied, func(r live.Record) bool {
+		if r.Deleted || r.Coll != "cards" {
+			return !r.Deleted && r.Coll == "columns"
+		}
+		var c struct{ Recur *tasks.Recur }
+		return json.Unmarshal(r.Data, &c) == nil && c.Recur != nil
+	})
 }

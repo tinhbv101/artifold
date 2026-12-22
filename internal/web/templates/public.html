@@ -2,18 +2,18 @@
 {{if .Link.Expired}}
 <div class="mx-auto mt-16 max-w-md text-center">
   <p class="flex items-center justify-center gap-1.5 font-serif text-sm text-muted">{{template "logo-mark"}}Artifold</p>
-  <h1 class="mt-2 font-serif text-3xl">Liên kết đã hết hạn</h1>
-  <p class="mt-2 text-sm text-muted">Hãy xin người chia sẻ một liên kết mới.</p>
+  <h1 class="mt-2 font-serif text-3xl">{{t "public.link_expired"}}</h1>
+  <p class="mt-2 text-sm text-muted">{{t "public.ask_whoever_shared_new_link"}}</p>
 </div>
 {{else if .Link.Locked}}
 <div class="mx-auto mt-16 max-w-sm">
   <p class="flex items-center gap-1.5 font-serif text-sm text-muted">{{template "logo-mark"}}Artifold</p>
-  <h1 class="mt-2 font-serif text-2xl">Trang này cần mật khẩu</h1>
+  <h1 class="mt-2 font-serif text-2xl">{{t "public.this_page_needs_password"}}</h1>
   <form method="post" action="/p/{{.PublicToken}}/unlock" class="mt-5 space-y-3">
     {{if .Link.Embed}}<input type="hidden" name="embed" value="1">{{end}}
-    <input name="password" type="password" required autocomplete="current-password" autofocus aria-label="Mật khẩu" placeholder="Mật khẩu" class="input w-full"{{with .Link.Error}} aria-invalid="true" aria-describedby="unlock-error"{{end}}>
+    <input name="password" type="password" required autocomplete="current-password" autofocus aria-label="{{t "public.password"}}" placeholder="{{t "public.password"}}" class="input w-full"{{with .Link.Error}} aria-invalid="true" aria-describedby="unlock-error"{{end}}>
     {{with .Link.Error}}<p id="unlock-error" role="alert" class="text-sm text-danger">{{.}}</p>{{end}}
-    <button class="btn btn-primary w-full">Mở trang</button>
+    <button class="btn btn-primary w-full">{{t "public.open_page"}}</button>
   </form>
 </div>
 {{else}}
@@ -25,20 +25,20 @@
       <h1 class="page-title mt-1 truncate" title="{{.Page.Title}}">{{.Page.Title}}</h1>
     </div>
     <div class="flex items-center gap-2">
-      <button type="button" class="btn btn-ghost btn-sm" x-on:click="openFull">{{template "icon-external"}} Open in new tab</button>
-      <button type="button" class="btn-icon" x-data="theme" x-on:click="toggle" aria-label="Toggle dark mode" title="Toggle dark mode">
+      <button type="button" class="btn btn-ghost btn-sm" x-on:click="openFull">{{template "icon-external"}} {{t "common.open_in_new_tab"}}</button>
+      <button type="button" class="btn-icon" x-data="theme" x-on:click="toggle" aria-label="{{t "nav.toggle_dark_mode"}}" title="{{t "nav.toggle_dark_mode"}}">
         <span class="dark:hidden">{{template "icon-moon"}}</span><span class="hidden dark:inline">{{template "icon-sun"}}</span>
       </button>
     </div>
   </div>
   {{end}}
   <div class="sheet p-1.5 sm:p-2{{if .Live}} board-frame{{end}}">
-    {{if .Live}}<div class="board-bar"><span class="flex items-center gap-1.5 font-serif text-sm text-muted">{{template "logo-mark"}}Artifold</span><span class="truncate text-sm font-medium">{{.Page.Title}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="false" aria-label="Hiện trang đầy đủ" title="Hiện trang đầy đủ">{{template "icon-dots"}}</button></div>{{end}}
-    <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="block {{if .Link.Embed}}h-[92vh]{{else}}h-[80vh]{{end}} w-full rounded-xl bg-white"></iframe>
+    {{if .Live}}<div class="board-bar"><span class="flex items-center gap-1.5 font-serif text-sm text-muted">{{template "logo-mark"}}Artifold</span><span class="truncate text-sm font-medium">{{.Page.Title}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="false" aria-label="{{t "common.show_full_page"}}" title="{{t "common.show_full_page"}}">{{template "icon-dots"}}</button></div>{{end}}
+    <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="block {{if .Link.Embed}}h-[92vh]{{else}}h-[80vh]{{end}} w-full rounded-xl {{if .Live}}bg-paper{{else}}bg-white{{end}}"></iframe>
   </div>
   {{if .Link.Guests}}
   <section id="comments" class="mx-auto max-w-3xl pt-2" aria-labelledby="comments-title">
-    <h2 id="comments-title" class="font-serif text-xl">Bình luận{{with .Comments}} <span class="text-muted">· {{len .}}</span>{{end}}</h2>
+    <h2 id="comments-title" class="font-serif text-xl">{{t "public.comments"}}{{with .Comments}} <span class="text-muted">· {{len .}}</span>{{end}}</h2>
     {{if .Comments}}
     <ul class="mt-4 space-y-4">
       {{range .Comments}}
@@ -47,7 +47,7 @@
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-2 text-[13px] text-muted">
             <span class="truncate font-medium text-ink">{{.AuthorName}}</span>
-            <span class="badge">Khách</span>
+            <span class="badge">{{t "common.guests"}}</span>
             <time class="whitespace-nowrap" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{ago .CreatedAt}}</time>
           </div>
           <p class="mt-1 text-sm break-words whitespace-pre-wrap">{{.Body}}</p>
@@ -56,20 +56,21 @@
       {{end}}
     </ul>
     {{else}}
-    <p class="mt-2 text-sm text-muted">Chưa có bình luận.</p>
+    <p class="mt-2 text-sm text-muted">{{t "public.no_comments_yet"}}</p>
     {{end}}
     <form method="post" action="/p/{{.PublicToken}}/comments" class="mt-5 space-y-2">
       <input type="hidden" name="gt" value="{{.Link.GuestToken}}">
       {{if .Link.Embed}}<input type="hidden" name="embed" value="1">{{end}}
-      <input name="name" required maxlength="50" autocomplete="name" placeholder="Tên của bạn" aria-label="Tên của bạn" class="input w-full sm:w-64">
-      <textarea name="body" required maxlength="1000" rows="3" placeholder="Viết bình luận với tư cách khách" aria-label="Bình luận" class="input h-auto py-2.5"></textarea>
+      <input name="name" required maxlength="50" autocomplete="name" placeholder="{{t "public.name"}}" aria-label="{{t "public.name"}}" class="input w-full sm:w-64">
+      <textarea name="body" required maxlength="1000" rows="3" placeholder="{{t "public.write_comment_as_guest"}}" aria-label="{{t "public.comments"}}" class="input h-auto py-2.5"></textarea>
       <div class="flex items-center justify-between gap-3">
-        <p class="text-xs text-muted">Bình luận của khách hiện công khai với ai có liên kết này.</p>
-        <button class="btn btn-primary btn-sm">Gửi bình luận</button>
+        <p class="text-xs text-muted">{{t "public.guest_comments_public_anyone_this"}}</p>
+        <button class="btn btn-primary btn-sm">{{t "public.post_comment"}}</button>
       </div>
     </form>
   </section>
   {{end}}
+  {{if not .Link.Embed}}<section class="mx-auto max-w-3xl pt-2" aria-label="{{t "common.attachments"}}" hx-get="/p/{{.PublicToken}}/attachments" hx-trigger="load" hx-swap="innerHTML"></section>{{end}}
 </div>
 {{end}}
 {{end}}

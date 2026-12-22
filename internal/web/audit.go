@@ -2,9 +2,10 @@ package web
 
 import (
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
+	"strconv"
+	"teampages/internal/i18n"
 	"time"
 
 	"teampages/internal/archive"
@@ -27,7 +28,7 @@ func parseDay(s string) (time.Time, error) {
 	}
 	t, err := time.ParseInLocation("2006-01-02", s, time.Local)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("%w: ngày không hợp lệ: %q", pages.ErrInvalid, s)
+		return time.Time{}, i18n.Wrap(pages.ErrInvalid, "ngày không hợp lệ: {0}", strconv.Quote(s))
 	}
 	return t, nil
 }
@@ -55,13 +56,13 @@ func (h pageHandlers) adminAudit(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	v := h.data(r, "Nhật ký")
+	v := h.data(r, "common.audit_log")
 	v.Audit = av
 	render(w, "audit", "layout", http.StatusOK, v)
 }
 
 func (h pageHandlers) pageAudit(w http.ResponseWriter, r *http.Request) {
-	v := h.data(r, "Hoạt động của trang")
+	v := h.data(r, "common.page_activity")
 	p, err := h.d.Pages.Get(r.Context(), v.User, r.PathValue("id"))
 	if err != nil {
 		h.fail(w, r, err)
@@ -85,9 +86,9 @@ func (h pageHandlers) exportAll(w http.ResponseWriter, r *http.Request) {
 	if err := h.d.ZipExport.Start(r.Context(), u.ID); err != nil {
 		switch {
 		case errors.Is(err, archive.ErrTooBig):
-			http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+			http.Error(w, i18n.LocalizePage(err, reqLang(r)), http.StatusRequestEntityTooLarge)
 		case errors.Is(err, archive.ErrRate):
-			http.Error(w, err.Error(), http.StatusTooManyRequests)
+			http.Error(w, i18n.LocalizePage(err, reqLang(r)), http.StatusTooManyRequests)
 		default:
 			h.fail(w, r, err)
 		}

@@ -52,21 +52,21 @@ func (s *Service) SetShare(ctx context.Context, u auth.User, id, email string, r
 		return fmt.Errorf("%w: %q is not on the whitelist", ErrInvalid, email)
 	}
 	// Insert first so only a row that did not exist counts as new access.
-	res, err := s.db.ExecContext(ctx, `INSERT INTO page_shares(page_id, email, role) VALUES (?, ?, ?)
-		ON CONFLICT(page_id, email) DO NOTHING`, id, email, r.String())
-	if err != nil {
-		return err
-	}
-	added, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if added == 0 {
-		if _, err := s.db.ExecContext(ctx, `UPDATE page_shares SET role = ? WHERE page_id = ? AND email = ?`, r.String(), id, email); err != nil {
+	var added int64
+	if _, err := s.changeAudience(ctx, u, id, false, "", nil, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `INSERT INTO page_shares(page_id, email, role) VALUES (?, ?, ?)
+			ON CONFLICT(page_id, email) DO NOTHING`, id, email, r.String())
+		if err != nil {
 			return err
 		}
+		if added, err = res.RowsAffected(); err != nil || added > 0 {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE page_shares SET role = ? WHERE page_id = ? AND email = ?`, r.String(), id, email)
+		return err
+	}); err != nil {
+		return err
 	}
-	s.accessChanged(id)
 	s.audit(ctx, u.ID, "share", id, map[string]any{"email": email, "role": r.String()})
 	if added > 0 && s.onShare != nil {
 		s.onShare(id, u, email)
@@ -100,11 +100,12 @@ func (s *Service) SetTeamAccess(ctx context.Context, u auth.User, id string, r R
 	default:
 		return fmt.Errorf("%w: team access %v", ErrInvalid, r)
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE pages SET team_access = ? WHERE id = ?`, team, id)
-	if err != nil {
+	if _, err := s.changeAudience(ctx, u, id, false, "", nil, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE pages SET team_access = ? WHERE id = ?`, team, id)
+		return err
+	}); err != nil {
 		return err
 	}
-	s.accessChanged(id)
 	s.audit(ctx, u.ID, "team_access", id, map[string]any{"role": r.String()})
 	return nil
 }

@@ -1,11 +1,20 @@
 // Loaded in <head> before Alpine (deferred) and after htmx; no inline code anywhere (strict CSP).
 (function () {
   "use strict";
+  var loc = function (s) { var a = arguments; return String((globalThis.TP_I18N || {})[s] ?? s).replace(/\{(\d+)\}/g, function (m, i) { return +i + 1 < a.length ? a[+i + 1] : m; }); };
 
-  // Theme: saved choice wins, else follow the OS.
-  var saved = localStorage.getItem("theme");
-  var dark = saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-  if (!("fixedTheme" in document.documentElement.dataset)) document.documentElement.classList.toggle("dark", dark);
+  var root = document.documentElement, osDark = matchMedia("(prefers-color-scheme: dark)"), member = "theme" in root.dataset;
+  function paintTheme() {
+    if ("fixedTheme" in root.dataset) return;
+    var t = member ? root.dataset.theme : localStorage.getItem("public-theme");
+    root.classList.toggle("dark", t === "dark" || (t !== "light" && osDark.matches));
+  }
+  function themedURL(url) {
+    var t = !member && !("fixedTheme" in root.dataset) && localStorage.getItem("public-theme");
+    return t ? url.replace(/(\/t\/[^\/~]+)(~\w+)?\//, "$1~" + t + "/") : url;
+  }
+  paintTheme();
+  osDark.addEventListener("change", paintTheme);
   // Page list layout, set before first paint like the theme.
   document.documentElement.dataset.view = localStorage.getItem("view") === "list" ? "list" : "grid";
 
@@ -17,8 +26,12 @@
 
   // Native <details> menus stay open on outside clicks and Esc; close them like a dropdown.
   function closeMenus(keep) {
+    if (document.querySelector("dialog:modal")) return;
     document.querySelectorAll("details[open]").forEach(function (d) {
-      if (!keep || !d.contains(keep)) d.open = false;
+      if (keep && d.contains(keep)) return;
+      var focused = !keep && d.contains(document.activeElement);
+      d.open = false;
+      if (focused) d.querySelector("summary").focus();
     });
   }
   document.addEventListener("click", function (e) { closeMenus(e.target); });
@@ -50,14 +63,40 @@
   }
 
   function toast(text) {
-    window.dispatchEvent(new CustomEvent("toast", { detail: String(text || "Something went wrong") }));
+    window.dispatchEvent(new CustomEvent("toast", { detail: String(text || loc("Đã có lỗi xảy ra")) }));
   }
+
+  function themeFrames() {
+    var theme = root.classList.contains("dark") ? "dark" : "light";
+    document.querySelectorAll("iframe").forEach(function (f) { f.contentWindow.postMessage({ k: "theme", theme: theme }, "*"); });
+  }
+  async function saveTheme(theme) {
+    var before = root.dataset.theme;
+    root.dataset.theme = theme;
+    paintTheme();
+    try {
+      var res = await fetch("/settings/theme", { method: "POST", body: new URLSearchParams({ theme: theme }), headers: { "X-CSRF-Token": csrf(), "X-Requested-With": "fetch" } });
+      checkSession(res);
+      if (!res.ok) throw new Error(await res.text());
+      themeFrames();
+    } catch (err) {
+      root.dataset.theme = before;
+      paintTheme();
+      toast(err.message);
+    }
+  }
+  document.addEventListener("DOMContentLoaded", function () {
+    var old = localStorage.getItem("theme");
+    if (!member || !old) return;
+    localStorage.removeItem("theme");
+    if (root.dataset.theme === "system" && (old === "dark" || old === "light")) saveTheme(old);
+  });
 
   document.addEventListener("htmx:responseError", function (e) {
     toast(e.detail.xhr.responseText);
   });
   document.addEventListener("htmx:sendError", function () {
-    toast("Network error, try again");
+    toast(loc("Lỗi mạng, hãy thử lại"));
   });
   document.addEventListener("htmx:afterRequest", function (e) {
     var el = e.detail.elt;
@@ -78,6 +117,7 @@
     if (e.target.tagName !== "IFRAME" || !e.target.hasAttribute("x-ref")) return;
     var st = frameState(e.target);
     st.trusted = st.expect;
+    if (st.expect && st.next) st.version = st.next;
     st.expect = false;
   }, true);
 
@@ -234,13 +274,13 @@
 
   // Mirrors the server limits so an oversized upload never reaches a 413 the browser may report as "Failed to fetch".
   function checkLimits(files, d) {
-    if (files.length > Number(d.maxFiles)) return "Too many files: " + files.length + " (max " + d.maxFiles + ")";
+    if (files.length > Number(d.maxFiles)) return loc("Quá nhiều tệp: {0} (tối đa {1})", files.length, d.maxFiles);
     var total = 0;
     for (var i = 0; i < files.length; i++) {
-      if (files[i].size > Number(d.maxFileBytes)) return files[i].name + " is larger than " + mb(d.maxFileBytes);
+      if (files[i].size > Number(d.maxFileBytes)) return loc("{0} lớn hơn {1}", files[i].name, mb(d.maxFileBytes));
       total += files[i].size;
     }
-    if (total > Number(d.maxVersionBytes)) return "Upload too large: " + mb(total) + " (max " + mb(d.maxVersionBytes) + ")";
+    if (total > Number(d.maxVersionBytes)) return loc("Tổng dung lượng quá lớn: {0} (tối đa {1})", mb(total), mb(d.maxVersionBytes));
     return "";
   }
 
@@ -248,15 +288,25 @@
   function checkSession(res) {
     if (res.status === 401) {
       window.location.assign("/login?next=" + encodeURIComponent(location.pathname + location.search));
-      throw new Error("Session expired, signing in again");
+      throw new Error(loc("Phiên đã hết hạn, đang đăng nhập lại"));
     }
   }
 
-  async function freshURL(endpoint) {
+  function clicked() { return !navigator.userActivation || navigator.userActivation.isActive; }
+
+  function ownURL(endpoint) { return endpoint + (endpoint.includes("?") ? "&" : "?") + "own=1"; }
+
+  async function freshURL(endpoint, st) {
     var res = await fetch(endpoint, { headers: { "X-Requested-With": "fetch" } });
     checkSession(res);
     if (!res.ok) throw new Error(await res.text());
-    return (await res.json()).url;
+    var fresh = await res.json();
+    if (fresh.shell === false && document.querySelector("[data-ai-frame]")) {
+      location.reload();
+      throw new Error(loc("Trang vừa đổi, đang tải lại"));
+    }
+    if (st) st.next = fresh.version;
+    return fresh.url;
   }
 
   function dispositionName(cd) {
@@ -302,7 +352,7 @@
     if (a.getAttribute("aria-disabled") === "true") return;
     var label = a.textContent;
     a.setAttribute("aria-disabled", "true");
-    a.textContent = "Đang xuất…";
+    a.textContent = loc("Đang xuất…");
     downloadExport(a.href, a.dataset.method).finally(function () {
       a.removeAttribute("aria-disabled");
       a.textContent = label;
@@ -328,7 +378,7 @@
       title.textContent = it.title;
       var meta = document.createElement("span");
       meta.className = "quick-meta";
-      meta.textContent = (it.recent ? "Mở gần đây · " : "") + it.owner;
+      meta.textContent = (it.recent ? loc("Mở gần đây · ") : "") + it.owner;
       li.append(title, meta);
       li.addEventListener("pointerdown", function (e) { e.preventDefault(); go(i); });
       return li;
@@ -339,7 +389,7 @@
       if (!items.length) {
         var none = document.createElement("li");
         none.className = "px-3 py-2 text-sm text-muted";
-        none.textContent = input.value.trim() ? "Không có trang nào khớp" : "Chưa mở trang nào gần đây";
+        none.textContent = input.value.trim() ? loc("Không có trang nào khớp") : loc("Chưa mở trang nào gần đây");
         list.appendChild(none);
       }
       if (active >= 0) {
@@ -419,8 +469,11 @@
     Alpine.data("theme", function () {
       return {
         toggle: function () {
-          var on = document.documentElement.classList.toggle("dark");
-          localStorage.setItem("theme", on ? "dark" : "light");
+          var next = root.classList.contains("dark") ? "light" : "dark";
+          if (member) return saveTheme(next);
+          localStorage.setItem("public-theme", next);
+          paintTheme();
+          themeFrames();
         },
       };
     });
@@ -459,9 +512,9 @@
           var d = this.$root.dataset;
           try {
             await navigator.clipboard.writeText(d.copy);
-            toast(d.done || "Copied");
+            toast(d.done || loc("Đã sao chép"));
           } catch (err) {
-            toast("Could not copy, select the text instead");
+            toast(loc("Không sao chép được, hãy chọn và chép thủ công"));
           }
         },
       };
@@ -469,12 +522,16 @@
 
     Alpine.data("modal", function () {
       return {
-        open: function () { this.$refs.dlg.showModal(); },
-        close: function () {
-          this.$refs.dlg.close();
-          var menu = this.$el.closest("details"); // dialogs opened from a menu take it down with them
-          if (menu) menu.open = false;
+        init: function () {
+          var dlg = this.$refs.dlg, menu = this.$root.closest("details");
+          if (!menu) return;
+          dlg.addEventListener("close", function () {
+            menu.open = false;
+            menu.querySelector("summary").focus();
+          });
         },
+        open: function () { this.$refs.dlg.showModal(); },
+        close: function () { this.$refs.dlg.close(); },
       };
     });
 
@@ -488,7 +545,7 @@
           var other = this.$root.querySelectorAll('input[type="file"]');
           other.forEach(function (input) { if (input !== e.target) input.value = ""; });
           var n = e.target.files.length;
-          this.summary = n ? n + (n === 1 ? " file selected" : " files selected") : "";
+          this.summary = n ? loc("Đã chọn {0} tệp", n) : "";
         },
         submit: async function () {
           var form = this.$root;
@@ -501,7 +558,7 @@
               files.push(f);
             });
           });
-          if (!files.length) return toast("Choose at least one file");
+          if (!files.length) return toast(loc("Hãy chọn ít nhất một tệp"));
           var tooBig = checkLimits(files, form.dataset);
           if (tooBig) return toast(tooBig);
           this.busy = true;
@@ -556,7 +613,7 @@
             var frame = this.$refs.frame;
             window.addEventListener("message", function (e) {
               var d = e.data;
-              if (e.source !== frame.contentWindow || !d || d.k !== "export-png") return;
+              if (e.source !== frame.contentWindow || !frameState(frame).trusted || !clicked() || !d || d.k !== "export-png") return;
               if (typeof d.artboard !== "string" || !/^[A-Za-z0-9_.~:@+-]{1,40}$/.test(d.artboard)) return;
               downloadExport(png + "?artboard=" + encodeURIComponent(d.artboard));
             });
@@ -565,18 +622,25 @@
             frame.addEventListener("load", ready);
             ready();
           }
+          var src = this.$refs.frame.getAttribute("src"), wanted = themedURL(src);
+          if (wanted !== src) {
+            frameState(this.$refs.frame).expect = true;
+            this.$refs.frame.src = wanted;
+          }
           var ownFrame = this.$refs.frame, endpoint = this.$root.dataset.endpoint;
           if (this.$root.dataset.form !== undefined) {
+            var firstVersion = this.$root.dataset.frameVersion;
             window.addEventListener("message", function (e) {
               var d = e.data;
               if (e.source !== ownFrame.contentWindow || !frameState(ownFrame).trusted || !d) return;
               if (d.k === "form-dirty") self.unsent = d.on === true;
               if (d.k !== "form-token" || typeof d.n !== "number") return;
-              freshURL(endpoint).then(function (url) { ownFrame.contentWindow.postMessage({ k: "form-token", n: d.n, url: url }, "*"); }, function () {});
+              var loaded = frameState(ownFrame).version || firstVersion;
+              freshURL(endpoint.split("?")[0] + (loaded ? "?v=" + loaded : "")).then(function (url) { ownFrame.contentWindow.postMessage({ k: "form-token", n: d.n, url: url }, "*"); }, function () {});
             });
           }
           var peopleURL = this.$root.dataset.people;
-          if (peopleURL) {
+          if (this.$root.dataset.live !== undefined) {
             var dframe = this.$refs.frame, st = frameState(dframe), canSearch = this.$root.dataset.pageSearch !== undefined;
             var post = function (m) { if (st.trusted) dframe.contentWindow.postMessage(m, "*"); };
             var thread = function () {
@@ -594,13 +658,14 @@
             var greet = function () {
               if (!st.trusted) return;
               // Names and tokens only: emails never enter the frame.
-              loadPeople(peopleURL).then(function (list) {
+              if (peopleURL) loadPeople(peopleURL).then(function (list) {
                 post({ k: "people", list: list.map(function (p) { return { id: p.id, name: p.name, token: p.token }; }) });
               });
               thread();
             };
             dframe.addEventListener("load", greet);
             greet();
+            var viewsOf = null;
             window.addEventListener("message", function (e) {
               var d = e.data;
               if (e.source !== dframe.contentWindow || !st.trusted || !d || typeof d.n !== "number") return;
@@ -609,7 +674,10 @@
                 quickPages(String(d.q || "").slice(0, 100)).then(function (list) { answer({ pages: list }); }, function () { answer({ pages: [] }); });
               }
               if (d.k === "db-views") {
-                var vkey = "db-views:" + endpoint + ":" + (Number.isInteger(d.who) ? d.who : 0);
+                var who = Number.isInteger(d.who) ? d.who : 0;
+                if (viewsOf === null) viewsOf = who;
+                if (who !== viewsOf) return answer({ views: null });
+                var vkey = "db-views:" + endpoint + ":" + who;
                 try {
                   if (typeof d.set === "string" && d.set.length <= 50000) localStorage.setItem(vkey, d.set);
                   answer({ views: localStorage.getItem(vkey) });
@@ -621,7 +689,7 @@
             window.addEventListener("hashchange", thread);
             window.addEventListener("message", function (e) {
               var d = e.data;
-              if (e.source !== dframe.contentWindow || !d || d.k !== "open-page" || typeof d.id !== "string") return;
+              if (e.source !== dframe.contentWindow || !st.trusted || !clicked() || !d || d.k !== "open-page" || typeof d.id !== "string") return;
               if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(d.id)) location.assign("/a/" + d.id);
             });
           }
@@ -646,9 +714,9 @@
         reload: async function () {
           this.loadedAt = Date.now();
           try {
-            var url = await freshURL(this.$root.dataset.endpoint);
+            var url = await freshURL(ownURL(this.$root.dataset.endpoint), frameState(this.$refs.frame));
             frameState(this.$refs.frame).expect = true;
-            this.$refs.frame.src = url;
+            this.$refs.frame.src = themedURL(url);
           } catch (err) {
             toast(err.message);
           }
@@ -656,7 +724,8 @@
         openFull: async function () {
           var win = window.open("", "_blank"); // open now so popup blockers allow it
           try {
-            var url = await freshURL(this.$root.dataset.endpoint);
+            var url = await freshURL(ownURL(this.$root.dataset.endpoint));
+            url = themedURL(url);
             if (win) { win.opener = null; win.location = url; } else { window.location.assign(url); }
           } catch (err) {
             if (win) win.close();

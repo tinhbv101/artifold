@@ -1,43 +1,43 @@
 {{define "content"}}
 {{with .Stats}}
 <div class="mx-auto max-w-3xl space-y-6">
-  <a href="/a/{{$.Page.ID}}" class="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-ink">{{template "icon-arrow-left"}} {{$.Page.Title}}</a>
+  <a href="/a/{{$.Page.ID}}" class="back-link">{{template "icon-arrow-left"}} {{$.Page.Title}}</a>
   <div>
-    <h1 class="page-title">Lượt xem</h1>
-    <p class="mt-1 text-sm text-muted">30 ngày gần nhất (UTC). Chỉ bạn, chủ trang, thấy ai đã xem. Lượt mở liên kết công khai chỉ được đếm, không lưu IP hay trình duyệt.</p>
+    <h1 class="page-title">{{t "common.views"}}</h1>
+    <p class="mt-1 text-sm text-muted">{{t "stats.last_30_days_utc_only"}}</p>
   </div>
-  <dl class="grid grid-cols-2 gap-3" aria-label="Tổng 30 ngày">
-    <div class="card"><dt class="text-xs text-muted">Thành viên (người-ngày)</dt><dd class="font-serif">{{.Members}}</dd></div>
-    <div class="card"><dt class="text-xs text-muted">Liên kết công khai</dt><dd class="font-serif">{{.Public}}</dd></div>
+  <dl class="grid grid-cols-2 gap-3" aria-label="{{t "stats.30_day_total"}}">
+    <div class="card"><dt class="text-xs text-muted">{{t "stats.members_person_days"}}</dt><dd class="font-serif">{{.Members}}</dd></div>
+    <div class="card"><dt class="text-xs text-muted">{{t "stats.public_link"}}</dt><dd class="font-serif">{{.Public}}</dd></div>
   </dl>
   <section class="space-y-2" aria-labelledby="visitors-title">
-    <h2 id="visitors-title" class="font-medium">Ai đã xem</h2>
+    <h2 id="visitors-title" class="font-medium">{{t "stats.who_viewed"}}</h2>
     {{if .Visitors}}
     <ul class="sheet">
       {{range .Visitors}}
       <li class="sheet-row">
         <span class="avatar" aria-hidden="true">{{printf "%.1s" (or .Name .Email)}}</span>
         <span class="min-w-0 flex-1 truncate text-sm" title="{{.Email}}">{{or .Name .Email}}{{if .Name}} <span class="text-muted">{{.Email}}</span>{{end}}</span>
-        <span class="text-xs text-muted">{{.Days}} ngày</span>
-        <time class="text-xs text-muted" datetime="{{.LastAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{.LastAt.Format "Jan 2, 2006 · 15:04"}} UTC">{{ago .LastAt}}</time>
+        <span class="text-xs text-muted">{{t "stats.0_days" .Days}}</span>
+        <time class="text-xs text-muted" datetime="{{.LastAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .LastAt}} UTC">{{ago .LastAt}}</time>
       </li>
       {{end}}
     </ul>
     {{else}}
-    <p class="text-sm text-muted">Chưa có thành viên nào xem trong 30 ngày qua.</p>
+    <p class="text-sm text-muted">{{t "stats.no_member_has_viewed_last"}}</p>
     {{end}}
   </section>
   <section class="space-y-2" aria-labelledby="days-title">
-    <h2 id="days-title" class="font-medium">Theo ngày</h2>
+    <h2 id="days-title" class="font-medium">{{t "stats.by_day"}}</h2>
     <table class="w-full text-sm">
-      <thead class="text-left text-xs text-muted"><tr><th scope="col" class="py-1">Ngày</th><th scope="col">Thành viên</th><th scope="col">Công khai</th><th scope="col"><span class="sr-only">Biểu đồ</span></th></tr></thead>
+      <thead class="text-left text-xs text-muted"><tr><th scope="col" class="py-1">{{t "stats.day"}}</th><th scope="col">{{t "stats.members"}}</th><th scope="col">{{t "stats.public"}}</th><th scope="col"><span class="sr-only">{{t "stats.chart"}}</span></th></tr></thead>
       <tbody>
         {{range .Days}}
         <tr class="border-t border-line">
           <td class="py-1 whitespace-nowrap">{{.Day.Format "02/01"}}</td>
           <td>{{.Members}}</td>
           <td>{{.Public}}</td>
-          <td class="w-1/2"><meter class="w-full" min="0" max="{{$.Stats.Peak}}" value="{{.Total}}" aria-label="{{.Total}} lượt ngày {{.Day.Format "02/01"}}"></meter></td>
+          <td class="w-1/2"><meter class="w-full" min="0" max="{{$.Stats.Peak}}" value="{{.Total}}" aria-label="{{t "stats.0_views" .Total}} {{.Day.Format "02/01"}}"></meter></td>
         </tr>
         {{end}}
       </tbody>

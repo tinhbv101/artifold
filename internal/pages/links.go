@@ -85,7 +85,8 @@ func (s *Service) EnablePublicLink(ctx context.Context, u auth.User, id string) 
 	return tok, nil
 }
 
-// DisablePublicLink revokes the token and keeps the link's options for a later EnablePublicLink.
+// DisablePublicLink revokes the token and keeps the link's options for a later EnablePublicLink; the page's files stop
+// being public, on its sites too, until the owner allows them again.
 func (s *Service) DisablePublicLink(ctx context.Context, u auth.User, id string) error {
 	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
 		return err
@@ -100,6 +101,9 @@ func (s *Service) DisablePublicLink(ctx context.Context, u auth.User, id string)
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM page_links WHERE page_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE pages SET attachments_public = 0 WHERE id = ?`, id); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -164,6 +168,16 @@ func (s *Service) PublicLinkGen(ctx context.Context, id string) (int64, error) {
 		return 0, ErrNotFound
 	}
 	return gen, err
+}
+
+// VersionAuthor returns who published a version, without any access check.
+func (s *Service) VersionAuthor(ctx context.Context, id string, version int) (int64, error) {
+	var by int64
+	err := s.db.QueryRowContext(ctx, `SELECT created_by FROM page_versions WHERE page_id = ? AND version = ?`, id, version).Scan(&by)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	return by, err
 }
 
 // OwnerVersion returns a page's owner and current version without any access check; callers have already authorized.

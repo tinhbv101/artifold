@@ -437,3 +437,10 @@ func TestStartRunsInTheBackgroundOnlyOnce(t *testing.T) {
 	}
 	e.svc.Wait()
 }
+
+func TestNoteLineVersion(t *testing.T) {
+	text, fragment := noteLine(notify.Item{Note: notify.Note{Kind: notify.KindVersion, Ref: "v4"}, PageTitle: "Kế hoạch", ActorName: "An"}, "vi")
+	if text != "An đăng phiên bản mới của “Kế hoạch”" || fragment != "" {
+		t.Errorf("noteLine = %q, %q", text, fragment)
+	}
+}

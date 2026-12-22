@@ -19,8 +19,9 @@ import (
 )
 
 var Kind = live.Kind{Name: "doc", Marker: "_rt/doc@1.js", SeedFile: "doc.json", Label: "Tài liệu",
+	Colls:    []string{"blocks", "comments"},
 	Validate: Validate, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, Private: []string{"comments"}, ViewerWrites: true, PublicRecord: publicBlock,
-	Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 8 << 20, MaxRecordBytes: 256 << 10}}
+	Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 8 << 20, MaxRecordBytes: 256 << 10}, Draft: draftRules}
 
 const (
 	MaxRecords      = 5000

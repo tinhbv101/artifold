@@ -1,19 +1,20 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const list = (v) => (Array.isArray(v) ? v : []);
   const str = (v) => (typeof v === 'string' ? v : '');
   const byKey = (a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
   const PAGE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
-  const NO_ACCESS = 'Không có quyền';
-  const TYPES = [['text', 'Chữ'], ['number', 'Số'], ['select', 'Chọn một'], ['multi', 'Chọn nhiều'], ['date', 'Ngày'], ['person', 'Người'],
-    ['checkbox', 'Hộp kiểm'], ['url', 'Liên kết'], ['relation', 'Quan hệ'], ['rollup', 'Tổng hợp']];
-  const FNS = [['count', 'Đếm'], ['sum', 'Tổng'], ['avg', 'Trung bình'], ['min', 'Nhỏ nhất'], ['max', 'Lớn nhất']];
-  const OPS = [['contains', 'chứa'], ['eq', 'là'], ['neq', 'không là'], ['gt', 'lớn hơn'], ['lt', 'nhỏ hơn'], ['empty', 'trống'], ['notempty', 'không trống'],
-    ['checked', 'đã đánh dấu'], ['unchecked', 'chưa đánh dấu']];
+  const NO_ACCESS = loc('Không có quyền');
+  const TYPES = [['text', loc('Chữ')], ['number', loc('Số')], ['select', loc('Chọn một')], ['multi', loc('Chọn nhiều')], ['date', loc('Ngày')], ['person', loc('Người')],
+    ['checkbox', loc('Hộp kiểm')], ['url', loc('Liên kết')], ['relation', loc('Quan hệ')], ['rollup', loc('Tổng hợp')]];
+  const FNS = [['count', loc('Đếm')], ['sum', loc('Tổng')], ['avg', loc('Trung bình')], ['min', loc('Nhỏ nhất')], ['max', loc('Lớn nhất')]];
+  const OPS = [['contains', loc('chứa')], ['eq', loc('là')], ['neq', loc('không là')], ['gt', loc('lớn hơn')], ['lt', loc('nhỏ hơn')], ['empty', loc('trống')], ['notempty', loc('không trống')],
+    ['checked', loc('đã đánh dấu')], ['unchecked', loc('chưa đánh dấu')]];
   const COLORS = ['gray', 'yellow', 'peach', 'pink', 'green', 'blue', 'purple'];
-  const VIEW_TYPES = [['table', 'Bảng'], ['board', 'Kanban'], ['calendar', 'Lịch'], ['gallery', 'Thư viện']];
-  const TITLE = { id: 'title', name: 'Tên', type: 'title' };
+  const VIEW_TYPES = [['table', loc('Bảng')], ['board', 'Kanban'], ['calendar', loc('Lịch')], ['gallery', loc('Thư viện')], ['timeline', loc('Dòng thời gian')]];
+  const TITLE = { id: 'title', name: loc('Tên'), type: 'title' };
 
   const recs = (st, coll) => (isObj(st?.[coll]) ? Object.entries(st[coll]).filter(([, d]) => isObj(d)).map(([id, d]) => ({ ...d, id, at: String(d.at ?? '') })) : []);
 
@@ -68,13 +69,13 @@
         return { text: opts.map((o) => o.name).join(', '), opts };
       }
       case 'person': {
-        const people = list(v).filter(Number.isInteger).map((id) => ctx?.people?.find((x) => x.id === id) || { id, name: 'Thành viên' });
+        const people = list(v).filter(Number.isInteger).map((id) => ctx?.people?.find((x) => x.id === id) || { id, name: loc('Thành viên') });
         return { text: people.map((x) => x.name).join(', '), people };
       }
       case 'relation': {
         const rows = related(p, row, ctx);
         if (rows === null) return { text: NO_ACCESS, denied: true };
-        return { text: rows.map((r) => str(r.title) || 'Không tên').join(', '), rows };
+        return { text: rows.map((r) => str(r.title) || loc('Không tên')).join(', '), rows };
       }
       case 'rollup': {
         const rel = ctx?.props?.find((x) => x.id === p.rollup?.rel && x.type === 'relation');
@@ -148,7 +149,7 @@
 
   function groups(rows, p) {
     const out = list(p?.options).filter(isObj).map((o) => ({ id: o.id, name: o.name, color: o.color, rows: [] }));
-    const none = { id: '', name: 'Chưa có ' + (p?.name || 'nhóm').toLocaleLowerCase('vi'), color: 'gray', rows: [] };
+    const none = { id: '', name: loc('Chưa có ') + (p?.name || loc('nhóm')).toLocaleLowerCase('vi'), color: 'gray', rows: [] };
     for (const r of rows) (out.find((g) => g.id === r[p?.id]) || none).rows.push(r);
     return [none, ...out].filter((g, i) => i > 0 || g.rows.length);
   }
@@ -202,20 +203,20 @@
     switch (p.type) {
       case 'title': return { ok: true, v: String(text ?? '').slice(0, 500) };
       case 'text': return { ok: true, v: t ? String(text).slice(0, 2000) : null };
-      case 'url': return t && !/^https?:\/\//i.test(t) ? { ok: false, error: 'Liên kết phải bắt đầu bằng http:// hoặc https://' } : { ok: true, v: t || null };
+      case 'url': return t && !/^https?:\/\//i.test(t) ? { ok: false, error: loc('Liên kết phải bắt đầu bằng http:// hoặc https://') } : { ok: true, v: t || null };
       case 'number': {
         if (!t) return { ok: true, v: null };
         const n = Number(t.replace(/\s/g, '').replace(',', '.'));
-        return Number.isFinite(n) ? { ok: true, v: n } : { ok: false, error: 'Cần một số' };
+        return Number.isFinite(n) ? { ok: true, v: n } : { ok: false, error: loc('Cần một số') };
       }
       case 'date': {
         if (!t) return { ok: true, v: null };
         const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t);
         const iso = m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : t;
-        return DATE.test(iso) && !Number.isNaN(Date.parse(iso)) ? { ok: true, v: iso } : { ok: false, error: 'Ngày có dạng YYYY-MM-DD hoặc dd/mm/yyyy' };
+        return DATE.test(iso) && !Number.isNaN(Date.parse(iso)) ? { ok: true, v: iso } : { ok: false, error: loc('Ngày có dạng YYYY-MM-DD hoặc dd/mm/yyyy') };
       }
     }
-    return { ok: false, error: 'Thuộc tính này không sửa bằng chữ' };
+    return { ok: false, error: loc('Thuộc tính này không sửa bằng chữ') };
   }
 
   function editOp(row, p, text) {
@@ -273,10 +274,30 @@
   }
 
   const pageId = (s) => (PAGE.exec(String(s || '')) || [null])[0];
+  function timelineProps(v, props, self) {
+    const dates = props.filter((p) => p.type === 'date'), deps = props.filter((p) => p.type === 'relation' && (p.target === self || (!self && p.id === v.deps)));
+    const start = (dates.find((p) => p.id === v.date) || dates[0])?.id || '';
+    const end = dates.find((p) => p.id === v.end && p.id !== start)?.id || '';
+    return { start, end, deps: (deps.find((p) => p.id === v.deps) || deps[0])?.id || '' };
+  }
+  function timelineItems(rows, v, props, self) {
+    const t = timelineProps(v, props, self), day = (r, k) => (k && DATE.test(str(r[k])) ? r[k] : '');
+    return rows.map((r) => ({
+      id: r.id, title: str(r.title) || loc('Không tên'), start: day(r, t.start) || day(r, t.end), end: (t.end ? day(r, t.end) : '') || day(r, t.start),
+      milestone: false, deps: t.deps ? ids(r[t.deps]) : [],
+    }));
+  }
+  function timelineOps(row, v, props, self, start, end) {
+    const t = timelineProps(v, props, self);
+    if (!t.start) return [];
+    const fields = { [t.start]: start };
+    if (t.end) fields[t.end] = end;
+    return [{ op: 'patch', coll: 'rows', id: row.id, fields }];
+  }
   const targets = (props) => [...new Set(props.filter((p) => p.type === 'relation' && pageId(p.target)).map((p) => p.target))];
 
   window.DbEdit = {
-    TYPES, FNS, OPS, COLORS, VIEW_TYPES, TITLE, NO_ACCESS,
+    TYPES, FNS, OPS, COLORS, VIEW_TYPES, TITLE, NO_ACCESS, timelineProps, timelineItems, timelineOps,
     model, refModel, option, cell, matches, query, visible, groups, moveOps, newRowOps, newPropOps, parseInput, editOp, toggleOp, addOptionOps,
     monthGrid, bodyOps, pageId, targets, rollup,
   };

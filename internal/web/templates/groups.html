@@ -1,31 +1,31 @@
 {{define "content"}}
 <div class="mx-auto max-w-3xl space-y-6">
   <div>
-    <h1 class="page-title">Nhóm</h1>
-    <p class="mt-1 text-sm text-muted">Chủ trang có thể chia sẻ trang với cả một nhóm. Chỉ người đã đăng nhập ít nhất một lần mới thêm được vào nhóm; người bị xoá khỏi danh sách thành viên mất quyền dù vẫn còn trong nhóm.</p>
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "common.group"}}</h1>{{template "help-link" "admin-groups"}}</div>
+    <p class="mt-1 text-sm text-muted">{{t "groups.page_owners_can_share_page"}}</p>
   </div>
-  <form method="post" action="/admin/groups" class="card flex flex-col gap-3 sm:flex-row sm:items-end" aria-label="Tạo nhóm">
+  <form method="post" action="/admin/groups" class="card flex flex-col gap-3 sm:flex-row sm:items-end" aria-label="{{t "groups.create_group"}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label class="block flex-1">
-      <span class="text-sm font-medium">Tên nhóm</span>
+      <span class="text-sm font-medium">{{t "groups.group_name"}}</span>
       <input name="name" required maxlength="60" class="input mt-1" autocomplete="off">
     </label>
-    <button class="btn btn-primary">Tạo nhóm</button>
+    <button class="btn btn-primary">{{t "groups.create_group"}}</button>
   </form>
   {{range .Groups}}
   <section class="card space-y-3" aria-labelledby="group-{{.ID}}">
     <div class="flex items-center justify-between gap-2">
-      <h2 id="group-{{.ID}}" class="font-medium">{{.Name}} <span class="text-sm text-muted">({{len .Members}} người)</span></h2>
+      <h2 id="group-{{.ID}}" class="font-medium">{{.Name}} <span class="text-sm text-muted">{{t "groups.0_people" (len .Members)}}</span></h2>
       <div x-data="modal">
-        <button type="button" class="btn btn-ghost btn-sm" x-on:click="open" aria-label="Xoá nhóm {{.Name}}">Xoá</button>
+        <button type="button" class="btn btn-ghost btn-sm" x-on:click="open" aria-label="{{t "groups.delete_group_0" .Name}}">{{t "common.delete"}}</button>
         <dialog x-ref="dlg" class="dialog">
           <form method="post" action="/admin/groups/{{.ID}}/delete" class="space-y-5">
-            <h2 class="dialog-title">Xoá nhóm {{.Name}}?</h2>
-            <p class="text-sm text-muted">Mọi trang đã chia sẻ với nhóm này sẽ thôi chia sẻ với các thành viên của nhóm, và nhóm rời khỏi các không gian làm việc.</p>
+            <h2 class="dialog-title">{{t "groups.delete_group_0_2" .Name}}</h2>
+            <p class="text-sm text-muted">{{t "groups.every_page_shared_this_group"}}</p>
             <input type="hidden" name="csrf" value="{{$.CSRF}}">
             <div class="flex justify-end gap-2">
-              <button type="button" class="btn btn-ghost" x-on:click="close">Huỷ</button>
-              <button class="btn btn-danger">Xoá</button>
+              <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+              <button class="btn btn-danger">{{t "common.delete"}}</button>
             </div>
           </form>
         </dialog>
@@ -40,23 +40,23 @@
         <form method="post" action="/admin/groups/{{$gid}}/members/delete">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="user" value="{{.ID}}">
-          <button class="btn btn-ghost btn-sm" aria-label="Bỏ {{.Email}} khỏi nhóm">Bỏ</button>
+          <button class="btn btn-ghost btn-sm" aria-label="{{t "groups.remove_0_from_group" .Email}}">{{t "common.remove"}}</button>
         </form>
       </li>
       {{else}}
-      <li class="sheet-row text-sm text-muted">Chưa có thành viên.</li>
+      <li class="sheet-row text-sm text-muted">{{t "common.no_members_yet"}}</li>
       {{end}}
     </ul>
     <form method="post" action="/admin/groups/{{.ID}}/members" class="flex gap-2">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
-      <input name="email" type="email" required list="group-emails-{{.ID}}" placeholder="Email thành viên" aria-label="Email thành viên thêm vào {{.Name}}" class="input min-w-0 flex-1" autocomplete="off"
+      <input name="email" type="email" required list="group-emails-{{.ID}}" placeholder="{{t "common.member_email"}}" aria-label="{{t "common.member_email_add_0" .Name}}" class="input min-w-0 flex-1" autocomplete="off"
         hx-get="/emails" hx-trigger="input changed delay:250ms" hx-target="#group-emails-{{.ID}}" hx-sync="this:replace">
       <datalist id="group-emails-{{.ID}}"></datalist>
-      <button class="btn btn-primary">Thêm</button>
+      <button class="btn btn-primary">{{t "common.add"}}</button>
     </form>
   </section>
   {{else}}
-  <p class="text-sm text-muted">Chưa có nhóm nào.</p>
+  <p class="text-sm text-muted">{{t "groups.no_groups_yet"}}</p>
   {{end}}
 </div>
 {{end}}

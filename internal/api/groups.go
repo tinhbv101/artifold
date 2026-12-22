@@ -57,12 +57,13 @@ func (a api) setGroupShare(r *http.Request, u auth.User) (int, any, error) {
 
 func (a api) moveWorkspace(r *http.Request, u auth.User) (int, any, error) {
 	var in struct {
-		WorkspaceID int64 `json:"workspace_id"`
+		WorkspaceID int64  `json:"workspace_id"`
+		Confirm     string `json:"confirm"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return 0, nil, err
 	}
-	return http.StatusNoContent, nil, a.d.Pages.MoveToWorkspace(r.Context(), u, r.PathValue("id"), in.WorkspaceID)
+	return http.StatusNoContent, nil, a.d.Pages.MoveToWorkspace(r.Context(), u, r.PathValue("id"), in.WorkspaceID, in.Confirm)
 }
 
 type groupShareJSON struct {

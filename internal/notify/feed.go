@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 
 	"teampages/internal/auth"
@@ -33,6 +34,20 @@ func (s *Store) Feed(ctx context.Context, pv Viewer, users Namer, userID, before
 	if err != nil {
 		return nil, 0, err
 	}
+	return feed(ctx, pv, users, userID, all, beforeID, limit)
+}
+
+// SnoozedFeed returns userID's snoozed notes on pages they can still view, soonest wake first.
+func (s *Store) SnoozedFeed(ctx context.Context, pv Viewer, users Namer, userID int64) ([]Item, error) {
+	all, err := s.ListSnoozed(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	items, _, err := feed(ctx, pv, users, userID, all, 0, len(all))
+	return items, err
+}
+
+func feed(ctx context.Context, pv Viewer, users Namer, userID int64, all []Note, beforeID int64, limit int) ([]Item, int, error) {
 	viewer, err := users.UserByID(ctx, userID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, 0, err
@@ -41,8 +56,10 @@ func (s *Store) Feed(ctx context.Context, pv Viewer, users Namer, userID, before
 	names := map[int64]string{}
 	var items []Item
 	unread := 0
-	for _, n := range all {
-		want := len(items) < limit && (beforeID == 0 || n.ID < beforeID)
+	cursor := slices.IndexFunc(all, func(n Note) bool { return n.ID == beforeID })
+	for i, n := range all {
+		past := beforeID == 0 || i > cursor && (cursor >= 0 || n.ID < beforeID)
+		want := len(items) < limit && past
 		if n.Read && !want {
 			continue
 		}

@@ -51,10 +51,10 @@ func TestRegistryLiveKind(t *testing.T) {
 func TestPerKindLimits(t *testing.T) {
 	s := newEnv(t)
 	ops := []Op{set("elements", "a", `{}`), set("elements", "b", `{}`), set("elements", "c", `{}`)}
-	if _, err := s.s.Apply(ctx, "p1", me, ops, nil, fakeKind.Limits); err != nil {
+	if _, err := s.s.Apply(ctx, "p1", Board.Name, me, ops, nil, fakeKind.Limits); err != nil {
 		t.Fatal(err)
 	}
-	_, err := s.s.Apply(ctx, "p1", me, []Op{set("elements", "d", `{}`)}, nil, fakeKind.Limits)
+	_, err := s.s.Apply(ctx, "p1", Board.Name, me, []Op{set("elements", "d", `{}`)}, nil, fakeKind.Limits)
 	if !errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "tối đa 3 ") {
 		t.Fatalf("4th record = %v, want limit of 3", err)
 	}
@@ -64,7 +64,7 @@ func TestPerKindLimits(t *testing.T) {
 		for j := i; j < i+MaxOps && j < MaxRecords; j++ {
 			batch = append(batch, set("elements", fmt.Sprint("o", j), `{}`))
 		}
-		if _, err := s.s.Apply(ctx, "p1", me, batch, nil, Board.Limits); err != nil {
+		if _, err := s.s.Apply(ctx, "p1", Board.Name, me, batch, nil, Board.Limits); err != nil {
 			t.Fatalf("board batch at %d: %v", i, err)
 		}
 	}
@@ -123,6 +123,7 @@ func TestKindCheckSeesMergedBatch(t *testing.T) {
 	ctx := context.Background()
 	e := newHTTPEnv(t)
 	k := fakeKind
+	k.Name = Board.Name
 	k.Limits = Board.Limits
 	k.Check = func(read func(string) ([]Record, error), ops []Op) error {
 		recs, err := read("tabs")
@@ -145,7 +146,7 @@ func TestKindCheckSeesMergedBatch(t *testing.T) {
 	e.srv.Register(k)
 	a := Author{ID: e.owner.ID, Name: "A"}
 	write := func(ops ...Op) error {
-		_, err := e.srv.write(ctx, e.page.ID, "note", a, ops)
+		_, err := e.srv.write(ctx, e.page.ID, Board.Name, a, ops)
 		return err
 	}
 	must(t, write(set("tabs", "t1", `{"name":"A"}`), set("tabs", "t2", `{"name":"B"}`)))
@@ -187,6 +188,7 @@ func TestReclaimMemoBySeq(t *testing.T) {
 	ctx := context.Background()
 	e := newHTTPEnv(t)
 	k := fakeKind
+	k.Name = Board.Name
 	calls, free := 0, false
 	k.Reclaim = func(recs []Record, batch []Op) []Op {
 		calls++
@@ -198,7 +200,7 @@ func TestReclaimMemoBySeq(t *testing.T) {
 	e.srv.Register(k)
 	a := Author{ID: e.owner.ID, Name: "A"}
 	write := func(ops ...Op) error {
-		_, err := e.srv.write(ctx, e.page.ID, "note", a, ops)
+		_, err := e.srv.write(ctx, e.page.ID, Board.Name, a, ops)
 		return err
 	}
 	must(t, write(set("rows", "a", `{}`), set("rows", "b", `{}`), set("rows", "c", `{}`)))

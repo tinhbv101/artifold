@@ -154,8 +154,9 @@ func (s *Service) Workspaces(ctx context.Context, u auth.User) ([]Workspace, err
 	return out, rows.Err()
 }
 
-// MoveToWorkspace puts a page the user owns into a workspace they belong to, or out of any with wsID 0.
-func (s *Service) MoveToWorkspace(ctx context.Context, u auth.User, id string, wsID int64) error {
+// MoveToWorkspace puts a page the user owns into a workspace they belong to, or out of any with wsID 0. A move that
+// opens the page to more people needs confirm, as in SetParent.
+func (s *Service) MoveToWorkspace(ctx context.Context, u auth.User, id string, wsID int64, confirm string) error {
 	p, err := s.authorize(ctx, u, id, RoleOwner)
 	if err != nil {
 		return err
@@ -171,16 +172,33 @@ func (s *Service) MoveToWorkspace(ctx context.Context, u auth.User, id string, w
 		}
 		ws = sql.NullInt64{Int64: wsID, Valid: true}
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE pages SET workspace_id = ?,
-		folder_id = CASE WHEN folder_id IN (SELECT id FROM folders WHERE workspace_id IS ? OR workspace_id IS NULL) THEN folder_id END
-		WHERE id = ?`, ws, ws, id); err != nil {
+	var detached []string
+	if wsID != p.WorkspaceID {
+		if detached, err = s.detachedBy(ctx, id); err != nil {
+			return err
+		}
+	}
+	g, err := s.changeAudience(ctx, u, id, true, confirm, nil, func(tx *sql.Tx) error {
+		if wsID != p.WorkspaceID {
+			if _, err := tx.ExecContext(ctx, `UPDATE pages SET parent_id = NULL WHERE parent_id = ?1 OR id = ?1`, id); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE pages SET workspace_id = ?,
+			folder_id = CASE WHEN folder_id IN (SELECT id FROM folders WHERE workspace_id IS ? OR workspace_id IS NULL) THEN folder_id END
+			WHERE id = ?`, ws, ws, id); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM retention_warnings WHERE page_id = ?`, id)
+		return err
+	})
+	if err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM retention_warnings WHERE page_id = ?`, id); err != nil {
-		return err
+	for _, d := range detached {
+		s.accessChanged(d)
 	}
-	s.accessChanged(id)
-	s.audit(ctx, u.ID, "workspace_move", id, map[string]any{"from": p.WorkspaceID, "to": wsID})
+	s.audit(ctx, u.ID, "workspace_move", id, g.audit(map[string]any{"from": p.WorkspaceID, "to": wsID}))
 	return nil
 }
 

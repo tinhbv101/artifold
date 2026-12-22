@@ -20,7 +20,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"teampages/internal/apikey"
 	"teampages/internal/auth"
 	"teampages/internal/live"
 	"teampages/internal/live/doc"
@@ -72,17 +71,9 @@ func (a api) apiKey(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
-		u, err := a.d.Keys.VerifyScope(r.Context(), strings.TrimSpace(h[7:]), apikey.ScopeClips)
-		if errors.Is(err, apikey.ErrInvalidKey) {
+		if !a.keyAuth(w, r, strings.TrimSpace(h[7:]), next) {
 			writeError(w, http.StatusUnauthorized, "unauthorized")
-			return
 		}
-		if err != nil {
-			log.Printf("api key lookup: %v", err)
-			writeError(w, http.StatusInternalServerError, "internal error")
-			return
-		}
-		next.ServeHTTP(w, r.WithContext(auth.WithUser(r.Context(), u, "")))
 	})
 }
 

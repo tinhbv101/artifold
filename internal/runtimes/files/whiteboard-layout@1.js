@@ -1,4 +1,5 @@
 window.Whiteboard.register((api) => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const GRID = 24, SNAP_PX = 6, FREEHAND = new Set(['pen', 'highlighter', 'eraser', 'arrow', 'message']);
   const groupsOf = (el) => (api.isObj(el) && Array.isArray(el.groups) ? el.groups : []);
   const union = (bs) => {
@@ -88,7 +89,7 @@ window.Whiteboard.register((api) => {
 
   const panel = api.h('div', 'wb-layout-panel');
   panel.setAttribute('role', 'toolbar');
-  panel.setAttribute('aria-label', 'Bố cục');
+  panel.setAttribute('aria-label', loc('Bố cục'));
   function pbtn(label, glyph, run) {
     const b = api.h('button', 'wb-layout-btn', panel);
     b.type = 'button';
@@ -103,18 +104,18 @@ window.Whiteboard.register((api) => {
   }
   const sep = () => api.h('span', 'wb-layout-sep', panel);
   const alignBtns = [
-    pbtn('Căn trái', '⇤', () => align('left')),
-    pbtn('Căn giữa ngang', '↔', () => align('center')),
-    pbtn('Căn phải', '⇥', () => align('right')),
-    pbtn('Căn trên', '⤒', () => align('top')),
-    pbtn('Căn giữa dọc', '↕', () => align('middle')),
-    pbtn('Căn dưới', '⤓', () => align('bottom')),
+    pbtn(loc('Căn trái'), '⇤', () => align('left')),
+    pbtn(loc('Căn giữa ngang'), '↔', () => align('center')),
+    pbtn(loc('Căn phải'), '⇥', () => align('right')),
+    pbtn(loc('Căn trên'), '⤒', () => align('top')),
+    pbtn(loc('Căn giữa dọc'), '↕', () => align('middle')),
+    pbtn(loc('Căn dưới'), '⤓', () => align('bottom')),
   ];
   sep();
-  const distBtns = [pbtn('Giãn đều ngang', '⋯', () => distribute('x')), pbtn('Giãn đều dọc', '⋮', () => distribute('y'))];
+  const distBtns = [pbtn(loc('Giãn đều ngang'), '⋯', () => distribute('x')), pbtn(loc('Giãn đều dọc'), '⋮', () => distribute('y'))];
   sep();
-  const groupBtn = pbtn('Nhóm', '▣', group), ungroupBtn = pbtn('Bỏ nhóm', '▢', ungroup);
-  const lockBtn = pbtn('Khoá', 'Khoá', toggleLock);
+  const groupBtn = pbtn(loc('Nhóm'), '▣', group), ungroupBtn = pbtn(loc('Bỏ nhóm'), '▢', ungroup);
+  const lockBtn = pbtn(loc('Khoá'), loc('Khoá'), toggleLock);
 
   api.addPanel(panel, (ids, tool) => {
     if (tool !== 'select' || !ids.length) return false;
@@ -123,7 +124,7 @@ window.Whiteboard.register((api) => {
     for (const b of distBtns) b.disabled = n < 3;
     groupBtn.disabled = ids.length < 2;
     ungroupBtn.disabled = !ids.some((id) => groupsOf(api.elements[id]).length);
-    const locked = allLocked(), label = locked ? 'Mở khoá' : 'Khoá';
+    const locked = allLocked(), label = locked ? loc('Mở khoá') : loc('Khoá');
     lockBtn.textContent = label;
     lockBtn.title = label;
     lockBtn.setAttribute('aria-label', label);
@@ -138,9 +139,9 @@ window.Whiteboard.register((api) => {
   const bar = api.h('div', 'wb-ui wb-gridbar', api.root);
   const gridBtn = api.h('button', '', bar);
   gridBtn.type = 'button';
-  gridBtn.title = 'Lưới (\')';
+  gridBtn.title = loc('Lưới (\')');
   gridBtn.textContent = '#';
-  gridBtn.setAttribute('aria-label', 'Lưới');
+  gridBtn.setAttribute('aria-label', loc('Lưới'));
   gridBtn.setAttribute('aria-pressed', 'false');
   api.addMore(gridBtn);
   function paintGrid(v = api.view) {

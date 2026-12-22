@@ -1,6 +1,7 @@
 (function () {
   "use strict";
-  var CUT = "Câu trả lời bị ngắt giữa chừng, hãy thử lại.";
+  var loc = function (s) { var a = arguments; return String((globalThis.TP_I18N || {})[s] ?? s).replace(/\{(\d+)\}/g, function (m, i) { return +i + 1 < a.length ? a[+i + 1] : m; }); };
+  var CUT = loc("Câu trả lời bị ngắt giữa chừng, hãy thử lại.");
 
   function toast(text) {
     window.dispatchEvent(new CustomEvent("toast", { detail: String(text) }));
@@ -21,7 +22,7 @@
   }
 
   async function failure(res) {
-    throw new Error(String(await res.text()).trim() || "Không tìm được, hãy thử lại.");
+    throw new Error(String(await res.text()).trim() || loc("Không tìm được, hãy thử lại."));
   }
 
   async function search(q, opts) {
@@ -106,7 +107,7 @@
       if (!e.isTrusted || !q.value.trim()) return;
       if (ctrl) ctrl.abort();
       var mine = (ctrl = new AbortController()), sources = [];
-      answer.textContent = "Đang tìm…";
+      answer.textContent = loc("Đang tìm…");
       list.replaceChildren();
       send.disabled = true;
       ask(q.value, {
@@ -117,7 +118,7 @@
             li.appendChild(dom.link(x.url, x.title || "Trang"));
             return li;
           }));
-          answer.textContent = s.length ? "" : "Không tìm thấy đoạn nào liên quan trong các trang của bạn.";
+          answer.textContent = s.length ? "" : loc("Không tìm thấy đoạn nào liên quan trong các trang của bạn.");
         },
         onText: function (t) { if (mine === ctrl) answer.replaceChildren.apply(answer, answerNodes(t, sources, dom)); },
       }, { token: csrf(), signal: mine.signal })
@@ -148,7 +149,7 @@
       shownFor = null;
       toggle.setAttribute("aria-pressed", v ? "true" : "false");
       hint.hidden = !v;
-      input.placeholder = v ? "Mô tả điều bạn cần tìm rồi nhấn Enter" : placeholder;
+      input.placeholder = v ? loc("Mô tả điều bạn cần tìm rồi nhấn Enter") : placeholder;
       input.removeAttribute("aria-activedescendant");
       list.replaceChildren();
       if (!v && dlg.open) input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -174,7 +175,7 @@
       if (!items.length) {
         var none = document.createElement("li");
         none.className = "px-3 py-2 text-sm text-muted";
-        none.textContent = "Không có trang nào gần nghĩa";
+        none.textContent = loc("Không có trang nào gần nghĩa");
         list.appendChild(none);
       }
       if (active >= 0) input.setAttribute("aria-activedescendant", "quick-opt-" + active);

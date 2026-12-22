@@ -1,35 +1,35 @@
 {{define "content"}}
 <div class="mx-auto max-w-3xl space-y-8">
   <div>
-    <h1 class="page-title">Dung lượng</h1>
-    <p class="mt-1 text-sm text-muted">Dung lượng tính trên các trang chưa vào thùng rác của mỗi người: mọi phiên bản đã đăng cộng dữ liệu trực tiếp.</p>
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "common.storage"}}</h1>{{template "help-link" "admin-storage"}}</div>
+    <p class="mt-1 text-sm text-muted">{{t "storage.storage_counts_each_person_s"}}</p>
   </div>
-  <form method="post" action="/admin/storage/trash" class="card flex flex-wrap items-end gap-3" aria-label="Tự dọn thùng rác">
+  <form method="post" action="/admin/storage/trash" class="card flex flex-wrap items-end gap-3" aria-label="{{t "storage.trash_cleanup"}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label class="block">
-      <span class="text-sm font-medium">Xoá hẳn trang trong thùng rác sau (ngày)</span>
+      <span class="text-sm font-medium">{{t "storage.delete_pages_trash_permanently_after"}}</span>
       <input name="days" type="number" min="0" max="3650" value="{{.TrashDays}}" class="input mt-1 w-32">
     </label>
-    <button class="btn btn-primary">Lưu</button>
-    <p class="w-full text-xs text-muted">0 dùng mặc định của máy chủ ({{.TrashDefault}} ngày).</p>
+    <button class="btn btn-primary">{{t "common.save"}}</button>
+    <p class="w-full text-xs text-muted">{{t "storage.0_uses_server_default_0" .TrashDefault}}</p>
   </form>
   <ul class="sheet">
     {{range .Usages}}
     <li class="sheet-row flex-wrap">
       <span class="min-w-0 flex-1 text-sm">
         <span class="block truncate font-medium" title="{{.Email}}">{{or .Name .Email}}</span>
-        <span class="block text-muted">{{.Email}} · đã dùng {{bytes .Used}} · {{if .Quota}}hạn mức {{bytes .Quota}}{{else}}Không giới hạn{{end}}</span>
+        <span class="block text-muted">{{t "storage.0_used_1" .Email (bytes .Used)}} {{if .Quota}}{{t "storage.quota_0" (bytes .Quota)}}{{else}}{{t "storage.unlimited"}}{{end}}</span>
       </span>
       <form method="post" action="/admin/storage/quota" class="flex items-center gap-2">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <input type="hidden" name="user" value="{{.ID}}">
-        <input name="mb" type="number" min="0" value="{{if .Quota}}{{quotaMB .Quota}}{{else}}0{{end}}" class="input w-28" aria-label="Hạn mức MB của {{.Email}}">
+        <input name="mb" type="number" min="0" value="{{if .Quota}}{{quotaMB .Quota}}{{else}}0{{end}}" class="input w-28" aria-label="{{t "storage.quota_mb_0" .Email}}">
         <span class="text-sm text-muted">MB</span>
-        <button class="btn btn-ghost btn-sm" aria-label="Lưu hạn mức của {{.Email}}">Lưu</button>
+        <button class="btn btn-ghost btn-sm" aria-label="{{t "storage.save_quota_0" .Email}}">{{t "common.save"}}</button>
       </form>
     </li>
     {{end}}
   </ul>
-  <p class="text-xs text-muted">Hạn mức 0 là không giới hạn.</p>
+  <p class="text-xs text-muted">{{t "storage.quota_0_means_unlimited"}}</p>
 </div>
 {{end}}

@@ -1,7 +1,8 @@
 window.Whiteboard.register((api) => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const { h, s, num, str, isObj } = api;
-  const TEAM = 'Của nhóm', TEAM_TTL_MS = 60000;
-  const ORDER = [TEAM, 'Lưu đồ', 'UML', 'BPMN', 'Kiến trúc & mạng', 'Tổ chức & mind map'];
+  const TEAM = loc('Của nhóm'), TEAM_TTL_MS = 60000;
+  const ORDER = [TEAM, loc('Lưu đồ'), 'UML', 'BPMN', loc('Kiến trúc & mạng'), loc('Tổ chức & mind map')];
   const MARK_INK = 'rgb(0 0 0 / .5)', FAINT = 'rgb(0 0 0 / .14)', LABEL_MAX = 200, LABEL_CHAR = 0.6;
   const BELOW = new Set(['bpmn.event-start', 'bpmn.event-intermediate', 'bpmn.event-end', 'bpmn.gateway-exclusive', 'bpmn.gateway-parallel',
     'bpmn.gateway-inclusive', 'bpmn.data-object', 'bpmn.data-store']);
@@ -24,9 +25,9 @@ window.Whiteboard.register((api) => {
   const pointsAttr = (pts) => pts.map((p) => p.join(',')).join(' ');
   const look = (el) => ({
     fill: el.hollow ? 'none' : api.colorOf(el.color, 'fill') || api.FILLS.green,
-    stroke: api.colorOf(el.stroke, 'stroke') || (el.hollow ? api.STROKES.ink : FAINT),
+    stroke: (el.hollow ? api.onPaper(el.stroke) : api.colorOf(el.stroke, 'stroke')) || (el.hollow ? api.STROKES.ink : FAINT),
   });
-  const markInk = (el) => api.colorOf(el.stroke, 'stroke') || (el.hollow ? api.STROKES.ink : MARK_INK);
+  const markInk = (el) => (el.hollow ? api.onPaper(el.stroke) : api.colorOf(el.stroke, 'stroke')) || (el.hollow ? api.STROKES.ink : MARK_INK);
 
   function mark(svg, el, tag, attrs, width = 1.5, filled = false) {
     const m = s(tag, attrs, svg), ink = markInk(el);
@@ -221,39 +222,39 @@ window.Whiteboard.register((api) => {
   const panel = h('div', 'wb-ui wb-lib', api.root);
   panel.hidden = true;
   panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'Thư viện hình');
+  panel.setAttribute('aria-label', loc('Thư viện hình'));
   const top = h('div', 'wb-lib-top', panel);
   const search = h('input', 'wb-lib-search', top);
   search.type = 'search';
-  search.placeholder = 'Tìm hình…';
-  search.setAttribute('aria-label', 'Tìm hình');
+  search.placeholder = loc('Tìm hình…');
+  search.setAttribute('aria-label', loc('Tìm hình'));
   const close = h('button', 'wb-lib-close', top);
   close.type = 'button';
   close.textContent = '✕';
-  close.setAttribute('aria-label', 'Đóng thư viện');
+  close.setAttribute('aria-label', loc('Đóng thư viện'));
   const saveBtn = h('button', 'wb-lib-save', panel);
   saveBtn.type = 'button';
-  saveBtn.textContent = 'Lưu vào thư viện nhóm';
-  saveBtn.setAttribute('aria-label', 'Lưu vào thư viện nhóm');
+  saveBtn.textContent = loc('Lưu vào thư viện nhóm');
+  saveBtn.setAttribute('aria-label', loc('Lưu vào thư viện nhóm'));
   const dialog = h('div', 'wb-lib-dialog', panel);
   dialog.hidden = true;
   dialog.setAttribute('role', 'group');
-  dialog.setAttribute('aria-label', 'Đặt tên mục thư viện');
+  dialog.setAttribute('aria-label', loc('Đặt tên mục thư viện'));
   const nameIn = h('input', 'wb-lib-search', dialog);
   nameIn.maxLength = 100;
-  nameIn.placeholder = 'Tên mục…';
-  nameIn.setAttribute('aria-label', 'Tên mục');
+  nameIn.placeholder = loc('Tên mục…');
+  nameIn.setAttribute('aria-label', loc('Tên mục'));
   const okBtn = h('button', 'wb-lib-ok', dialog);
   okBtn.type = 'button';
-  okBtn.textContent = 'Lưu';
-  okBtn.setAttribute('aria-label', 'Lưu mục');
+  okBtn.textContent = loc('Lưu');
+  okBtn.setAttribute('aria-label', loc('Lưu mục'));
   const cancelBtn = h('button', 'wb-lib-ok', dialog);
   cancelBtn.type = 'button';
-  cancelBtn.textContent = 'Huỷ';
-  cancelBtn.setAttribute('aria-label', 'Huỷ lưu mục');
+  cancelBtn.textContent = loc('Huỷ');
+  cancelBtn.setAttribute('aria-label', loc('Huỷ lưu mục'));
   const list = h('div', 'wb-lib-list', panel);
   const empty = h('div', 'wb-lib-empty', panel);
-  empty.textContent = 'Không tìm thấy hình nào';
+  empty.textContent = loc('Không tìm thấy hình nào');
   empty.hidden = true;
 
   const fold = (t) => str(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
@@ -314,8 +315,8 @@ window.Whiteboard.register((api) => {
     cell.append(b, del);
     del.type = 'button';
     del.textContent = '✕';
-    del.title = 'Xoá khỏi thư viện nhóm';
-    del.setAttribute('aria-label', `Xoá "${it.name}" khỏi thư viện nhóm`);
+    del.title = loc('Xoá khỏi thư viện nhóm');
+    del.setAttribute('aria-label', loc(`Xoá "{0}" khỏi thư viện nhóm`, it.name));
     del.addEventListener('click', () => {
       del.blur();
       removeTeam(it);
@@ -361,7 +362,7 @@ window.Whiteboard.register((api) => {
 
   const teamFull = new Map(), teamWait = new Map();
   async function fetchTeam(team) {
-    const body = await ask(`library/item?id=${encodeURIComponent(team.id)}`, undefined, 'Không tải được mục thư viện');
+    const body = await ask(`library/item?id=${encodeURIComponent(team.id)}`, undefined, loc('Không tải được mục thư viện'));
     teamWait.delete(team.id);
     if (!body || !validTeam({ name: team.name, elements: body.elements })) return null;
     teamFull.set(team.id, body.elements);
@@ -416,13 +417,13 @@ window.Whiteboard.register((api) => {
     if (!force && Date.now() - teamAt0 < TEAM_TTL_MS) return;
     const n = ++teamLoads;
     teamAt0 = Date.now();
-    const body = await ask('library', undefined, 'Không tải được thư viện nhóm');
+    const body = await ask('library', undefined, loc('Không tải được thư viện nhóm'));
     if (!body) teamAt0 = -Infinity;
     if (body && n === teamLoads) setTeam(body.items);
   }
 
   async function removeTeam(it) {
-    if (!await ask('library/delete', { method: 'POST', body: JSON.stringify({ id: it.team.id }) }, 'Không xoá được, hãy thử lại')) return;
+    if (!await ask('library/delete', { method: 'POST', body: JSON.stringify({ id: it.team.id }) }, loc('Không xoá được, hãy thử lại'))) return;
     cats.set(TEAM, cats.get(TEAM).filter((x) => x !== it));
     paintList();
   }
@@ -449,12 +450,12 @@ window.Whiteboard.register((api) => {
 
   async function saveSelection() {
     const name = str(nameIn.value).trim(), elements = selectionPayload();
-    if (!name) return api.toast('Hãy đặt tên cho mục');
+    if (!name) return api.toast(loc('Hãy đặt tên cho mục'));
     if (!elements.length) return showDialog(false);
     showDialog(false);
     const body = { name, elements };
-    if (!await ask('library', { method: 'POST', body: JSON.stringify(body) }, 'Không lưu được, hãy thử lại')) return;
-    api.toast('Đã lưu vào thư viện nhóm');
+    if (!await ask('library', { method: 'POST', body: JSON.stringify(body) }, loc('Không lưu được, hãy thử lại'))) return;
+    api.toast(loc('Đã lưu vào thư viện nhóm'));
     loadTeam(true);
   }
 
@@ -562,7 +563,7 @@ window.Whiteboard.register((api) => {
     if (matchMedia('(pointer: fine)').matches) search.focus();
   }
 
-  const btn = api.addTool({ id: 'library', label: 'Thư viện', glyph: '▦', mobile: 'primary', gesture: () => ({}) });
+  const btn = api.addTool({ id: 'library', label: loc('Thư viện'), glyph: '▦', mobile: 'primary', gesture: () => ({}) });
   api.sheetGrip(panel, () => setOpen(false));
   btn.setAttribute('aria-haspopup', 'dialog');
   btn.setAttribute('aria-expanded', 'false');
@@ -591,38 +592,38 @@ window.Whiteboard.register((api) => {
   api.library = { add };
   const queued = (api.libraryQueue || []).splice(0);
   api.libraryQueue = Object.assign([], { push: (...pairs) => pairs.forEach((p) => Array.isArray(p) && add(p[0], p[1])) });
-  add('Lưu đồ', [
-    shapeItem('Bắt đầu / Kết thúc', 'terminator start end', 'flow.terminator', 140, 56, 'green'),
-    shapeItem('Xử lý', 'process', 'flow.process', 140, 70, 'blue'),
-    shapeItem('Quyết định', 'decision', 'flow.decision', 140, 100, 'yellow'),
-    shapeItem('Dữ liệu (vào/ra)', 'data input output', 'flow.data', 150, 70, 'purple'),
-    shapeItem('Tài liệu', 'document', 'flow.document', 140, 80, 'white'),
-    shapeItem('Nhiều tài liệu', 'multi-document', 'flow.multi-document', 150, 90, 'white'),
-    shapeItem('Xử lý định sẵn', 'predefined process subroutine', 'flow.predefined', 150, 70, 'blue'),
-    shapeItem('Nhập thủ công', 'manual input', 'flow.manual-input', 140, 70, 'peach'),
-    shapeItem('Chuẩn bị', 'preparation', 'flow.preparation', 150, 70, 'peach'),
-    shapeItem('Trì hoãn', 'delay', 'flow.delay', 130, 70, 'pink'),
-    shapeItem('Điểm nối', 'connector', 'flow.connector', 50, 50, 'white'),
-    shapeItem('Nối sang trang', 'off-page connector', 'flow.offpage', 60, 70, 'white'),
-    shapeItem('Cơ sở dữ liệu', 'database', 'flow.database', 100, 110, 'blue'),
-    shapeItem('Dữ liệu lưu trữ', 'stored data', 'flow.stored-data', 140, 70, 'green'),
+  add(loc('Lưu đồ'), [
+    shapeItem(loc('Bắt đầu / Kết thúc'), 'terminator start end', 'flow.terminator', 140, 56, 'green'),
+    shapeItem(loc('Xử lý'), 'process', 'flow.process', 140, 70, 'blue'),
+    shapeItem(loc('Quyết định'), 'decision', 'flow.decision', 140, 100, 'yellow'),
+    shapeItem(loc('Dữ liệu (vào/ra)'), 'data input output', 'flow.data', 150, 70, 'purple'),
+    shapeItem(loc('Tài liệu'), 'document', 'flow.document', 140, 80, 'white'),
+    shapeItem(loc('Nhiều tài liệu'), 'multi-document', 'flow.multi-document', 150, 90, 'white'),
+    shapeItem(loc('Xử lý định sẵn'), 'predefined process subroutine', 'flow.predefined', 150, 70, 'blue'),
+    shapeItem(loc('Nhập thủ công'), 'manual input', 'flow.manual-input', 140, 70, 'peach'),
+    shapeItem(loc('Chuẩn bị'), 'preparation', 'flow.preparation', 150, 70, 'peach'),
+    shapeItem(loc('Trì hoãn'), 'delay', 'flow.delay', 130, 70, 'pink'),
+    shapeItem(loc('Điểm nối'), 'connector', 'flow.connector', 50, 50, 'white'),
+    shapeItem(loc('Nối sang trang'), 'off-page connector', 'flow.offpage', 60, 70, 'white'),
+    shapeItem(loc('Cơ sở dữ liệu'), 'database', 'flow.database', 100, 110, 'blue'),
+    shapeItem(loc('Dữ liệu lưu trữ'), 'stored data', 'flow.stored-data', 140, 70, 'green'),
   ]);
   add('BPMN', [
-    shapeItem('Sự kiện bắt đầu', 'start event', 'bpmn.event-start', 48, 48, 'green'),
-    shapeItem('Sự kiện trung gian', 'intermediate event', 'bpmn.event-intermediate', 48, 48, 'yellow'),
-    shapeItem('Sự kiện kết thúc', 'end event', 'bpmn.event-end', 48, 48, 'pink'),
-    shapeItem('Tác vụ', 'task activity', 'bpmn.task', 140, 80, 'white'),
-    shapeItem('Quy trình con', 'sub-process subprocess', 'bpmn.subprocess', 150, 90, 'white'),
-    shapeItem('Cổng loại trừ', 'exclusive gateway xor', 'bpmn.gateway-exclusive', 60, 60, 'yellow'),
-    shapeItem('Cổng song song', 'parallel gateway and', 'bpmn.gateway-parallel', 60, 60, 'yellow'),
-    shapeItem('Cổng bao hàm', 'inclusive gateway or', 'bpmn.gateway-inclusive', 60, 60, 'yellow'),
-    shapeItem('Đối tượng dữ liệu', 'data object', 'bpmn.data-object', 50, 66, 'white'),
-    shapeItem('Kho dữ liệu', 'data store', 'bpmn.data-store', 70, 66, 'white'),
+    shapeItem(loc('Sự kiện bắt đầu'), 'start event', 'bpmn.event-start', 48, 48, 'green'),
+    shapeItem(loc('Sự kiện trung gian'), 'intermediate event', 'bpmn.event-intermediate', 48, 48, 'yellow'),
+    shapeItem(loc('Sự kiện kết thúc'), 'end event', 'bpmn.event-end', 48, 48, 'pink'),
+    shapeItem(loc('Tác vụ'), 'task activity', 'bpmn.task', 140, 80, 'white'),
+    shapeItem(loc('Quy trình con'), 'sub-process subprocess', 'bpmn.subprocess', 150, 90, 'white'),
+    shapeItem(loc('Cổng loại trừ'), 'exclusive gateway xor', 'bpmn.gateway-exclusive', 60, 60, 'yellow'),
+    shapeItem(loc('Cổng song song'), 'parallel gateway and', 'bpmn.gateway-parallel', 60, 60, 'yellow'),
+    shapeItem(loc('Cổng bao hàm'), 'inclusive gateway or', 'bpmn.gateway-inclusive', 60, 60, 'yellow'),
+    shapeItem(loc('Đối tượng dữ liệu'), 'data object', 'bpmn.data-object', 50, 66, 'white'),
+    shapeItem(loc('Kho dữ liệu'), 'data store', 'bpmn.data-store', 70, 66, 'white'),
   ]);
-  add('Tổ chức & mind map', [
-    shapeItem('Thẻ nhân sự', 'org chart card person name role', 'org.card', 180, 70, 'white'),
-    shapeItem('Chủ đề trung tâm', 'mind map central topic', 'mind.topic-central', 200, 100, 'yellow'),
-    shapeItem('Chủ đề nhánh', 'mind map branch topic', 'mind.topic', 140, 44, 'blue'),
+  add(loc('Tổ chức & mind map'), [
+    shapeItem(loc('Thẻ nhân sự'), 'org chart card person name role', 'org.card', 180, 70, 'white'),
+    shapeItem(loc('Chủ đề trung tâm'), 'mind map central topic', 'mind.topic-central', 200, 100, 'yellow'),
+    shapeItem(loc('Chủ đề nhánh'), 'mind map branch topic', 'mind.topic', 140, 44, 'blue'),
   ]);
   api.libraryQueue.push(...queued);
 

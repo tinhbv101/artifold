@@ -17,7 +17,7 @@ func redactSecret(r Record) Record {
 func TestPublicRecordTransformsEveryPublicPath(t *testing.T) {
 	e := newHTTPEnv(t)
 	board := Board
-	board.Validate, board.PublicRecord = nil, redactSecret
+	board.Validate, board.Colls, board.PublicRecord = nil, nil, redactSecret
 	board.Text = func(recs []Record) string {
 		var b strings.Builder
 		for _, r := range recs {

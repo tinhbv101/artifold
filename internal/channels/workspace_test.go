@@ -32,7 +32,7 @@ func TestWorkspacePagesGoOnlyToWorkspaceChannels(t *testing.T) {
 	if err := f.ps.SetTeamAccess(ctx, f.alice, wsPage.ID, pages.RoleView); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.ps.MoveToWorkspace(ctx, f.alice, wsPage.ID, w.ID); err != nil {
+	if err := f.ps.MoveToWorkspace(ctx, f.alice, wsPage.ID, w.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.svc.Add(ctx, Input{Kind: KindSlack, Name: "Cả nhóm", WebhookURL: slackURL}); err != nil {

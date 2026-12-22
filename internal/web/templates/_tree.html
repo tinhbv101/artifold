@@ -1,0 +1,120 @@
+{{define "page-tree"}}
+{{if .Tree}}
+<ul role="tree" aria-label="{{t "tree.page_tree"}}" class="page-tree" data-tree>
+  {{template "tree-items" .Tree}}
+</ul>
+{{else}}
+<p class="px-2 py-3 text-sm text-muted">{{t "common.no_pages_yet"}}</p>
+{{end}}
+{{end}}
+
+{{define "tree-items"}}
+{{range .}}
+<li role="treeitem" class="tree-item" data-id="{{.Page.ID}}" data-parent="{{.Page.ParentID}}" data-pos="{{.PosInSet}}"{{if .CanMove}} data-movable{{end}}
+  aria-level="{{.Level}}" aria-setsize="{{.SetSize}}" aria-posinset="{{.PosInSet}}"{{if .Children}} aria-expanded="{{.Expanded}}"{{end}}{{if .Current}} aria-current="page" aria-selected="true"{{end}} tabindex="-1">
+  <div class="tree-row{{if .Current}} tree-row-current{{end}}">
+    {{if .Children}}<span class="tree-twisty" data-tree-toggle aria-hidden="true"></span>{{else}}<span class="tree-twisty tree-leaf" aria-hidden="true"></span>{{end}}
+    <a href="/a/{{.Page.ID}}" class="tree-link" tabindex="-1">{{.Page.Title}}</a>
+    {{if .Page.InheritAccess}}<span class="tree-badge" title="{{t "tree.inherit_access_from_parent_page"}}">↳</span>{{end}}
+  </div>
+  {{if .Children}}<ul role="group">{{template "tree-items" .Children}}</ul>{{end}}
+</li>
+{{end}}
+{{end}}
+
+{{define "tree-panel"}}
+{{if not .User.External}}
+<aside class="tree-panel" data-tree-panel data-src="/tree?{{with .Page.ID}}current={{.}}{{end}}{{with .Page.WorkspaceID}}&amp;workspace={{.}}{{else}}{{with .Organize}}{{with .Filter.Workspace}}&amp;workspace={{.}}{{end}}{{end}}{{end}}" data-csrf="{{.CSRF}}">
+  <button type="button" class="btn btn-ghost btn-sm" data-tree-open aria-expanded="false" aria-controls="tree-body">{{t "tree.page_tree"}}</button>
+  <div id="tree-body" class="tree-body" hidden>
+    <p class="sr-only" id="tree-help">{{t "tree.use_arrow_keys_move_enter"}}</p>
+    <div data-tree-content aria-describedby="tree-help" aria-busy="true"></div>
+    <p class="tree-status text-sm" role="status" aria-live="polite" data-tree-status></p>
+  </div>
+  {{template "tree-confirm" "tree-panel"}}
+</aside>
+<script src="/static/tree.js?v={{.AssetVersion}}" defer></script>
+{{end}}
+{{end}}
+
+{{define "tree-confirm"}}
+<dialog class="dialog max-w-md" data-tree-confirm aria-labelledby="{{.}}-confirm-title">
+  <form method="dialog" class="space-y-5">
+    <h2 id="{{.}}-confirm-title" class="dialog-title">{{t "tree.widen_access"}}</h2>
+    <p class="text-sm" data-tree-confirm-text></p>
+    <div class="flex justify-end gap-2">
+      <button value="cancel" class="btn btn-ghost">{{t "common.cancel"}}</button>
+      <button value="ok" class="btn btn-primary">{{t "tree.continue_anyway"}}</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
+
+{{define "breadcrumb"}}
+{{if .Crumbs}}
+<nav aria-label="{{t "common.page_path"}}" class="text-sm text-muted">
+  <ol class="flex flex-wrap items-center gap-1.5">
+    {{range .Crumbs}}
+    <li class="flex items-center gap-1.5">{{if .Hidden}}<span title="{{t "tree.parent_page_cannot_view"}}">…</span>{{else}}<a href="/a/{{.ID}}" class="transition-colors hover:text-ink">{{.Title}}</a>{{end}}<span aria-hidden="true">/</span></li>
+    {{end}}
+    <li aria-current="page" class="truncate text-ink">{{.Page.Title}}</li>
+  </ol>
+</nav>
+{{end}}
+{{end}}
+
+{{define "tree-actions"}}
+{{if and (not .User.External) (not .Page.DeletedAt) (not .Version)}}
+{{if .CanEdit}}<a href="/new?parent={{.Page.ID}}" class="menu-item">{{t "common.new_subpage"}}</a>{{end}}
+{{if .IsOwner}}
+<div x-data="modal">
+  <button type="button" class="menu-item" x-on:click="open" hx-get="/a/{{.Page.ID}}/move" hx-target="#move-body">{{t "tree.move"}}</button>
+  <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="{{t "tree.move_page"}}">
+    <div id="move-body">{{template "dialog-skeleton"}}</div>
+  </dialog>
+</div>
+{{end}}
+{{end}}
+{{end}}
+
+{{define "move-dialog-body"}}
+<div class="space-y-6" data-tree-move data-csrf="{{.CSRF}}">
+  <div class="flex items-center gap-1"><h2 class="dialog-title">{{t "tree.move_0" .Page.Title}}</h2>{{template "help-link" "tree"}}</div>
+  <form method="post" action="/a/{{.Page.ID}}/parent" class="space-y-3" data-tree-form>
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="block">
+      <span class="text-sm font-medium">{{t "tree.parent_page"}}</span>
+      <select name="parent" class="input mt-1">
+        <option value="">{{t "tree.none_top_level"}}</option>
+        {{range .MoveOptions}}<option value="{{.ID}}"{{if .Current}} selected{{end}}>{{range .Depth}}— {{end}}{{.Title}}</option>{{end}}
+      </select>
+    </label>
+    <p class="text-xs text-muted">{{t "tree.only_pages_can_edit_same"}}</p>
+    <div class="flex justify-end"><button class="btn btn-primary btn-sm">{{t "common.move"}}</button></div>
+  </form>
+  {{with .Siblings}}
+  <form method="post" action="/a/{{$.Page.ID}}/parent" class="space-y-3 border-t border-line pt-5" data-tree-form>
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="parent" value="{{$.Page.ParentID}}">
+    <label class="block">
+      <span class="text-sm font-medium">{{t "tree.order_within_parent"}}</span>
+      <select name="position" class="input mt-1">
+        {{range $i, $s := .}}<option value="{{$i}}"{{if $s.Current}} selected{{end}}>{{t "tree.before_0" $s.Title}}</option>{{end}}
+        <option value="">{{t "tree.last"}}</option>
+      </select>
+    </label>
+    <div class="flex justify-end"><button class="btn btn-primary btn-sm">{{t "tree.reorder"}}</button></div>
+  </form>
+  {{end}}
+  <form method="post" action="/a/{{.Page.ID}}/inherit" class="space-y-3 border-t border-line pt-5" data-tree-form>
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="flex items-start gap-2 text-sm">
+      <input type="checkbox" name="on" value="1"{{if .Page.InheritAccess}} checked{{end}} class="mt-0.5">
+      <span><span class="font-medium">{{t "tree.inherit_access_from_parent_page"}}</span><br><span class="text-muted">{{t "tree.whoever_can_open_parent_page"}}</span></span>
+    </label>
+    <div class="flex justify-end"><button class="btn btn-primary btn-sm">{{t "common.save"}}</button></div>
+  </form>
+  <p class="text-sm" role="alert" data-tree-error></p>
+  {{template "tree-confirm" "tree-move"}}
+</div>
+{{end}}

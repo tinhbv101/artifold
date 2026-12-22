@@ -101,17 +101,17 @@ func TestWorkspaces(t *testing.T) {
 		t.Errorf("empty member = %v", err)
 	}
 	p := e.create(t, owner, "p")
-	if err := e.svc.MoveToWorkspace(ctx, bob, p.ID, w.ID); !errors.Is(err, ErrNotFound) {
+	if err := e.svc.MoveToWorkspace(ctx, bob, p.ID, w.ID, ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("non-owner move = %v", err)
 	}
 	q := e.create(t, carol, "q")
-	if err := e.svc.MoveToWorkspace(ctx, carol, q.ID, w.ID); !errors.Is(err, ErrForbidden) {
+	if err := e.svc.MoveToWorkspace(ctx, carol, q.ID, w.ID, ""); !errors.Is(err, ErrForbidden) {
 		t.Errorf("move by non-member = %v, want ErrForbidden", err)
 	}
-	if err := e.svc.MoveToWorkspace(ctx, owner, p.ID, 999); !errors.Is(err, ErrForbidden) {
+	if err := e.svc.MoveToWorkspace(ctx, owner, p.ID, 999, ""); !errors.Is(err, ErrForbidden) {
 		t.Errorf("move to unknown = %v", err)
 	}
-	must(t, e.svc.MoveToWorkspace(ctx, owner, p.ID, w.ID))
+	must(t, e.svc.MoveToWorkspace(ctx, owner, p.ID, w.ID, ""))
 	got, err := e.svc.Get(ctx, owner, p.ID)
 	if err != nil || got.WorkspaceID != w.ID {
 		t.Errorf("WorkspaceID = %v, %v", got.WorkspaceID, err)
@@ -135,7 +135,7 @@ func TestWorkspaces(t *testing.T) {
 	if err := e.svc.DeleteWorkspace(ctx, admin, w.ID); !errors.Is(err, ErrInvalid) {
 		t.Errorf("delete non-empty = %v, want ErrInvalid", err)
 	}
-	must(t, e.svc.MoveToWorkspace(ctx, owner, p.ID, 0))
+	must(t, e.svc.MoveToWorkspace(ctx, owner, p.ID, 0, ""))
 	if got, _ := e.svc.Get(ctx, owner, p.ID); got.WorkspaceID != 0 {
 		t.Errorf("after move out: %v", got.WorkspaceID)
 	}
@@ -169,7 +169,7 @@ func TestWorkspaceFolders(t *testing.T) {
 	if err := e.svc.MoveToFolder(ctx, owner, p.ID, f.ID); !errors.Is(err, ErrInvalid) {
 		t.Errorf("page outside workspace into its folder = %v", err)
 	}
-	must(t, e.svc.MoveToWorkspace(ctx, owner, p.ID, w.ID))
+	must(t, e.svc.MoveToWorkspace(ctx, owner, p.ID, w.ID, ""))
 	must(t, e.svc.MoveToFolder(ctx, owner, p.ID, f.ID))
 }
 

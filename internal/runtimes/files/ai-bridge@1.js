@@ -1,4 +1,5 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   if (window.AIBridge || typeof parent === 'undefined' || parent === self) return;
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const wait = new Map(), subs = new Set();
@@ -19,7 +20,7 @@
       w.ok(String(d.text ?? ''));
     } else if (d.k === 'ai-error') {
       wait.delete(d.rid);
-      w.fail(new Error(String(d.message || 'Trợ lý AI đang lỗi, hãy thử lại.')));
+      w.fail(new Error(String(d.message || loc('Trợ lý AI đang lỗi, hãy thử lại.'))));
     }
   });
   const stripFence = (text) => {
@@ -46,7 +47,7 @@
     },
     isAsk: (text) => /^\s*@ai\s+\S/i.test(String(text)),
     stripFence,
-    NO_KEY: 'Bạn chưa thêm khoá AI nên AI không trả lời. Vào Cài đặt › Trợ lý AI để thêm khoá của bạn.',
+    NO_KEY: loc('Bạn chưa thêm khoá AI nên AI không trả lời. Vào Cài đặt › Trợ lý AI để thêm khoá của bạn.'),
   };
   parent.postMessage({ k: 'ai-hello' }, '*');
 })();

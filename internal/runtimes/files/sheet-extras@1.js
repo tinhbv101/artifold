@@ -1,4 +1,5 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const E = window.SheetEngine, X = window.SheetEdit, L = window.Live;
   const PALETTE = {
     red: { bg: '#fde2e1', fg: '#9b1c1c', solid: '#e5484d' },
@@ -9,10 +10,10 @@
     purple: { bg: '#ece2fb', fg: '#5b2a9c', solid: '#8b5cf6' },
     gray: { bg: '#e9e9ec', fg: '#3f3f46', solid: '#8b8b93' },
   };
-  const SERIES = ['#3b7ddd', '#f08c2e', '#e5484d', '#2f9e57', '#8b5cf6', '#e8c21a', '#14b8a6', '#8b8b93'];
-  const RULES = [['gt', 'Lớn hơn'], ['lt', 'Nhỏ hơn'], ['between', 'Trong khoảng'], ['eq', 'Bằng'], ['text', 'Chứa chữ'], ['scale', 'Thang màu']];
-  const TYPES = [['bar', 'Cột'], ['line', 'Đường'], ['pie', 'Tròn']];
-  const STYLES = [['red', 'Đỏ'], ['orange', 'Cam'], ['yellow', 'Vàng'], ['green', 'Xanh lá'], ['blue', 'Xanh dương'], ['purple', 'Tím'], ['gray', 'Xám']];
+  const SERIES = ['#3b7ddd', '#c96a10', '#dc3f45', '#2f8f50', '#8b5cf6', '#a37b00', '#0f8f84', '#7d7d86'];
+  const RULES = [['gt', loc('Lớn hơn')], ['lt', loc('Nhỏ hơn')], ['between', loc('Trong khoảng')], ['eq', loc('Bằng')], ['text', loc('Chứa chữ')], ['scale', loc('Thang màu')]];
+  const TYPES = [['bar', loc('Cột')], ['line', loc('Đường')], ['pie', loc('Tròn')]];
+  const STYLES = [['red', loc('Đỏ')], ['orange', 'Cam'], ['yellow', loc('Vàng')], ['green', loc('Xanh lá')], ['blue', loc('Xanh dương')], ['purple', loc('Tím')], ['gray', loc('Xám')]];
   const INVALID_BG = '#fdecea';
 
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -21,7 +22,7 @@
 
   function toIdRange(g, tab, a1) {
     const s = String(a1).trim().toUpperCase();
-    if (!/^\$?[A-Z]{1,3}\$?[0-9]{1,7}(:\$?[A-Z]{1,3}\$?[0-9]{1,7})?$/.test(s)) throw new Error(`Vùng "${a1}" không hợp lệ — dùng dạng A1:C9`);
+    if (!/^\$?[A-Z]{1,3}\$?[0-9]{1,7}(:\$?[A-Z]{1,3}\$?[0-9]{1,7})?$/.test(s)) throw new Error(loc(`Vùng "{0}" không hợp lệ — dùng dạng A1:C9`, a1));
     return E.toIdForm(g, tab, '=' + s).slice(1);
   }
   const colNum = (s) => [...s].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
@@ -66,7 +67,7 @@
     for (let c = c0; c <= b.r; c++) {
       const values = [];
       for (let r = r0; r <= b.b; r++) values.push(numOf(val(r, c)));
-      series.push({ name: header ? textOf(val(b.t, c)) : `Chuỗi ${c - c0 + 1}`, values });
+      series.push({ name: header ? textOf(val(b.t, c)) : loc(`Chuỗi {0}`, c - c0 + 1), values });
     }
     return { labels, series };
   }
@@ -278,7 +279,7 @@
     return rows.filter((r) => r.some((c) => c !== ''));
   }
   function freeName(g, name) {
-    const base = String(name).replace(/['![\]*?/\\:]/g, '_').trim().slice(0, 50) || 'Nhập';
+    const base = String(name).replace(/['![\]*?/\\:]/g, '_').trim().slice(0, 50) || loc('Nhập');
     for (let n = 1; ; n++) if (!g.tabByName(n === 1 ? base : `${base} (${n})`)) return n === 1 ? base : `${base} (${n})`;
   }
   function csvImportOps(ctx, name, rows) {
@@ -288,7 +289,7 @@
     return X.order([...add, ...X.pasteOps(c2, tabId, { t: 0, b: 0, l: 0, r: 0 }, X.textClip(safe))]);
   }
 
-  const PROTECTED = 'Vùng ô được bảo vệ — chỉ chủ trang và người được cấp quyền mới sửa được';
+  const PROTECTED = loc('Vùng ô được bảo vệ — chỉ chủ trang và người được cấp quyền mới sửa được');
   function lockedBoxes(g, st, me) {
     if (!me || me.owner) return [];
     return Object.values(own(st, 'protections') || {})
@@ -296,8 +297,8 @@
       .map((p) => ({ tab: own(p, 'tab'), b: boxOf(g, own(p, 'tab'), own(p, 'range')) })).filter((x) => x.b);
   }
   function protectWho(people, ids) {
-    if (!ids.length) return 'chỉ chủ trang';
-    return 'cho phép ' + ids.map((id) => people.find((p) => p.id === id)?.name || '#' + id).join(', ');
+    if (!ids.length) return loc('chỉ chủ trang');
+    return loc('cho phép ') + ids.map((id) => people.find((p) => p.id === id)?.name || '#' + id).join(', ');
   }
   function protectedHit(g, st, me, ops) {
     const boxes = lockedBoxes(g, st, me);
@@ -367,7 +368,7 @@
     const valueOf = (tab, id, col) => S.recalc?.values.get(E.cellKey(tab, id, col));
     const cellText = (tab, id, col) => U.display(valueOf(tab, id, col), own(own(S.state.rows, id), col)).text;
     const stop = (n) => ['pointerdown', 'click', 'dblclick', 'contextmenu'].forEach((t) => n.addEventListener(t, (e) => e.stopPropagation()));
-    const send = (ops) => S.act(ops, { unit: 'dòng' });
+    const send = (ops) => S.act(ops, { unit: loc('dòng') });
     const removeObject = (coll, id) => send([{ op: 'set', coll, id, data: { ...S.state[coll][id], gone: 1 } }]);
     const addObject = (coll, data) => send([{ op: 'set', coll, id: S.newId(), data }]);
 
@@ -419,9 +420,9 @@
 
     function makeChart(id) {
       const box = el('div', 'sx-chart', S.cells), head = el('div', 'sx-chead', box), title = el('span', 'sx-ctitle', head);
-      const del = btn(head, '✕', 'Xoá biểu đồ', 'sx-x'), svg = document.createElementNS(NS, 'svg');
+      const del = btn(head, '✕', loc('Xoá biểu đồ'), 'sx-x'), svg = document.createElementNS(NS, 'svg');
       box.setAttribute('role', 'figure');
-      box.title = 'Mã biểu đồ để nhúng: ' + id;
+      box.title = loc('Mã biểu đồ để nhúng: ') + id;
       box.append(svg);
       stop(box);
       del.addEventListener('click', () => removeObject('charts', id));
@@ -453,12 +454,12 @@
     function draw(n, c, d) {
       const w = own(c, 'w'), h = own(c, 'h') - CHART_HEAD, title = String(own(c, 'title') || '');
       n.title.textContent = title;
-      n.box.setAttribute('aria-label', title || 'Biểu đồ');
+      n.box.setAttribute('aria-label', title || loc('Biểu đồ'));
       n.svg.setAttribute('width', w);
       n.svg.setAttribute('height', h);
       n.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
       n.svg.replaceChildren();
-      const shapes = d ? chartShapes(own(c, 'type'), d, w, h) : [{ t: 'text', cls: 'sx-tick', a: { x: 12, y: 24 }, text: 'Vùng dữ liệu không còn' }];
+      const shapes = d ? chartShapes(own(c, 'type'), d, w, h) : [{ t: 'text', cls: 'sx-tick', a: { x: 12, y: 24 }, text: loc('Vùng dữ liệu không còn') }];
       for (const s of shapes) {
         const node = document.createElementNS(NS, s.t);
         for (const [k, v] of Object.entries(s.a)) node.setAttribute(k, v);
@@ -467,7 +468,7 @@
         n.svg.append(node);
       }
     }
-    const missing = S.chartOnly ? el('div', 'sx-missing', S.root, 'Không tìm thấy biểu đồ') : null;
+    const missing = S.chartOnly ? el('div', 'sx-missing', S.root, loc('Không tìm thấy biểu đồ')) : null;
     function chartOnlyTab() {
       const c = own(S.state.charts, S.chartOnly), ok = isObj(c) && own(c, 'gone') !== 1;
       missing.hidden = ok;
@@ -511,7 +512,7 @@
         }
         const allowed = S.me?.owner || (own(p, 'members') || []).includes(S.me?.id);
         n.classList.toggle('sx-mine', Boolean(allowed));
-        n.title = allowed ? 'Vùng được bảo vệ — bạn được phép sửa' : 'Vùng được bảo vệ — bạn không sửa được';
+        n.title = allowed ? loc('Vùng được bảo vệ — bạn được phép sửa') : loc('Vùng được bảo vệ — bạn không sửa được');
         n.setAttribute('aria-label', n.title);
         Object.assign(n.style, boxStyle(tab, b));
       }
@@ -526,7 +527,7 @@
         let n = pivots.get(id);
         if (!n) {
           const box = el('div', 'sx-pivot', S.cells), head = el('div', 'sx-chead', box), title = el('span', 'sx-ctitle', head);
-          const del = btn(head, '✕', 'Xoá bảng tổng hợp', 'sx-x'), body = el('div', 'sx-pbody2', box);
+          const del = btn(head, '✕', loc('Xoá bảng tổng hợp'), 'sx-x'), body = el('div', 'sx-pbody2', box);
           box.setAttribute('role', 'region');
           stop(box);
           del.addEventListener('click', () => removeObject('pivots', id));
@@ -534,7 +535,7 @@
         }
         n.del.hidden = !editable();
         Object.assign(n.box.style, { left: px(S.colOff[ci]), top: px(S.rowOff[ri]) });
-        const rows = S.recalc ? pivotRows(S.data, S.recalc.values, p) : null, name = String(own(p, 'title') || 'Bảng tổng hợp');
+        const rows = S.recalc ? pivotRows(S.data, S.recalc.values, p) : null, name = String(own(p, 'title') || loc('Bảng tổng hợp'));
         const sig = JSON.stringify([name, rows]);
         if (n.sig === sig) continue;
         n.sig = sig;
@@ -542,7 +543,7 @@
         n.box.setAttribute('aria-label', name);
         n.body.replaceChildren();
         if (!rows) {
-          el('p', 'sx-note', n.body, 'Vùng dữ liệu không còn');
+          el('p', 'sx-note', n.body, loc('Vùng dữ liệu không còn'));
           continue;
         }
         const table = el('table', 'sx-ptable', n.body);
@@ -554,7 +555,7 @@
       for (const [id, n] of pivots) if (!seen.has(id)) n.box.remove(), pivots.delete(id);
     }
 
-    const dd = btn(S.cells, '▾', 'Chọn từ danh sách', 'sx-dd');
+    const dd = btn(S.cells, '▾', loc('Chọn từ danh sách'), 'sx-dd');
     stop(dd);
     function paintDropdown() {
       const s = S.sel, rowId = s && S.grid.rowId(S.tab, s.r1 + 1), colId = s && S.grid.colId(S.tab, s.c1 + 1);
@@ -574,7 +575,7 @@
       p.setAttribute('aria-label', title);
       el('strong', '', head, title);
       const close = () => { p.remove(); if (panelEl === p) panelEl = null; S.focusGrid(); };
-      btn(head, '✕', 'Đóng', 'sx-x').addEventListener('click', close);
+      btn(head, '✕', loc('Đóng'), 'sx-x').addEventListener('click', close);
       p.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
       return { p, close, body: el('div', 'sx-pbody', p) };
     }
@@ -611,14 +612,14 @@
       for (const [id, d] of rows) {
         const li = el('li', '', ul);
         el('span', '', li, `${a1Of(S.data, S.tab, own(d, 'range'))}: ${describe(d)}`);
-        btn(li, '✕', 'Xoá', 'sx-x').addEventListener('click', () => { removeObject(coll, id); li.remove(); });
+        btn(li, '✕', loc('Xoá'), 'sx-x').addEventListener('click', () => { removeObject(coll, id); li.remove(); });
       }
     }
 
     function chartPanel() {
-      const { body, close } = panel('Thêm biểu đồ');
-      const type = field(body, 'Loại', select(TYPES)), title = field(body, 'Tiêu đề', input()), rng = field(body, 'Vùng dữ liệu', input(selLabel(), 30));
-      btn(body, 'Thêm biểu đồ', '', 'sx-ok').addEventListener('click', () => {
+      const { body, close } = panel(loc('Thêm biểu đồ'));
+      const type = field(body, loc('Loại'), select(TYPES)), title = field(body, loc('Tiêu đề'), input()), rng = field(body, loc('Vùng dữ liệu'), input(selLabel(), 30));
+      btn(body, loc('Thêm biểu đồ'), '', 'sx-ok').addEventListener('click', () => {
         const range = tryRange(rng.value), b = range && boxOf(S.data, S.tab, range);
         if (!b) return;
         const [, nc] = S.data.extent(S.tab), col = Math.min(b.r + 2, nc - 1);
@@ -630,32 +631,32 @@
       type.focus();
     }
     function listPanel() {
-      const { body, close } = panel('Danh sách thả xuống');
-      const items = field(body, 'Lựa chọn, mỗi dòng một mục', el('textarea', 'sx-in')), rng = field(body, 'Áp dụng cho', input(selLabel(), 30));
+      const { body, close } = panel(loc('Danh sách thả xuống'));
+      const items = field(body, loc('Lựa chọn, mỗi dòng một mục'), el('textarea', 'sx-in')), rng = field(body, loc('Áp dụng cho'), input(selLabel(), 30));
       items.rows = 4;
-      btn(body, 'Thêm danh sách', '', 'sx-ok').addEventListener('click', () => {
+      btn(body, loc('Thêm danh sách'), '', 'sx-ok').addEventListener('click', () => {
         const list = [...new Set(items.value.split('\n').map((x) => x.trim()).filter(Boolean))].map((x) => [...x].slice(0, 100).join('')).slice(0, 100);
         const range = tryRange(rng.value);
-        if (!list.length) return S.toast('Cần ít nhất một lựa chọn');
+        if (!list.length) return S.toast(loc('Cần ít nhất một lựa chọn'));
         if (range) addObject('validations', { tab: S.tab, range, list }), close();
       });
       existing(body, 'validations', (d) => own(d, 'list').join(', '));
       items.focus();
     }
     function cfPanel() {
-      const { body, close } = panel('Tô màu theo điều kiện');
-      const rule = field(body, 'Khi ô', select(RULES)), a = field(body, 'Giá trị', input()), b = field(body, 'Đến', input());
-      const style = field(body, 'Màu', select(STYLES, 'green')), rng = field(body, 'Áp dụng cho', input(selLabel(), 30));
+      const { body, close } = panel(loc('Tô màu theo điều kiện'));
+      const rule = field(body, loc('Khi ô'), select(RULES)), a = field(body, loc('Giá trị'), input()), b = field(body, loc('Đến'), input());
+      const style = field(body, loc('Màu'), select(STYLES, 'green')), rng = field(body, loc('Áp dụng cho'), input(selLabel(), 30));
       const shape = () => {
         a.parentNode.hidden = rule.value === 'scale';
         b.parentNode.hidden = rule.value !== 'between';
       };
       rule.addEventListener('change', shape);
       shape();
-      btn(body, 'Thêm quy tắc', '', 'sx-ok').addEventListener('click', () => {
+      btn(body, loc('Thêm quy tắc'), '', 'sx-ok').addEventListener('click', () => {
         const r = rule.value, na = E.parseNumber(a.value), nb = E.parseNumber(b.value), data = { tab: S.tab, rule: r, style: style.value };
-        if (['gt', 'lt', 'between'].includes(r) && (na === null || (r === 'between' && nb === null))) return S.toast('Cần nhập số');
-        if ((r === 'eq' || r === 'text') && !a.value.trim()) return S.toast('Cần nhập giá trị');
+        if (['gt', 'lt', 'between'].includes(r) && (na === null || (r === 'between' && nb === null))) return S.toast(loc('Cần nhập số'));
+        if ((r === 'eq' || r === 'text') && !a.value.trim()) return S.toast(loc('Cần nhập giá trị'));
         if (r !== 'scale') data.a = r === 'text' || (r === 'eq' && na === null) ? a.value.trim() : na;
         if (r === 'between') data.b = nb;
         const range = tryRange(rng.value);
@@ -666,33 +667,33 @@
       rule.focus();
     }
     function namePanel() {
-      const { body, close } = panel('Đặt tên vùng');
-      const name = field(body, 'Tên (dùng trong công thức)', input('', 60)), rng = field(body, 'Vùng', input(selLabel(), 30));
-      btn(body, 'Thêm tên', '', 'sx-ok').addEventListener('click', () => {
+      const { body, close } = panel(loc('Đặt tên vùng'));
+      const name = field(body, loc('Tên (dùng trong công thức)'), input('', 60)), rng = field(body, loc('Vùng'), input(selLabel(), 30));
+      btn(body, loc('Thêm tên'), '', 'sx-ok').addEventListener('click', () => {
         const n = name.value.trim();
-        if (!/^[\p{L}_][\p{L}\p{N}_.]*$/u.test(n) || /^[A-Za-z]{1,3}[0-9]{1,7}$/.test(n) || /^(true|false)$/i.test(n)) return S.toast('Tên bắt đầu bằng chữ hoặc _, không có dấu cách và không giống địa chỉ ô');
+        if (!/^[\p{L}_][\p{L}\p{N}_.]*$/u.test(n) || /^[A-Za-z]{1,3}[0-9]{1,7}$/.test(n) || /^(true|false)$/i.test(n)) return S.toast(loc('Tên bắt đầu bằng chữ hoặc _, không có dấu cách và không giống địa chỉ ô'));
         const range = tryRange(rng.value);
         if (range) addObject('names', { tab: S.tab, range, name: n }), close();
       });
       existing(body, 'names', (d) => own(d, 'name'));
-      el('p', 'sx-note', body, 'Đổi tên hay xoá tên không sửa công thức: công thức dùng tên cũ sẽ báo #NAME?.');
+      el('p', 'sx-note', body, loc('Đổi tên hay xoá tên không sửa công thức: công thức dùng tên cũ sẽ báo #NAME?.'));
       name.focus();
     }
     function protectPanel() {
-      if (!S.me?.owner) return S.toast('Chỉ chủ trang mới đặt vùng bảo vệ');
-      const { body, close } = panel('Bảo vệ vùng ô');
-      const rng = field(body, 'Vùng', input(selLabel(), 30));
+      if (!S.me?.owner) return S.toast(loc('Chỉ chủ trang mới đặt vùng bảo vệ'));
+      const { body, close } = panel(loc('Bảo vệ vùng ô'));
+      const rng = field(body, loc('Vùng'), input(selLabel(), 30));
       const others = people.filter((p) => p.id !== S.me.id), boxes = [];
       const fs = el('fieldset', 'sx-who', body);
-      el('legend', '', fs, 'Ai được sửa vùng này (ngoài chủ trang)');
-      if (!others.length) el('p', 'sx-note', fs, 'Chưa có thành viên nào khác xem được trang.');
+      el('legend', '', fs, loc('Ai được sửa vùng này (ngoài chủ trang)'));
+      if (!others.length) el('p', 'sx-note', fs, loc('Chưa có thành viên nào khác xem được trang.'));
       for (const p of others) {
         const l = el('label', 'sx-check', fs), box = el('input', '', l);
         Object.assign(box, { type: 'checkbox', value: String(p.id) });
         el('span', '', l, p.name);
         boxes.push(box);
       }
-      btn(body, 'Bảo vệ', '', 'sx-ok').addEventListener('click', () => {
+      btn(body, loc('Bảo vệ'), '', 'sx-ok').addEventListener('click', () => {
         const members = boxes.filter((b) => b.checked).map((b) => Number(b.value));
         const range = tryRange(rng.value);
         if (range) addObject('protections', { tab: S.tab, range, members }), close();
@@ -701,12 +702,12 @@
       rng.focus();
     }
     function pivotPanel() {
-      const { body, close } = panel('Bảng tổng hợp');
-      const rng = field(body, 'Vùng dữ liệu (dòng đầu là tiêu đề)', input(selLabel(), 30));
-      const rowsIn = field(body, 'Nhóm theo dòng (cột, ví dụ A)', input('A', 20)), colsIn = field(body, 'Nhóm theo cột (tuỳ chọn)', input('', 20));
-      const valIn = field(body, 'Cột giá trị', input('B', 4)), fn = field(body, 'Phép tính', select([['sum', 'Tổng'], ['count', 'Đếm'], ['avg', 'Trung bình'], ['min', 'Nhỏ nhất'], ['max', 'Lớn nhất']]));
-      const title = field(body, 'Tiêu đề', input());
-      btn(body, 'Thêm bảng tổng hợp', '', 'sx-ok').addEventListener('click', () => {
+      const { body, close } = panel(loc('Bảng tổng hợp'));
+      const rng = field(body, loc('Vùng dữ liệu (dòng đầu là tiêu đề)'), input(selLabel(), 30));
+      const rowsIn = field(body, loc('Nhóm theo dòng (cột, ví dụ A)'), input('A', 20)), colsIn = field(body, loc('Nhóm theo cột (tuỳ chọn)'), input('', 20));
+      const valIn = field(body, loc('Cột giá trị'), input('B', 4)), fn = field(body, loc('Phép tính'), select([['sum', loc('Tổng')], ['count', loc('Đếm')], ['avg', loc('Trung bình')], ['min', loc('Nhỏ nhất')], ['max', loc('Lớn nhất')]]));
+      const title = field(body, loc('Tiêu đề'), input());
+      btn(body, loc('Thêm bảng tổng hợp'), '', 'sx-ok').addEventListener('click', () => {
         const range = tryRange(rng.value), b = range && boxOf(S.data, S.tab, range);
         if (!b) return;
         const colOf = (letter) => {
@@ -717,8 +718,8 @@
         };
         const list = (text) => text.split(',').map((x) => x.trim()).filter(Boolean).map(colOf);
         const rows = list(rowsIn.value), cols = list(colsIn.value), val = colOf(valIn.value);
-        if ([...rows, ...cols, val].some((x) => !x)) return S.toast('Các cột phải nằm trong vùng dữ liệu');
-        if (rows.length > 4 || cols.length > 4) return S.toast('Tối đa 4 cột mỗi nhóm');
+        if ([...rows, ...cols, val].some((x) => !x)) return S.toast(loc('Các cột phải nằm trong vùng dữ liệu'));
+        if (rows.length > 4 || cols.length > 4) return S.toast(loc('Tối đa 4 cột mỗi nhóm'));
         const [, nc] = S.data.extent(S.tab), col = Math.min(b.r + 2, nc - 1);
         const data = { tab: S.tab, range, at: `{r:${S.data.rowId(S.tab, b.t + 1)},c:${S.data.colId(S.tab, col + 1)}}`, rows, cols, vals: [{ c: val, fn: fn.value }] };
         if (title.value.trim()) data.title = title.value.trim();
@@ -728,23 +729,23 @@
       rng.focus();
     }
     function viewPanel() {
-      const { body, close } = panel('Lọc và sắp xếp riêng');
-      el('p', 'sx-note', body, 'Chỉ mình bạn thấy, dữ liệu không đổi. Bảng chỉ xem cho đến khi tắt.');
+      const { body, close } = panel(loc('Lọc và sắp xếp riêng'));
+      el('p', 'sx-note', body, loc('Chỉ mình bạn thấy, dữ liệu không đổi. Bảng chỉ xem cho đến khi tắt.'));
       const tab = S.tab, cur = views.get(tab) || { header: true, sort: null, filters: {} };
       const colIds = S.data.cols.get(tab)?.ids || [], ci = Math.max(0, S.sel?.c1 ?? 0);
-      const col = field(body, 'Cột', select(colIds.map((id, i) => [id, E.colName(i + 1)]), colIds[ci]));
-      const q = field(body, 'Lọc: chứa', input()), dir = field(body, 'Sắp xếp', select([['', 'Không'], ['asc', 'Tăng dần'], ['desc', 'Giảm dần']]));
+      const col = field(body, loc('Cột'), select(colIds.map((id, i) => [id, E.colName(i + 1)]), colIds[ci]));
+      const q = field(body, loc('Lọc: chứa'), input()), dir = field(body, loc('Sắp xếp'), select([['', loc('Không')], ['asc', loc('Tăng dần')], ['desc', loc('Giảm dần')]]));
       const head = el('input');
       head.type = 'checkbox';
       head.checked = cur.header;
-      field(body, 'Dòng 1 là tiêu đề', head);
+      field(body, loc('Dòng 1 là tiêu đề'), head);
       const load = () => {
         q.value = cur.filters[col.value] || '';
         dir.value = cur.sort?.col === col.value ? (cur.sort.desc ? 'desc' : 'asc') : '';
       };
       col.addEventListener('change', load);
       load();
-      btn(body, 'Áp dụng', '', 'sx-ok').addEventListener('click', () => {
+      btn(body, loc('Áp dụng'), '', 'sx-ok').addEventListener('click', () => {
         const spec = { header: head.checked, filters: { ...cur.filters, [col.value]: q.value.trim() }, sort: cur.sort };
         if (dir.value) spec.sort = { col: col.value, desc: dir.value === 'desc' };
         else if (cur.sort?.col === col.value) spec.sort = null;
@@ -752,7 +753,7 @@
         S.rebuild();
         close();
       });
-      btn(body, 'Tắt chế độ xem', '', 'sx-ok sx-off').addEventListener('click', () => { views.delete(tab); S.rebuild(); close(); });
+      btn(body, loc('Tắt chế độ xem'), '', 'sx-ok sx-off').addEventListener('click', () => { views.delete(tab); S.rebuild(); close(); });
       col.focus();
     }
 
@@ -767,31 +768,31 @@
       const tab = S.tab, b = S.box(), colId = S.data.colId(tab, (S.sel?.c1 ?? 0) + 1), name = E.colName((S.sel?.c1 ?? 0) + 1);
       const [i0, i1] = b.b > b.t ? [b.t, b.b] : [1, lastUsed(tab)];
       const go = (desc) => {
-        if (i1 <= i0) return S.toast('Không có dòng nào để sắp xếp');
+        if (i1 <= i0) return S.toast(loc('Không có dòng nào để sắp xếp'));
         const ops = sortOps(S.ctx(), S.recalc.values, tab, i0, i1, colId, desc);
-        send(ops)?.then((ok) => ok && S.toast(`Đã sắp xếp dòng ${i0 + 1}–${i1 + 1} — Ctrl+Z để hoàn tác`));
+        send(ops)?.then((ok) => ok && S.toast(loc(`Đã sắp xếp dòng {0}–{1} — Ctrl+Z để hoàn tác`, i0 + 1, i1 + 1)));
       };
-      S.openMenu(x, y, [[`Sắp xếp A → Z theo cột ${name}`, () => go(false)], [`Sắp xếp Z → A theo cột ${name}`, () => go(true)]]);
+      S.openMenu(x, y, [[loc(`Sắp xếp A → Z theo cột {0}`, name), () => go(false)], [loc(`Sắp xếp Z → A theo cột {0}`, name), () => go(true)]]);
     }
 
     async function importFile(file) {
-      if (file.size > 5 << 20) return S.toast('Tệp quá lớn (tối đa 5 MB)');
+      if (file.size > 5 << 20) return S.toast(loc('Tệp quá lớn (tối đa 5 MB)'));
       const name = file.name.replace(/\.[^.]+$/, '');
       if (/\.xlsx$/i.test(file.name)) {
-        if (!S.token) return S.toast('Chưa kết nối máy chủ — thử lại sau');
-        S.toast('Đang nhập tệp…', 20000);
+        if (!S.token) return S.toast(loc('Chưa kết nối máy chủ — thử lại sau'));
+        S.toast(loc('Đang nhập tệp…'), 20000);
         try {
           const r = await fetch(`/t/${S.token}/_live/import`, { method: 'POST', body: await file.arrayBuffer() }), j = await r.json();
-          if (!r.ok) return S.toast(j.error || 'Không nhập được tệp');
+          if (!r.ok) return S.toast(j.error || loc('Không nhập được tệp'));
           pendingTab = j.tab;
-          S.toast(`Đã nhập "${j.tab}"`);
+          S.toast(loc(`Đã nhập "{0}"`, j.tab));
         } catch (_) {
-          S.toast('Mất kết nối — chưa nhập được tệp');
+          S.toast(loc('Mất kết nối — chưa nhập được tệp'));
         }
         return;
       }
       const rows = parseCSV(await file.text());
-      if (!rows.length) return S.toast('Tệp trống');
+      if (!rows.length) return S.toast(loc('Tệp trống'));
       const tabName = freeName(S.data, name);
       const ok = S.run(() => csvImportOps(S.ctx(), name, rows));
       const t = S.grid.tabByName(tabName);
@@ -800,44 +801,44 @@
 
     const grp = el('div', 'sh-grp', S.tools), picker = el('input', '', grp);
     Object.assign(picker, { type: 'file', accept: '.csv,.tsv,.txt,.xlsx', hidden: true });
-    picker.setAttribute('aria-label', 'Chọn tệp CSV hoặc XLSX');
+    picker.setAttribute('aria-label', loc('Chọn tệp CSV hoặc XLSX'));
     picker.addEventListener('change', () => {
       const f = picker.files?.[0];
       picker.value = '';
       if (f) importFile(f);
     });
-    btn(grp, 'Biểu đồ', 'Thêm biểu đồ từ vùng chọn').addEventListener('click', chartPanel);
-    btn(grp, 'Danh sách', 'Danh sách thả xuống').addEventListener('click', listPanel);
-    btn(grp, 'Tô màu', 'Tô màu theo điều kiện').addEventListener('click', cfPanel);
-    btn(grp, 'Tổng hợp', 'Thêm bảng tổng hợp (pivot)').addEventListener('click', pivotPanel);
-    btn(grp, 'Đặt tên', 'Đặt tên cho vùng ô để dùng trong công thức').addEventListener('click', namePanel);
-    btn(grp, 'Bảo vệ', 'Bảo vệ vùng ô (chủ trang)').addEventListener('click', protectPanel);
-    btn(grp, 'Sắp xếp', 'Sắp xếp dữ liệu cho mọi người').addEventListener('click', (e) => sortData(e.clientX, e.clientY));
-    btn(grp, 'Nhập tệp', 'Nhập CSV hoặc XLSX thành trang tính mới').addEventListener('click', () => picker.click());
-    btn(grp, 'Công thức AI', 'Tạo công thức bằng AI từ mô tả').addEventListener('click', formulaPanel);
+    btn(grp, loc('Biểu đồ'), loc('Thêm biểu đồ từ vùng chọn')).addEventListener('click', chartPanel);
+    btn(grp, loc('Danh sách'), loc('Danh sách thả xuống')).addEventListener('click', listPanel);
+    btn(grp, loc('Tô màu'), loc('Tô màu theo điều kiện')).addEventListener('click', cfPanel);
+    btn(grp, loc('Tổng hợp'), loc('Thêm bảng tổng hợp (pivot)')).addEventListener('click', pivotPanel);
+    btn(grp, loc('Đặt tên'), loc('Đặt tên cho vùng ô để dùng trong công thức')).addEventListener('click', namePanel);
+    btn(grp, loc('Bảo vệ'), loc('Bảo vệ vùng ô (chủ trang)')).addEventListener('click', protectPanel);
+    btn(grp, loc('Sắp xếp'), loc('Sắp xếp dữ liệu cho mọi người')).addEventListener('click', (e) => sortData(e.clientX, e.clientY));
+    btn(grp, loc('Nhập tệp'), loc('Nhập CSV hoặc XLSX thành trang tính mới')).addEventListener('click', () => picker.click());
+    btn(grp, loc('Công thức AI'), loc('Tạo công thức bằng AI từ mô tả')).addEventListener('click', formulaPanel);
     function formulaPanel() {
       const B = window.AIBridge;
-      if (!B?.on) return S.toast(B?.NO_KEY || 'Bạn chưa thêm khoá AI. Vào Cài đặt › Trợ lý AI để thêm khoá của bạn.', 6000);
-      if (!editable()) return S.toast('Bạn chỉ xem được trang tính này');
+      if (!B?.on) return S.toast(B?.NO_KEY || loc('Bạn chưa thêm khoá AI. Vào Cài đặt › Trợ lý AI để thêm khoá của bạn.'), 6000);
+      if (!editable()) return S.toast(loc('Bạn chỉ xem được trang tính này'));
       const tab = S.tab, ri = Math.max(0, S.sel?.r1 ?? 0), ci = Math.max(0, S.sel?.c1 ?? 0);
-      const { body, close } = panel('Công thức AI');
-      el('p', 'sx-note', body, `Ô ${E.colName(ci + 1)}${ri + 1} sẽ nhận công thức. Nội dung mô tả và tiêu đề cột được gửi tới nhà cung cấp AI của bạn.`);
-      const desc = field(body, 'Mô tả công thức cần tính', el('textarea', 'sx-in'));
+      const { body, close } = panel(loc('Công thức AI'));
+      el('p', 'sx-note', body, loc(`Ô {0}{1} sẽ nhận công thức. Nội dung mô tả và tiêu đề cột được gửi tới nhà cung cấp AI của bạn.`, E.colName(ci + 1), ri + 1));
+      const desc = field(body, loc('Mô tả công thức cần tính'), el('textarea', 'sx-in'));
       desc.rows = 3;
       desc.maxLength = 1000;
       const out = el('p', 'sx-note', body);
       out.setAttribute('aria-live', 'polite');
-      const go = btn(body, 'Tạo công thức', '', 'sx-ok');
+      const go = btn(body, loc('Tạo công thức'), '', 'sx-ok');
       go.addEventListener('click', async () => {
-        if (!desc.value.trim()) return S.toast('Hãy mô tả công thức cần tính');
+        if (!desc.value.trim()) return S.toast(loc('Hãy mô tả công thức cần tính'));
         const colIds = S.data.cols.get(tab)?.ids || [], rowId = S.data.rows.get(tab)?.ids[0];
         const prompt = aiFormulaPrompt(S.data, tab, ri, ci, (j) => (rowId ? cellText(tab, rowId, colIds[j]) : ''), desc.value.trim());
         go.disabled = true;
-        out.textContent = 'Đang hỏi AI…';
+        out.textContent = loc('Đang hỏi AI…');
         try {
           const reply = await B.ask('formula', prompt);
           const r = aiFormulaOps(S.ctx(), tab, ri, ci, reply);
-          if (await S.act(r.ops)) close(), S.toast('Đã chèn ' + r.formula);
+          if (await S.act(r.ops)) close(), S.toast(loc('Đã chèn ') + r.formula);
           else out.textContent = r.formula;
         } catch (err) {
           out.textContent = String(err?.message || err);
@@ -847,14 +848,14 @@
       });
       desc.focus();
     }
-    btn(S.side, 'Lọc', 'Lọc và sắp xếp riêng cho bạn', 'sh-tb sx-viewbtn').addEventListener('click', viewPanel);
-    const badge = btn(S.side, 'Đang lọc', 'Chế độ xem riêng đang bật — bấm để đổi hoặc tắt', 'sx-badge');
+    btn(S.side, loc('Lọc'), loc('Lọc và sắp xếp riêng cho bạn'), 'sh-tb sx-viewbtn').addEventListener('click', viewPanel);
+    const badge = btn(S.side, loc('Đang lọc'), loc('Chế độ xem riêng đang bật — bấm để đổi hoặc tắt'), 'sx-badge');
     badge.addEventListener('click', viewPanel);
     const banner = el('div', 'sx-banner', S.root);
     banner.setAttribute('role', 'status');
     banner.hidden = true;
-    el('span', '', banner).textContent = 'Bạn đang xem theo bộ lọc riêng nên trang tính đang chỉ đọc.';
-    btn(banner, 'Tắt chế độ xem', 'Tắt chế độ xem để sửa tiếp', 'sx-ok').addEventListener('click', () => { views.delete(S.tab); S.rebuild(); });
+    el('span', '', banner).textContent = loc('Bạn đang xem theo bộ lọc riêng nên trang tính đang chỉ đọc.');
+    btn(banner, loc('Tắt chế độ xem'), loc('Tắt chế độ xem để sửa tiếp'), 'sx-ok').addEventListener('click', () => { views.delete(S.tab); S.rebuild(); });
 
     S.extras = ext;
     S.use(ext);
@@ -863,24 +864,24 @@
   function aiFormulaOps(ctx, tab, ri, ci, reply) {
     const lines = String(reply).replace(/```[A-Za-z]*/g, '\n').split('\n').map((l) => l.trim().replace(/^`+|`+$/g, '').trim());
     const formula = lines.find((l) => l.startsWith('=') && l.length > 1);
-    if (!formula) throw new Error('AI không trả về công thức, hãy mô tả lại rõ hơn.');
+    if (!formula) throw new Error(loc('AI không trả về công thức, hãy mô tả lại rõ hơn.'));
     let ops;
     try {
       ops = X.inputOps(ctx, tab, ri, ci, formula);
     } catch (e) {
-      throw new Error('Công thức AI không hợp lệ: ' + e.message);
+      throw new Error(loc('Công thức AI không hợp lệ: ') + e.message);
     }
     const bad = X.check(ctx.state, ops);
     if (bad) throw new Error(bad);
     const row = ctx.grid.rows.get(tab)?.ids[ri], col = ctx.grid.cols.get(tab)?.ids[ci];
     const v = new E.Recalc(L.applyOps(ctx.state, ops).state).values.get(E.cellKey(tab, row, col));
-    if (v?.k === 'err' && v.v === '#NAME?') throw new Error('Công thức AI dùng hàm chưa hỗ trợ: ' + formula);
+    if (v?.k === 'err' && v.v === '#NAME?') throw new Error(loc('Công thức AI dùng hàm chưa hỗ trợ: ') + formula);
     return { ops, formula };
   }
   function aiFormulaPrompt(g, tab, ri, ci, header, description) {
     const heads = (g.cols.get(tab)?.ids || []).slice(0, 26).map((_, j) => [E.colName(j + 1), String(header(j) ?? '').slice(0, 60)])
       .filter(([, t]) => t).map(([c, t]) => `${c}: ${t}`);
-    return `Ô cần điền: ${E.colName(ci + 1)}${ri + 1}\nDòng tiêu đề (dòng 1): ${heads.join('; ') || 'không có'}\nYêu cầu: ${description}`;
+    return loc(`Ô cần điền: {0}{1}\nDòng tiêu đề (dòng 1): {2}\nYêu cầu: {3}`, E.colName(ci + 1), ri + 1, heads.join('; ') || loc('không có'), description);
   }
 
   const pure = { protectedHit, protectWho, pivotRows, aiFormulaOps, aiFormulaPrompt, PALETTE, toIdRange, boxOf, anchorIds, chartData, chartShapes, cfMatch, cfStyles, listFor, listOk, viewIds, viewActive, viewGrid, sortOps, parseCSV, csvImportOps, compare };

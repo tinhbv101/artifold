@@ -24,6 +24,10 @@ func (e *QuotaError) Is(target error) bool { return target == ErrQuota || target
 const usageSQL = `coalesce((SELECT sum(v.size_bytes) FROM page_versions v JOIN pages p ON p.id = v.page_id
 		WHERE p.owner_id = u.id AND p.deleted_at IS NULL), 0) +
 	coalesce((SELECT sum(ls.bytes) FROM live_stores ls JOIN pages p ON p.id = ls.page_id
+		WHERE p.owner_id = u.id AND p.deleted_at IS NULL), 0) +
+	coalesce((SELECT sum(length(CAST(d.base AS BLOB)) + length(CAST(d.records AS BLOB))) FROM live_drafts d JOIN pages p ON p.id = d.page_id
+		WHERE p.owner_id = u.id AND p.deleted_at IS NULL), 0) +
+	coalesce((SELECT sum(a.size) FROM attachments a JOIN pages p ON p.id = a.page_id
 		WHERE p.owner_id = u.id AND p.deleted_at IS NULL), 0)`
 
 type UserUsage struct {
@@ -32,10 +36,18 @@ type UserUsage struct {
 	Used, Quota int64
 }
 
-// Usage is the bytes of the user's untrashed pages: every stored version plus live data.
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// Usage is the bytes of the user's untrashed pages: every stored version, live data, private drafts and attachments.
 func (s *Service) Usage(ctx context.Context, userID int64) (int64, error) {
+	return usageIn(ctx, s.db, userID)
+}
+
+func usageIn(ctx context.Context, q rowQuerier, userID int64) (int64, error) {
 	var n int64
-	err := s.db.QueryRowContext(ctx, `SELECT `+usageSQL+` FROM users u WHERE u.id = ?`, userID).Scan(&n)
+	err := q.QueryRowContext(ctx, `SELECT `+usageSQL+` FROM users u WHERE u.id = ?`, userID).Scan(&n)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
@@ -44,8 +56,12 @@ func (s *Service) Usage(ctx context.Context, userID int64) (int64, error) {
 
 // Quota is the user's storage limit in bytes; 0 means unlimited.
 func (s *Service) Quota(ctx context.Context, userID int64) (int64, error) {
+	return quotaIn(ctx, s.db, userID)
+}
+
+func quotaIn(ctx context.Context, q rowQuerier, userID int64) (int64, error) {
 	var n int64
-	err := s.db.QueryRowContext(ctx, `SELECT max_bytes FROM user_quotas WHERE user_id = ?`, userID).Scan(&n)
+	err := q.QueryRowContext(ctx, `SELECT max_bytes FROM user_quotas WHERE user_id = ?`, userID).Scan(&n)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
@@ -97,11 +113,15 @@ func (s *Service) Usages(ctx context.Context, u auth.User) ([]UserUsage, error) 
 }
 
 func (s *Service) checkQuota(ctx context.Context, ownerID, extra int64) error {
-	limit, err := s.Quota(ctx, ownerID)
+	return checkQuotaIn(ctx, s.db, ownerID, extra)
+}
+
+func checkQuotaIn(ctx context.Context, q rowQuerier, ownerID, extra int64) error {
+	limit, err := quotaIn(ctx, q, ownerID)
 	if err != nil || limit == 0 {
 		return err
 	}
-	used, err := s.Usage(ctx, ownerID)
+	used, err := usageIn(ctx, q, ownerID)
 	if err != nil {
 		return err
 	}

@@ -24,11 +24,12 @@ const (
 	dateLayout     = time.DateOnly
 )
 
-var Kinds = []string{"board", "sheet", "design", "doc", "tasks", "form", "db", "plain"}
+var Kinds = []string{"board", "sheet", "design", "doc", "tasks", "form", "db", "dashboard", "plain"}
 
 func ParseFilter(q url.Values) (ListFilter, error) {
 	f := ListFilter{Tab: Tab(cmp.Or(q.Get("tab"), string(TabMine))), Query: strings.TrimSpace(q.Get("q")),
-		Kind: q.Get("kind"), Owner: auth.NormalizeEmail(q.Get("owner")), Tag: normalizeTag(q.Get("tag")), Review: q.Get("review")}
+		Kind: q.Get("kind"), Owner: auth.NormalizeEmail(q.Get("owner")), Tag: normalizeTag(q.Get("tag")), Review: q.Get("review"),
+		Parent: q.Get("parent")}
 	if v := q.Get("workspace"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 1 {
@@ -77,6 +78,7 @@ func (f ListFilter) Values() url.Values {
 	set("owner", f.Owner)
 	set("tag", f.Tag)
 	set("review", f.Review)
+	set("parent", f.Parent)
 	if f.Folder > 0 {
 		v.Set("folder", strconv.FormatInt(f.Folder, 10))
 	}
@@ -93,7 +95,7 @@ func (f ListFilter) Values() url.Values {
 }
 
 func (f ListFilter) Narrowed() bool {
-	return f.Kind != "" || f.Owner != "" || f.Tag != "" || f.Review != "" || f.Folder > 0 || f.Workspace > 0 || !f.From.IsZero() || !f.To.IsZero()
+	return f.Parent != "" || f.Kind != "" || f.Owner != "" || f.Tag != "" || f.Review != "" || f.Folder > 0 || f.Workspace > 0 || !f.From.IsZero() || !f.To.IsZero()
 }
 
 func (f ListFilter) where() (string, []any, error) {
@@ -123,6 +125,10 @@ func (f ListFilter) where() (string, []any, error) {
 	if f.Workspace > 0 {
 		sb.WriteString(` AND p.workspace_id = ?`)
 		args = append(args, f.Workspace)
+	}
+	if f.Parent != "" {
+		sb.WriteString(` AND p.parent_id = ?`)
+		args = append(args, f.Parent)
 	}
 	if f.Folder > 0 {
 		sb.WriteString(` AND p.folder_id IN (SELECT id FROM folders WHERE id = ? OR parent_id = ?)`)

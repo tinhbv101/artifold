@@ -1,7 +1,8 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const D = window.DocEdit, B = window.DbEdit;
-  const TYPES = [['paragraph', 'Đoạn văn'], ['h1', 'Tiêu đề 1'], ['h2', 'Tiêu đề 2'], ['h3', 'Tiêu đề 3'], ['bullet', 'Danh sách'],
-    ['number', 'Danh sách số'], ['check', 'Việc cần làm'], ['quote', 'Trích dẫn'], ['code', 'Mã']];
+  const TYPES = [['paragraph', loc('Đoạn văn')], ['h1', loc('Tiêu đề 1')], ['h2', loc('Tiêu đề 2')], ['h3', loc('Tiêu đề 3')], ['bullet', loc('Danh sách')],
+    ['number', loc('Danh sách số')], ['check', loc('Việc cần làm')], ['quote', loc('Trích dẫn')], ['code', loc('Mã')]];
   const IMG_SRC = /^data:image\/(svg\+xml|png|jpeg|webp)[;,]/;
 
   function h(tag, cls, parent, text) {
@@ -63,11 +64,11 @@
     const wrap = h('div', 'db-body', host);
     const tools = h('div', 'db-btools', wrap);
     const typeSel = h('select', 'db-sel', tools);
-    typeSel.setAttribute('aria-label', 'Loại khối');
+    typeSel.setAttribute('aria-label', loc('Loại khối'));
     for (const [v, t] of TYPES) Object.assign(h('option', '', typeSel, t), { value: v });
     const listEl = h('div', 'db-blocks', wrap);
-    const emptyEl = h('p', 'db-note', wrap, 'Chưa có nội dung.');
-    const addBtn = h('button', 'db-add', wrap, '+ Viết nội dung');
+    const emptyEl = h('p', 'db-note', wrap, loc('Chưa có nội dung.'));
+    const addBtn = h('button', 'db-add', wrap, loc('+ Viết nội dung'));
     addBtn.type = 'button';
     const nodes = new Map();
     let current = null, focusWant = null;
@@ -94,7 +95,7 @@
       if (b.type === 'check') {
         const box = h('input', 'db-bcheck', el);
         Object.assign(box, { type: 'checkbox', checked: b.checked === 1, disabled: !o.canEdit() });
-        box.setAttribute('aria-label', 'Đã xong');
+        box.setAttribute('aria-label', loc('Đã xong'));
         box.addEventListener('change', () => apply([{ op: 'patch', coll: 'blocks', id: b.id, fields: { checked: box.checked ? 1 : null } }]));
       }
       if (b.type === 'number') h('span', 'db-bnum', el, n + '.');
@@ -104,7 +105,7 @@
         if (o.canEdit()) {
           t.contentEditable = 'true';
           t.setAttribute('role', 'textbox');
-          t.setAttribute('aria-label', 'Nội dung');
+          t.setAttribute('aria-label', loc('Nội dung'));
           t.setAttribute('aria-multiline', String(b.type === 'code'));
         }
       } else if (b.type === 'image' && IMG_SRC.test(String(b.src || ''))) {
@@ -118,7 +119,7 @@
           for (const c of Array.isArray(row) ? row : []) paintRuns(h('td', '', tr), c);
         }
       } else {
-        h('p', 'db-note', el, 'Khối này xem đầy đủ trong tài liệu.');
+        h('p', 'db-note', el, loc('Khối này xem đầy đủ trong tài liệu.'));
       }
       return el;
     }

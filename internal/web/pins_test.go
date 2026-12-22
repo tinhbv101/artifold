@@ -32,7 +32,7 @@ func TestPins(t *testing.T) {
 	if !strings.Contains(body, `action="`+pin+`"`) || !strings.Contains(body, `aria-pressed="true"`) {
 		t.Error("card has no pressed pin toggle")
 	}
-	if !strings.Contains(owner.get("/a/"+old.ID).Body.String(), "Unpin") {
+	if !strings.Contains(owner.get("/a/"+old.ID).Body.String(), "Bỏ ghim") {
 		t.Error("view page has no unpin button")
 	}
 

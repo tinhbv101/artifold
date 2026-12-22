@@ -1,0 +1,77 @@
+{{define "content"}}
+<div class="mx-auto max-w-3xl space-y-8">
+  {{if .Article}}<a href="/help" class="back-link">{{template "icon-arrow-left"}} {{t "help.title"}}</a>{{end}}
+  <h1 class="page-title">{{with .Article}}{{.Title}}{{else}}{{t "help.title"}}{{end}}</h1>
+  <form action="/help" method="get" class="relative" role="search">
+    <span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted">{{template "icon-search"}}</span>
+    <input type="search" name="q" value="{{.Query}}" maxlength="100" placeholder="{{t "help.search"}}" aria-label="{{t "help.search"}}" class="input search">
+  </form>
+  {{if .Article}}{{template "help-article" .}}{{else if .Query}}{{template "help-hits" .}}{{else}}{{template "help-index" .}}{{end}}
+</div>
+{{end}}
+
+{{define "help-index"}}
+{{range .Sections}}
+<section aria-labelledby="area-{{.Key}}">
+  <h2 id="area-{{.Key}}" class="font-serif text-xl">{{t (printf "help.area_%s" .Key)}}</h2>
+  <ul class="sheet mt-3">
+    {{range .Articles}}<li class="sheet-row"><a href="/help/{{.Slug}}" class="underline-offset-2 hover:underline">{{.Title}}</a></li>{{end}}
+  </ul>
+</section>
+{{end}}
+<section class="card space-y-3" aria-labelledby="tour-again">
+  <h2 id="tour-again" class="font-serif text-xl">{{t "help.tour"}}</h2>
+  <p class="text-sm text-muted">{{t "help.tour_again_hint"}}</p>
+  <form method="post" action="/tours/restart">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button class="btn btn-ghost">{{t "help.tour_again"}}</button>
+  </form>
+</section>
+{{end}}
+
+{{define "help-hits"}}
+<section aria-labelledby="hits-title">
+  <h2 id="hits-title" class="text-sm text-muted">{{t "help.0_results_1" (len .Hits) .Query}}</h2>
+  {{if .Hits}}
+  <ul class="sheet mt-3">
+    {{range .Hits}}
+    <li class="sheet-row"><div class="min-w-0"><a href="/help/{{.Slug}}" class="font-medium underline-offset-2 hover:underline">{{.Title}}</a>{{with .Snippet}}<p class="mt-1 text-sm text-muted">{{.}}</p>{{end}}</div></li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="empty mt-3" data-help-empty>{{t "help.no_results"}}</p>
+  {{end}}
+</section>
+{{end}}
+
+{{define "help-article"}}
+{{$slug := .Article.Slug}}
+{{if .Article.Fallback}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" data-help-fallback>{{t "help.only_vietnamese"}}</p>{{end}}
+{{if gt (len .Article.TOC) 1}}
+<nav class="card" aria-labelledby="toc-title">
+  <h2 id="toc-title" class="text-sm font-medium">{{t "help.on_this_page"}}</h2>
+  <ul class="mt-2 space-y-1 text-sm">{{range .Article.TOC}}<li><a href="#{{.ID}}" class="underline-offset-2 hover:underline">{{.Text}}</a></li>{{end}}</ul>
+</nav>
+{{end}}
+<article class="space-y-3"{{if .Article.Fallback}} lang="vi"{{end}}>
+  {{range .Article.Nodes}}{{template "help-node" .}}{{end}}
+</article>
+{{range .Sections}}
+<nav aria-labelledby="more-title">
+  <h2 id="more-title" class="font-serif text-xl">{{t (printf "help.area_%s" .Key)}}</h2>
+  <ul class="mt-3 space-y-1 text-sm">{{range .Articles}}{{if ne .Slug $slug}}<li><a href="/help/{{.Slug}}" class="underline-offset-2 hover:underline">{{.Title}}</a></li>{{end}}{{end}}</ul>
+</nav>
+{{end}}
+{{end}}
+
+{{define "help-node"}}
+{{- if eq .Kind "heading"}}<h2 id="{{.ID}}" class="scroll-mt-20 pt-4 font-serif text-xl">{{template "help-runs" .Runs}}</h2>
+{{- else if eq .Kind "bullet"}}<ul class="list-disc space-y-1 pl-5">{{range .Items}}<li>{{template "help-runs" .}}</li>{{end}}</ul>
+{{- else if eq .Kind "number"}}<ol class="list-decimal space-y-1 pl-5">{{range .Items}}<li>{{template "help-runs" .}}</li>{{end}}</ol>
+{{- else if eq .Kind "quote"}}<p class="rounded-xl bg-sunk px-3 py-2 text-sm">{{template "help-runs" .Runs}}</p>
+{{- else if eq .Kind "code"}}<pre class="code overflow-x-auto">{{template "help-runs" .Runs}}</pre>
+{{- else if eq .Kind "table"}}<div class="overflow-x-auto"><table class="w-full text-left text-sm">{{range $i, $row := .Rows}}<tr class="border-b border-line">{{range $row}}{{if $i}}<td class="px-3 py-2">{{template "help-runs" .}}</td>{{else}}<th scope="col" class="px-3 py-2 font-medium">{{template "help-runs" .}}</th>{{end}}{{end}}</tr>{{end}}</table></div>
+{{- else}}<p>{{template "help-runs" .Runs}}</p>{{end}}
+{{end}}
+
+{{define "help-runs"}}{{range .}}{{if .C}}<code class="rounded bg-sunk px-1 font-mono text-xs">{{.T}}</code>{{else if .B}}<strong class="font-medium">{{.T}}</strong>{{else if .I}}<em>{{.T}}</em>{{else}}{{.T}}{{end}}{{end}}{{end}}

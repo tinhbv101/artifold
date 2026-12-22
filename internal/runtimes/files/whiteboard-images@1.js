@@ -1,11 +1,12 @@
 window.Whiteboard.register((api) => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const BUDGET = 200 * 1024 - 2048;
   const SIDES = [1600, 1280, 1024, 800, 640, 480, 320, 240, 160];
   const QUALITIES = [0.85, 0.7, 0.55, 0.4];
   const PNG_SIDE = 800, PLACE = 480, STEP = 24, MAX_FILES = 4, MAX_FILE_BYTES = 25 * 1024 * 1024;
   const ACCEPT = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml'];
   const KEEP = new Set(['image/png', 'image/jpeg', 'image/webp']);
-  const TOO_BIG = 'Ảnh quá lớn, không nén được xuống dưới 200 KB';
+  const TOO_BIG = loc('Ảnh quá lớn, không nén được xuống dưới 200 KB');
 
   const readUrl = (f) => new Promise((ok, fail) => {
     const r = new window.FileReader();
@@ -79,23 +80,23 @@ window.Whiteboard.register((api) => {
   }
 
   async function addFiles(files, c) {
-    if (files.length > MAX_FILES) return api.toast(`Mỗi lần chỉ thêm tối đa ${MAX_FILES} ảnh`);
+    if (files.length > MAX_FILES) return api.toast(loc(`Mỗi lần chỉ thêm tối đa {0} ảnh`, MAX_FILES));
     const ids = [];
     let n = 0;
     for (const f of files) {
       if (!ACCEPT.includes(f.type)) {
-        api.toast('Chỉ nhận ảnh PNG, JPEG, WebP, GIF hoặc SVG');
+        api.toast(loc('Chỉ nhận ảnh PNG, JPEG, WebP, GIF hoặc SVG'));
         continue;
       }
       if (f.size > MAX_FILE_BYTES) {
-        api.toast(`Ảnh quá lớn, tối đa ${MAX_FILE_BYTES >> 20} MB mỗi tệp`);
+        api.toast(loc(`Ảnh quá lớn, tối đa {0} MB mỗi tệp`, MAX_FILE_BYTES >> 20));
         continue;
       }
       let r;
       try {
         r = await prepare(f);
       } catch {
-        api.toast('Không đọc được ảnh');
+        api.toast(loc('Không đọc được ảnh'));
         continue;
       }
       if (!r.src) {
@@ -154,7 +155,7 @@ window.Whiteboard.register((api) => {
     if (files.length) addFiles(files, centre());
   });
 
-  api.addTool({ id: 'image', label: 'Ảnh', glyph: '▣', mobile: 'more', gesture: () => ({}) });
+  api.addTool({ id: 'image', label: loc('Ảnh'), glyph: '▣', mobile: 'more', gesture: () => ({}) });
   api.on('tool', (t) => {
     if (t !== 'image') return;
     if (api.canEdit()) input.click();

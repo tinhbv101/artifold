@@ -27,15 +27,18 @@ func (a api) automationRoutes(mux *http.ServeMux, j func(handler) http.Handler) 
 	mux.Handle("DELETE /api/v1/automations/{rid}", j(a.ruleAction(func(r *http.Request, u auth.User, id int64) (int, any, error) {
 		return http.StatusNoContent, nil, a.d.Automations.Delete(r.Context(), u.ID, id)
 	})))
-	for path, on := range map[string]bool{"enable": true, "disable": false} {
-		mux.Handle("POST /api/v1/automations/{rid}/"+path, j(a.ruleAction(func(r *http.Request, u auth.User, id int64) (int, any, error) {
-			return http.StatusNoContent, nil, a.d.Automations.SetEnabled(r.Context(), u, id, on)
-		})))
-	}
+	mux.Handle("POST /api/v1/automations/{rid}/enable", j(a.ruleAction(a.setRuleEnabled(true))))
+	mux.Handle("POST /api/v1/automations/{rid}/disable", j(a.ruleAction(a.setRuleEnabled(false))))
 	mux.Handle("GET /api/v1/automations/{rid}/runs", j(a.ruleAction(func(r *http.Request, u auth.User, id int64) (int, any, error) {
 		runs, err := a.d.Automations.Runs(r.Context(), u.ID, id)
 		return http.StatusOK, map[string]any{"runs": runs}, err
 	})))
+}
+
+func (a api) setRuleEnabled(on bool) func(*http.Request, auth.User, int64) (int, any, error) {
+	return func(r *http.Request, u auth.User, id int64) (int, any, error) {
+		return http.StatusNoContent, nil, a.d.Automations.SetEnabled(r.Context(), u, id, on)
+	}
 }
 
 func (a api) ruleAction(fn func(*http.Request, auth.User, int64) (int, any, error)) handler {

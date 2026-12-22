@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"sync"
@@ -31,6 +32,8 @@ type ZipSource struct {
 	Pages func(ctx context.Context, u auth.User) ([]pages.Page, error)
 	Files func(ctx context.Context, u auth.User, id string, version int) ([]pages.File, error)
 	Live  func(ctx context.Context, uid int64, id, kind string) ([]live.Record, error)
+	// Attachments calls each for every attachment of a page and stops at its first error.
+	Attachments func(ctx context.Context, u auth.User, id string, each func(a pages.Attachment, r io.Reader) error) error
 }
 
 // Exporter zips a user's own pages, at most one export per user per ExportEvery and max bytes uncompressed.
@@ -48,10 +51,11 @@ func NewExporter(db *sql.DB, src ZipSource, max int64, now func() time.Time) *Ex
 	return &Exporter{db: db, src: src, max: max, now: now, last: map[int64]time.Time{}}
 }
 
-// OwnedBytes sums the current versions and live data of a user's pages outside the trash.
+// OwnedBytes sums the current versions, live data and attachments of a user's pages outside the trash.
 func OwnedBytes(ctx context.Context, db *sql.DB, uid int64) (int64, error) {
 	var n int64
 	err := db.QueryRowContext(ctx, `SELECT coalesce(sum(v.size_bytes), 0) + coalesce(sum(ls.bytes), 0)
+		+ coalesce(sum((SELECT sum(a.size) FROM attachments a WHERE a.page_id = p.id)), 0)
 		FROM pages p JOIN page_versions v ON v.page_id = p.id AND v.version = p.current_version
 		LEFT JOIN live_stores ls ON ls.page_id = p.id
 		WHERE p.owner_id = ? AND p.deleted_at IS NULL`, uid).Scan(&n)
@@ -90,7 +94,8 @@ type indexEntry struct {
 	Updated  time.Time `json:"updated_at"`
 }
 
-// Write streams pages.json, then each page's current files under <id>/ and live records as live/<id>.json.
+// Write streams pages.json, then each page's current files under <id>/, live records as live/<id>.json and
+// attachments as attachments/<id>/<attachment id>-<name>.
 func (x *Exporter) Write(ctx context.Context, w io.Writer, u auth.User) error {
 	list, err := x.src.Pages(ctx, u)
 	if err != nil {
@@ -127,6 +132,16 @@ func (x *Exporter) writePage(ctx context.Context, zw *zip.Writer, u auth.User, p
 			return err
 		}
 	}
+	if err := x.src.Attachments(ctx, u, p.ID, func(a pages.Attachment, r io.Reader) error {
+		fw, err := zw.Create(fmt.Sprintf("attachments/%s/%d-%s", p.ID, a.ID, a.Name))
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(fw, r)
+		return err
+	}); err != nil {
+		return err
+	}
 	if p.LiveKind == "" {
 		return nil
 	}
@@ -158,6 +173,26 @@ func PageSource(ps *pages.Service, ls *live.Server) ZipSource {
 		Live: func(ctx context.Context, uid int64, id, kind string) ([]live.Record, error) {
 			v, err := ls.Peek(ctx, uid, id, kind)
 			return v.Records, err
+		},
+		Attachments: func(ctx context.Context, u auth.User, id string, each func(pages.Attachment, io.Reader) error) error {
+			list, err := ps.ListAttachments(ctx, u, id)
+			if err != nil {
+				log.Printf("export all: skip attachments of %s: %v", id, err)
+				return nil
+			}
+			for _, a := range list {
+				_, f, err := ps.OpenAttachment(ctx, pages.AttachmentViewer{UserID: u.ID}, id, a.ID)
+				if err != nil {
+					log.Printf("export all: skip attachment %d of %s: %v", a.ID, id, err)
+					continue
+				}
+				err = each(a, f)
+				f.Close()
+				if err != nil {
+					return err
+				}
+			}
+			return nil
 		},
 	}
 }

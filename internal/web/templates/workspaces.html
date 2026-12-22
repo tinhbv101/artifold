@@ -1,16 +1,16 @@
 {{define "content"}}
 <div class="mx-auto max-w-3xl space-y-6">
   <div>
-    <h1 class="page-title">Không gian làm việc</h1>
-    <p class="mt-1 text-sm text-muted">Trang nằm trong một không gian làm việc mà bật quyền "cả nhóm" thì chỉ thành viên của không gian đó thấy. Trang không thuộc không gian nào giữ nguyên quyền như trước. Chỉ xoá được không gian khi không còn trang nào trong đó.</p>
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "common.workspace"}}</h1>{{template "help-link" "admin-groups"}}</div>
+    <p class="mt-1 text-sm text-muted">{{t "workspaces.page_workspace"}} "{{t "common.whole_team_2"}}" {{t "workspaces.permission_visible_only_that_workspace"}}</p>
   </div>
-  <form method="post" action="/admin/workspaces" class="card flex flex-col gap-3 sm:flex-row sm:items-end" aria-label="Tạo không gian làm việc">
+  <form method="post" action="/admin/workspaces" class="card flex flex-col gap-3 sm:flex-row sm:items-end" aria-label="{{t "workspaces.create_workspace"}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label class="block flex-1">
-      <span class="text-sm font-medium">Tên không gian</span>
+      <span class="text-sm font-medium">{{t "workspaces.workspace_name"}}</span>
       <input name="name" required maxlength="60" class="input mt-1" autocomplete="off">
     </label>
-    <button class="btn btn-primary">Tạo</button>
+    <button class="btn btn-primary">{{t "common.create"}}</button>
   </form>
   {{range .Workspaces}}
   {{$wid := .ID}}
@@ -18,15 +18,15 @@
     <div class="flex items-center justify-between gap-2">
       <h2 id="ws-{{.ID}}" class="font-medium">{{.Name}}</h2>
       <div x-data="modal">
-        <button type="button" class="btn btn-ghost btn-sm" x-on:click="open" aria-label="Xoá không gian {{.Name}}">Xoá</button>
+        <button type="button" class="btn btn-ghost btn-sm" x-on:click="open" aria-label="{{t "workspaces.delete_workspace_0" .Name}}">{{t "common.delete"}}</button>
         <dialog x-ref="dlg" class="dialog">
           <form method="post" action="/admin/workspaces/{{.ID}}/delete" class="space-y-5">
-            <h2 class="dialog-title">Xoá không gian {{.Name}}?</h2>
-            <p class="text-sm text-muted">Chỉ xoá được khi không còn trang nào trong không gian. Các thư mục và kênh thông báo của không gian bị xoá theo.</p>
+            <h2 class="dialog-title">{{t "workspaces.delete_workspace_0_2" .Name}}</h2>
+            <p class="text-sm text-muted">{{t "workspaces.only_possible_when_workspace_has"}}</p>
             <input type="hidden" name="csrf" value="{{$.CSRF}}">
             <div class="flex justify-end gap-2">
-              <button type="button" class="btn btn-ghost" x-on:click="close">Huỷ</button>
-              <button class="btn btn-danger">Xoá</button>
+              <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+              <button class="btn btn-danger">{{t "common.delete"}}</button>
             </div>
           </form>
         </dialog>
@@ -36,11 +36,11 @@
       {{range .Groups}}
       <li class="sheet-row">
         <span class="avatar" aria-hidden="true">{{template "icon-team"}}</span>
-        <span class="min-w-0 flex-1 truncate text-sm">Nhóm {{.Name}}</span>
+        <span class="min-w-0 flex-1 truncate text-sm">{{t "workspaces.group_0" .Name}}</span>
         <form method="post" action="/admin/workspaces/{{$wid}}/members/delete">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="group" value="{{.ID}}">
-          <button class="btn btn-ghost btn-sm" aria-label="Bỏ nhóm {{.Name}} khỏi không gian">Bỏ</button>
+          <button class="btn btn-ghost btn-sm" aria-label="{{t "workspaces.remove_group_0_from_workspace" .Name}}">{{t "common.remove"}}</button>
         </form>
       </li>
       {{end}}
@@ -51,47 +51,47 @@
         <form method="post" action="/admin/workspaces/{{$wid}}/members/delete">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="user" value="{{.ID}}">
-          <button class="btn btn-ghost btn-sm" aria-label="Bỏ {{.Email}} khỏi không gian">Bỏ</button>
+          <button class="btn btn-ghost btn-sm" aria-label="{{t "workspaces.remove_0_from_workspace" .Email}}">{{t "common.remove"}}</button>
         </form>
       </li>
       {{end}}
-      {{if not (or .Users .Groups)}}<li class="sheet-row text-sm text-muted">Chưa có thành viên.</li>{{end}}
+      {{if not (or .Users .Groups)}}<li class="sheet-row text-sm text-muted">{{t "common.no_members_yet"}}</li>{{end}}
     </ul>
     <div class="flex flex-col gap-2 sm:flex-row">
       <form method="post" action="/admin/workspaces/{{.ID}}/members" class="flex flex-1 gap-2">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <input name="email" type="email" required list="ws-emails-{{.ID}}" placeholder="Email thành viên" aria-label="Email thành viên thêm vào {{.Name}}" class="input min-w-0 flex-1" autocomplete="off"
+        <input name="email" type="email" required list="ws-emails-{{.ID}}" placeholder="{{t "common.member_email"}}" aria-label="{{t "common.member_email_add_0" .Name}}" class="input min-w-0 flex-1" autocomplete="off"
           hx-get="/emails" hx-trigger="input changed delay:250ms" hx-target="#ws-emails-{{.ID}}" hx-sync="this:replace">
         <datalist id="ws-emails-{{.ID}}"></datalist>
-        <button class="btn btn-primary">Thêm người</button>
+        <button class="btn btn-primary">{{t "workspaces.add_people"}}</button>
       </form>
       {{if $.Groups}}
       <form method="post" action="/admin/workspaces/{{.ID}}/members" class="flex gap-2">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <select name="group" class="select" aria-label="Nhóm thêm vào {{.Name}}">
+        <select name="group" class="select" aria-label="{{t "workspaces.group_add_0" .Name}}">
           {{range $.Groups}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
         </select>
-        <button class="btn btn-ghost">Thêm nhóm</button>
+        <button class="btn btn-ghost">{{t "common.add_group"}}</button>
       </form>
       {{end}}
     </div>
     {{$pol := index $.Retentions .ID}}
-    <form method="post" action="/admin/workspaces/{{.ID}}/retention" class="flex flex-wrap items-end gap-2" aria-label="Chính sách lưu giữ của {{.Name}}">
+    <form method="post" action="/admin/workspaces/{{.ID}}/retention" class="flex flex-wrap items-end gap-2" aria-label="{{t "workspaces.retention_policy_0" .Name}}">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
       <label class="block">
-        <span class="text-sm font-medium">Dọn trang không sửa sau (ngày)</span>
+        <span class="text-sm font-medium">{{t "workspaces.clean_up_pages_not_edited"}}</span>
         <input name="days" type="number" min="0" max="3650" value="{{$pol.Days}}" class="input mt-1 w-28">
       </label>
       <label class="block">
-        <span class="text-sm font-medium">Báo trước (ngày)</span>
+        <span class="text-sm font-medium">{{t "workspaces.notice_before_days"}}</span>
         <input name="grace" type="number" min="0" max="3650" value="{{$pol.GraceDays}}" class="input mt-1 w-28">
       </label>
-      <button class="btn btn-ghost">Lưu chính sách</button>
-      <p class="w-full text-xs text-muted">0 là tắt. Chủ trang được báo trước, sau thời gian chờ trang chỉ được chuyển vào thùng rác, không bị xoá ngay.</p>
+      <button class="btn btn-ghost">{{t "workspaces.save_policy"}}</button>
+      <p class="w-full text-xs text-muted">{{t "workspaces.0_turns_off_owner_notified"}}</p>
     </form>
   </section>
   {{else}}
-  <p class="text-sm text-muted">Chưa có không gian nào.</p>
+  <p class="text-sm text-muted">{{t "workspaces.no_workspaces_yet"}}</p>
   {{end}}
 </div>
 {{end}}

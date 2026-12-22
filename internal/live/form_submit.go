@@ -56,13 +56,13 @@ func (s *Server) formSubmit(w http.ResponseWriter, r *http.Request, rawTok strin
 	kind, _, _, status := s.authorizeTitled(r.Context(), pageID, by.UserID, by.Public, linkGen)
 	switch {
 	case status == http.StatusForbidden:
-		writeJSON(w, status, map[string]string{"error": "liên kết đã hết hạn hoặc bạn không còn quyền xem biểu mẫu — hãy tải lại trang"})
+		writeJSON(w, status, map[string]string{"error": s.say(r, by.UserID, "liên kết đã hết hạn hoặc bạn không còn quyền xem biểu mẫu — hãy tải lại trang")})
 		return
 	case status != 0:
 		writeJSON(w, status, map[string]string{"error": statusText[status]})
 		return
 	case kind != formKind || s.form.submit == nil:
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "trang này không phải biểu mẫu"})
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": s.say(r, by.UserID, "trang này không phải biểu mẫu")})
 		return
 	}
 	s.form.once.Do(func() {
@@ -74,7 +74,7 @@ func (s *Server) formSubmit(w http.ResponseWriter, r *http.Request, rawTok strin
 		limiter, key = s.form.perIP, ratelimit.ClientIP(r)+"|"+pageID
 	}
 	if !limiter.Allow(key) {
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "bạn gửi quá nhanh, hãy đợi một phút rồi thử lại"})
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": s.say(r, by.UserID, "bạn gửi quá nhanh, hãy đợi một phút rồi thử lại")})
 		return
 	}
 	var body struct {
@@ -84,6 +84,9 @@ func (s *Server) formSubmit(w http.ResponseWriter, r *http.Request, rawTok strin
 		return
 	}
 	code, out := s.form.submit(r.Context(), pageID, by, body.Answers)
+	if reply, ok := out.(map[string]any); ok {
+		out = s.sayFields(r, by.UserID, reply)
+	}
 	writeJSON(w, code, out)
 }
 

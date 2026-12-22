@@ -15,7 +15,7 @@ import (
 
 func targetBoard() Kind {
 	k := Board
-	k.Validate = nil
+	k.Validate, k.Colls = nil, nil
 	k.RefColls = []string{"el"}
 	k.Targets = func(ops []Op) []string {
 		var out []string

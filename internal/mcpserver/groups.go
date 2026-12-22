@@ -37,10 +37,11 @@ type GroupShareOut struct {
 type MoveWorkspaceIn struct {
 	ID        string `json:"id" jsonschema:"page id"`
 	Workspace int64  `json:"workspace" jsonschema:"workspace id from workspaces, or 0 to take the page out of any workspace"`
+	Confirm   string `json:"confirm,omitempty" jsonschema:"the confirm code from the error, only after the user agreed that more people gain access"`
 }
 
 const moveWorkspaceDesc = "Move a page you own into a workspace you belong to, or out of any workspace with 0. " +
-	"Team access on a page in a workspace reaches only that workspace's members; taking it out opens team access to the whole team."
+	"Team access on a page in a workspace reaches only that workspace's members; taking it out opens team access to the whole team, which fails with a confirm code; call again with that code once the user agrees."
 
 func (h *handler) addGroupTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{Name: "groups", Description: "List the team's groups (ids for share with group)."}, h.groups)
@@ -84,7 +85,7 @@ func (h *handler) moveWorkspace(ctx context.Context, req *mcp.CallToolRequest, i
 	if err != nil {
 		return nil, OKOut{}, toolErr("move_workspace", err)
 	}
-	if err := h.svc.MoveToWorkspace(ctx, u, in.ID, in.Workspace); err != nil {
+	if err := h.svc.MoveToWorkspace(ctx, u, in.ID, in.Workspace, in.Confirm); err != nil {
 		if p, gerr := h.svc.Get(ctx, u, in.ID); gerr == nil && p.MyRole == pages.RoleOwner && errors.Is(err, pages.ErrForbidden) {
 			return nil, OKOut{}, errors.New("forbidden: you are not a member of that workspace")
 		}

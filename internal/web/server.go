@@ -156,7 +156,9 @@ func appMux(deps Deps) http.Handler {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /static/", staticHandler())
+	mux.HandleFunc("GET /i18n/en.js", scriptCatalog)
 	mux.HandleFunc("GET /login", loginPage(deps.Logins))
+	mux.HandleFunc("GET /docs/api", ph.apiDocs)
 	mux.HandleFunc("GET /auth/google", deps.Google.Start)
 	mux.HandleFunc("GET /auth/mobile/start", mobileStart(deps.Google.Flow, deps.Logins))
 	mux.HandleFunc("POST /auth/mobile/confirm", auth.MobileConfirm(deps.Auth))
@@ -238,6 +240,9 @@ func appMux(deps Deps) http.Handler {
 	}
 	mux.Handle("GET /activity", read(ph.activity))
 	mux.Handle("POST /activity/read", write(ph.readAll))
+	mux.Handle("POST /activity/{nid}/snooze", write(ph.snooze))
+	mux.Handle("GET /activity/threads", read(ph.myThreads))
+	mux.Handle("POST /a/{id}/watch", write(ph.setWatch))
 	mux.Handle("GET /emails", read(ph.emails))
 	mux.Handle("GET /keys", read(ph.keys))
 	mux.Handle("POST /keys", write(ph.createKey))
@@ -296,13 +301,18 @@ func appMux(deps Deps) http.Handler {
 		mux.Handle("GET /import", read(ph.importStatus))
 		mux.Handle("POST /import/cancel", write(ph.importCancel))
 	}
+	mux.Handle("POST /settings/lang", write(ph.setLang))
+	mux.Handle("POST /settings/theme", write(ph.setTheme))
 	if deps.Digest != nil {
 		mux.Handle("POST /settings/digest", write(ph.setDigest))
 		mux.HandleFunc("GET /digest/unsubscribe/{token}", ph.unsubscribe)
 		mux.Handle("POST /digest/unsubscribe/{token}", limitBody(formBodyLimit, http.HandlerFunc(ph.unsubscribe)))
 	}
 	externalHandlers{ph}.routes(mux, read, write)
+	helpHandlers{ph}.routes(mux, read, write)
 	storageHandlers{ph}.routes(mux, read, write)
+	treeHandlers{ph}.routes(mux, read, write)
+	attachHandlers{ph}.routes(mux, read, writeN)
 	if deps.Webhooks != nil {
 		hookHandlers{ph}.routes(mux, read, write)
 	}

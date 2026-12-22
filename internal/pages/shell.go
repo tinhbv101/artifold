@@ -1,9 +1,13 @@
 package pages
 
 import (
+	"errors"
+	"io/fs"
+	"mime"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 var shellToken = regexp.MustCompile(`^\s*(?:` +
@@ -36,8 +40,26 @@ func PureShell(index []byte) bool {
 
 const maxShellBytes = 64 << 10
 
-// TrustedRuntime reports whether p's current index.html is a pure runtime shell; the caller has already authorized p.
-func (s *Service) TrustedRuntime(p Page) bool {
-	b, err := os.ReadFile(filepath.Join(s.versionDir(p.ID, p.CurrentVersion), "index.html"))
-	return err == nil && len(b) <= maxShellBytes && PureShell(b)
+// TrustedRuntime reports whether p's current version is a pure runtime shell; the caller has already authorized p.
+func (s *Service) TrustedRuntime(p Page) bool { return s.ShellVersion(p.ID, p.CurrentVersion) }
+
+var errActiveFile = errors.New("active file")
+
+// ShellVersion reports whether a version's index.html is a pure runtime shell and no other file in it is a document
+// a browser would run scripts in, so a content token for the version never reaches a page author's script.
+func (s *Service) ShellVersion(id string, version int) bool {
+	dir := s.versionDir(id, version)
+	b, err := os.ReadFile(filepath.Join(dir, "index.html"))
+	if err != nil || len(b) > maxShellBytes || !PureShell(b) {
+		return false
+	}
+	return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || p == filepath.Join(dir, "index.html") {
+			return err
+		}
+		if t := mime.TypeByExtension(filepath.Ext(p)); strings.Contains(t, "html") || strings.Contains(t, "xml") {
+			return errActiveFile
+		}
+		return nil
+	}) == nil
 }

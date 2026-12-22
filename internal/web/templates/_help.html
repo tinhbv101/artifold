@@ -1,0 +1,29 @@
+{{define "help-link"}}{{with helpRef .}}<a href="/help/{{.Slug}}" target="_blank" rel="noopener" class="btn-icon text-sm" aria-label="{{t "help.about_0" .Title}}" title="{{t "help.about_0" .Title}}"><span aria-hidden="true">?</span></a>{{end}}{{end}}
+
+{{define "tour"}}
+{{with .Tour}}
+<section class="card mt-3 mb-4" data-tour="{{.Name}}" aria-labelledby="tour-title">
+  <p class="sr-only" role="status" data-tour-status></p>
+  <div class="flex items-center justify-between gap-2">
+    <h2 id="tour-title" class="text-xs font-medium text-muted">{{t "help.tour"}}</h2>
+    <span class="text-xs text-muted" aria-hidden="true" data-tour-count></span>
+  </div>
+  <ol class="mt-2 space-y-3">
+    {{range .Steps}}
+    <li data-tour-step>
+      <h3 class="text-sm font-medium">{{tv .Title}}</h3>
+      <p class="mt-1 text-sm">{{tv .Body}}</p>
+    </li>
+    {{end}}
+  </ol>
+  <form method="post" action="/tours/{{.Name}}/done" class="mt-3 flex flex-wrap items-center justify-end gap-2" data-tour-form>
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <button class="btn btn-ghost btn-sm" data-tour-skip>{{t "help.tour_skip"}}</button>
+    <button type="button" class="btn btn-ghost btn-sm" data-tour-back hidden>{{t "help.tour_back"}}</button>
+    <button type="button" class="btn btn-primary btn-sm" data-tour-next hidden>{{t "help.tour_next"}}</button>
+    <button class="btn btn-primary btn-sm" data-tour-done hidden>{{t "common.done"}}</button>
+  </form>
+</section>
+<script src="/static/tour.js?v={{$.AssetVersion}}" defer></script>
+{{end}}
+{{end}}

@@ -176,7 +176,7 @@ func (a api) recentPages(r *http.Request, u auth.User) (int, any, error) {
 	}
 	out := make([]pageJSON, 0, len(list))
 	for _, p := range list {
-		out = append(out, a.pageJSON(p, u.ID))
+		out = append(out, a.pageJSON(r, p))
 	}
 	return http.StatusOK, map[string]any{"pages": out}, nil
 }

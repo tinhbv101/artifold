@@ -212,6 +212,9 @@ func (s *Server) snapshotNow(ctx context.Context, pageID string, k Kind, reason 
 		return err
 	}
 	defer tx.Rollback()
+	if _, _, _, err := claim(ctx, tx, pageID, k.Name); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO live_snapshots (page_id, kind, seq, author_id, author_name, reason, records, bytes, data, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, pageID, k.Name, seq, authorID, name, reason, len(recs), len(raw), buf.Bytes(), now.Unix()); err != nil {
 		return err
@@ -347,7 +350,10 @@ func (s *Server) loadSnapshot(ctx context.Context, pageID string, k Kind, id int
 		return 0, nil, ErrLimit
 	}
 	var recs []Record
-	return seq, recs, json.Unmarshal(raw, &recs)
+	if err := json.Unmarshal(raw, &recs); err != nil {
+		return 0, nil, err
+	}
+	return seq, slices.DeleteFunc(recs, func(r Record) bool { return !s.store.serves(k.Name, r.Coll) }), nil
 }
 
 func (s *Server) Restore(ctx context.Context, userID int64, pageID string, snapID int64) (int64, error) {
@@ -386,6 +392,7 @@ func (s *Server) restoreTo(ctx context.Context, pageID string, k Kind, a Author,
 	if err := s.takeSnapshot(ctx, pageID, k, "restore"); err != nil {
 		return 0, err
 	}
+	k.Binds, a.Restore = nil, true
 	return s.edit(ctx, pageID, k, a, 2*k.MaxRecords+1, func(_ int64, recs []Record) ([]Op, error) {
 		ops, err := s.ownerOnlyKept(ctx, pageID, k, a, restoreOps(k, recs, target))
 		if err != nil {

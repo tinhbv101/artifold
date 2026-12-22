@@ -17,6 +17,7 @@ import (
 // Render tokens let the thumbnail renderer read a live page as RenderFor while carrying no user.
 // LinkGen is the public link generation a public token was issued under; 0 for every other token.
 // View marks a member token for an embedded page: the live stream gives it no edit rights and no live token.
+// Shell says the version holds nothing but the app's own runtime (pages.ShellVersion), so no page author's script holds the token.
 type Token struct {
 	PageID    string
 	Version   int
@@ -28,22 +29,29 @@ type Token struct {
 	Snapshot  int64
 	LinkGen   int64
 	View      bool
+	Shell     bool
 }
 
-// LiveToken lets one user write to a page's live data until Exp, outliving the content token.
+// LiveToken lets one user write to a page's live data until Exp, outliving the content token; Shell is copied from the token it came from.
 type LiveToken struct {
 	PageID string
 	UserID int64
 	Exp    time.Time
+	Shell  bool
 }
 
 var ErrBadToken = errors.New("content: invalid or expired token")
 
 var b64 = base64.RawURLEncoding
 
+const shellMark = "+"
+
 // Sign returns "<payload>.<mac>", both base64url so the token is one path segment.
 func Sign(key []byte, t Token) string {
-	kind, uid := "m", t.UserID
+	kind, uid, shell := "m", t.UserID, ""
+	if t.Shell {
+		shell = shellMark
+	}
 	if t.Snapshot > 0 {
 		return signPayload(key, fmt.Sprintf("%s|%d|%d|s|%d|%d", t.PageID, t.Version, t.Exp.Unix(), uid, t.Snapshot))
 	}
@@ -54,16 +62,20 @@ func Sign(key []byte, t Token) string {
 	} else if t.Public {
 		kind = "p"
 		if t.LinkGen != 0 {
-			return signPayload(key, fmt.Sprintf("%s|%d|%d|p|%d|%d", t.PageID, t.Version, t.Exp.Unix(), uid, t.LinkGen))
+			return signPayload(key, fmt.Sprintf("%s|%d|%d|p%s|%d|%d", t.PageID, t.Version, t.Exp.Unix(), shell, uid, t.LinkGen))
 		}
 	}
-	return signPayload(key, fmt.Sprintf("%s|%d|%d|%s|%d", t.PageID, t.Version, t.Exp.Unix(), kind, uid))
+	return signPayload(key, fmt.Sprintf("%s|%d|%d|%s%s|%d", t.PageID, t.Version, t.Exp.Unix(), kind, shell, uid))
 }
 
 func Verify(key []byte, s string, now time.Time) (Token, error) {
 	parts, ok := verifyParts(key, s)
 	if ok && len(parts) == 6 && parts[3] == "s" {
 		return verifySnapshot(parts, now)
+	}
+	var shell bool
+	if ok && len(parts) > 4 {
+		parts[3], shell = strings.CutSuffix(parts[3], shellMark)
 	}
 	var gen int64
 	if ok && len(parts) == 6 && parts[3] == "p" {
@@ -82,7 +94,7 @@ func Verify(key []byte, s string, now time.Time) (Token, error) {
 	if err1 != nil || err2 != nil {
 		return Token{}, ErrBadToken
 	}
-	t := Token{PageID: parts[0], Version: v, Exp: time.Unix(exp, 0), Public: parts[3] == "p", Render: parts[3] == "r", View: parts[3] == "v", LinkGen: gen}
+	t := Token{PageID: parts[0], Version: v, Exp: time.Unix(exp, 0), Public: parts[3] == "p", Render: parts[3] == "r", View: parts[3] == "v", LinkGen: gen, Shell: shell}
 	if len(parts) == 5 {
 		uid, err := strconv.ParseInt(parts[4], 10, 64)
 		if err != nil || uid < 0 || (t.Public && uid != 0) || ((t.Render || t.View) && uid == 0) {
@@ -116,12 +128,20 @@ func verifySnapshot(parts []string, now time.Time) (Token, error) {
 
 // SignLive signs "live|page|uid|exp"; the leading tag and field order keep it from parsing as a content token.
 func SignLive(key []byte, t LiveToken) string {
-	return signPayload(key, fmt.Sprintf("live|%s|%d|%d", t.PageID, t.UserID, t.Exp.Unix()))
+	tag := "live"
+	if t.Shell {
+		tag += shellMark
+	}
+	return signPayload(key, fmt.Sprintf("%s|%s|%d|%d", tag, t.PageID, t.UserID, t.Exp.Unix()))
 }
 
 func VerifyLive(key []byte, s string, now time.Time) (LiveToken, error) {
 	parts, ok := verifyParts(key, s)
-	if !ok || len(parts) != 4 || parts[0] != "live" {
+	if !ok || len(parts) != 4 {
+		return LiveToken{}, ErrBadToken
+	}
+	tag, shell := strings.CutSuffix(parts[0], shellMark)
+	if tag != "live" {
 		return LiveToken{}, ErrBadToken
 	}
 	uid, err1 := strconv.ParseInt(parts[2], 10, 64)
@@ -129,7 +149,7 @@ func VerifyLive(key []byte, s string, now time.Time) (LiveToken, error) {
 	if err1 != nil || err2 != nil || uid <= 0 {
 		return LiveToken{}, ErrBadToken
 	}
-	t := LiveToken{PageID: parts[1], UserID: uid, Exp: time.Unix(exp, 0)}
+	t := LiveToken{PageID: parts[1], UserID: uid, Exp: time.Unix(exp, 0), Shell: shell}
 	if !now.Before(t.Exp) {
 		return LiveToken{}, ErrBadToken
 	}

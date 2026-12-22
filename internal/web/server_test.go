@@ -254,7 +254,7 @@ func TestAppHardening(t *testing.T) {
 	if w.Code != http.StatusBadRequest || strings.TrimSpace(w.Body.String()) == "" || strings.Contains(w.Body.String(), "EOF") {
 		t.Fatalf("bad multipart: %d %q", w.Code, w.Body)
 	}
-	if !strings.Contains(w.Body.String(), "bad upload") {
+	if !strings.Contains(w.Body.String(), "dữ liệu tải lên không hợp lệ") {
 		t.Fatalf("bad multipart body %q", w.Body)
 	}
 	// The upload form carries the limits app.js checks before sending.

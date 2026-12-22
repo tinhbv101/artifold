@@ -50,7 +50,7 @@ func TestPublicLink(t *testing.T) {
 	}
 	pub := "/p/" + m[1]
 	// Editors must see that their uploads go public.
-	if body := editor.get("/a/" + p.ID).Body.String(); !strings.Contains(body, "Public link on") || !strings.Contains(body, "anyone with the public link") {
+	if body := editor.get("/a/" + p.ID).Body.String(); !strings.Contains(body, "Đang mở liên kết công khai") || !strings.Contains(body, "ai có liên kết sẽ thấy phiên bản mới ngay") {
 		t.Error("editor view lacks the public warning")
 	}
 

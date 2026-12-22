@@ -1,30 +1,30 @@
 {{define "content"}}
 <div class="mx-auto max-w-3xl space-y-10">
-  <a href="/keys" class="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-ink">{{template "icon-arrow-left"}} Settings</a>
+  <a href="/keys" class="back-link">{{template "icon-arrow-left"}} {{t "common.settings"}}</a>
   <div>
-    <h1 class="page-title">Webhook và lịch</h1>
-    <p class="mt-2 text-sm text-muted">Webhook nhận ghi dữ liệu từ hệ thống khác vào bảng tính hoặc bảng việc dưới tên bạn. Webhook gửi báo sự kiện tới máy chủ https của bạn. Lịch đưa hạn chót của việc vào ứng dụng lịch.</p>
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "common.webhooks_calendar"}}</h1>{{template "help-link" "webhooks"}}</div>
+    <p class="mt-2 text-sm text-muted">{{t "webhooks.incoming_webhooks_write_data_from"}}</p>
   </div>
   {{with .Error}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{.}}</p>{{end}}
   {{with .NewURL}}
   <div class="card space-y-2" role="status">
-    <p class="text-sm font-medium">Địa chỉ bí mật của webhook (chỉ hiện lần này, hãy sao chép ngay):</p>
+    <p class="text-sm font-medium">{{t "webhooks.secret_webhook_url_shown_only"}}</p>
     <code class="block break-all font-mono text-[12px]">{{.}}</code>
-    <p class="text-xs text-muted">Gửi POST với nội dung JSON tối đa 64 KB. Ai có địa chỉ này đều ghi được vào trang.</p>
+    <p class="text-xs text-muted">{{t "webhooks.send_post_json_body_up"}}</p>
   </div>
   {{end}}
   {{with .NewSecret}}
   <div class="card space-y-2" role="status">
-    <p class="text-sm font-medium">Khoá ký của webhook gửi (chỉ hiện lần này):</p>
+    <p class="text-sm font-medium">{{t "webhooks.signing_secret_outgoing_webhook_shown"}}</p>
     <code class="block break-all font-mono text-[12px]">{{.}}</code>
-    <p class="text-xs text-muted">Mỗi yêu cầu có X-Artifold-Timestamp và X-Artifold-Signature = sha256=HMAC-SHA256(khoá, "&lt;timestamp&gt;.&lt;nội dung&gt;"). Hãy so chữ ký và bỏ qua yêu cầu có timestamp cũ hơn 5 phút.</p>
+    <p class="text-xs text-muted">{{t "webhooks.each_request_has_x_artifold"}} "{{t "webhooks.lt_timestamp_gt_lt_body"}}"{{t "webhooks.compare_signature_ignore_requests_timestamp"}}</p>
   </div>
   {{end}}
   {{with .CalURL}}
   <div class="card space-y-2" role="status">
-    <p class="text-sm font-medium">Địa chỉ lịch của bạn (chỉ hiện lần này):</p>
+    <p class="text-sm font-medium">{{t "webhooks.calendar_url_shown_only_this"}}</p>
     <code class="block break-all font-mono text-[12px]">{{.}}</code>
-    <p class="text-xs text-muted">Thêm vào Google Calendar, Outlook hoặc Lịch bằng "Đăng ký theo URL". Ai có địa chỉ này đều xem được việc của bạn.</p>
+    <p class="text-xs text-muted">{{t "webhooks.add_google_calendar_outlook_or"}} "{{t "webhooks.subscribe_by_url"}}"{{t "webhooks.anyone_this_url_can_see"}}</p>
   </div>
   {{end}}
   {{if .LogTitle}}
@@ -34,85 +34,85 @@
     <ul class="sheet">
       {{range .Log}}
       <li class="sheet-row">
-        <span class="badge{{if .OK}} badge-ok{{end}}">{{if .Status}}{{.Status}}{{else}}lỗi{{end}}</span>
+        <span class="badge{{if .OK}} badge-ok{{end}}">{{if .Status}}{{.Status}}{{else}}{{t "common.error"}}{{end}}</span>
         <div class="min-w-0 flex-1">
-          <p class="truncate text-sm">{{.Event}} · {{.Detail}}</p>
-          <p class="text-xs text-muted">{{.At.Format "2006-01-02 15:04:05"}} UTC · {{.Attempts}} lần thử</p>
+          <p class="truncate text-sm">{{.Event}} · {{tm .Detail}}</p>
+          <p class="text-xs text-muted">{{when .At}} {{t "webhooks.utc_0_attempts" .Attempts}}</p>
         </div>
       </li>
       {{end}}
     </ul>
-    {{else}}<p class="text-sm text-muted">Chưa có lần gửi nào.</p>{{end}}
+    {{else}}<p class="text-sm text-muted">{{t "webhooks.no_deliveries_yet"}}</p>{{end}}
   </section>
   {{end}}
 
   <section class="space-y-4" aria-labelledby="in-title">
     <div>
-      <h2 id="in-title" class="font-serif text-xl">Webhook nhận</h2>
-      <p class="mt-1 text-sm text-muted">Mỗi yêu cầu thêm một dòng vào bảng tính hoặc một thẻ vào bảng việc. Đường dẫn dạng <code class="font-mono">order.items.0.name</code>. Giá trị luôn được ghi dạng chữ, không thành công thức. Nếu bạn mất quyền sửa trang, webhook tự tạm dừng.</p>
+      <h2 id="in-title" class="font-serif text-xl">{{t "webhooks.incoming_webhooks"}}</h2>
+      <p class="mt-1 text-sm text-muted">{{t "webhooks.each_request_adds_row_sheet"}} <code class="font-mono">order.items.0.name</code>{{t "webhooks.values_always_written_as_text"}}</p>
     </div>
     {{if .Targets}}
-    <form method="post" action="/settings/webhooks/in" class="card grid gap-3 sm:grid-cols-2" aria-label="Tạo webhook nhận">
+    <form method="post" action="/settings/webhooks/in" class="card grid gap-3 sm:grid-cols-2" aria-label="{{t "webhooks.create_incoming_webhook"}}">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <label class="block">
-        <span class="text-sm font-medium">Trang đích</span>
+        <span class="text-sm font-medium">{{t "webhooks.target_page"}}</span>
         <select name="page_id" required class="input mt-1">
           {{range .Targets}}<option value="{{.ID}}">{{.Title}} ({{index $.LiveLabels .LiveKind}})</option>{{end}}
         </select>
       </label>
       <label class="block">
-        <span class="text-sm font-medium">Tên</span>
-        <input name="name" required maxlength="100" autocomplete="off" placeholder="Cửa hàng trực tuyến" class="input mt-1">
+        <span class="text-sm font-medium">{{t "webhooks.name"}}</span>
+        <input name="name" required maxlength="100" autocomplete="off" placeholder="{{t "webhooks.online_store"}}" class="input mt-1">
       </label>
       <label class="block sm:col-span-2">
-        <span class="text-sm font-medium">Bảng tính: mỗi dòng một cột "A = đường.dẫn"</span>
+        <span class="text-sm font-medium">{{t "webhooks.sheet_one_column_per_line"}} "{{t "webhooks.path_field"}}"</span>
         <textarea name="columns" rows="3" class="input mt-1 font-mono" placeholder="A = order.id&#10;B = customer.name"></textarea>
       </label>
       <label class="block">
-        <span class="text-sm font-medium">Bảng tính: trang tính (để trống là trang đầu)</span>
+        <span class="text-sm font-medium">{{t "webhooks.sheet_sheet_name_empty_means"}}</span>
         <input name="tab" maxlength="100" autocomplete="off" class="input mt-1">
       </label>
       <label class="block">
-        <span class="text-sm font-medium">Bảng việc: cột (tên hoặc mã)</span>
-        <input name="column" maxlength="100" autocomplete="off" placeholder="Cần làm" class="input mt-1">
+        <span class="text-sm font-medium">{{t "webhooks.task_board_column_name_or"}}</span>
+        <input name="column" maxlength="100" autocomplete="off" placeholder="{{t "webhooks.do"}}" class="input mt-1">
       </label>
       <label class="block">
-        <span class="text-sm font-medium">Bảng việc: tên việc</span>
+        <span class="text-sm font-medium">{{t "webhooks.task_board_task_title"}}</span>
         <input name="title" maxlength="200" autocomplete="off" placeholder="ticket.subject" class="input mt-1 font-mono">
       </label>
       <label class="block">
-        <span class="text-sm font-medium">Mô tả</span>
+        <span class="text-sm font-medium">{{t "common.description"}}</span>
         <input name="desc" maxlength="200" autocomplete="off" placeholder="ticket.body" class="input mt-1 font-mono">
       </label>
       <label class="block">
-        <span class="text-sm font-medium">Email người được giao</span>
+        <span class="text-sm font-medium">{{t "webhooks.assignee_email"}}</span>
         <input name="assignee" maxlength="200" autocomplete="off" placeholder="ticket.assignee" class="input mt-1 font-mono">
       </label>
       <label class="block">
-        <span class="text-sm font-medium">Hạn chót</span>
+        <span class="text-sm font-medium">{{t "webhooks.due_date"}}</span>
         <input name="due" maxlength="200" autocomplete="off" placeholder="ticket.due" class="input mt-1 font-mono">
       </label>
       <label class="block">
-        <span class="text-sm font-medium">Nhãn</span>
+        <span class="text-sm font-medium">{{t "webhooks.label"}}</span>
         <input name="labels" maxlength="200" autocomplete="off" placeholder="ticket.tags" class="input mt-1 font-mono">
       </label>
-      <div class="sm:col-span-2"><button class="btn btn-primary">Tạo webhook nhận</button></div>
+      <div class="sm:col-span-2"><button class="btn btn-primary">{{t "webhooks.create_incoming_webhook"}}</button></div>
     </form>
-    {{else}}<p class="text-sm text-muted">Bạn chưa có bảng tính hay bảng việc nào sửa được.</p>{{end}}
+    {{else}}<p class="text-sm text-muted">{{t "webhooks.have_no_sheet_or_task"}}</p>{{end}}
     {{if .Incoming}}
     <ul class="sheet">
       {{range .Incoming}}
       <li class="sheet-row flex-wrap">
         <div class="min-w-0 flex-1">
           <p class="truncate text-[15px] font-medium">{{.Name}} → <a href="/a/{{.PageID}}" class="underline">{{.PageTitle}}</a></p>
-          {{if .Paused}}<p class="text-xs text-danger" role="status">Tạm dừng: {{.Paused}}</p>{{else}}<p class="text-xs text-muted">Tạo {{.CreatedAt.Format "2006-01-02"}}</p>{{end}}
+          {{if .Paused}}<p class="text-xs text-danger" role="status">{{t "common.paused_0" .Paused}}</p>{{else}}<p class="text-xs text-muted">{{t "common.create"}} {{day .CreatedAt}}</p>{{end}}
         </div>
-        <a href="/settings/webhooks/in/{{.ID}}/log" class="btn btn-ghost btn-sm" aria-label="Nhật ký của {{.Name}}">Nhật ký</a>
+        <a href="/settings/webhooks/in/{{.ID}}/log" class="btn btn-ghost btn-sm" aria-label="{{t "webhooks.log_0" .Name}}">{{t "common.audit_log"}}</a>
         {{if .Paused}}
-        <form method="post" action="/settings/webhooks/in/{{.ID}}/resume"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn btn-ghost btn-sm" aria-label="Chạy lại {{.Name}}">Chạy lại</button></form>
+        <form method="post" action="/settings/webhooks/in/{{.ID}}/resume"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn btn-ghost btn-sm" aria-label="{{t "webhooks.replay_0" .Name}}">{{t "common.replay"}}</button></form>
         {{end}}
-        <form method="post" action="/settings/webhooks/in/{{.ID}}/rotate"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn btn-ghost btn-sm" aria-label="Đổi địa chỉ của {{.Name}}">Đổi địa chỉ</button></form>
-        <form method="post" action="/settings/webhooks/in/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn btn-ghost btn-sm text-danger" aria-label="Xoá {{.Name}}">Xoá</button></form>
+        <form method="post" action="/settings/webhooks/in/{{.ID}}/rotate"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn btn-ghost btn-sm" aria-label="{{t "webhooks.rotate_url_0" .Name}}">{{t "webhooks.rotate_url"}}</button></form>
+        <form method="post" action="/settings/webhooks/in/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn btn-ghost btn-sm text-danger" aria-label="{{t "common.delete_0" .Name}}">{{t "common.delete"}}</button></form>
       </li>
       {{end}}
     </ul>
@@ -121,33 +121,33 @@
 
   <section class="space-y-4" aria-labelledby="out-title">
     <div>
-      <h2 id="out-title" class="font-serif text-xl">Webhook gửi</h2>
-      <p class="mt-1 text-sm text-muted">Gửi JSON có chữ ký tới địa chỉ https khi có sự kiện trên một trang hoặc trong một không gian. Nội dung chỉ gồm mã, tiêu đề và đường dẫn, không gửi nội dung trang. Thử lại 3 lần nếu máy nhận lỗi.</p>
+      <h2 id="out-title" class="font-serif text-xl">{{t "common.outgoing_webhook"}}</h2>
+      <p class="mt-1 text-sm text-muted">{{t "webhooks.sends_signed_json_https_url"}}</p>
     </div>
-    <form method="post" action="/settings/webhooks/out" class="card grid gap-3 sm:grid-cols-2" aria-label="Tạo webhook gửi">
+    <form method="post" action="/settings/webhooks/out" class="card grid gap-3 sm:grid-cols-2" aria-label="{{t "webhooks.create_outgoing_webhook"}}">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <label class="block sm:col-span-2">
-        <span class="text-sm font-medium">Địa chỉ nhận (https)</span>
+        <span class="text-sm font-medium">{{t "webhooks.receiver_url_https"}}</span>
         <input name="url" type="url" required maxlength="500" pattern="https://.*" autocomplete="off" placeholder="https://hooks.example.test/artifold" class="input mt-1">
       </label>
       <label class="block">
-        <span class="text-sm font-medium">Trang (mã hoặc đường dẫn)</span>
+        <span class="text-sm font-medium">{{t "webhooks.page_id_or_link"}}</span>
         <input name="page_id" maxlength="300" autocomplete="off" class="input mt-1">
       </label>
       <label class="block">
-        <span class="text-sm font-medium">hoặc không gian</span>
+        <span class="text-sm font-medium">{{t "webhooks.or_workspace"}}</span>
         <select name="workspace_id" class="input mt-1">
           <option value="">—</option>
           {{range .Workspaces}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
         </select>
       </label>
       <fieldset class="sm:col-span-2">
-        <legend class="text-sm font-medium">Sự kiện</legend>
+        <legend class="text-sm font-medium">{{t "common.event"}}</legend>
         <div class="mt-1 flex flex-wrap gap-3">
-          {{range .Events}}<label class="inline-flex items-center gap-1.5 text-sm"><input type="checkbox" name="events" value="{{.ID}}"> {{.Label}}</label>{{end}}
+          {{range .Events}}<label class="check"><input type="checkbox" name="events" value="{{.ID}}"> {{.Label}}</label>{{end}}
         </div>
       </fieldset>
-      <div class="sm:col-span-2"><button class="btn btn-primary">Tạo webhook gửi</button></div>
+      <div class="sm:col-span-2"><button class="btn btn-primary">{{t "webhooks.create_outgoing_webhook"}}</button></div>
     </form>
     {{if .Outgoing}}
     <ul class="sheet">
@@ -155,10 +155,10 @@
       <li class="sheet-row flex-wrap">
         <div class="min-w-0 flex-1">
           <p class="truncate text-[15px] font-medium" title="{{.URL}}">{{.URL}}</p>
-          <p class="text-xs text-muted">{{if .PageID}}Trang {{.PageTitle}}{{else}}Không gian {{.WorkspaceName}}{{end}} · {{range $i, $e := .Events}}{{if $i}}, {{end}}{{$e}}{{end}}</p>
+          <p class="text-xs text-muted">{{if .PageID}}{{t "automations.page_0" .PageTitle}}{{else}}{{t "common.workspace_0" .WorkspaceName}}{{end}} · {{range $i, $e := .Events}}{{if $i}}, {{end}}{{$e}}{{end}}</p>
         </div>
-        <a href="/settings/webhooks/out/{{.ID}}/log" class="btn btn-ghost btn-sm" aria-label="Nhật ký gửi tới {{.URL}}">Nhật ký</a>
-        <form method="post" action="/settings/webhooks/out/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn btn-ghost btn-sm text-danger" aria-label="Xoá webhook gửi tới {{.URL}}">Xoá</button></form>
+        <a href="/settings/webhooks/out/{{.ID}}/log" class="btn btn-ghost btn-sm" aria-label="{{t "webhooks.deliveries_0" .URL}}">{{t "common.audit_log"}}</a>
+        <form method="post" action="/settings/webhooks/out/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn btn-ghost btn-sm text-danger" aria-label="{{t "webhooks.delete_outgoing_webhook_0" .URL}}">{{t "common.delete"}}</button></form>
       </li>
       {{end}}
     </ul>
@@ -167,23 +167,23 @@
 
   <section id="calendar" class="space-y-4" aria-labelledby="cal-title">
     <div>
-      <h2 id="cal-title" class="font-serif text-xl">Lịch việc (ICS)</h2>
-      <p class="mt-1 text-sm text-muted">Một địa chỉ bí mật liệt kê hạn chót của các việc giao cho bạn. Quyền xem bảng được kiểm tra lại mỗi lần ứng dụng lịch tải.</p>
+      <div class="flex items-center gap-1"><h2 id="cal-title" class="font-serif text-xl">{{t "webhooks.task_calendar_ics"}}</h2>{{template "help-link" "calendar"}}</div>
+      <p class="mt-1 text-sm text-muted">{{t "webhooks.secret_url_listing_due_dates"}}</p>
     </div>
     <div class="card space-y-3">
       {{if .Feed.On}}
-      <p class="text-sm">Đang bật từ {{.Feed.CreatedAt.Format "2006-01-02"}}. Địa chỉ chỉ hiện khi tạo; đổi địa chỉ nếu bạn cần lại.</p>
+      <p class="text-sm">{{t "webhooks.since"}} {{day .Feed.CreatedAt}}{{t "webhooks.url_shown_only_creation_rotate"}}</p>
       <form method="post" action="/settings/calendar/pinned" class="flex items-center gap-2">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <input type="hidden" name="on" value="{{if .Feed.PinnedBoards}}0{{else}}1{{end}}">
-        <button class="btn btn-ghost btn-sm">{{if .Feed.PinnedBoards}}Bỏ thẻ của bảng đã ghim{{else}}Thêm mọi thẻ có hạn của bảng đã ghim{{end}}</button>
+        <button class="btn btn-ghost btn-sm">{{if .Feed.PinnedBoards}}{{t "webhooks.remove_cards_pinned_boards"}}{{else}}{{t "webhooks.add_every_card_due_date"}}{{end}}</button>
       </form>
       <div class="flex flex-wrap gap-2">
-        <form method="post" action="/settings/calendar/rotate"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-ghost btn-sm">Đổi địa chỉ</button></form>
-        <form method="post" action="/settings/calendar/delete"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-ghost btn-sm text-danger">Tắt lịch</button></form>
+        <form method="post" action="/settings/calendar/rotate"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-ghost btn-sm">{{t "webhooks.rotate_url"}}</button></form>
+        <form method="post" action="/settings/calendar/delete"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-ghost btn-sm text-danger">{{t "webhooks.turn_off_calendar"}}</button></form>
       </div>
       {{else}}
-      <form method="post" action="/settings/calendar/rotate"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-primary">Tạo địa chỉ lịch</button></form>
+      <form method="post" action="/settings/calendar/rotate"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-primary">{{t "webhooks.create_calendar_url"}}</button></form>
       {{end}}
     </div>
   </section>

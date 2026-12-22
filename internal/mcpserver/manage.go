@@ -145,8 +145,13 @@ type MarkReadOut struct {
 	Unread int `json:"unread"`
 }
 
+type RestoreIn struct {
+	ID      string `json:"id" jsonschema:"page id"`
+	Confirm string `json:"confirm,omitempty" jsonschema:"the confirm code from the error, only after the user agreed that more people gain access"`
+}
+
 func (h *handler) addManageTools(srv *mcp.Server) {
-	mcp.AddTool(srv, &mcp.Tool{Name: "restore", Description: "Bring a page you own back from the trash. Its public link stays off."}, h.restore)
+	mcp.AddTool(srv, &mcp.Tool{Name: "restore", Description: "Bring a page you own back from the trash. Its public link stays off. When access inherited in the page tree would come back too, it fails with a confirm code; call again with that code once the user agrees."}, h.restore)
 	mcp.AddTool(srv, &mcp.Tool{Name: "rename", Description: "Change a page's title (edit access needed); no new version is made."}, h.rename)
 	mcp.AddTool(srv, &mcp.Tool{Name: "versions", Description: "List a page's versions, newest first."}, h.versions)
 	mcp.AddTool(srv, &mcp.Tool{Name: "restore_version", Description: "Publish a copy of an older version as the new current version (edit access needed)."}, h.restoreVersion)
@@ -163,6 +168,9 @@ func (h *handler) addManageTools(srv *mcp.Server) {
 }
 
 func ownerOnly(tool, what string, err error) error {
+	if ask, ok := audienceErr(err); ok {
+		return ask
+	}
 	if errors.Is(err, pages.ErrForbidden) {
 		return errors.New("forbidden: only the page owner can " + what)
 	}
@@ -171,10 +179,10 @@ func ownerOnly(tool, what string, err error) error {
 
 func rfc3339(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
-func (h *handler) restore(ctx context.Context, req *mcp.CallToolRequest, in IDIn) (*mcp.CallToolResult, OKOut, error) {
+func (h *handler) restore(ctx context.Context, req *mcp.CallToolRequest, in RestoreIn) (*mcp.CallToolResult, OKOut, error) {
 	u, err := h.user(ctx, req)
 	if err == nil {
-		err = h.svc.Restore(ctx, u, in.ID)
+		err = h.svc.Restore(ctx, u, in.ID, in.Confirm)
 	}
 	if err != nil {
 		return nil, OKOut{}, ownerOnly("restore", "restore it", err)

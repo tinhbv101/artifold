@@ -20,7 +20,8 @@ import (
 )
 
 var Kind = live.Kind{Name: "tasks", Marker: "_rt/tasks@1.js", SeedFile: "tasks.json", Label: "Bảng việc",
-	Validate: Validate, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, Guard: Guard, Private: []string{"comments"},
+	Colls:    []string{"columns", "cards", "labels", "comments"},
+	Validate: Validate, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, Guard: Guard, Check: CheckDeps, Private: []string{"comments"},
 	Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 8 << 20, MaxRecordBytes: 128 << 10}}
 
 const (
@@ -47,7 +48,7 @@ var (
 	gitlabRe = regexp.MustCompile(`^https://[a-z0-9.-]+(:[0-9]{1,5})?(/` + segment + `){2,}/-/merge_requests/[0-9]{1,9}$`)
 	allowed  = map[string][]string{
 		"columns": {"at", "title", "color", "done"},
-		"cards":   {"column", "at", "title", "desc", "assignees", "due", "labels", "checklist", "links"},
+		"cards":   {"column", "at", "title", "desc", "assignees", "due", "labels", "checklist", "links", "start", "deps", "milestone", "recur", "from"},
 		"labels":  {"name", "color"},
 	}
 )
@@ -91,6 +92,11 @@ type Card struct {
 	Labels    []string  `json:"labels,omitempty"`
 	Checklist []Check   `json:"checklist,omitempty"`
 	Links     []Link    `json:"links,omitempty"`
+	Start     string    `json:"start,omitempty"`
+	Deps      []string  `json:"deps,omitempty"`
+	Milestone int       `json:"milestone,omitempty"`
+	Recur     *Recur    `json:"recur,omitempty"`
+	From      string    `json:"from,omitempty"`
 }
 
 type Label struct {
@@ -135,7 +141,7 @@ func Validate(coll, id string, d map[string]json.RawMessage) error {
 	case "labels":
 		return errors.Join(text(d["name"], MaxLabelRunes, "tên nhãn"), color(d["color"], true))
 	}
-	return validCard(d)
+	return validCard(id, d)
 }
 
 func validColumn(d map[string]json.RawMessage) error {
@@ -149,7 +155,7 @@ func validColumn(d map[string]json.RawMessage) error {
 	return errors.Join(text(d["title"], MaxColumnRunes, "tên cột"), color(d["color"], false), done)
 }
 
-func validCard(d map[string]json.RawMessage) error {
+func validCard(id string, d map[string]json.RawMessage) error {
 	if !live.ValidID(str(d["column"])) {
 		return errors.New("thẻ thiếu cột")
 	}
@@ -174,6 +180,7 @@ func validCard(d map[string]json.RawMessage) error {
 		func() error { return validLabels(d["labels"]) },
 		func() error { return validChecklist(d["checklist"]) },
 		func() error { return validLinks(d["links"]) },
+		func() error { return validSchedule(id, d) },
 	}
 	for _, c := range checks {
 		if err := c(); err != nil {

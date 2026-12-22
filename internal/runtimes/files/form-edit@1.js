@@ -1,8 +1,9 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const byKey = (a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  const TYPES = [['text', 'Trả lời ngắn'], ['longtext', 'Đoạn văn'], ['number', 'Số'], ['date', 'Ngày'],
-    ['choice', 'Chọn một'], ['multi', 'Chọn nhiều'], ['rating', 'Chấm điểm 1–5'], ['heading', 'Tiêu đề phần']];
+  const TYPES = [['text', loc('Trả lời ngắn')], ['longtext', loc('Đoạn văn')], ['number', loc('Số')], ['date', loc('Ngày')],
+    ['choice', loc('Chọn một')], ['multi', loc('Chọn nhiều')], ['rating', loc('Chấm điểm 1–5')], ['heading', loc('Tiêu đề phần')]];
   const LIMITS = { fields: 100, options: 50, option: 200, label: 300, help: 1000, answer: 5000, total: 30000, rating: 5 };
   const hasOptions = (type) => type === 'choice' || type === 'multi';
   const len = (s) => [...String(s)].length;
@@ -29,8 +30,8 @@
   function addFieldOps(fields, type, index, id, keys) {
     const slot = Math.max(0, Math.min(fields.length, index));
     const { at, others } = slotKeys(fields, slot, keys);
-    const data = { at, type, label: type === 'heading' ? 'Phần mới' : 'Câu hỏi mới' };
-    if (hasOptions(type)) data.options = ['Lựa chọn 1'];
+    const data = { at, type, label: type === 'heading' ? loc('Phần mới') : loc('Câu hỏi mới') };
+    if (hasOptions(type)) data.options = [loc('Lựa chọn 1')];
     return [...rekeyOps(others), { op: 'set', coll: 'fields', id, data }];
   }
 
@@ -50,7 +51,7 @@
 
   function typeOps(field, type) {
     const f = { type };
-    if (hasOptions(type) && !hasOptions(field.type)) f.options = ['Lựa chọn 1'];
+    if (hasOptions(type) && !hasOptions(field.type)) f.options = [loc('Lựa chọn 1')];
     if (!hasOptions(type) && field.options) f.options = null;
     if (type === 'heading' && field.required) f.required = null;
     return [{ op: 'patch', coll: 'fields', id: field.id, fields: f }];
@@ -66,7 +67,7 @@
   }
 
   function nextOption(options) {
-    for (let n = options.length + 1; ; n++) if (!options.includes('Lựa chọn ' + n)) return 'Lựa chọn ' + n;
+    for (let n = options.length + 1; ; n++) if (!options.includes(loc('Lựa chọn ') + n)) return loc('Lựa chọn ') + n;
   }
 
   const blank = (v) => v == null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length);
@@ -77,16 +78,16 @@
   };
 
   function answerError(f, v) {
-    if (blank(v)) return f.required === 1 ? 'Câu này bắt buộc' : '';
+    if (blank(v)) return f.required === 1 ? loc('Câu này bắt buộc') : '';
     switch (f.type) {
-      case 'number': return Number.isFinite(v) ? '' : 'Hãy nhập một số';
-      case 'rating': return Number.isInteger(v) && v >= 1 && v <= LIMITS.rating ? '' : `Chọn từ 1 đến ${LIMITS.rating}`;
-      case 'multi': return Array.isArray(v) && v.every((x) => (f.options || []).includes(x)) && new Set(v).size === v.length ? '' : 'Lựa chọn không hợp lệ';
-      case 'choice': return (f.options || []).includes(v) ? '' : 'Lựa chọn không hợp lệ';
-      case 'date': return validDate(v) ? '' : 'Ngày phải có dạng YYYY-MM-DD';
+      case 'number': return Number.isFinite(v) ? '' : loc('Hãy nhập một số');
+      case 'rating': return Number.isInteger(v) && v >= 1 && v <= LIMITS.rating ? '' : loc(`Chọn từ 1 đến {0}`, LIMITS.rating);
+      case 'multi': return Array.isArray(v) && v.every((x) => (f.options || []).includes(x)) && new Set(v).size === v.length ? '' : loc('Lựa chọn không hợp lệ');
+      case 'choice': return (f.options || []).includes(v) ? '' : loc('Lựa chọn không hợp lệ');
+      case 'date': return validDate(v) ? '' : loc('Ngày phải có dạng YYYY-MM-DD');
     }
-    if (typeof v !== 'string') return 'Câu trả lời phải là chữ';
-    return len(v) > LIMITS.answer ? `Tối đa ${LIMITS.answer} ký tự` : '';
+    if (typeof v !== 'string') return loc('Câu trả lời phải là chữ');
+    return len(v) > LIMITS.answer ? loc(`Tối đa {0} ký tự`, LIMITS.answer) : '';
   }
 
   function validate(fields, values) {
@@ -98,7 +99,7 @@
       if (e) errors[f.id] = e;
       if (!e && !blank(v) && (typeof v === 'string' || Array.isArray(v))) total += len(Array.isArray(v) ? v.join(', ') : v);
     }
-    if (!Object.keys(errors).length && total > LIMITS.total) errors[''] = `Câu trả lời quá dài: tổng cộng tối đa ${LIMITS.total} ký tự`;
+    if (!Object.keys(errors).length && total > LIMITS.total) errors[''] = loc(`Câu trả lời quá dài: tổng cộng tối đa {0} ký tự`, LIMITS.total);
     return errors;
   }
 

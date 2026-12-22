@@ -1,5 +1,6 @@
 // Artifold Slides runtime: <main class="deck"> with one <section> per slide, 1920×1080 scaled to fit.
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
   const W = 1920, H = 1080, SWIPE = 50;
 
   // 1-based slide number from "#n", clamped to 1..count; anything else is slide 1.
@@ -41,7 +42,7 @@
     if (!slides.length) return;
 
     deck.classList.add('slides-on');
-    if (!deck.hasAttribute('aria-label')) deck.setAttribute('aria-label', 'Trình chiếu');
+    if (!deck.hasAttribute('aria-label')) deck.setAttribute('aria-label', loc('Trình chiếu'));
     const counter = document.createElement('div');
     counter.className = 'slides-counter';
     counter.setAttribute('aria-live', 'polite');

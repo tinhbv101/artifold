@@ -29,9 +29,11 @@ const dbWriteDesc = "Change a database page (edit access needed). Ops run in ord
 	" {add_prop:{name, type, options?: [names], target?: database page id (relation), rollup?: {relation: relation prop name|id, prop: target prop name|id, fn: count|sum|avg|min|max}}}," +
 	" {update_prop:{id, name?, options?: [names] (replaces; same names keep their ids)}}, {delete_prop:id}," +
 	" {add_row:{title, values?: {prop name|id: value}, body?: markdown}}, {update_row:{id, title?, values?, body?: markdown (replaces)}}, {delete_row:id}," +
-	" {comment:{row, text}}. Types: text, number, select, multi, date (YYYY-MM-DD), person (member emails), checkbox (true/false), url, relation" +
+	" {comment:{row, text}}, {add_view:{name, type: table|board|calendar|gallery|timeline, group?, date?, end?, deps?}}, {update_view:{id, name?, type?, group?, date?, end?, deps?}}" +
+	" (view props by name or id; \"\" clears: timeline bars run from date to end, or show one day without end; deps is a relation to this same database whose rows must finish first, drawn as arrows)." +
+	" Types: text, number, select, multi, date (YYYY-MM-DD), person (member emails), checkbox (true/false), url, relation" +
 	" (target row ids or titles), rollup (computed, not writable). A value of \"\", [] or false clears it; an unknown choice name adds the choice." +
-	" A relation target must be a database page you can view. At most 500 ops per call."
+	" A relation target must be a database page you can view; target this page's own id for dependencies between its rows. At most 500 ops per call."
 
 type DBReadIn struct {
 	ID   string `json:"id" jsonschema:"page id"`
@@ -59,6 +61,27 @@ type DBViewOut struct {
 	Type  string `json:"type"`
 	Group string `json:"group,omitempty"`
 	Date  string `json:"date,omitempty"`
+	End   string `json:"end,omitempty"`
+	Deps  string `json:"deps,omitempty"`
+}
+
+type DBViewIn struct {
+	Name  string `json:"name"`
+	Type  string `json:"type"`
+	Group string `json:"group,omitempty"`
+	Date  string `json:"date,omitempty"`
+	End   string `json:"end,omitempty"`
+	Deps  string `json:"deps,omitempty"`
+}
+
+type DBViewUpdate struct {
+	ID    string  `json:"id"`
+	Name  *string `json:"name,omitempty"`
+	Type  *string `json:"type,omitempty"`
+	Group *string `json:"group,omitempty"`
+	Date  *string `json:"date,omitempty"`
+	End   *string `json:"end,omitempty"`
+	Deps  *string `json:"deps,omitempty"`
 }
 
 type DBRowOut struct {
@@ -124,6 +147,8 @@ type DBOp struct {
 	UpdateRow  *DBRowUpdate  `json:"update_row,omitempty"`
 	DeleteRow  string        `json:"delete_row,omitempty"`
 	Comment    *DBComment    `json:"comment,omitempty"`
+	AddView    *DBViewIn     `json:"add_view,omitempty"`
+	UpdateView *DBViewUpdate `json:"update_view,omitempty"`
 }
 
 type DBWriteIn struct {
@@ -177,7 +202,7 @@ func (h *handler) dbRead(ctx context.Context, req *mcp.CallToolRequest, in DBRea
 		out.Props = append(out.Props, po)
 	}
 	for _, vw := range d.Views() {
-		out.Views = append(out.Views, DBViewOut{ID: vw.ID, Name: vw.Name, Type: vw.Type, Group: vw.Group, Date: vw.Date})
+		out.Views = append(out.Views, DBViewOut{ID: vw.ID, Name: vw.Name, Type: vw.Type, Group: vw.Group, Date: vw.Date, End: vw.End, Deps: vw.Deps})
 	}
 	for i, r := range d.Rows() {
 		ro := DBRowOut{ID: r.ID, Title: r.Title, Values: map[string]string{}}
@@ -225,7 +250,14 @@ func (h *handler) dbWrite(ctx context.Context, req *mcp.CallToolRequest, in DBWr
 		if in.IfSeq != nil && seq > *in.IfSeq {
 			return nil, &live.ConflictError{ID: "the database"}
 		}
-		e := &dbEdit{d: livedb.Load(recs), ids: ids, members: members, target: target}
+		e := &dbEdit{d: livedb.Load(recs), ids: ids, members: members, page: in.ID, added: map[string]string{}}
+		e.target = func(page string) (*livedb.DB, error) {
+			if page == in.ID {
+				return e.d, nil
+			}
+			return target(page)
+		}
+		e.views = e.d.Views()
 		e.props = e.d.Props()
 		for _, r := range e.d.Rows() {
 			e.rows = append(e.rows, r.ID)
@@ -256,6 +288,9 @@ type dbEdit struct {
 	members []TaskMember
 	ids     func() string
 	target  func(page string) (*livedb.DB, error)
+	page    string
+	added   map[string]string
+	views   []livedb.View
 	ops     []live.Op
 	made    []string
 	err     error
@@ -295,6 +330,10 @@ func (e *dbEdit) one(o DBOp) error {
 		e.clearBody(o.DeleteRow)
 		e.rows = slices.DeleteFunc(e.rows, func(id string) bool { return id == o.DeleteRow })
 		return nil
+	case o.AddView != nil:
+		return e.addView(*o.AddView)
+	case o.UpdateView != nil:
+		return e.updateView(*o.UpdateView)
 	case o.Comment != nil:
 		if !slices.Contains(e.rows, o.Comment.Row) {
 			return fmt.Errorf("không có dòng %q", o.Comment.Row)
@@ -423,6 +462,7 @@ func (e *dbEdit) addRow(in DBRowIn) error {
 		return err
 	}
 	e.set("rows", id, row)
+	e.added[id] = in.Title
 	e.rows = append(e.rows, id)
 	e.made = append(e.made, id)
 	e.addBody(id, in.Body)
@@ -585,10 +625,17 @@ func (e *dbEdit) relation(p *livedb.Prop, refs []string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	rows := t.Rows()
+	if p.Target == e.page {
+		for _, id := range e.rows {
+			if title, ok := e.added[id]; ok {
+				rows = append(rows, livedb.Row{ID: id, Title: title})
+			}
+		}
+	}
 	var out []string
 	for _, ref := range refs {
 		ref = strings.TrimSpace(ref)
-		rows := t.Rows()
 		i := slices.IndexFunc(rows, func(r livedb.Row) bool { return r.ID == ref })
 		if i < 0 {
 			i = slices.IndexFunc(rows, func(r livedb.Row) bool { return strings.EqualFold(r.Title, ref) })
@@ -601,4 +648,70 @@ func (e *dbEdit) relation(p *livedb.Prop, refs []string) (any, error) {
 		}
 	}
 	return out, nil
+}
+
+func (e *dbEdit) viewProp(ref string, types ...string) (string, error) {
+	if ref == "" {
+		return "", nil
+	}
+	i, err := e.prop(ref)
+	if err != nil {
+		return "", err
+	}
+	p := e.props[i]
+	if !slices.Contains(types, p.Type) || p.Type == "relation" && p.Target != e.page {
+		return "", fmt.Errorf("thuộc tính %q không dùng được ở đây", p.Name)
+	}
+	return p.ID, nil
+}
+
+func (e *dbEdit) fillView(v *livedb.View, group, date, end, deps *string) error {
+	var err error
+	for _, f := range []struct {
+		in    *string
+		out   *string
+		types []string
+	}{{group, &v.Group, []string{"select"}}, {date, &v.Date, []string{"date"}}, {end, &v.End, []string{"date"}}, {deps, &v.Deps, []string{"relation"}}} {
+		if f.in == nil {
+			continue
+		}
+		if *f.out, err = e.viewProp(strings.TrimSpace(*f.in), f.types...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *dbEdit) addView(in DBViewIn) error {
+	last := ""
+	if len(e.views) > 0 {
+		last = e.views[len(e.views)-1].At
+	}
+	at, err := sheet.KeyBetween(last, "")
+	if err != nil {
+		return err
+	}
+	v := livedb.View{ID: e.ids(), At: at, Name: strings.TrimSpace(in.Name), Type: in.Type}
+	if err := e.fillView(&v, &in.Group, &in.Date, &in.End, &in.Deps); err != nil {
+		return err
+	}
+	e.views = append(e.views, v)
+	e.set("views", v.ID, v)
+	e.made = append(e.made, v.ID)
+	return nil
+}
+
+func (e *dbEdit) updateView(in DBViewUpdate) error {
+	i := slices.IndexFunc(e.views, func(v livedb.View) bool { return v.ID == in.ID })
+	if i < 0 {
+		return fmt.Errorf("không có chế độ xem %q", in.ID)
+	}
+	v := e.views[i]
+	v.Name, v.Type = derefOr(in.Name, v.Name), derefOr(in.Type, v.Type)
+	if err := e.fillView(&v, in.Group, in.Date, in.End, in.Deps); err != nil {
+		return err
+	}
+	e.views[i] = v
+	e.set("views", v.ID, v)
+	return nil
 }

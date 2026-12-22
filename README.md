@@ -84,6 +84,9 @@ prototypes, one-off tools. One Go binary, one SQLite file.
 - **View analytics**: owners see who viewed a page over 30 days; admins see the most viewed pages.
 - **Groups and workspaces**: admins create member groups and workspaces; share a page with a group, and
   keep a workspace's pages, folders and channels to its members.
+- **Help center** ("Trợ giúp", `/help`): short articles in Vietnamese and English with accent-insensitive search,
+  "?" links next to features, and a first-run tour. Articles live in `internal/help/articles`; text in bold must be
+  an exact UI label (a test checks it).
 - **Email digest**: optional daily or weekly summary by email (`TP_SMTP_*`, see [deploy](docs/deploy.md)).
 - **Automations** ("Tự động hoá", `/automations`, API and MCP): "khi <trigger> thì <action>" rules per page or
   workspace (form response, card created/moved/assigned/due, review requested/decided, page created/versioned,
@@ -109,6 +112,18 @@ prototypes, one-off tools. One Go binary, one SQLite file.
 - **Guest accounts**: invite an outside email to specific pages with an expiry; guests see only those pages.
 - **Sign-in** with Google, Microsoft, GitHub or a generic OIDC provider, all behind the email whitelist
   (optionally limited to email domains); per-user storage quotas, trash auto-purge and workspace retention.
+- **Page tree** ("Cây trang"): give a page a parent, drag to move or reorder, and let a subpage inherit its
+  parent's access; a move that would let more people in asks first.
+- **Timeline** ("Dòng thời gian") on task boards and databases: start and end dates, dependencies, milestones,
+  repeating cards and the critical path.
+- **Attachments** (25 MB each) with a PDF and image viewer where comments are pinned to a region.
+- **Dashboards** ("Bảng điều khiển"): number, chart, table and text cards fed live by sheets and databases, each
+  computed with the reader's own access.
+- **Private drafts** of documents, published back block by block with a choice where both sides changed.
+- **Inbox**: snooze a notification, follow or mute a page, and see your open threads in "Góp ý của tôi".
+- **English and Vietnamese** interface, light and dark theme, both saved per member.
+- **Public API** described in OpenAPI 3.1 (`/api/v1/openapi.json`, readable at `/docs/api`), with full, read-only and
+  clipper-only keys.
 - **Browser extension "Lưu vào Artifold"** (`extension/`): clip a page, a selection or a screenshot into a doc
   or board with an extension-only API key.
 - **App quick actions**: approve/request changes and mark cards done from push notifications.
@@ -175,9 +190,28 @@ Open `http://localhost:18640` and sign in as `TP_ADMIN_EMAIL`. The OAuth client 
   `__Host-` prefixed and `Secure`; browsers accept it on `http://localhost` only.
 - Rebuild CSS with `make css` after changing templates or `internal/web/tailwind.css`.
 - Vendored front-end files in `internal/web/static/`: htmx 2.0.11 and @alpinejs/csp 3.17.6.
-- Tests: `go test -race ./...` and `go vet ./...`.
+- Tests: `go test -race ./...`, `go vet ./...` and `node --test internal/runtimes/*.mjs`.
+- Browser suite: `make e2e` (see below).
+- Load test: `cmd/loadtest`, on a copy only (see [deploy](docs/deploy.md), "Load test").
 
 </details>
+
+### Browser suite
+
+`make e2e` builds the server, starts it on a free port with a temporary data directory, and plays about 40 journeys
+in headless Chrome: real clicks, keys and drags, checked against what is on the screen. It needs Go, Node 26 or
+later and Chrome or Chromium, no npm packages, and takes about a minute.
+
+- `make e2e ONLY="Sheet:"` plays the journeys whose name contains that text; separate several with `|`.
+- An uncaught page error or a blocked content policy fails the journey. A failure leaves a screenshot per person, the
+  console and the server log in `e2e/out/`.
+- `E2E_CHROME` is the path of the browser, `E2E_CHROME_ARGS` adds flags, `E2E_PATIENCE` is how long a step may take in
+  milliseconds (default 10000).
+- Journeys are in `e2e/journeys/`. Each has its own people, signed in through sessions written before the server
+  starts; there is no test sign-in in the product. The AI provider is a local fake (`e2e/ai.mjs`).
+- Two things are not done the way a person does them: `<select>` and date fields are set directly, because their
+  native pop-ups are outside the page.
+- On GitHub the "Browser suite" workflow runs only when started by hand.
 
 For a production setup (DNS, Google OAuth, systemd, Nginx Proxy Manager or Caddy, backups and
 upgrades) follow **[docs/deploy.md](docs/deploy.md)**.
@@ -200,6 +234,10 @@ The server offers:
 - Sharing (owner only): `sharing`, `share`, `team_access`, `public_link`.
 - Comments and notifications: `comments`, `comment`, `delete_comment`, `notifications`, `mark_read`.
 - Live pages: `board_read`/`board_write` (including board comment threads), `sheet_read`/`sheet_write`, `design_read`/`design_write`, `live_history`/`live_restore`; Notion data: `set_data_sources`.
+
+Creating a webhook, changing a webhook's address or key, and changing the calendar address need a signed-in session:
+do them in **Settings**. An API key, MCP included, can only list, resume and delete them. A rule made with a
+key keeps running after the key is revoked; delete it under **Automations**.
 
 Notes for page authors:
 

@@ -61,7 +61,7 @@ func (h pageHandlers) status(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	v := h.data(r, "Tình trạng")
+	v := h.data(r, "common.status")
 	v.Health = &statusView{Report: rep, Uptime: rep.Uptime.Round(time.Minute).String(), Counters: []counterRow{
 		{"Ảnh thu nhỏ", rep.Counters[monitor.KindThumbs]},
 		{"Xuất file", rep.Counters[monitor.KindExport]},

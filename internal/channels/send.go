@@ -10,8 +10,8 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
+	"teampages/internal/i18n"
 	"time"
 
 	"teampages/internal/notify"
@@ -43,7 +43,7 @@ func (s *Service) Enqueue(notes []notify.Note) {
 			ev.kind = n.Kind
 		}
 	}
-	if notes[0].Kind == notify.KindAutomation {
+	if notes[0].Kind == notify.KindAutomation || notes[0].Kind == notify.KindVersion || notes[0].Kind == notify.KindAudience {
 		return
 	}
 	s.mu.Lock()
@@ -166,7 +166,7 @@ func clip(s string) string {
 
 var slackEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
-func render(kind string, lines []line) string {
+func render(kind, lang string, lines []line) string {
 	esc := func(s string) string { return s }
 	if kind == KindSlack {
 		esc = slackEscape.Replace
@@ -174,10 +174,10 @@ func render(kind string, lines []line) string {
 	shown := lines[:min(len(lines), maxLines)]
 	out := make([]string, 0, len(shown)+1)
 	for _, l := range shown {
-		out = append(out, fmt.Sprintf("%s %s “%s”: %s", esc(l.actor), l.action, esc(l.title), l.link))
+		out = append(out, fmt.Sprintf("%s %s “%s”: %s", esc(l.actor), i18n.Phrase(lang, l.action), esc(l.title), l.link))
 	}
 	if extra := len(lines) - len(shown); extra > 0 {
-		out = append(out, "… và "+strconv.Itoa(extra)+" hoạt động khác")
+		out = append(out, i18n.Phrase(lang, "… và {0} hoạt động khác", extra))
 	}
 	return strings.Join(out, "\n")
 }
@@ -194,11 +194,11 @@ func (s *Service) Test(ctx context.Context, id int64) error {
 	if len(targets) == 0 {
 		return pages.ErrNotFound
 	}
-	return s.post(ctx, targets[0], testText)
+	return s.post(ctx, targets[0], i18n.Phrase(targets[0].Lang, testText))
 }
 
 func (s *Service) deliver(ctx context.Context, t target, lines []line) {
-	text := render(t.Kind, lines)
+	text := render(t.Kind, t.Lang, lines)
 	err := s.post(ctx, t, text)
 	if err != nil && ctx.Err() == nil {
 		select {

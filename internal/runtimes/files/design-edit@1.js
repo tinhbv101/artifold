@@ -1,6 +1,7 @@
 // Artifold Design editing: pure builders of canvas ops (move, rename, duplicate, delete, order, start) and undo. Loaded before design@1.js.
 (() => {
-  const MAX_NAME = 100, COPY = ' (bản sao)', GAP = 80;
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
+  const MAX_NAME = 100, COPY = loc(' (bản sao)'), GAP = 80;
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const own = (o, k) => (isObj(o) && Object.hasOwn(o, k) ? o[k] : undefined);
   const boardsOf = (st) => (isObj(own(st, 'artboards')) ? st.artboards : {});

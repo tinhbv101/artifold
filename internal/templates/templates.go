@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"teampages/internal/live"
+	"teampages/internal/live/dashboard"
 	livedb "teampages/internal/live/db"
 	"teampages/internal/live/design"
 	"teampages/internal/live/doc"
@@ -47,6 +48,7 @@ var all = func() []Template {
 		{"bang-viec", "Bảng việc", "Các cột trạng thái, thẻ việc có người phụ trách, hạn chót, nhãn và danh sách kiểm", tasks.Kind.Name, Preview{}},
 		{"bieu-mau-khao-sat", "Biểu mẫu khảo sát", "Câu hỏi chữ, lựa chọn, ngày, số và chấm điểm; câu trả lời vào một bảng tính", form.Kind.Name, Preview{}},
 		{"co-so-du-lieu", "Cơ sở dữ liệu", "Bảng dữ liệu có thuộc tính, dạng bảng, bảng Kanban, lịch, thư viện và trang nội dung cho từng dòng", livedb.Kind.Name, Preview{}},
+		{"bang-dieu-khien", "Bảng điều khiển", "Thẻ số, biểu đồ và bảng lấy dữ liệu trực tiếp từ bảng tính và cơ sở dữ liệu", dashboard.Kind.Name, Preview{}},
 	}
 	for i := range ts {
 		ts[i].Preview = preview(ts[i].Kind, seed(ts[i].Name))
@@ -78,13 +80,14 @@ var shells = map[string]struct {
 	seedFile, css, root string
 	scripts             []string
 }{
-	live.Board.Name:  {live.Board.SeedFile, "whiteboard@1.css", "board", []string{"whiteboard@1.js"}},
-	sheet.Kind.Name:  {sheet.Kind.SeedFile, "sheet@1.css", "sheet", []string{"live@1.js", "sheet-engine@1.js", "sheet-edit@1.js", "sheet-extras@1.js", "sheet@1.js"}},
-	design.Kind.Name: {design.Kind.SeedFile, "design@1.css", "design", []string{"live@1.js", "design-edit@1.js", "design-comments@1.js", "design-text@1.js", "design@1.js"}},
-	doc.Kind.Name:    {doc.Kind.SeedFile, "doc@1.css", "doc", []string{"live@1.js", "sheet-engine@1.js", "doc-edit@1.js", "design-comments@1.js", "doc@1.js"}},
-	tasks.Kind.Name:  {tasks.Kind.SeedFile, "tasks@1.css", "tasks", []string{"live@1.js", "sheet-engine@1.js", "design-comments@1.js", "tasks-edit@1.js", "tasks@1.js"}},
-	form.Kind.Name:   {form.Kind.SeedFile, "form@1.css", "form", []string{"live@1.js", "sheet-engine@1.js", "form-edit@1.js", "form@1.js"}},
-	livedb.Kind.Name: {livedb.Kind.SeedFile, "db@1.css", "db", []string{"live@1.js", "sheet-engine@1.js", "doc-edit@1.js", "db-edit@1.js", "db-body@1.js", "db-ui@1.js", "db@1.js"}},
+	live.Board.Name:     {live.Board.SeedFile, "whiteboard@1.css", "board", []string{"whiteboard@1.js"}},
+	sheet.Kind.Name:     {sheet.Kind.SeedFile, "sheet@1.css", "sheet", []string{"live@1.js", "sheet-engine@1.js", "sheet-edit@1.js", "sheet-extras@1.js", "sheet@1.js"}},
+	design.Kind.Name:    {design.Kind.SeedFile, "design@1.css", "design", []string{"live@1.js", "design-edit@1.js", "design-comments@1.js", "design-text@1.js", "design@1.js"}},
+	doc.Kind.Name:       {doc.Kind.SeedFile, "doc@1.css", "doc", []string{"live@1.js", "sheet-engine@1.js", "doc-edit@1.js", "design-comments@1.js", "doc@1.js"}},
+	tasks.Kind.Name:     {tasks.Kind.SeedFile, "tasks@1.css", "tasks", []string{"live@1.js", "sheet-engine@1.js", "design-comments@1.js", "tasks-edit@1.js", "tasks@1.js"}},
+	form.Kind.Name:      {form.Kind.SeedFile, "form@1.css", "form", []string{"live@1.js", "sheet-engine@1.js", "form-edit@1.js", "form@1.js"}},
+	livedb.Kind.Name:    {livedb.Kind.SeedFile, "db@1.css", "db", []string{"live@1.js", "sheet-engine@1.js", "doc-edit@1.js", "db-edit@1.js", "db-body@1.js", "db-ui@1.js", "db@1.js"}},
+	dashboard.Kind.Name: {dashboard.Kind.SeedFile, "dashboard@1.css", "dashboard", []string{"live@1.js", "sheet-engine@1.js", "sheet-extras@1.js", "dashboard@1.js"}},
 }
 
 // Files returns the file set of a new page made from the named template.

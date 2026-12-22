@@ -1,0 +1,10 @@
+{
+  "cards": [
+    {"type": "text", "x": 0, "y": 0, "w": 12, "h": 2, "title": "Bảng điều khiển của nhóm", "text": "Bấm **Sửa thẻ** trên từng thẻ để chọn nguồn: một vùng trong *bảng tính* hoặc một dạng xem của *cơ sở dữ liệu*. Số liệu tự cập nhật khi nguồn thay đổi."},
+    {"type": "kpi", "x": 0, "y": 2, "w": 4, "h": 2, "title": "Tổng doanh thu"},
+    {"type": "kpi", "x": 4, "y": 2, "w": 4, "h": 2, "title": "Số việc đang làm"},
+    {"type": "kpi", "x": 8, "y": 2, "w": 4, "h": 2, "title": "Trung bình mỗi đơn"},
+    {"type": "chart", "x": 0, "y": 4, "w": 7, "h": 4, "title": "Doanh thu theo tháng"},
+    {"type": "table", "x": 7, "y": 4, "w": 5, "h": 4, "title": "Việc sắp tới hạn"}
+  ]
+}

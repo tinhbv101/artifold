@@ -1,151 +1,152 @@
 {{define "list-filters"}}{{with .Organize}}
-<form action="/" method="get" class="mb-3 flex flex-wrap items-end gap-2" aria-label="Lọc trang">
+<form action="/" method="get" class="mb-3 flex flex-wrap items-end gap-2" aria-label="{{t "organize.filter_pages"}}">
   <input type="hidden" name="tab" value="{{$.Tab}}">
   {{with $.Query}}<input type="hidden" name="q" value="{{.}}">{{end}}
   {{if .Workspaces}}
-  <select name="workspace" class="select h-9 max-w-56" aria-label="Không gian làm việc" data-autosubmit>
-    <option value="">Tất cả không gian</option>
+  <select name="workspace" class="select h-9 max-w-56" aria-label="{{t "common.workspace"}}" data-autosubmit>
+    <option value="">{{t "organize.all_workspaces"}}</option>
     {{range .Workspaces}}<option value="{{.ID}}"{{if eq .ID $.Organize.Filter.Workspace}} selected{{end}}>{{.Name}}</option>{{end}}
   </select>
   {{end}}
-  <select name="kind" class="select h-9" aria-label="Loại trang" data-autosubmit>
-    <option value="">Mọi loại</option>
-    {{range .Kinds}}<option value="{{.Key}}"{{if eq .Key $.Organize.Filter.Kind}} selected{{end}}>{{.Label}}</option>{{end}}
+  <select name="kind" class="select h-9" aria-label="{{t "organize.page_type"}}" data-autosubmit>
+    <option value="">{{t "organize.any_type"}}</option>
+    {{range .Kinds}}<option value="{{.Key}}"{{if eq .Key $.Organize.Filter.Kind}} selected{{end}}>{{tv .Label}}</option>{{end}}
   </select>
-  <select name="owner" class="select h-9 max-w-48" aria-label="Người tạo" data-autosubmit>
-    <option value="">Mọi người tạo</option>
+  <select name="owner" class="select h-9 max-w-48" aria-label="{{t "organize.creator"}}" data-autosubmit>
+    <option value="">{{t "organize.any_creator"}}</option>
     {{range .Owners}}<option value="{{.Email}}"{{if eq .Email $.Organize.Filter.Owner}} selected{{end}}>{{or .Name .Email}}</option>{{end}}
   </select>
-  <select name="tag" class="select h-9 max-w-48" aria-label="Thẻ" data-autosubmit>
-    <option value="">Mọi thẻ</option>
+  <select name="tag" class="select h-9 max-w-48" aria-label="{{t "organize.tags"}}" data-autosubmit>
+    <option value="">{{t "organize.any_tag"}}</option>
     {{range .Tags}}<option value="{{.Name}}"{{if eq .Name $.Organize.Filter.Tag}} selected{{end}}>#{{.Name}} ({{.Count}})</option>{{end}}
   </select>
-  <select name="folder" class="select h-9 max-w-56" aria-label="Thư mục" data-autosubmit>
-    <option value="">Mọi thư mục</option>
+  <select name="folder" class="select h-9 max-w-56" aria-label="{{t "organize.folder"}}" data-autosubmit>
+    <option value="">{{t "organize.any_folder"}}</option>
     {{range .Folders}}<option value="{{.ID}}"{{if eq .ID $.Organize.Filter.Folder}} selected{{end}}>{{if .ParentID}}— {{end}}{{.Name}}</option>{{end}}
   </select>
-  <select name="review" class="select h-9" aria-label="Trạng thái duyệt" data-autosubmit>
-    <option value="">Mọi trạng thái duyệt</option>
-    {{range .Reviews}}<option value="{{.Key}}"{{if eq .Key $.Organize.Filter.Review}} selected{{end}}>{{.Label}}</option>{{end}}
+  <select name="review" class="select h-9" aria-label="{{t "organize.review_status"}}" data-autosubmit>
+    <option value="">{{t "organize.any_review_status"}}</option>
+    {{range .Reviews}}<option value="{{.Key}}"{{if eq .Key $.Organize.Filter.Review}} selected{{end}}>{{tv .Label}}</option>{{end}}
   </select>
-  <label class="flex items-center gap-1 text-xs text-muted">Từ
-    <input type="date" name="updated_from" class="input h-9 w-auto" value="{{if not .Filter.From.IsZero}}{{.Filter.From.Format "2006-01-02"}}{{end}}" aria-label="Cập nhật từ ngày (UTC)">
+  <label class="flex items-center gap-1 text-xs text-muted">{{t "common.from"}}
+    <input type="date" name="updated_from" class="input h-9 w-auto" value="{{if not .Filter.From.IsZero}}{{day .Filter.From}}{{end}}" aria-label="{{t "organize.updated_from_utc"}}">
   </label>
-  <label class="flex items-center gap-1 text-xs text-muted">đến
-    <input type="date" name="updated_to" class="input h-9 w-auto" value="{{if not .Filter.To.IsZero}}{{.Filter.To.Format "2006-01-02"}}{{end}}" aria-label="Cập nhật đến ngày (UTC)">
+  <label class="flex items-center gap-1 text-xs text-muted">{{t "common.to_2"}}
+    <input type="date" name="updated_to" class="input h-9 w-auto" value="{{if not .Filter.To.IsZero}}{{day .Filter.To}}{{end}}" aria-label="{{t "organize.updated_until_utc"}}">
   </label>
-  <button class="btn btn-ghost btn-sm">Lọc</button>
-  {{if .Filter.Narrowed}}<a href="/?tab={{$.Tab}}" class="btn btn-ghost btn-sm">Bỏ lọc</a>{{end}}
+  <button class="btn btn-ghost btn-sm">{{t "common.filter"}}</button>
+  {{if .Filter.Narrowed}}<a href="/?tab={{$.Tab}}" class="btn btn-ghost btn-sm">{{t "organize.clear_filters"}}</a>{{end}}
 </form>
-<div class="mb-6 flex flex-wrap items-center gap-2" role="group" aria-label="Góc nhìn và thư mục">
-  {{if .Views}}<span class="text-xs text-muted">Góc nhìn:</span>{{end}}
+<div class="mb-6 flex flex-wrap items-center gap-2" role="group" aria-label="{{t "organize.views_folders"}}">
+  {{if .Views}}<span class="text-xs text-muted">{{t "organize.views"}}</span>{{end}}
   {{range .Views}}
   <span class="badge gap-0.5 pr-1">
     <a href="{{$.Organize.ViewURL .Query}}" class="hover:text-ink">{{.Name}}</a>
     <form method="post" action="/views/{{.ID}}/delete" class="inline-flex">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
-      <button class="grid size-5 cursor-pointer place-items-center rounded-full hover:bg-line" aria-label="Xoá góc nhìn {{.Name}}" title="Xoá góc nhìn">{{template "icon-x"}}</button>
+      <button class="grid size-5 cursor-pointer place-items-center rounded-full hover:bg-line" aria-label="{{t "organize.delete_view_0" .Name}}" title="{{t "organize.delete_view"}}">{{template "icon-x"}}</button>
     </form>
   </span>
   {{end}}
   <details class="relative">
-    <summary class="badge badge-button">Lưu góc nhìn</summary>
+    <summary class="badge badge-button">{{t "organize.save_view"}}</summary>
     <form method="post" action="/views" class="menu left-0 w-64 space-y-2 p-3">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
       <input type="hidden" name="query" value="{{.FilterQuery}}">
-      <input name="name" class="input h-9" required maxlength="60" placeholder="Tên góc nhìn" aria-label="Tên góc nhìn">
-      <button class="btn btn-primary btn-sm">Lưu</button>
+      <input name="name" class="input h-9" required maxlength="60" placeholder="{{t "organize.view_name"}}" aria-label="{{t "organize.view_name"}}">
+      <button class="btn btn-primary btn-sm">{{t "common.save"}}</button>
     </form>
   </details>
   <details class="relative">
-    <summary class="badge badge-button">Thư mục mới</summary>
+    <summary class="badge badge-button">{{t "organize.new_folder"}}</summary>
     <form method="post" action="/folders" class="menu left-0 w-64 space-y-2 p-3">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
-      <input name="name" class="input h-9" required maxlength="60" placeholder="Tên thư mục" aria-label="Tên thư mục">
-      <select name="parent" class="select h-9 w-full" aria-label="Nằm trong thư mục">
-        <option value="">Ở cấp ngoài cùng</option>
-        {{range .Folders}}{{if not .ParentID}}<option value="{{.ID}}">Trong {{.Name}}</option>{{end}}{{end}}
+      <input name="name" class="input h-9" required maxlength="60" placeholder="{{t "organize.folder_name"}}" aria-label="{{t "organize.folder_name"}}">
+      <select name="parent" class="select h-9 w-full" aria-label="{{t "organize.inside_folder"}}">
+        <option value="">{{t "organize.at_top_level"}}</option>
+        {{range .Folders}}{{if not .ParentID}}<option value="{{.ID}}">{{t "organize.inside_folder_0" .Name}}</option>{{end}}{{end}}
       </select>
       {{if .Workspaces}}
-      <select name="workspace" class="select h-9 w-full" aria-label="Không gian của thư mục mới">
-        <option value="">Cả nhóm</option>
-        {{range .Workspaces}}<option value="{{.ID}}"{{if eq .ID $.Organize.Filter.Workspace}} selected{{end}}>Không gian {{.Name}}</option>{{end}}
+      <select name="workspace" class="select h-9 w-full" aria-label="{{t "organize.workspace_new_folder"}}">
+        <option value="">{{t "organize.whole_team"}}</option>
+        {{range .Workspaces}}<option value="{{.ID}}"{{if eq .ID $.Organize.Filter.Workspace}} selected{{end}}>{{t "common.workspace_0" .Name}}</option>{{end}}
       </select>
       {{end}}
-      <button class="btn btn-primary btn-sm">Tạo</button>
+      <button class="btn btn-primary btn-sm">{{t "common.create"}}</button>
     </form>
   </details>
+  {{template "help-link" "organize"}}
   {{with .ManagedFolder}}
   <details class="relative">
-    <summary class="badge badge-button">Đổi tên thư mục</summary>
+    <summary class="badge badge-button">{{t "organize.rename_folder"}}</summary>
     <form method="post" action="/folders/{{.ID}}/rename" class="menu left-0 w-64 space-y-2 p-3">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
-      <input name="name" value="{{.Name}}" required maxlength="60" class="input h-9" aria-label="Tên mới của thư mục">
-      <button class="btn btn-primary btn-sm">Lưu</button>
+      <input name="name" value="{{.Name}}" required maxlength="60" class="input h-9" aria-label="{{t "organize.new_folder_name"}}">
+      <button class="btn btn-primary btn-sm">{{t "common.save"}}</button>
     </form>
   </details>
   <form method="post" action="/folders/{{.ID}}/delete">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
-    <button class="badge badge-button" title="Các trang trong thư mục sẽ ra ngoài; thư mục con bị xoá">Xoá thư mục {{.Name}}</button>
+    <button class="badge badge-button" title="{{t "organize.pages_folder_move_out_subfolders"}}">{{t "organize.delete_folder_0" .Name}}</button>
   </form>
   {{end}}
 </div>
 {{end}}{{end}}
 
 {{define "page-organize"}}{{with .Organize}}
-<section class="mx-auto max-w-3xl pt-6" aria-label="Thẻ và thư mục">
+<section class="mx-auto max-w-3xl pt-6" aria-label="{{t "organize.tags_folder"}}">
   <div class="flex flex-wrap items-center gap-2 text-sm">
     {{range $.Page.Tags}}<a href="/?tab=all&amp;tag={{.}}" class="badge badge-button">#{{.}}</a>{{end}}
-    {{with .FolderName $.Page.FolderID}}<a href="/?tab=all&amp;folder={{$.Page.FolderID}}" class="badge badge-button">Thư mục: {{.}}</a>{{end}}
+    {{with .FolderName $.Page.FolderID}}<a href="/?tab=all&amp;folder={{$.Page.FolderID}}" class="badge badge-button">{{t "organize.folder_0" .}}</a>{{end}}
   </div>
   {{if $.CanEdit}}
   <form method="post" action="/a/{{$.Page.ID}}/tags" class="mt-3 flex flex-wrap items-center gap-2">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
-    <input name="tags" value="{{.TagsText}}" class="input h-9 max-w-md flex-1" placeholder="Thẻ, cách nhau bằng dấu phẩy" aria-label="Thẻ của trang, cách nhau bằng dấu phẩy">
-    <button class="btn btn-ghost btn-sm">Lưu thẻ</button>
+    <input name="tags" value="{{.TagsText}}" class="input h-9 max-w-md flex-1" placeholder="{{t "organize.tags_separated_by_commas"}}" aria-label="{{t "organize.page_tags_separated_by_commas"}}">
+    <button class="btn btn-ghost btn-sm">{{t "organize.save_tags"}}</button>
   </form>
   {{end}}
   {{if and $.IsOwner (not $.Page.DeletedAt)}}
   <form method="post" action="/a/{{$.Page.ID}}/folder" class="mt-2 flex flex-wrap items-center gap-2">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
-    <select name="folder" class="select h-9" aria-label="Thư mục của trang">
-      <option value="">Không thuộc thư mục</option>
+    <select name="folder" class="select h-9" aria-label="{{t "organize.page_folder"}}">
+      <option value="">{{t "organize.no_folder"}}</option>
       {{range .Folders}}<option value="{{.ID}}"{{if eq .ID $.Page.FolderID}} selected{{end}}>{{if .ParentID}}— {{end}}{{.Name}}</option>{{end}}
     </select>
-    <button class="btn btn-ghost btn-sm">Chuyển</button>
+    <button class="btn btn-ghost btn-sm">{{t "common.move"}}</button>
   </form>
   {{end}}
 </section>
 {{end}}{{end}}
 
 {{define "quick-switcher"}}
-<dialog id="quick" class="dialog quick max-w-lg p-0" aria-label="Mở nhanh">
+<dialog id="quick" class="dialog quick max-w-lg p-0" aria-label="{{t "organize.quick_open"}}">
   <div class="border-b border-line p-3">
     <input id="quick-input" type="text" class="input" role="combobox" aria-expanded="true" aria-controls="quick-list" aria-autocomplete="list"
-      autocomplete="off" spellcheck="false" placeholder="Tìm trang, bình luận, thẻ, người tạo…" aria-label="Mở nhanh trang">
+      autocomplete="off" spellcheck="false" placeholder="{{t "organize.search_pages_comments_tags_creators"}}" aria-label="{{t "organize.quick_open_page"}}">
   </div>
-  <ul id="quick-list" role="listbox" aria-label="Trang" class="max-h-80 overflow-auto p-1"></ul>
-  <p class="border-t border-line px-4 py-2 text-xs text-muted">↑ ↓ để chọn · Enter để mở · Esc để đóng</p>
+  <ul id="quick-list" role="listbox" aria-label="{{t "organize.pages"}}" class="max-h-80 overflow-auto p-1"></ul>
+  <p class="border-t border-line px-4 py-2 text-xs text-muted">{{t "organize.select_enter_open_esc_close"}}</p>
   <div class="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2" data-semantic-tools hidden>
-    <button type="button" id="quick-sem" class="btn btn-ghost btn-sm" aria-pressed="false">Tìm theo ý nghĩa</button>
-    <button type="button" id="quick-ask" class="btn btn-ghost btn-sm">Hỏi</button>
-    <span class="text-xs text-muted" id="quick-sem-hint" hidden>Nhấn Enter để tìm bằng khoá AI của bạn</span>
+    <button type="button" id="quick-sem" class="btn btn-ghost btn-sm" aria-pressed="false">{{t "common.search_by_meaning"}}</button>
+    <button type="button" id="quick-ask" class="btn btn-ghost btn-sm">{{t "organize.ask"}}</button>
+    <span class="text-xs text-muted" id="quick-sem-hint" hidden>{{t "organize.press_enter_search_ai_key"}}</span>
   </div>
 </dialog>
 <dialog id="ask" class="dialog max-w-2xl p-0" aria-labelledby="ask-title">
   <form id="ask-form" class="space-y-3 p-4">
-    <h2 id="ask-title" class="font-serif text-lg">Hỏi các trang của bạn</h2>
+    <div class="flex items-center gap-1"><h2 id="ask-title" class="font-serif text-lg">{{t "organize.ask_pages"}}</h2>{{template "help-link" "ask"}}</div>
     <label class="block">
-      <span class="sr-only">Câu hỏi</span>
-      <textarea id="ask-q" class="input min-h-20" maxlength="2000" required placeholder="Ví dụ: kế hoạch tuyển dụng quý tới là gì?"></textarea>
+      <span class="sr-only">{{t "organize.question"}}</span>
+      <textarea id="ask-q" class="input min-h-20" maxlength="2000" required placeholder="{{t "organize.example_what_next_quarter_s"}}"></textarea>
     </label>
-    <p class="text-xs text-muted">Câu hỏi và các đoạn trích liên quan được gửi tới nhà cung cấp AI bằng khoá của bạn. Chỉ dùng trang bạn đang xem được.</p>
+    <p class="text-xs text-muted">{{t "organize.question_related_excerpts_sent_ai"}}</p>
     <div class="flex gap-2">
-      <button type="submit" class="btn btn-primary btn-sm" id="ask-send">Hỏi</button>
-      <button type="button" class="btn btn-ghost btn-sm" id="ask-close">Đóng</button>
+      <button type="submit" class="btn btn-primary btn-sm" id="ask-send">{{t "organize.ask"}}</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="ask-close">{{t "common.close"}}</button>
     </div>
     <div id="ask-answer" class="whitespace-pre-wrap text-sm" aria-live="polite"></div>
-    <ol id="ask-sources" class="list-decimal space-y-1 pl-5 text-sm" aria-label="Nguồn"></ol>
+    <ol id="ask-sources" class="list-decimal space-y-1 pl-5 text-sm" aria-label="{{t "organize.sources"}}"></ol>
   </form>
 </dialog>
 {{end}}

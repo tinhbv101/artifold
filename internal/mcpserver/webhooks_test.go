@@ -48,30 +48,32 @@ func TestWebhookAndCalendarTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := &mcp.CallToolRequest{Extra: &mcp.RequestExtra{TokenInfo: &mcpauth.TokenInfo{UserID: strconv.FormatInt(u.ID, 10)}}}
-	_, out, err := h.webhooksTool(ctx, req, WebhooksIn{Action: "create_incoming", PageID: p.ID, Name: "Biểu mẫu", Mapping: &webhooks.Mapping{Title: "title"}})
-	if err != nil || !strings.HasPrefix(out.URL, appOrigin+"/hooks/in/") || out.Incoming == nil {
-		t.Fatalf("create_incoming = %+v %v", out, err)
+	if _, _, err := h.hooks.CreateIncoming(ctx, u, p.ID, "Biểu mẫu", webhooks.Mapping{Title: "title"}); err != nil {
+		t.Fatal(err)
 	}
-	if _, _, err := h.webhooksTool(ctx, req, WebhooksIn{Action: "create_outgoing", PageID: p.ID, URL: "http://203.0.113.5/x", Events: []string{"task.moved"}}); err == nil {
-		t.Error("http url accepted")
+	if _, _, err := h.hooks.CreateOutgoing(ctx, u, p.ID, 0, "https://203.0.113.5/x", []string{"task.moved"}); err != nil {
+		t.Fatal(err)
 	}
-	_, out, err = h.webhooksTool(ctx, req, WebhooksIn{Action: "create_outgoing", PageID: p.ID, URL: "https://203.0.113.5/x", Events: []string{"task.moved"}})
-	if err != nil || !strings.HasPrefix(out.Secret, "whsec_") {
-		t.Fatalf("create_outgoing = %+v %v", out, err)
+	for _, action := range []string{"create_incoming", "rotate_incoming", "create_outgoing"} {
+		if _, _, err := h.webhooksTool(ctx, req, WebhooksIn{Action: action, ID: 1}); err == nil || !strings.Contains(err.Error(), "signed-in session") {
+			t.Errorf("%s with a key = %v", action, err)
+		}
 	}
-	_, out, err = h.webhooksTool(ctx, req, WebhooksIn{Action: "list"})
-	if err != nil || len(out.IncomingHooks) != 1 || len(out.OutgoingHooks) != 1 || out.URL != "" || out.Secret != "" {
+	_, out, err := h.webhooksTool(ctx, req, WebhooksIn{Action: "list"})
+	if err != nil || len(out.IncomingHooks) != 1 || len(out.OutgoingHooks) != 1 {
 		t.Fatalf("list = %+v %v", out, err)
 	}
 	if _, _, err := h.webhooksTool(ctx, req, WebhooksIn{Action: "nope"}); err == nil {
 		t.Error("unknown action accepted")
 	}
-	_, cal, err := h.calendarTool(ctx, req, CalendarIn{Action: "rotate"})
-	if err != nil || !strings.HasSuffix(cal.URL, ".ics") || !cal.Feed.On {
-		t.Fatalf("rotate = %+v %v", cal, err)
+	if _, _, err := h.calendarTool(ctx, req, CalendarIn{Action: "rotate"}); err == nil || !strings.Contains(err.Error(), "signed-in session") {
+		t.Errorf("calendar rotate with a key = %v", err)
 	}
-	_, cal, err = h.calendarTool(ctx, req, CalendarIn{Action: "set_pinned", PinnedBoards: true})
-	if err != nil || !cal.Feed.PinnedBoards || cal.URL != "" {
+	if _, err := h.cal.Rotate(ctx, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, cal, err := h.calendarTool(ctx, req, CalendarIn{Action: "set_pinned", PinnedBoards: true})
+	if err != nil || !cal.Feed.PinnedBoards {
 		t.Fatalf("set_pinned = %+v %v", cal, err)
 	}
 }

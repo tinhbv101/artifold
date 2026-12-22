@@ -2,6 +2,7 @@ package content
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -224,5 +225,41 @@ func TestSnapshotToken(t *testing.T) {
 		if _, err := Verify(key, signPayload(key, payload), now); err == nil {
 			t.Errorf("%s: want error", name)
 		}
+	}
+}
+
+func TestShellClaimRoundTrip(t *testing.T) {
+	now := time.Now()
+	exp := time.Unix(now.Add(time.Minute).Unix(), 0)
+	key := []byte("k")
+	for name, tok := range map[string]Token{
+		"member": {PageID: "p", Version: 2, Exp: exp, UserID: 7}, "view": {PageID: "p", Version: 2, Exp: exp, UserID: 7, View: true},
+		"public": {PageID: "p", Version: 2, Exp: exp, Public: true}, "public gen": {PageID: "p", Version: 2, Exp: exp, Public: true, LinkGen: -9},
+		"render": {PageID: "p", Version: 2, Exp: exp, Render: true, RenderFor: 7},
+	} {
+		for _, shell := range []bool{false, true} {
+			tok.Shell = shell
+			got, err := Verify(key, Sign(key, tok), now)
+			if err != nil || got != tok {
+				t.Errorf("%s shell=%v: %+v %v", name, shell, got, err)
+			}
+			if _, err := VerifyLive(key, Sign(key, tok), now); err == nil {
+				t.Errorf("%s parses as a live token", name)
+			}
+		}
+	}
+	for _, shell := range []bool{false, true} {
+		lt := LiveToken{PageID: "p", UserID: 7, Exp: exp, Shell: shell}
+		got, err := VerifyLive(key, SignLive(key, lt), now)
+		if err != nil || got != lt {
+			t.Errorf("live shell=%v: %+v %v", shell, got, err)
+		}
+		if _, err := Verify(key, SignLive(key, lt), now); err == nil {
+			t.Error("live token parses as a content token")
+		}
+	}
+	old, err := Verify(key, signPayload(key, "p|1|"+strconv.FormatInt(exp.Unix(), 10)+"|m"), now)
+	if err != nil || old.Shell {
+		t.Errorf("four-part token: %+v %v", old, err)
 	}
 }

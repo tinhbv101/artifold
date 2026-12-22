@@ -118,7 +118,7 @@ func TestAccessMatrix(t *testing.T) {
 			must(t, e.svc.SetTeamAccess(ctx, o, p.ID, c.team))
 		}
 		if c.ws != wsNone {
-			must(t, e.svc.MoveToWorkspace(ctx, o, p.ID, spaces[c.ws]))
+			must(t, e.svc.MoveToWorkspace(ctx, o, p.ID, spaces[c.ws], ""))
 		}
 		if c.trashed {
 			must(t, e.svc.Delete(ctx, o, p.ID))
@@ -204,7 +204,7 @@ func TestWorkspaceOwnersAndTags(t *testing.T) {
 	must(t, e.svc.SetTeamAccess(ctx, owner, p.ID, RoleView))
 	_, err = e.svc.SetTags(ctx, owner, p.ID, []string{"bimat"})
 	must(t, err)
-	must(t, e.svc.MoveToWorkspace(ctx, owner, p.ID, w.ID))
+	must(t, e.svc.MoveToWorkspace(ctx, owner, p.ID, w.ID, ""))
 	people, err := e.svc.Owners(ctx, outsider)
 	must(t, err)
 	if len(people) != 0 {

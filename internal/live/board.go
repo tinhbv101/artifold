@@ -23,6 +23,7 @@ const (
 
 // Board is the whiteboard kind.
 var Board = Kind{Name: "board", Marker: "_rt/whiteboard@1.js", SeedFile: "board.json", Label: "Bảng trắng",
+	Colls:    []string{"meta", "elements", "comments", "retro", "votes"},
 	Validate: BoardValidator, Limits: Limits{MaxRecords: MaxRecords, MaxBytes: MaxPageBytes}, ParseSeed: parseSeed, Text: BoardText,
 	Stamp: boardStamp, Check: boardChecks, Private: []string{"comments", "votes", "retro"}, Withheld: hiddenElement}
 
@@ -225,7 +226,8 @@ func isNumber(raw json.RawMessage) bool {
 	return ok
 }
 
-// SeedIfEmpty loads a never-written store from the version's root seed file as one batch by the page owner.
+// SeedIfEmpty loads a never-written store from the version's root seed file as one batch by whoever published
+// that version; only the owner's seed sets what the kind keeps for owners.
 func (s *Server) SeedIfEmpty(ctx context.Context, k Kind, pageID string, version int) error {
 	if k.ParseSeed == nil {
 		return nil
@@ -251,7 +253,7 @@ func (s *Server) SeedIfEmpty(ctx context.Context, k Kind, pageID string, version
 	}
 	if err == nil && len(ops) > 0 {
 		s.seedApplies++
-		if err = s.commitSeed(ctx, pageID, ops, k); err == nil {
+		if err = s.commitSeed(ctx, pageID, version, ops, k); err == nil {
 			return nil
 		}
 		var refused *RefusedError
@@ -261,7 +263,7 @@ func (s *Server) SeedIfEmpty(ctx context.Context, k Kind, pageID string, version
 		// A refused seed file falls back to the kind's default content, if it has one.
 		if def, derr := k.ParseSeed(nil); b != nil && derr == nil && len(def) > 0 {
 			log.Printf("live seed %s: %v; seeding the default", pageID, err)
-			if err = s.commitSeed(ctx, pageID, def, k); err == nil {
+			if err = s.commitSeed(ctx, pageID, version, def, k); err == nil {
 				return nil
 			}
 		}
@@ -295,18 +297,50 @@ func parseSeed(b []byte) ([]Op, error) {
 	return ops, nil
 }
 
-func (s *Server) commitSeed(ctx context.Context, pageID string, ops []Op, k Kind) error {
-	owner, _, err := s.pages.OwnerVersion(ctx, pageID)
+func (s *Server) commitSeed(ctx context.Context, pageID string, version int, ops []Op, k Kind) error {
+	by, ops, err := s.seedAs(ctx, k, pageID, version, ops)
 	if err != nil {
 		return err
 	}
-	a, err := s.author(ctx, owner)
+	a, err := s.author(ctx, by)
 	if err != nil {
 		return err
 	}
 	// Record, byte and page limits still apply; only the per-batch op cap is lifted.
 	_, err = s.commit(ctx, pageID, a, ops, k, k.MaxRecords+1)
 	return err
+}
+
+func (s *Server) seedAs(ctx context.Context, k Kind, pageID string, version int, ops []Op) (int64, []Op, error) {
+	by, err := s.pages.VersionAuthor(ctx, pageID, version)
+	if err != nil {
+		return 0, nil, err
+	}
+	owner, _, err := s.pages.OwnerVersion(ctx, pageID)
+	if err != nil || by == owner || k.OwnerOnly == nil {
+		return by, ops, err
+	}
+	out := make([]Op, 0, len(ops))
+	for _, o := range ops {
+		if k.OwnerOnly([]Op{o}) == nil {
+			out = append(out, o)
+			continue
+		}
+		fields, _ := parseObject(o.Data)
+		for f, v := range fields {
+			if k.OwnerOnly([]Op{{Op: "patch", Coll: o.Coll, ID: o.ID, Fields: map[string]json.RawMessage{f: v}}}) != nil {
+				delete(fields, f)
+			}
+		}
+		if len(fields) == 0 {
+			continue
+		}
+		if o.Data, err = marshal(fields); err != nil {
+			return 0, nil, err
+		}
+		out = append(out, o)
+	}
+	return by, out, nil
 }
 
 // seedCurrent seeds from the current version, never the version a token was signed for.

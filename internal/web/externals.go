@@ -1,9 +1,9 @@
 package web
 
 import (
-	"fmt"
 	"net/http"
 	"strings"
+	"teampages/internal/i18n"
 	"time"
 
 	"teampages/internal/auth"
@@ -12,6 +12,7 @@ import (
 )
 
 var guestRoutes = map[string]bool{
+	"POST /settings/theme":               true,
 	"GET /{$}":                           true,
 	"GET /a/{id}":                        true,
 	"GET /a/{id}/frame-url":              true,
@@ -29,6 +30,12 @@ var guestRoutes = map[string]bool{
 	"GET /activity":                      true,
 	"POST /activity/read":                true,
 	"POST /logout":                       true,
+	"GET /help":                          true,
+	"GET /help/{slug}":                   true,
+	"POST /tours/{tour}/done":            true,
+	"POST /tours/restart":                true,
+
+	"GET /a/{id}/attachments": true, "GET /a/{id}/attachments/{aid}": true, "GET /a/{id}/attachments/{aid}/download": true,
 }
 
 func guestGate(next http.Handler) http.Handler {
@@ -84,7 +91,7 @@ func (h externalHandlers) dialogAction(do func(r *http.Request, u auth.User, id 
 func (h externalHandlers) invite(r *http.Request, u auth.User, id string) error {
 	day, err := time.ParseInLocation(dateLayout, r.PostFormValue("expires"), time.Local)
 	if err != nil {
-		return fmt.Errorf("%w: ngày hết hạn không hợp lệ", pages.ErrInvalid)
+		return i18n.Wrap(pages.ErrInvalid, "ngày hết hạn không hợp lệ")
 	}
 	return h.d.Pages.InviteGuest(r.Context(), u, id, r.PostFormValue("email"), r.PostFormValue("role"), day.AddDate(0, 0, 1).Add(-time.Second))
 }
@@ -94,7 +101,7 @@ func (h externalHandlers) revoke(r *http.Request, u auth.User, id string) error 
 }
 
 func (h externalHandlers) admin(w http.ResponseWriter, r *http.Request) {
-	v := h.data(r, "Khách")
+	v := h.data(r, "common.guests")
 	var err error
 	if v.Guests, err = h.d.Pages.AllGuests(r.Context(), v.User); err != nil {
 		h.fail(w, r, err)

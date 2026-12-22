@@ -1,11 +1,13 @@
 (() => {
+  const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
+  const glide = () => (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
   const D = window.DocEdit, E = window.SheetEngine, C = window.DesignComments;
   const keys = { keyBetween: E.keyBetween, rekey: E.rekey };
   const PEER_TTL = 30000, IMG_MAX = 200 * 1024, IMG_EDGE = 1600;
   const IMG_SRC = /^data:image\/(svg\+xml|png|jpeg|webp)[;,]/;
-  const TYPES = [['paragraph', 'Đoạn văn'], ['h1', 'Tiêu đề 1'], ['h2', 'Tiêu đề 2'], ['h3', 'Tiêu đề 3'], ['bullet', 'Danh sách'],
-    ['number', 'Danh sách số'], ['check', 'Việc cần làm'], ['quote', 'Trích dẫn'], ['code', 'Mã']];
-  const LABEL = { heading: 'Tiêu đề', paragraph: 'Đoạn văn', bullet: 'Mục danh sách', number: 'Mục danh sách số', check: 'Việc cần làm', quote: 'Trích dẫn', code: 'Khối mã' };
+  const TYPES = [['paragraph', loc('Đoạn văn')], ['h1', loc('Tiêu đề 1')], ['h2', loc('Tiêu đề 2')], ['h3', loc('Tiêu đề 3')], ['bullet', loc('Danh sách')],
+    ['number', loc('Danh sách số')], ['check', loc('Việc cần làm')], ['quote', loc('Trích dẫn')], ['code', loc('Mã')]];
+  const LABEL = { heading: loc('Tiêu đề'), paragraph: loc('Đoạn văn'), bullet: loc('Mục danh sách'), number: loc('Mục danh sách số'), check: loc('Việc cần làm'), quote: loc('Trích dẫn'), code: loc('Khối mã') };
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const str = (v) => (typeof v === 'string' ? v : '');
   const SELF = document.currentScript?.src || '';
@@ -92,15 +94,15 @@
     if (!root || !D || !E) return;
     root.classList.add('dc-on');
     let state = {}, me = null, ready = false, final = false, focusId = null, idN = 0, panelBlock = null, people = [], lastSel = null;
-    let sgOn = false, sgOpen = false, forward = false;
+    let sgOn = false, sgOpen = false, forward = false, drafting = false, hasDraft = false, draftUI = null, lastSend = null, live = null;
     const prefix = Math.random().toString(36).slice(2, 8);
     const nodes = new Map(), peers = new Map(), drafts = new Map();
     const canEdit = () => Boolean(me?.canEdit && !final);
     const member = () => Boolean(me && me.id > 0 && !final);
     const canSuggest = () => Boolean(me?.canSuggest && !final);
     const canWrite = () => canEdit() || canSuggest();
-    const canComment = () => member() && canWrite();
-    const suggesting = () => canSuggest() || (canEdit() && sgOn);
+    const canComment = () => member() && canWrite() && !drafting;
+    const suggesting = () => !drafting && (canSuggest() || (canEdit() && sgOn));
     const newId = () => `${me?.client || prefix}:${prefix}${++idN}`.slice(0, 40).replace(/[^A-Za-z0-9_.~:@+-]/g, '');
     const blocks = () => D.ordered(state);
     const block = (id) => (isObj(state.blocks?.[id]) ? { ...state.blocks[id], id } : null);
@@ -109,40 +111,40 @@
     const bar = h('div', 'dc-bar', root);
     const tools = h('div', 'dc-tools', bar);
     tools.setAttribute('role', 'toolbar');
-    tools.setAttribute('aria-label', 'Định dạng');
+    tools.setAttribute('aria-label', loc('Định dạng'));
     const typeSel = h('select', 'dc-type', tools);
-    typeSel.setAttribute('aria-label', 'Loại khối');
+    typeSel.setAttribute('aria-label', loc('Loại khối'));
     for (const [v, t] of TYPES) Object.assign(h('option', '', typeSel, t), { value: v });
-    const bBtn = button('dc-tb dc-b', tools, 'B', 'Đậm (Ctrl+B)');
-    const iBtn = button('dc-tb dc-i', tools, 'I', 'Nghiêng (Ctrl+I)');
-    const cBtn = button('dc-tb dc-c', tools, '</>', 'Mã trong dòng (Ctrl+E)');
-    const aBtn = button('dc-tb', tools, 'Liên kết', 'Liên kết (Ctrl+K)');
-    const tBtn = button('dc-tb', tools, 'Bảng', 'Chèn bảng');
-    const imBtn = button('dc-tb', tools, 'Ảnh', 'Chèn ảnh');
-    const hrBtn = button('dc-tb', tools, 'Đường kẻ', 'Chèn đường kẻ');
-    const emBtn = button('dc-tb', tools, 'Nhúng trang', 'Nhúng một trang khác');
-    const tocBtn = button('dc-tb', tools, 'Mục lục', 'Chèn mục lục tự động từ các tiêu đề');
+    const bBtn = button('dc-tb dc-b', tools, 'B', loc('Đậm (Ctrl+B)'));
+    const iBtn = button('dc-tb dc-i', tools, 'I', loc('Nghiêng (Ctrl+I)'));
+    const cBtn = button('dc-tb dc-c', tools, '</>', loc('Mã trong dòng (Ctrl+E)'));
+    const aBtn = button('dc-tb', tools, loc('Liên kết'), loc('Liên kết (Ctrl+K)'));
+    const tBtn = button('dc-tb', tools, loc('Bảng'), loc('Chèn bảng'));
+    const imBtn = button('dc-tb', tools, loc('Ảnh'), loc('Chèn ảnh'));
+    const hrBtn = button('dc-tb', tools, loc('Đường kẻ'), loc('Chèn đường kẻ'));
+    const emBtn = button('dc-tb', tools, loc('Nhúng trang'), loc('Nhúng một trang khác'));
+    const tocBtn = button('dc-tb', tools, loc('Mục lục'), loc('Chèn mục lục tự động từ các tiêu đề'));
     const fileIn = h('input', '', tools);
     Object.assign(fileIn, { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml', hidden: true });
     const side = h('div', 'dc-side', bar);
     const statusEl = h('span', 'dc-status', side);
-    const roEl = h('span', 'dc-status', side, 'Chỉ xem');
-    const sgBtn = button('dc-tb', side, 'Đề xuất', 'Chế độ đề xuất: thay đổi thành đề xuất để người sửa duyệt');
-    const sgList = button('dc-tb', side, 'Đề xuất (0)', 'Danh sách đề xuất');
+    const roEl = h('span', 'dc-status', side, loc('Chỉ xem'));
+    const sgBtn = button('dc-tb', side, loc('Đề xuất'), loc('Chế độ đề xuất: thay đổi thành đề xuất để người sửa duyệt'));
+    const sgList = button('dc-tb', side, loc('Đề xuất (0)'), loc('Danh sách đề xuất'));
     sgBtn.setAttribute('aria-pressed', 'false');
     sgBtn.hidden = sgList.hidden = true;
-    const mdBtn = button('dc-tb', side, 'Tải Markdown', 'Tải về dạng Markdown');
+    const mdBtn = button('dc-tb', side, loc('Tải Markdown'), loc('Tải về dạng Markdown'));
     statusEl.hidden = roEl.hidden = true;
     const page = h('main', 'dc-page', root);
     const list = h('div', 'dc-blocks', page);
-    const emptyBtn = button('dc-empty', page, 'Bắt đầu viết');
+    const emptyBtn = button('dc-empty', page, loc('Bắt đầu viết'));
     emptyBtn.hidden = true;
     const panel = h('aside', 'dc-panel', root);
     panel.hidden = true;
-    panel.setAttribute('aria-label', 'Bình luận');
+    panel.setAttribute('aria-label', loc('Bình luận'));
     const sgPanel = h('aside', 'dc-panel', root);
     sgPanel.hidden = true;
-    sgPanel.setAttribute('aria-label', 'Đề xuất');
+    sgPanel.setAttribute('aria-label', loc('Đề xuất'));
     const toastEl = h('div', 'dc-toast', root);
     toastEl.setAttribute('role', 'status');
     toastEl.hidden = true;
@@ -161,6 +163,7 @@
     function send(ops) {
       if (!canWrite() || !ops.length) return Promise.resolve({ ok: false });
       const p = live.send(ops);
+      lastSend = p;
       render(live.state);
       return p;
     }
@@ -190,33 +193,36 @@
       }
     }
 
-    const aiBtn = button('dc-tb', tools, 'AI', 'Trợ lý AI cho các khối đã chọn');
+    const aiBtn = button('dc-tb', tools, 'AI', loc('Trợ lý AI cho các khối đã chọn'));
     const aiMenu = h('div', 'dc-ai-menu', bar);
     aiMenu.hidden = true;
     aiMenu.setAttribute('role', 'menu');
-    aiMenu.setAttribute('aria-label', 'Trợ lý AI');
+    aiMenu.setAttribute('aria-label', loc('Trợ lý AI'));
     const aiBox = h('div', 'dc-ai', root);
     aiBox.hidden = true;
     aiBox.setAttribute('role', 'dialog');
-    aiBox.setAttribute('aria-label', 'Gợi ý từ AI');
+    aiBox.setAttribute('aria-label', loc('Gợi ý từ AI'));
     const aiText = h('div', 'dc-ai-text', aiBox);
     aiText.setAttribute('aria-live', 'polite');
     const aiActs = h('div', 'dc-ai-act', aiBox);
-    const aiAccept = button('dc-tb', aiActs, 'Áp dụng', 'Áp dụng gợi ý của AI');
-    const aiDiscard = button('dc-tb', aiActs, 'Bỏ', 'Bỏ gợi ý của AI');
+    const aiAccept = button('dc-tb', aiActs, loc('Áp dụng'), loc('Áp dụng gợi ý của AI'));
+    const aiDiscard = button('dc-tb', aiActs, loc('Bỏ'), loc('Bỏ gợi ý của AI'));
     let aiPending = null, aiRun = 0;
-    const AI_ACTIONS = [['continue', 'Viết tiếp'], ['rewrite', 'Viết lại'], ['shorten', 'Rút gọn'],
-      ['translate:tiếng Anh', 'Dịch sang tiếng Anh'], ['translate:tiếng Việt', 'Dịch sang tiếng Việt']];
+    const AI_ACTIONS = [['continue', loc('Viết tiếp')], ['rewrite', loc('Viết lại')], ['shorten', loc('Rút gọn')],
+      [loc('translate:tiếng Anh'), loc('Dịch sang tiếng Anh')], [loc('translate:tiếng Việt'), loc('Dịch sang tiếng Việt')]];
     for (const [act, label] of AI_ACTIONS) {
       const b = button('dc-ai-item', aiMenu, label);
       b.setAttribute('role', 'menuitem');
       b.addEventListener('pointerdown', (e) => e.preventDefault());
       b.addEventListener('click', () => aiAsk(act));
     }
+    aiMenu.addEventListener('keydown', (e) => { if (e.key === 'Escape') aiMenu.hidden = true, aiBtn.focus(); });
+    aiBtn.setAttribute('aria-haspopup', 'menu');
     aiBtn.addEventListener('pointerdown', (e) => e.preventDefault());
     aiBtn.addEventListener('click', () => {
-      if (!window.AIBridge?.on) return toast(window.AIBridge?.NO_KEY || 'Bạn chưa thêm khoá AI. Vào Cài đặt › Trợ lý AI để thêm khoá của bạn.', 6000);
+      if (!window.AIBridge?.on) return toast(window.AIBridge?.NO_KEY || loc('Bạn chưa thêm khoá AI. Vào Cài đặt › Trợ lý AI để thêm khoá của bạn.'), 6000);
       aiMenu.hidden = !aiMenu.hidden;
+      if (!aiMenu.hidden && aiBtn.matches?.(':focus-visible')) aiMenu.querySelector('button')?.focus();
       aiBtn.setAttribute('aria-expanded', String(!aiMenu.hidden));
     });
     function aiSelection() {
@@ -231,18 +237,20 @@
     function aiClose() {
       aiRun++;
       aiPending = null;
+      const inside = aiBox.contains(document.activeElement);
       aiBox.hidden = true;
+      if (inside) aiBtn.focus();
     }
     function aiAsk(act) {
       aiMenu.hidden = true;
       aiBtn.setAttribute('aria-expanded', 'false');
       session.flush();
       const ids = aiSelection(), input = D.aiInput(blocks(), ids);
-      if (!input.trim()) return toast('Hãy đặt con trỏ hoặc chọn đoạn văn bản cần xử lý');
+      if (!input.trim()) return toast(loc('Hãy đặt con trỏ hoặc chọn đoạn văn bản cần xử lý'));
       const [mode, lang] = act.split(':'), run = ++aiRun;
       aiPending = null;
       aiAccept.disabled = true;
-      aiText.textContent = 'Đang viết…';
+      aiText.textContent = loc('Đang viết…');
       aiBox.hidden = false;
       window.AIBridge.ask(mode, input, { lang: lang || '', onText: (t) => { if (run === aiRun) aiText.textContent = t; } })
         .then((t) => {
@@ -260,7 +268,7 @@
       if (!p || !canEdit()) return;
       session.flush();
       const ops = D.aiOps(blocks(), p.ids, p.mode, p.text, newId, keys);
-      if (!ops.length) return toast('Các khối đã chọn không còn nữa');
+      if (!ops.length) return toast(loc('Các khối đã chọn không còn nữa'));
       apply(ops);
     });
     aiDiscard.addEventListener('click', aiClose);
@@ -289,17 +297,17 @@
       if (b.type === 'heading') el.id = 'h-' + b.id;
       const gut = h('div', 'dc-gut', el);
       if (member() && (canComment() || open)) {
-        const cb = button('dc-cbtn', gut, open ? String(open) : '+', open ? `${open} bình luận` : 'Bình luận khối này');
+        const cb = button('dc-cbtn', gut, open ? String(open) : '+', open ? loc(`{0} bình luận`, open) : loc('Bình luận khối này'));
         cb.dataset.act = 'comments';
         if (open) cb.classList.add('dc-has');
       }
-      if (canEdit() && !D.isText(b.type)) button('dc-del', gut, '×', 'Xoá khối').dataset.act = 'delete';
+      if (canEdit() && !D.isText(b.type)) button('dc-del', gut, '×', loc('Xoá khối')).dataset.act = 'delete';
       const body = h('div', 'dc-body', el);
       if (D.isText(b.type)) {
         if (b.type === 'check') {
           const cbx = h('input', 'dc-cbx', body);
           Object.assign(cbx, { type: 'checkbox', checked: b.checked === 1, disabled: !canEdit() });
-          cbx.setAttribute('aria-label', 'Đánh dấu xong');
+          cbx.setAttribute('aria-label', loc('Đánh dấu xong'));
         }
         if (b.type === 'number') h('span', 'dc-mark', body, num + '.');
         if (b.type === 'bullet') h('span', 'dc-mark', body, '•');
@@ -309,7 +317,7 @@
         tx.setAttribute('role', 'textbox');
         tx.setAttribute('aria-multiline', 'true');
         tx.setAttribute('aria-label', LABEL[b.type] + (b.type === 'heading' ? ` ${b.level}` : ''));
-        tx.dataset.ph = b.type === 'paragraph' ? 'Gõ nội dung, hoặc # - 1. > ``` để đổi kiểu' : LABEL[b.type];
+        tx.dataset.ph = b.type === 'paragraph' ? loc('Gõ nội dung, hoặc # - 1. > ``` để đổi kiểu') : LABEL[b.type];
         paintRuns(tx, b.runs);
       } else if (b.type === 'divider') h('hr', '', body);
       else if (b.type === 'image') buildImage(b, body);
@@ -325,22 +333,22 @@
       img.alt = str(b.alt);
       if (canEdit()) {
         const alt = h('input', 'dc-alt', body);
-        Object.assign(alt, { type: 'text', value: str(b.alt), placeholder: 'Mô tả ảnh', maxLength: 300 });
-        alt.setAttribute('aria-label', 'Mô tả ảnh');
+        Object.assign(alt, { type: 'text', value: str(b.alt), placeholder: loc('Mô tả ảnh'), maxLength: 300 });
+        alt.setAttribute('aria-label', loc('Mô tả ảnh'));
       } else if (b.alt) h('div', 'dc-cap', body, b.alt);
     }
     function buildToc(body) {
       const nav = h('nav', 'dc-toc', body), items = D.tocItems(blocks());
-      nav.setAttribute('aria-label', 'Mục lục');
-      h('strong', '', nav, 'Mục lục');
-      if (!items.length) return void h('p', 'dc-toc-empty', nav, 'Thêm tiêu đề để mục lục tự hiện ra');
+      nav.setAttribute('aria-label', loc('Mục lục'));
+      h('strong', '', nav, loc('Mục lục'));
+      if (!items.length) return void h('p', 'dc-toc-empty', nav, loc('Thêm tiêu đề để mục lục tự hiện ra'));
       const ol = h('ol', '', nav);
       for (const it of items) {
-        const a = h('a', '', h('li', 'dc-l' + it.level, ol), it.text || 'Tiêu đề trống');
+        const a = h('a', '', h('li', 'dc-l' + it.level, ol), it.text || loc('Tiêu đề trống'));
         a.href = '#h-' + it.id;
         a.addEventListener('click', (e) => {
           e.preventDefault();
-          nodes.get(it.id)?.el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+          nodes.get(it.id)?.el.scrollIntoView({ block: 'start', behavior: glide() });
         });
       }
     }
@@ -368,7 +376,7 @@
       if (pick?.id !== id) {
         closePick();
         const r = tx.getBoundingClientRect(), range = { start: q.start, end: c.start };
-        const ui = window.PageEmbed.picker({ x: r.left, y: r.bottom + 4, label: 'Liên kết trang', onPick: (it) => linkPicked(id, it, range), onClose: () => { if (pick?.ui === ui) pick = null; } });
+        const ui = window.PageEmbed.picker({ x: r.left, y: r.bottom + 4, label: loc('Liên kết trang'), onPick: (it) => linkPicked(id, it, range), onClose: () => { if (pick?.ui === ui) pick = null; } });
         pick = { id, ui, range };
       }
       Object.assign(pick.range, { start: q.start, end: c.start });
@@ -384,8 +392,8 @@
     function embedPicked(it) {
       let chart = '';
       if (it.kind === 'sheet') {
-        chart = (prompt('Mã biểu đồ cần nhúng (để trống để nhúng cả bảng tính)', '') || '').trim();
-        if (chart && !CHART_ID.test(chart)) return toast('Mã biểu đồ không hợp lệ');
+        chart = (prompt(loc('Mã biểu đồ cần nhúng (để trống để nhúng cả bảng tính)'), '') || '').trim();
+        if (chart && !CHART_ID.test(chart)) return toast(loc('Mã biểu đồ không hợp lệ'));
       }
       insertBlock({ type: 'embed', page: it.id, ...(chart ? { chart } : {}) });
     }
@@ -398,13 +406,13 @@
         for (let j = 0; j < cols; j++) {
           const td = h(i === 0 ? 'th' : 'td', 'dc-cell', tr);
           td.contentEditable = canEdit() ? 'true' : 'false';
-          td.setAttribute('aria-label', `Ô hàng ${i + 1} cột ${j + 1}`);
+          td.setAttribute('aria-label', loc(`Ô hàng {0} cột {1}`, i + 1, j + 1));
           paintRuns(td, Array.isArray(r) ? r[j] : []);
         }
       });
       if (!canEdit()) return;
       const ctl = h('div', 'dc-tctl', body);
-      for (const [act, t] of [['row+', '+ Hàng'], ['col+', '+ Cột'], ['row-', '− Hàng'], ['col-', '− Cột']]) button('dc-tb', ctl, t).dataset.act = act;
+      for (const [act, t] of [['row+', loc('+ Hàng')], ['col+', loc('+ Cột')], ['row-', loc('− Hàng')], ['col-', loc('− Cột')]]) button('dc-tb', ctl, t).dataset.act = act;
     }
 
     function render(next, force) {
@@ -413,7 +421,7 @@
       const tocKey = JSON.stringify(D.tocItems(all));
       for (const [id, n] of nodes) {
         if (seen.has(id)) continue;
-        if (id === focusId) toast('Khối bạn đang sửa vừa bị người khác xoá');
+        if (id === focusId) toast(loc('Khối bạn đang sửa vừa bị người khác xoá'));
         n.el.remove();
         nodes.delete(id);
       }
@@ -448,7 +456,7 @@
       for (const [id, n] of nodes) {
         const w = n.el.querySelector(':scope > .dc-who'), who = by.get(id) || [];
         w.replaceChildren(...who.map((p) => {
-          const t = h('span', 'dc-tag', null, `${str(p?.name) || 'Ai đó'} đang sửa`);
+          const t = h('span', 'dc-tag', null, loc(`{0} đang sửa`, str(p?.name) || loc('Ai đó')));
           if (/^#[0-9a-fA-F]{6}$/.test(str(p?.color))) t.style.background = p.color;
           return t;
         }));
@@ -520,9 +528,9 @@
     }
     function linkRuns(id, c) {
       const b = block(id), had = D.hasMark(b?.runs, c.start, c.end, 'a');
-      const href = prompt(had ? 'Địa chỉ liên kết (để trống để bỏ liên kết)' : 'Địa chỉ liên kết (https://…)', 'https://');
+      const href = prompt(had ? loc('Địa chỉ liên kết (để trống để bỏ liên kết)') : loc('Địa chỉ liên kết (https://…)'), 'https://');
       if (href === null) return null;
-      if (href.trim() && !D.validHref(href.trim())) return toast('Liên kết chỉ nhận http, https hoặc mailto'), null;
+      if (href.trim() && !D.validHref(href.trim())) return toast(loc('Liên kết chỉ nhận http, https hoặc mailto')), null;
       return D.setLink(b?.runs, c.start, c.end, href.trim());
     }
 
@@ -722,9 +730,9 @@
     aBtn.addEventListener('click', () => toggle('a'));
     hrBtn.addEventListener('click', () => insertBlock({ type: 'divider' }));
     emBtn.addEventListener('click', () => {
-      if (!window.PageEmbed) return toast('Chưa tải xong, hãy thử lại');
+      if (!window.PageEmbed) return toast(loc('Chưa tải xong, hãy thử lại'));
       const r = emBtn.getBoundingClientRect();
-      window.PageEmbed.picker({ x: r.left, y: r.bottom + 4, input: true, label: 'Nhúng trang', onPick: embedPicked });
+      window.PageEmbed.picker({ x: r.left, y: r.bottom + 4, input: true, label: loc('Nhúng trang'), onPick: embedPicked });
     });
     tBtn.addEventListener('click', () => insertBlock({ type: 'table', rows: [0, 1, 2].map(() => [[], [], []]) }));
     imBtn.addEventListener('click', () => fileIn.click());
@@ -750,7 +758,7 @@
       fileIn.value = '';
       if (!f) return;
       const src = await imageSrc(f).catch(() => '');
-      if (!src) return toast('Không đọc được ảnh hoặc ảnh quá lớn (tối đa 200 KB sau khi nén)');
+      if (!src) return toast(loc('Không đọc được ảnh hoặc ảnh quá lớn (tối đa 200 KB sau khi nén)'));
       insertBlock({ type: 'image', src, alt: f.name.replace(/\.[^.]+$/, '').slice(0, 300) });
     });
     function readURL(blob) {
@@ -784,10 +792,12 @@
     function syncMode() {
       const sg = suggesting();
       root.classList.toggle('dc-suggesting', sg);
-      sgBtn.hidden = !canWrite();
+      sgBtn.hidden = !canWrite() || drafting;
+      root.classList.toggle('dc-drafting', drafting);
+      draftUI?.sync?.({ canEdit: Boolean(me?.canDraft) && !EMBEDDED, has: hasDraft, drafting });
       sgBtn.disabled = !canEdit();
       sgBtn.setAttribute('aria-pressed', String(sg));
-      roEl.textContent = canSuggest() ? 'Chỉ đề xuất' : 'Chỉ xem';
+      roEl.textContent = canSuggest() ? loc('Chỉ đề xuất') : loc('Chỉ xem');
       roEl.hidden = canEdit() || final;
       tools.hidden = !canEdit() || sg;
     }
@@ -814,32 +824,32 @@
     const quoteOf = (t) => '“' + (t.length > 160 ? t.slice(0, 160) + '…' : t) + '”';
     function paintSuggest() {
       const list = D.suggestions(blocks());
-      sgList.textContent = `Đề xuất (${list.length})`;
+      sgList.textContent = loc(`Đề xuất ({0})`, list.length);
       sgList.hidden = !list.length && !sgOpen;
       if (!sgOpen) return;
       sgPanel.replaceChildren();
       const head = h('div', 'dc-phead', sgPanel);
-      h('strong', '', head, 'Đề xuất');
-      button('dc-tb', head, '×', 'Đóng danh sách đề xuất').addEventListener('click', closeSuggest);
+      h('strong', '', head, loc('Đề xuất'));
+      button('dc-tb', head, '×', loc('Đóng danh sách đề xuất')).addEventListener('click', closeSuggest);
       if (canEdit() && list.length) {
         const all = h('div', 'dc-sgacts', sgPanel);
-        button('dc-link', all, 'Chấp nhận tất cả').addEventListener('click', () => settle(null, true));
-        button('dc-link', all, 'Từ chối tất cả').addEventListener('click', () => settle(null, false));
+        button('dc-link', all, loc('Chấp nhận tất cả')).addEventListener('click', () => settle(null, true));
+        button('dc-link', all, loc('Từ chối tất cả')).addEventListener('click', () => settle(null, false));
       }
       const box = h('div', 'dc-sgl', sgPanel);
-      if (!list.length) h('p', 'dc-toc-empty', box, 'Chưa có đề xuất nào.');
+      if (!list.length) h('p', 'dc-toc-empty', box, loc('Chưa có đề xuất nào.'));
       for (const sg of list) {
         const it = h('div', 'dc-sgi', box);
-        h('div', 'dc-by', it, `${sg.by || 'Ai đó'}${sg.at ? ' · ' + new Date(sg.at * 1000).toLocaleString('vi-VN') : ''}`);
-        h('div', '', it, sg.kind === 'insert' ? 'Thêm ' + quoteOf(sg.inserted) : sg.kind === 'delete' ? 'Xoá ' + quoteOf(sg.deleted)
-          : 'Thay ' + quoteOf(sg.deleted) + ' bằng ' + quoteOf(sg.inserted));
+        h('div', 'dc-by', it, `${sg.by || loc('Ai đó')}${sg.at ? ' · ' + new Date(sg.at * 1000).toLocaleString('vi-VN') : ''}`);
+        h('div', '', it, sg.kind === 'insert' ? loc('Thêm ') + quoteOf(sg.inserted) : sg.kind === 'delete' ? loc('Xoá ') + quoteOf(sg.deleted)
+          : 'Thay ' + quoteOf(sg.deleted) + loc(' bằng ') + quoteOf(sg.inserted));
         const acts = h('div', 'dc-sgacts', it);
-        button('dc-link', acts, 'Xem').addEventListener('click', () => nodes.get(sg.block)?.el.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+        button('dc-link', acts, loc('Xem')).addEventListener('click', () => nodes.get(sg.block)?.el.scrollIntoView({ block: 'center', behavior: glide() }));
         if (canEdit()) {
-          button('dc-link', acts, 'Chấp nhận', 'Chấp nhận đề xuất của ' + (sg.by || 'Ai đó')).addEventListener('click', () => settle(sg.id, true));
-          button('dc-link', acts, 'Từ chối', 'Từ chối đề xuất của ' + (sg.by || 'Ai đó')).addEventListener('click', () => settle(sg.id, false));
+          button('dc-link', acts, loc('Chấp nhận'), loc('Chấp nhận đề xuất của ') + (sg.by || loc('Ai đó'))).addEventListener('click', () => settle(sg.id, true));
+          button('dc-link', acts, loc('Từ chối'), loc('Từ chối đề xuất của ') + (sg.by || loc('Ai đó'))).addEventListener('click', () => settle(sg.id, false));
         } else if (canSuggest() && (sg.uid === me.id || sg.uid == null)) {
-          button('dc-link', acts, 'Rút lại', 'Rút lại đề xuất của bạn').addEventListener('click', () => settle(sg.id, false));
+          button('dc-link', acts, loc('Rút lại'), loc('Rút lại đề xuất của bạn')).addEventListener('click', () => settle(sg.id, false));
         }
       }
     }
@@ -866,7 +876,7 @@
       ta.maxLength = 4000;
       ta.value = drafts.get(key) || '';
       ta.dataset.key = key;
-      const go = button('dc-send', box, 'Gửi');
+      const go = button('dc-send', box, loc('Gửi'));
       const paintPicks = () => {
         const at = C?.mentionAt && people.length ? C.mentionAt(ta.value, ta.selectionStart) : null;
         picks.replaceChildren(...(at ? C.matchPeople(people, at.q) : []).map((p) => {
@@ -902,31 +912,31 @@
       const keep = panel.contains(document.activeElement) ? document.activeElement.dataset?.key : null;
       panel.replaceChildren();
       const head = h('div', 'dc-phead', panel);
-      h('strong', '', head, 'Bình luận');
-      button('dc-tb', head, '×', 'Đóng bình luận').addEventListener('click', closePanel);
-      const quote = D.isText(b.type) ? D.runsText(b.runs) : { image: 'Ảnh', table: 'Bảng', divider: 'Đường kẻ' }[b.type];
+      h('strong', '', head, loc('Bình luận'));
+      button('dc-tb', head, '×', loc('Đóng bình luận')).addEventListener('click', closePanel);
+      const quote = D.isText(b.type) ? D.runsText(b.runs) : { image: loc('Ảnh'), table: loc('Bảng'), divider: loc('Đường kẻ') }[b.type];
       h('div', 'dc-pquote', panel, (quote || '').slice(0, 120));
       for (const t of threads(b.id)) {
         const th = h('div', 'dc-thread' + (t.resolved === 1 ? ' dc-done' : ''), panel);
         th.dataset.thread = t.id;
         for (const c of [t, ...t.replies]) {
           const row = h('div', 'dc-com', th);
-          h('div', 'dc-by', row, `${str(c.by) || 'Khách'} · ${c.at ? new Date(c.at * 1000).toLocaleString('vi-VN') : ''}`);
+          h('div', 'dc-by', row, `${str(c.by) || loc('Khách')} · ${c.at ? new Date(c.at * 1000).toLocaleString('vi-VN') : ''}`);
           h('div', 'dc-ctext', row).append(...mentionText(str(c.text)));
           C?.reactRow?.(row, c.re, me?.id, canComment(), (e) => send(C.reactOps(c.id, c.re, e, me.id)));
           if (c.uid === me.id ? canComment() : canEdit() && c.uid === 0 && c.guest !== 1) {
-            const del = button('dc-link', row, 'Xoá');
+            const del = button('dc-link', row, loc('Xoá'));
             del.addEventListener('click', () => send([{ op: 'patch', coll: 'comments', id: c.id, fields: { gone: 1 } }]));
           }
         }
         if (!canComment()) continue;
         if (canEdit() || t.uid === me.id) {
-          const res = button('dc-link', th, t.resolved === 1 ? 'Mở lại' : 'Đã xong');
+          const res = button('dc-link', th, t.resolved === 1 ? loc('Mở lại') : loc('Đã xong'));
           res.addEventListener('click', () => send([{ op: 'patch', coll: 'comments', id: t.id, fields: { resolved: t.resolved === 1 ? null : 1 } }]));
         }
-        composer(th, 'r:' + t.id, 'Trả lời…', (text) => send([{ op: 'set', coll: 'comments', id: newId(), data: { block: b.id, parent: t.id, text } }]));
+        composer(th, 'r:' + t.id, loc('Trả lời…'), (text) => send([{ op: 'set', coll: 'comments', id: newId(), data: { block: b.id, parent: t.id, text } }]));
       }
-      if (canComment()) composer(panel, 'n:' + b.id, 'Viết bình luận… (@ để nhắc tên)', (text) => send([{ op: 'set', coll: 'comments', id: newId(), data: { block: b.id, text } }]));
+      if (canComment()) composer(panel, 'n:' + b.id, loc('Viết bình luận… (@ để nhắc tên)'), (text) => send([{ op: 'set', coll: 'comments', id: newId(), data: { block: b.id, text } }]));
       const ta = keep ? panel.querySelector(`[data-key="${CSS.escape(keep)}"]`) : focus ? panel.querySelector('[data-key^="n:"]') : null;
       ta?.focus();
     }
@@ -959,33 +969,71 @@
       }
     });
 
+    function loadDraftUI() {
+      if (draftUI || EMBEDDED || !me?.canDraft || !SELF) return;
+      draftUI = { loading: true };
+      const mount = () => {
+        draftUI = window.DocDraft.mount({ h, button, root, bar, side, toast, label: (t) => LABEL[t] || loc('Khối'),
+          request: (path, body) => live.request(path, body),
+          flush: async () => { session.flush(); await lastSend; },
+          enter: () => connectLive(true), leave: () => connectLive(false),
+          focus: (id) => { wantBlock = id; goBlock(); } });
+        syncMode();
+      };
+      if (window.DocDraft) return mount();
+      const js = document.createElement('script');
+      js.src = SELF.replace(/doc@1\.js(?:[?#].*)?$/, 'doc-draft@1.js');
+      js.onload = mount;
+      js.onerror = () => { draftUI = null; js.remove(); };
+      document.head.append(js);
+    }
     function onHello(h0, st) {
       me = live.me;
+      if (!drafting) hasDraft = Boolean(h0.draft);
       final = Boolean(h0.final);
       root.classList.toggle('dc-final', final);
       ready = true;
       peers.clear();
       syncMode();
       render(st, true);
+      loadDraftUI();
       if (wantThread) goThread(wantThread);
       if (wantBlock) goBlock();
       sendPresence();
     }
-    const live = window.Live.connect({
-      readOnly: EMBEDDED,
-      onHello,
-      onBatch: (ops, st) => (ready ? render(st) : null),
-      onSettle: (refs, st) => (ready ? render(st) : null),
-      onPresence,
-      onStatus: setStatus,
-      onNotice: toast,
-      onGone: () => {
-        me = live.me;
-        syncMode();
-        render(live.state, true);
-      },
-    });
-    window.DocUI = { get state() { return state; }, get me() { return me; }, live, nodes, session, peers };
+    function connectLive(draft) {
+      session.flush();
+      const liveToken = live?.liveToken;
+      live?.close();
+      drafting = draft;
+      hasDraft = draft;
+      ready = false;
+      lastSend = null;
+      closePanel();
+      closeSuggest();
+      nodes.clear();
+      list.replaceChildren();
+      live = window.Live.connect({
+        readOnly: EMBEDDED,
+        draft,
+        liveToken,
+        onHello,
+        onBatch: (ops, st) => (ready ? render(st) : null),
+        onSettle: (refs, st) => (ready ? render(st) : null),
+        onPresence,
+        onStatus: setStatus,
+        onNotice: toast,
+        onGone: () => {
+          me = live.me;
+          syncMode();
+          render(live.state, true);
+        },
+      });
+      syncMode();
+    }
+    addEventListener('beforeunload', () => session.flush());
+    connectLive(false);
+    window.DocUI = { get state() { return state; }, get me() { return me; }, get live() { return live; }, nodes, session, peers };
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"teampages/internal/i18n"
 	"time"
 	"unicode/utf8"
 
@@ -41,11 +42,13 @@ var (
 type Input struct {
 	Kind, Name, WebhookURL, BotToken, ChatID string
 	WorkspaceID                              int64
+	Lang                                     string
 }
 
 type Channel struct {
 	ID               int64
 	Kind, Name, Hint string
+	Lang             string
 	WorkspaceID      int64
 	CreatedAt        time.Time
 }
@@ -145,8 +148,8 @@ func (s *Service) Add(ctx context.Context, in Input) error {
 		}
 		ws = sql.NullInt64{Int64: in.WorkspaceID, Valid: true}
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO team_channels(kind, name, secret, hint, created_at, workspace_id) VALUES (?, ?, ?, ?, ?, ?)`,
-		in.Kind, strings.TrimSpace(in.Name), sealed, hint, s.now().Unix(), ws)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO team_channels(kind, name, secret, hint, created_at, workspace_id, lang) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		in.Kind, strings.TrimSpace(in.Name), sealed, hint, s.now().Unix(), ws, i18n.Normalize(in.Lang))
 	return err
 }
 
@@ -171,7 +174,7 @@ func (s *Service) List(ctx context.Context) ([]Channel, error) {
 }
 
 func (s *Service) load(ctx context.Context, id int64, open bool) ([]target, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, kind, name, hint, secret, created_at, COALESCE(workspace_id, 0) FROM team_channels
+	rows, err := s.db.QueryContext(ctx, `SELECT id, kind, name, hint, secret, created_at, COALESCE(workspace_id, 0), lang FROM team_channels
 		WHERE ?1 = 0 OR id = ?1 ORDER BY id`, id)
 	if err != nil {
 		return nil, err
@@ -182,7 +185,7 @@ func (s *Service) load(ctx context.Context, id int64, open bool) ([]target, erro
 		var t target
 		var sealed []byte
 		var created int64
-		if err := rows.Scan(&t.ID, &t.Kind, &t.Name, &t.Hint, &sealed, &created, &t.WorkspaceID); err != nil {
+		if err := rows.Scan(&t.ID, &t.Kind, &t.Name, &t.Hint, &sealed, &created, &t.WorkspaceID, &t.Lang); err != nil {
 			return nil, err
 		}
 		t.CreatedAt = time.Unix(created, 0).UTC()
