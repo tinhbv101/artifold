@@ -734,3 +734,39 @@ test('connect: a given live token opens the stream with it', () => {
   const { stream } = connected({ draft: true, liveToken: 'kept' });
   assert.equal(stream().url, '/t/kept/_live/draft/stream');
 });
+
+test('connect: a server with newer page code asks for a reload and forces nothing', async () => {
+  const { c, ev, tick, stream } = connected();
+  stream().emit('hello', { ...HELLO, build: 'a' });
+  assert.equal(ev.status.at(-1), '');
+  stream().onerror();
+  await tick(5000);
+  stream().emit('hello', { ...HELLO, build: 'a' });
+  assert.equal(ev.status.at(-1), '');
+  stream().onerror();
+  await tick(5000);
+  stream().emit('hello', { ...HELLO, build: 'b' });
+  assert.equal(ev.status.at(-1), 'Có bản mới, tải lại trang');
+  assert.equal(c.live, true);
+  stream().onerror();
+  await tick(5000);
+  stream().emit('hello', { ...HELLO, build: 'b', me: { ...HELLO.me, canEdit: false } });
+  assert.equal(ev.status.at(-1), '', 'a reader has nothing to lose');
+});
+
+test('connect: text the server could not follow is named; a delete that came second is not', async () => {
+  const { c, ev, net, tick, stream } = connected();
+  stream().emit('hello', HELLO);
+  net.replies.push({ status: 200, body: { seq: 4, unfollowed: ['x.1.y'] } });
+  c.send([patch('r1', { c1: 1 }, 'rows')]);
+  await tick(500);
+  assert.match(ev.notices.pop(), /có thể nằm sai chỗ/);
+  net.replies.push({ status: 200, body: { seq: 4, skipped: ['r1'] } });
+  c.send([{ op: 'delete', coll: 'rows', id: 'r1', base: { runs: [] } }]);
+  await tick(500);
+  assert.deepEqual(ev.notices, []);
+  net.replies.push({ status: 200, body: { seq: 4, skipped: ['r1'] } });
+  c.send([{ op: 'delete', coll: 'rows', id: 'r1' }]);
+  await tick(500);
+  assert.match(ev.notices.pop(), /Một số thay đổi/);
+});

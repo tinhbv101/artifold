@@ -70,7 +70,7 @@ func New(o Options) *Monitor {
 		o.Now = time.Now
 	}
 	if o.Statfs == nil {
-		o.Statfs = statfs
+		o.Statfs = Statfs
 	}
 	if o.Chrome == "" {
 		o.Chrome = ChromeOff

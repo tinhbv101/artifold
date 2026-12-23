@@ -1,6 +1,7 @@
 {{define "content"}}
 <h1 class="page-title">{{if eq .Tab "shared"}}{{t "common.shared_with_you"}}{{else if eq .Tab "team"}}{{t "common.team_pages"}}{{else if eq .Tab "trash"}}{{t "common.trash"}}{{else if eq .Tab "all"}}{{t "list.all_pages"}}{{else}}{{t "common.your_pages"}}{{end}}</h1>
 {{template "tour" .}}
+<p class="touch-area mt-3 text-sm text-muted" data-install-hint hidden>{{t "offline.install_hint"}} <button type="button" class="link-quiet underline" data-install hidden>{{t "offline.install"}}</button> · <button type="button" class="link-quiet underline" data-install-dismiss>{{t "offline.install_never"}}</button></p>
 <div class="mt-6 mb-7 flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-line">
   <nav class="-mb-px flex gap-7 overflow-x-auto" aria-label="{{t "common.page_lists"}}">
     {{range .Tabs}}
@@ -24,7 +25,7 @@
 </div>
 {{template "list-filters" .}}
 <div class="mb-4">{{template "tree-panel" .}}</div>
-<div id="rows" class="loading-fade" hx-get="/?{{with .Organize}}{{.FilterQuery}}{{end}}" hx-trigger="refresh" data-refresh-ms="{{.RefreshMs}}">{{template "rows" .}}</div>
+<div id="rows" class="loading-fade" hx-get="{{.ListURL}}" hx-trigger="refresh" data-refresh-ms="{{.RefreshMs}}">{{template "rows" .}}</div>
 {{end}}
 
 {{define "import-dialog"}}

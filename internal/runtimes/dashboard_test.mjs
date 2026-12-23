@@ -275,6 +275,17 @@ test('dashboard: with public data on, connecting a source asks first and names i
   assert.equal(sent(e)[0].fields.source.range, 'C1:C9');
 });
 
+test('dashboard: taking over a source names the databases linked from it', async () => {
+  const cards = { d: { denied: true, rebind: true, binder: 'Lan', title: 'Dự án', linked: ['Nhân sự'] } };
+  const e = env(editor, { data: { public: true, cards }, snapshot: shown });
+  const asked = asking(e, false);
+  await e.tick(500);
+  open(e, 'd');
+  press(e, 'rebind');
+  assert.match(asked[0], /“Dự án”, “Nhân sự”/);
+  assert.deepEqual(sent(e), []);
+});
+
 test('dashboard: turning public data on names the pages it opens; turning it off or having none does not ask', async () => {
   const data = { public: false, cards: { a: { value: 1, title: 'Sổ quỹ' }, b: { labels: [], series: [], title: 'Sổ quỹ' }, d: { denied: true } } };
   const flip = async (e, on) => { const box = all(e.root, (n) => n.dataset?.k === 'public')[0]; box.checked = on; box.fire('change', { target: box }); await e.tick(500); };
@@ -288,6 +299,12 @@ test('dashboard: turning public data on names the pages it opens; turning it off
   asking(e, true);
   await flip(e, true);
   assert.deepEqual(plain(sent(e)[0].data), { public: 1 });
+  const linked = env(owner, { data: { public: false, cards: { a: { value: 1, title: 'Sổ quỹ' }, b: { labels: [], series: [], title: 'Dự án', linked: ['Nhân sự', 'Sổ quỹ'] }, d: { denied: true } } } });
+  const named = asking(linked, false);
+  await linked.tick(500);
+  await flip(linked, true);
+  assert.match(named[0], /“Nhân sự”/);
+  assert.equal(named[0].split('“Sổ quỹ”').length, 2);
   const none = env(owner, { snapshot: [SNAP[2]], data: { public: false, cards: {} } });
   const quiet = asking(none, false);
   await none.tick(500);

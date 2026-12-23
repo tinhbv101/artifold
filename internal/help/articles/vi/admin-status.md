@@ -6,6 +6,8 @@ Bấm **Tình trạng** trên thanh đầu trang. Ở đây có dung lượng c�
 
 Hãy xử lý sớm khi ổ đĩa sắp đầy hoặc khi một tác vụ báo lỗi liên tục.
 
+Máy chủ tự khôi phục thử bản sao lưu mới nhất; xem bài “Kiểm tra bản sao lưu”.
+
 ## Tra nhật ký
 
 1. Bấm ảnh đại diện rồi chọn **Nhật ký**.

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -14,14 +15,16 @@ type audienceView struct {
 	Action, Back string
 	Fields       url.Values
 	Users, Pages int
+	Title        string
 	Exposed      string
 	Hash         string
 	HTMX         bool
+	Dialog       string
 }
 
 func (h pageHandlers) askAudience(w http.ResponseWriter, r *http.Request, g *pages.AudienceError) {
 	h.askConfirm(w, r, map[string]any{"error": i18n.LocalizePage(g, reqLang(r)), "added_users": g.Users, "added_pages": g.Pages, "confirm": g.Hash},
-		audienceView{Users: g.Users, Pages: g.Pages, Hash: g.Hash})
+		audienceView{Title: "tree.widen_access", Users: g.Users, Pages: g.Pages, Hash: g.Hash})
 }
 
 func (h pageHandlers) askConfirm(w http.ResponseWriter, r *http.Request, answer map[string]any, a audienceView) {
@@ -34,7 +37,8 @@ func (h pageHandlers) askConfirm(w http.ResponseWriter, r *http.Request, answer 
 		return
 	}
 	v := h.data(r, "title.error")
-	a.Action, a.Back, a.Fields, a.HTMX = r.URL.Path, "/a/"+url.PathEscape(r.PathValue("id")), url.Values{}, r.Header.Get("HX-Request") == "true"
+	a.Action, a.Back, a.Fields, a.HTMX = r.URL.Path, cmp.Or(a.Back, "/a/"+url.PathEscape(r.PathValue("id"))), url.Values{}, r.Header.Get("HX-Request") == "true"
+	a.Dialog = cmp.Or(a.Dialog, "share")
 	v.Audience = &a
 	for k, vals := range r.PostForm {
 		if k != "csrf" && k != "confirm" {

@@ -7,11 +7,30 @@
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   // Null-prototype copy, so an id or field named __proto__ stays an ordinary key.
   const dict = (src) => Object.assign(Object.create(null), src);
+  const based = (o, k) => isObj(o.base) && Object.hasOwn(o.base, k);
+
+  const moves = (o) => o.op === 'split' || o.op === 'join';
+  const madeBy = (o) => (o.op === 'split' ? o.to : o.id);
+  const expands = (o, log) => moves(o) || o.settles || (log?.moves.length > 0 && isObj(o.base));
+  const expanded = (state, ops, expand, skipped, log) => ops.flatMap((o) => {
+    const list = expands(o, log) ? expand?.(state[o.coll], o, log) : [o];
+    if (!list) skipped.push(madeBy(o));
+    return list || [];
+  });
 
   // Merge rules of internal/live/store.go; returns a new state ({coll: {id: data}}) and the skipped ids.
-  function applyOps(state, ops) {
+  function applyOps(state, ops, merge, expand = merge?.expand, log = null) {
+    if (ops.length > 1 && ops.some((o) => expands(o, log))) {
+      const skipped = [];
+      for (const o of ops) {
+        const r = applyOps(state, [o], merge, expand, log);
+        state = r.state;
+        skipped.push(...r.skipped);
+      }
+      return { state, skipped };
+    }
     const next = dict(state), copied = new Set(), skipped = [];
-    for (const o of ops) {
+    for (const o of expanded(state, ops, expand, skipped, log)) {
       const cur = next[o.coll];
       if ((o.op !== 'set' && !(cur && Object.hasOwn(cur, o.id))) || (o.op === 'patch' && !isObj(o.fields))) {
         skipped.push(o.id);
@@ -22,12 +41,21 @@
         copied.add(o.coll);
       }
       const recs = next[o.coll];
-      if (o.op === 'delete') delete recs[o.id];
-      else if (o.op === 'set') recs[o.id] = o.data;
+      if (o.op === 'delete') {
+        const kept = dict();
+        if (merge && isObj(o.base)) for (const k of Object.keys(o.base)) kept[k] = merge(k, o.base[k], null, recs[o.id]?.[k]);
+        if (Object.values(kept).some((v) => v.length)) recs[o.id] = dict({ ...recs[o.id], ...kept });
+        else delete recs[o.id];
+      } else if (o.op === 'set' && merge && isObj(o.base) && isObj(recs[o.id])) {
+        const m = dict(recs[o.id]);
+        for (const k of Object.keys(o.base)) m[k] = merge(k, null, o.data[k], m[k]);
+        recs[o.id] = m;
+      } else if (o.op === 'set') recs[o.id] = o.data;
       else if (o.op === 'patch') {
         const m = dict(recs[o.id]);
         for (const [k, v] of Object.entries(o.fields)) {
-          if (v === null) delete m[k];
+          if (merge && based(o, k)) m[k] = merge(k, o.base[k], v, m[k]);
+          else if (v === null) delete m[k];
           else m[k] = v;
         }
         recs[o.id] = m;
@@ -37,28 +65,42 @@
   }
 
   // Ops that undo `ops` when applied after them; built against a running copy of `before`, then reversed.
-  function invert(ops, before) {
+  function invert(ops, before, merge) {
     let st = before;
     const out = [];
     for (const o of ops) {
       const cur = st[o.coll], had = Boolean(cur) && Object.hasOwn(cur, o.id), old = had ? cur[o.id] : undefined;
       const k = { coll: o.coll, id: o.id };
-      if (o.op === 'patch') {
+      if (moves(o)) {
+        if (had && (o.op === 'split' || Object.hasOwn(cur, o.to))) out.push(merge.undo(cur, o));
+      } else if (o.op === 'patch') {
         if (had && isObj(o.fields)) {
-          const f = dict();
-          for (const key of Object.keys(o.fields)) f[key] = isObj(old) && Object.hasOwn(old, key) ? old[key] : null;
-          out.push({ op: 'patch', ...k, fields: f });
+          const f = dict(), base = dict();
+          for (const key of Object.keys(o.fields)) {
+            if (based(o, key)) f[key] = o.base[key], base[key] = o.fields[key];
+            else f[key] = isObj(old) && Object.hasOwn(old, key) ? old[key] : null;
+          }
+          out.push({ op: 'patch', ...k, fields: f, ...(isObj(o.base) ? { base } : {}) });
         }
-      } else if (had) out.push({ op: 'set', ...k, data: old });
+      } else if (had) out.push({ op: 'set', ...k, data: old, ...(isObj(o.base) ? { base: Object.fromEntries(Object.keys(o.base).map((f) => [f, null])) } : {}) });
       else if (o.op === 'set') out.push({ op: 'delete', ...k });
-      st = applyOps(st, [o]).state;
+      st = applyOps(st, [o], merge).state;
     }
     return out.reverse();
   }
 
-  const MAX_OPS = 100, MAX_BYTES = 900000;
+  const MAX_OPS = 100, MAX_BYTES = 900000, LOG_MAX = 1000;
   const noop = () => {};
+  const list = (v) => (Array.isArray(v) ? v : []);
   const opIds = (ops) => [...new Set(ops.map((o) => o.id))];
+  const chance = (n) => Math.random().toString(36).slice(2, 2 + n);
+  const newOpId = (tab, n) => tab + '.' + n.toString(36) + '.' + chance(10) + chance(10);
+  const recKey = (o) => o.coll + '\n' + madeBy(o);
+  const wireSize = (text) => text.length + 2 * text.replace(/[\0-\x7f]+/g, '').length;
+  const continues = (prev, o) => Object.keys(o.fields).every((k) => {
+    if (!based(o, k)) return !based(prev, k);
+    return !Object.hasOwn(prev.fields, k) || (based(prev, k) && JSON.stringify(prev.fields[k]) === JSON.stringify(o.base[k]));
+  });
 
   // Server skipped ids that a set in the same batch did not bring back.
   function netSkipped(ops, skipped) {
@@ -70,8 +112,11 @@
   // Entries are {op, g, own}: g is the push that queued the op (take() keeps a push in one batch when it fits, so a
   // record and the cells that need it travel together), own is every push folded into it. A push is open until none of
   // its entries is queued or in flight. report(own, id) is told which pushes lost an op to a refusal or skip.
-  function Outbox(server, seq = 0) {
-    let queue = [], inflight = null, acked = [], gid = 0;
+  function Outbox(server, seq = 0, merge = null, expand = merge?.expand) {
+    const tab = chance(8), log = { tab, moves: [] };
+    let count = 0;
+    let queue = [], inflight = null, acked = [], gid = 0, lost = [], missed = [];
+    const copied = (l) => ({ ...l, moves: l.moves.slice() });
     const opsOf = (es) => es.map((e) => e.op);
     const live = () => (inflight || []).concat(queue);
     const pendingOps = () => [...acked.flatMap((b) => b.ops), ...opsOf(live())];
@@ -80,13 +125,35 @@
       acked = acked.filter((b) => b.seq > seq);
       return opIds(done.flatMap((b) => b.ops));
     }
+    function confirm(ids) {
+      const known = new Set(ids), hit = (e) => e.op.op_id != null && known.has(e.op.op_id), done = live().filter(hit);
+      if (!done.length) return [];
+      if (inflight) inflight = inflight.filter((e) => !hit(e));
+      queue = queue.filter((e) => !hit(e));
+      return opIds(opsOf(done));
+    }
+    function collectLost(es, gone, out) {
+      const by = new Map(), keep = [];
+      for (const e of [...es, ...queue]) {
+        const o = e.op, k = recKey(o), waiting = !es.includes(e);
+        if (o.op !== 'patch' && o.op !== 'join') by.set(k, []);
+        else if (isObj(o.base) && !o.settles && (!o.undo || by.get(k)?.length) && (waiting ? gone.has(o.id) && !by.get(k)?.reset : out(e))) {
+          by.set(k, [...(by.get(k) || []), o]);
+          if (waiting) continue;
+        }
+        if (waiting && o.op === 'set') by.set(k, Object.assign([], { reset: true }));
+        if (waiting) keep.push(e);
+      }
+      queue = keep;
+      lost.push(...[...by.values()].flat());
+    }
     const has = (st, o) => Boolean(st[o.coll]) && Object.hasOwn(st[o.coll], o.id);
     // The entry without what names a record in gone: null when the record itself names one (e.g. its tab),
     // else with fields keyed by one (e.g. cells of a refused col) removed and gone ids taken out of arrays
     // (e.g. meta tabs); a patched array back to the server's value is dropped. lost collects the changed fields.
     function cut(e, gone, view, known) {
       const o = e.op;
-      if (gone.has(o.id)) return null;
+      if (gone.has(o.id) || gone.has(o.to)) return null;
       const rec = o.op === 'set' ? o.data : o.op === 'patch' && has(view, o) ? view[o.coll][o.id] : null;
       if (isObj(rec) && Object.values(rec).some((v) => typeof v === 'string' && gone.has(v))) return null;
       const f = o.op === 'set' ? o.data : o.op === 'patch' ? o.fields : null;
@@ -120,31 +187,49 @@
       get pending() { return pendingOps().length; },
       get busy() { return inflight !== null; },
       unsentOps: () => opsOf(live()),
-      view: () => applyOps(server, pendingOps()).state,
+      view: () => applyOps(server, pendingOps(), merge, expand, copied(log)).state,
+      get frame() {
+        const all = copied(log);
+        applyOps(server, pendingOps(), merge, expand, all);
+        return { seq, own: count, log: all };
+      },
+      sent: () => live().filter((e) => e.sealed).map((e) => e.op.op_id).slice(0, MAX_OPS),
+      confirm,
+      mergeWith(fn) { merge = fn; },
+      takeLost: () => lost.splice(0),
+      takeSkipped: () => missed.splice(0),
       // Ids with ops not yet answered by the server.
       unsent: () => new Set(live().map((e) => e.op.id)),
+      gone: (missing) => Object.entries(server).flatMap(([coll, recs]) => Object.keys(recs).map((id) => ({ op: 'delete', coll, id }))).filter(missing),
       // Pushes not yet answered by the server.
       open: () => new Set(live().flatMap((e) => [...e.own])),
       push(ops) {
         gid++;
-        for (const o of ops) {
+        for (let o of ops) {
+          const sealed = o.op_id != null;
+          count++;
+          if (merge && !sealed && (isObj(o.base) || o.op === 'set' || moves(o))) o = { ...o, op_id: newOpId(tab, count), ...(o.op === 'set' ? {} : { seen: o.seen ?? seq }) };
           let last = -1;
           for (let i = queue.length - 1; i >= 0; i--) if (queue[i].op.coll === o.coll && queue[i].op.id === o.id) { last = i; break; }
           const prev = queue[last]?.op;
           // Folding moves the op ahead of any later set, which may be the record its cell needs.
           // A guarded op (if_seq) must reach the server exactly as written, so nothing folds into or out of it.
-          const settled = last >= 0 && !queue.slice(last + 1).some((q) => q.op.op === 'set') && o.if_seq == null && prev.if_seq == null;
+          const settled = last >= 0 && !queue.slice(last + 1).some((q) => q.op.op === 'set' || moves(q.op)) && !o.settles && !prev.settles && !o.undo && !prev.undo && o.if_seq == null && prev.if_seq == null &&
+            !sealed && !queue[last].sealed;
           let op = null;
           // Only queued ops merge; a patch folds into the queued patch or set of the same record.
-          if (settled && o.op === 'patch' && isObj(o.fields) && prev?.op === 'patch') op = { ...prev, fields: dict({ ...prev.fields, ...o.fields }) };
-          else if (settled && o.op === 'patch' && isObj(o.fields) && prev?.op === 'set' && isObj(prev.data)) {
-            op = { ...prev, data: applyOps({ c: { r: prev.data } }, [{ op: 'patch', coll: 'c', id: 'r', fields: o.fields }]).state.c.r };
+          if (settled && o.op === 'patch' && isObj(o.fields) && prev?.op === 'patch' && continues(prev, o)) {
+            op = { ...prev, fields: dict({ ...prev.fields, ...o.fields }) };
+            if (isObj(o.base)) Object.assign(op, { base: { ...o.base, ...prev.base }, op_id: prev.op_id ?? o.op_id });
+          }
+          else if (settled && o.op === 'patch' && isObj(o.fields) && prev?.op === 'set' && isObj(prev.data) && !isObj(prev.base)) {
+            op = { ...prev, data: applyOps({ c: { r: prev.data } }, [{ ...o, coll: 'c', id: 'r' }], merge).state.c.r };
           }
           if (op) {
             const by = dict(queue[last].by);
             for (const k of Object.keys(o.fields)) by[k] = new Set([...(by[k] || []), gid]);
             queue[last] = { ...queue[last], op, own: new Set([...queue[last].own, gid]), by };
-          } else queue.push({ op: o, g: gid, own: new Set([gid]), by: writers(o, gid) });
+          } else queue.push({ op: o, g: gid, own: new Set([gid]), by: writers(o, gid), ...(sealed ? { sealed } : {}) });
         }
         return gid;
       },
@@ -159,34 +244,44 @@
           n = end;
         }
         if (n === 0) n = Math.min(max, queue.length);
-        while (n > 1 && JSON.stringify(opsOf(queue.slice(0, n))).length > MAX_BYTES) n = Math.ceil(n / 2);
-        inflight = queue.splice(0, n);
+        const size = (text) => (merge ? wireSize(text) : text.length);
+        while (n > 1 && size(JSON.stringify(opsOf(queue.slice(0, n)))) > MAX_BYTES) n = Math.ceil(n / 2);
+        inflight = queue.splice(0, n).map((e) => (e.op.op_id != null ? { ...e, sealed: true } : e));
         return opsOf(inflight);
       },
       // 200 reply: skipped ids were not applied (deleted meanwhile), so they leave pending at once.
-      ack(at, skipped = [], report = noop) {
-        const es = inflight || [], sk = new Set(netSkipped(opsOf(es), skipped));
+      ack(at, skipped = [], report = noop, repeated = {}, skippedOps = null) {
+        const es = inflight || [], sk = new Set(netSkipped(opsOf(es), skipped)), exact = Array.isArray(skippedOps) ? new Set(skippedOps) : null;
+        const old = (e) => e.op.op_id != null && Object.hasOwn(repeated, e.op.op_id);
+        const out = (e) => !old(e) && (exact && e.op.op_id != null ? exact.has(e.op.op_id) : sk.has(madeBy(e.op)));
         inflight = null;
-        for (const e of es) if (sk.has(e.op.id)) report(e.own, e.op.id);
-        acked.push({ seq: at, ops: opsOf(es.filter((e) => !sk.has(e.op.id))) });
+        const gone = es.filter(out), landed = es.filter((e) => !out(e));
+        for (const e of gone) report(e.own, madeBy(e.op));
+        missed.push(...opsOf(gone));
+        for (const e of landed.filter(old)) acked.push({ seq: num(repeated[e.op.op_id], at), ops: [e.op] });
+        const done = (e) => merge && (e.op.op === 'join' || e.op.op === 'delete');
+        for (const { op: o } of gone) if (o.op === 'join' && o.op_id != null) log.moves.push({ op: 'join', coll: o.coll, id: o.id, to: o.to, named: o.to, made: o.seen, seq: at, tab, num: parseInt(o.op_id.split('.')[1], 36), done: true });
+        acked.push({ seq: at, ops: opsOf(es.filter((e) => !old(e) && (!out(e) || done(e)))) });
+        if (merge && gone.length) collectLost(es, new Set(gone.filter((e) => e.op.op !== 'join' && !e.op.settles).map((e) => madeBy(e.op))), out);
         return [...new Set([...skipped, ...prune()])];
       },
       // 409/413 with ids: the batch's ops for those ids roll back, the rest is resent; null refuses the whole batch.
       // A refused new record takes along every queued or in-flight op that needs it. Returns ids to re-render.
       refuse(ids, report = noop) {
-        const batch = inflight || [], all = batch.concat(queue), bad = new Set(ids || opIds(opsOf(batch)));
+        const batch = inflight || [], all = batch.concat(queue), bad = new Set(ids || batch.map((e) => madeBy(e.op)));
         inflight = null;
         // Records the server has, counting acked batches the stream has not echoed yet.
-        const known = applyOps(server, acked.flatMap((b) => b.ops)).state, view = applyOps(known, opsOf(all)).state;
+        const known = applyOps(server, acked.flatMap((b) => b.ops), merge, expand, copied(log)).state, view = applyOps(known, opsOf(all), merge, expand, copied(log)).state;
         const gone = new Set();
-        let cur = all.map((e, i) => (i < batch.length && bad.has(e.op.id) ? null : e));
+        let cur = all.map((e, i) => (i < batch.length && bad.has(madeBy(e.op)) ? null : e));
         for (let grew = true; grew;) {
           grew = false;
           cur = cur.map((e) => e && cut(e, gone, view, known));
           cur.forEach((e, i) => {
             const o = all[i].op;
-            if (!e && o.op === 'set' && !has(known, o) && !gone.has(o.id)) {
-              gone.add(o.id);
+            const id = madeBy(o);
+            if (!e && (o.op === 'set' || o.op === 'split') && !has(known, { coll: o.coll, id }) && !gone.has(id)) {
+              gone.add(id);
               grew = true;
             }
           });
@@ -195,9 +290,10 @@
         all.forEach((e, i) => {
           if (cur[i] === e) return;
           out.add(e.op.id);
+          if (e.op.to) out.add(e.op.to);
           // Stripped only: refuse the pushes that wrote what was removed (the op's pushes if none is known).
           const ws = cur[i] && [...cur[i].lost].flatMap((k) => [...(e.by?.[k] || [])]);
-          report(ws?.length ? new Set(ws) : e.own, e.op.id);
+          report(ws?.length ? new Set(ws) : e.own, madeBy(e.op));
         });
         queue = cur.filter(Boolean).map(({ lost, ...e }) => e);
         return [...out];
@@ -215,12 +311,14 @@
         inflight = null;
       },
       // A stream batch: returns ids of own batches it confirmed.
-      remote(at, ops) {
-        server = applyOps(server, ops).state;
+      remote(at, ops, ids = [], told = []) {
+        log.moves = log.moves.concat(told.filter((m) => !m.bare)).slice(-LOG_MAX);
+        server = applyOps(server, ops, merge, expand).state;
         seq = Math.max(seq, at);
-        return prune();
+        return [...new Set([...confirm(ids), ...prune()])];
       },
-      reset(next, at) {
+      reset(next, at, told = []) {
+        log.moves = log.moves.concat(told.filter((m) => !m.bare)).slice(-LOG_MAX);
         server = next;
         seq = at;
         return prune();
@@ -233,16 +331,18 @@
     (r.deleted ? { op: 'delete', coll: r.coll, id: r.id } : { op: 'set', coll: r.coll, id: r.id, data: r.data }));
 
   const conns = new Set();
+  let build = null;
 
   // One live connection: stream with reconnects, paced op batches, presence. Callbacks are optional.
   function connect(opts = {}) {
     const on = (name) => (typeof opts[name] === 'function' ? opts[name] : noop);
     const onHello = on('onHello'), onBatch = on('onBatch'), onPresence = on('onPresence'), onGone = on('onGone');
+    const merge = typeof opts.merge === 'function' ? opts.merge : null, onLost = on('onLost'), onBefore = on('onBefore');
     const onStatus = on('onStatus'), onSettle = on('onSettle'), onNotice = on('onNotice');
     const base = opts.base ?? location.pathname.split('/').slice(0, 3).join('/'), loadedAt = Date.now();
     const route = opts.draft ? 'draft/' : '';
     let seq = 0, me = null, liveTok = opts.liveToken || null, es = null, live = false, retry = 0, batchN = 0, closed = false, view = null;
-    let outbox = Outbox({});
+    let outbox = Outbox({}, 0, null, merge?.expand);
     // 'wait' while the reconnect a 403 triggered is pending, so its own hello doesn't re-arm a retry loop.
     let flushTimer = 0, lastFlush = 0, failures = 0, retried403 = false;
     let presBody = {}, lastSent = 0, presTimer = 0;
@@ -284,8 +384,10 @@
       if (!Array.isArray(ops) || !ops.length) return Promise.resolve({ ok: true, refused: [], skipped: [] });
       if (!writer() || closed) return Promise.resolve({ ok: false, refused: opIds(ops), skipped: [], error: loc('Bạn không có quyền sửa') });
       for (const o of ops) {
-        if (!colls.has(o.id)) colls.set(o.id, new Set());
-        colls.get(o.id).add(o.coll);
+        for (const id of o.to ? [o.id, o.to] : [o.id]) {
+          if (!colls.has(id)) colls.set(id, new Set());
+          colls.get(id).add(o.coll);
+        }
       }
       const g = outbox.push(ops);
       changed();
@@ -323,17 +425,22 @@
       }
       if (r?.ok) {
         failures = 0;
-        const skipped = Array.isArray(body.skipped) ? body.skipped : [], gone = netSkipped(ops, skipped);
-        const at = num(body.seq, 0), open0 = outbox.open();
-        let done = outbox.ack(at, skipped, blame('skipped'));
+        const skipped = Array.isArray(body.skipped) ? body.skipped : [];
+        const at = num(body.seq, 0), open0 = outbox.open(), waiting = new Set(outbox.unsentOps());
+        let done = outbox.ack(at, skipped, blame('skipped'), isObj(body.repeated) ? body.repeated : {}, body.skipped_ops);
+        const missed = outbox.takeSkipped();
         const open1 = outbox.open();
         if (opts.draft) {
-          done = [...new Set([...done, ...outbox.remote(at, ops.filter((o) => !gone.includes(o.id)))])];
+          done = [...new Set([...done, ...outbox.remote(at, ops.filter((o) => !missed.includes(o) && waiting.has(o)))])];
           seq = Math.max(seq, at);
         }
         for (const g of open0) if (!open1.has(g) && waiters.get(g)?.guarded) waiters.get(g).seq = at;
+        changed();
+        const lost = outbox.takeLost(), saved = lost.length && onLost(lost) ? new Set(opIds(lost)) : new Set();
         settle(done);
-        if (gone.length) onNotice(loc('Một số thay đổi không được lưu vì dữ liệu đã bị xoá'));
+        if (missed.some((o) => o.settles)) onNotice(loc('Đề xuất này vừa được người khác xử lý'));
+        if (body.unfollowed?.length) onNotice(loc('Khối bạn sửa đã bị tách hoặc gộp nhiều lần, nên một phần chữ của bạn có thể nằm sai chỗ. Hãy xem lại.'));
+        if (missed.some((o) => !o.settles && o.op !== 'join' && !(o.op === 'delete' && isObj(o.base)) && !saved.has(madeBy(o)))) onNotice(loc('Một số thay đổi không được lưu vì dữ liệu đã bị xoá'));
       } else if (!r || r.status === 429 || r.status >= 500) {
         // Rate limit, outage or server error: keep the edits and resend later.
         outbox.retry();
@@ -410,8 +517,8 @@
     // ---- connection ----
     // A stream batch lands on the server copy; own pending edits are re-applied on top.
     // Returns {coll, id} of the batch's records and of own edits it confirmed (their view may change).
-    function applyRemote(ops, at) {
-      const refs = refsOf(outbox.remote(at, ops)), seen = new Set(refs.map((r) => r.coll + '\n' + r.id));
+    function applyRemote(ops, at, ids, told) {
+      const refs = refsOf(outbox.remote(at, ops, ids, told)), seen = new Set(refs.map((r) => r.coll + '\n' + r.id));
       changed();
       for (const o of ops) if (!seen.has(o.coll + '\n' + o.id)) seen.add(o.coll + '\n' + o.id), refs.push({ coll: o.coll, id: o.id });
       return refs;
@@ -419,19 +526,24 @@
 
     function hello(h0) {
       const wasEditor = writer();
+      const told = list(h0.moves), kept = new Set((h0.snapshot || []).map((r) => r.coll + '\n' + r.id));
+      onBefore(h0.snapshot ? [...recordsToOps(h0.snapshot), ...outbox.gone((o) => !kept.has(o.coll + '\n' + o.id))] : recordsToOps(h0.changes || []), told);
       me = opts.readOnly && isObj(h0.me) ? { ...h0.me, canEdit: false, canSuggest: false } : h0.me;
       live = true;
       if (h0.liveToken) liveTok = h0.liveToken;
       retry = 0;
       retried403 = retried403 === 'wait';
+      outbox.mergeWith(h0.merge ? merge : null);
+      if (Array.isArray(h0.applied)) outbox.confirm(h0.applied);
       if (h0.snapshot) {
         // Own unconfirmed edits survive a reconnect and are re-applied on the fresh snapshot.
-        outbox.reset(applyOps({}, recordsToOps(h0.snapshot)).state, num(h0.seq, 0));
+        outbox.reset(applyOps({}, recordsToOps(h0.snapshot)).state, num(h0.seq, 0), told);
         changed();
-      } else applyRemote(recordsToOps(h0.changes || []), num(h0.seq, 0));
+      } else applyRemote(recordsToOps(h0.changes || []), num(h0.seq, 0), [], told);
       seq = num(h0.seq, 0);
       if (!writer()) lostRights(wasEditor);
-      onStatus('');
+      build ??= h0.build ?? null;
+      onStatus(writer() && h0.build && h0.build !== build ? loc('Có bản mới, tải lại trang') : '');
       // Thumbnail render: the server ends the stream after this snapshot, so stop for good (no reconnect, no traffic).
       if (h0.final) {
         try { onHello(h0, state()); } finally { close(); }
@@ -471,12 +583,14 @@
       if (closed) return;
       onStatus(loc('Đang kết nối…'));
       live = false;
-      const url = (liveTok ? '/t/' + liveTok : base) + '/_live/' + route + 'stream' + (seq && !opts.draft ? '?since=' + seq : '');
+      const sent = outbox.sent(), query = [...(seq && !opts.draft ? ['since=' + seq] : []), ...(sent.length ? ['sent=' + encodeURIComponent(sent.join(','))] : [])];
+      const url = (liveTok ? '/t/' + liveTok : base) + '/_live/' + route + 'stream' + (query.length ? '?' + query.join('&') : '');
       const src = es = new EventSource(url);
       listen(src, 'hello', hello);
       listen(src, 'batch', (b) => {
         if (!(b.seq > seq) || !Array.isArray(b.ops)) return;
-        const refs = applyRemote(b.ops, b.seq);
+        onBefore(b.ops, list(b.moves));
+        const refs = applyRemote(b.ops, b.seq, list(b.op_ids), list(b.moves));
         seq = b.seq;
         onBatch(b.ops, state(), refs);
         wake();

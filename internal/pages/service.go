@@ -663,11 +663,17 @@ func (s *Service) trash(ctx context.Context, id string) error {
 // Restore brings a page back from the trash. The people it was shared with directly get it back without asking; access
 // that comes back through inheritance, on the page or its subpages, needs confirm as in SetParent.
 func (s *Service) Restore(ctx context.Context, u auth.User, id, confirm string) error {
+	return s.RestoreIf(ctx, u, id, confirmedBy(confirm))
+}
+
+// RestoreIf is Restore with the caller's own question: accept gets the access that would come back, nil for none, and
+// its error stops the restore.
+func (s *Service) RestoreIf(ctx context.Context, u auth.User, id string, accept func(*AudienceError) error) error {
 	p, err := s.authorize(ctx, u, id, RoleOwner)
 	if err != nil || p.DeletedAt == nil {
 		return err
 	}
-	g, err := s.changeAudience(ctx, u, id, true, confirm, func(tx *sql.Tx) error {
+	g, err := s.changeAudience(ctx, u, id, accept, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `UPDATE pages SET inherit_access = 0 WHERE id = ?`, id)
 		return err
 	}, func(tx *sql.Tx) error {
@@ -691,6 +697,12 @@ var tabWhere = map[Tab]string{
 
 // List returns the tab's pages, pinned first then newest; a query keeps title or content matches, title matches first.
 func (s *Service) List(ctx context.Context, u auth.User, f ListFilter) ([]Page, error) {
+	ps, _, err := s.ListPart(ctx, u, f, Part{})
+	return ps, err
+}
+
+// queryList runs the filter without its query text; with a limit it reads one page more, to tell whether any follow.
+func (s *Service) queryList(ctx context.Context, u auth.User, f ListFilter, part Part) ([]Page, error) {
 	where, ok := tabWhere[f.Tab]
 	if !ok {
 		return nil, fmt.Errorf("%w: tab %q", ErrInvalid, f.Tab)
@@ -699,13 +711,24 @@ func (s *Service) List(ctx context.Context, u auth.User, f ListFilter) ([]Page, 
 	if err != nil {
 		return nil, err
 	}
+	after, afterArgs, err := part.where()
+	if err != nil {
+		return nil, err
+	}
+	order, limit := `pin.user_id IS NULL, `, -1
+	if part.IgnorePins {
+		order = ""
+	}
+	if part.Limit > 0 {
+		limit = part.Limit + 1
+	}
 	if f.Parent != "" {
 		if _, err := s.authorize(ctx, u, f.Parent, RoleView); err != nil {
 			return nil, err
 		}
 	}
-	rows, err := s.db.QueryContext(ctx, pageSelect+`WHERE `+where+more+` ORDER BY pin.user_id IS NULL, p.updated_at DESC, p.id`,
-		append([]any{u.ID, u.ID, u.ID}, args...)...)
+	rows, err := s.db.QueryContext(ctx, pageSelect+`WHERE `+where+more+after+` ORDER BY `+order+`p.updated_at DESC, p.id LIMIT ?`,
+		slices.Concat([]any{u.ID, u.ID, u.ID}, args, afterArgs, []any{limit})...)
 	if err != nil {
 		return nil, err
 	}
@@ -725,9 +748,6 @@ func (s *Service) List(ctx context.Context, u auth.User, f ListFilter) ([]Page, 
 	rows.Close()
 	if err := s.attachOrganize(ctx, out); err != nil {
 		return nil, err
-	}
-	if q := strings.TrimSpace(f.Query); q != "" {
-		return s.match(ctx, out, q)
 	}
 	return out, nil
 }

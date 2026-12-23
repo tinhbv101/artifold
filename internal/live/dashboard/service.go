@@ -78,13 +78,40 @@ func (s *Service) Compute(ctx context.Context, pageID, kind string, uid int64, p
 	}
 	defer release()
 	out.Cards = Compute(ctx, memberReader(ctx, s.srv, uid, s.source), d, s.nameOf(ctx))
+	if d.Public && !public {
+		if err := s.nameTakeovers(ctx, uid, d, out.Cards); err != nil {
+			return nil, err
+		}
+	}
 	if public {
 		for id, r := range out.Cards {
-			r.Title, r.Meta, r.Rebind, r.Binder = "", nil, false, ""
+			r.Title, r.Meta, r.Rebind, r.Binder, r.Linked = "", nil, false, "", nil
 			out.Cards[id] = r
 		}
 	}
 	return out, nil
+}
+
+// nameTakeovers fills Linked on the cards the reader may take over, with the databases they would show as the reader.
+func (s *Service) nameTakeovers(ctx context.Context, uid int64, d *Dashboard, results map[string]Result) error {
+	for _, c := range d.Cards {
+		r := results[c.ID]
+		if !r.Rebind {
+			continue
+		}
+		c.By = uid
+		from, err := sourcesOf(ctx, s.srv, uid, []Card{c})
+		if err != nil {
+			return err
+		}
+		for _, m := range from {
+			if m.ID != c.Source.Page {
+				r.Linked = append(r.Linked, m.Name)
+			}
+		}
+		results[c.ID] = r
+	}
+	return nil
 }
 
 // MemberReader reads sources with one member's access, and only while the member who bound the card can view them too;
@@ -128,35 +155,6 @@ func visible(ctx context.Context, srv *live.Server, uid, by int64, page, kind st
 		return title, 0, errors.Join(errBinder, err)
 	}
 	return title, seq, nil
-}
-
-// Exposed lists the source pages whose data a public link to the dashboard shows, read as its owner uid; none while
-// public data is off.
-func Exposed(ctx context.Context, srv *live.Server, uid int64, pageID string) ([]MetaItem, error) {
-	v, err := srv.View(ctx, uid, pageID, Kind.Name)
-	if err != nil {
-		return nil, err
-	}
-	d := Load(v.Records)
-	if !d.Public {
-		return nil, nil
-	}
-	var out []MetaItem
-	for _, c := range d.Cards {
-		if c.Type == "text" || c.Source == nil || slices.ContainsFunc(out, func(m MetaItem) bool { return m.ID == c.Source.Page }) {
-			continue
-		}
-		title, _, err := visible(ctx, srv, uid, c.By, c.Source.Page, c.Source.Kind)
-		var notLive *live.NotLiveError
-		switch {
-		case err == nil:
-			out = append(out, MetaItem{ID: c.Source.Page, Name: title})
-		case errors.Is(err, pages.ErrForbidden), errors.Is(err, pages.ErrNotFound), errors.As(err, &notLive):
-		default:
-			return nil, err
-		}
-	}
-	return out, nil
 }
 
 // source shares one page's data at one seq between the readers of a refresh; the caller has just checked the reader's
@@ -208,26 +206,36 @@ func (s *Service) nameOf(ctx context.Context) func(int64) string {
 }
 
 func (s *Service) watch(pageID string, d *Dashboard) {
+	var srcs []string
+	for _, c := range d.Cards {
+		if c.Source != nil {
+			srcs = append(srcs, c.Source.Page)
+		}
+	}
+	s.Watch(pageID, srcs)
+}
+
+// Watch replaces the source pages whose changes signal key, which publish gets as it is.
+func (s *Service) Watch(key string, srcs []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, src := range s.bound[pageID] {
-		delete(s.watched[src], pageID)
+	for _, src := range s.bound[key] {
+		delete(s.watched[src], key)
 		if len(s.watched[src]) == 0 {
 			delete(s.watched, src)
 		}
 	}
-	var srcs []string
-	for _, c := range d.Cards {
-		if c.Source == nil || slices.Contains(srcs, c.Source.Page) {
-			continue
-		}
-		srcs = append(srcs, c.Source.Page)
-		if s.watched[c.Source.Page] == nil {
-			s.watched[c.Source.Page] = map[string]bool{}
-		}
-		s.watched[c.Source.Page][pageID] = true
+	if len(srcs) == 0 {
+		delete(s.bound, key)
+		return
 	}
-	s.bound[pageID] = srcs
+	for _, src := range srcs {
+		if s.watched[src] == nil {
+			s.watched[src] = map[string]bool{}
+		}
+		s.watched[src][key] = true
+	}
+	s.bound[key] = srcs
 }
 
 // Changed is called after any live commit: dashboards that someone read from that page get a refresh signal,

@@ -99,6 +99,11 @@ func CSRFToken(key []byte, sessionToken string) string {
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
+func sameOrigin(r *http.Request, appOrigin string) bool {
+	site := r.Header.Get("Sec-Fetch-Site")
+	return site == "same-origin" || (site == "" && r.Header.Get("Origin") == appOrigin)
+}
+
 // CheckWrite guards non-GET/HEAD requests; it must run after RequireUser.
 func CheckWrite(key []byte, appOrigin string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -107,14 +112,13 @@ func CheckWrite(key []byte, appOrigin string) func(http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
-			site := r.Header.Get("Sec-Fetch-Site")
-			sameOrigin := site == "same-origin" || (site == "" && r.Header.Get("Origin") == appOrigin)
+			ours := sameOrigin(r, appOrigin)
 			sess, ok := SessionTokenFrom(r.Context())
 			got := r.Header.Get("X-CSRF-Token")
-			if got == "" && sameOrigin && ok {
+			if got == "" && ours && ok {
 				got = r.PostFormValue("csrf")
 			}
-			if !sameOrigin || !ok || !hmac.Equal([]byte(got), []byte(CSRFToken(key, sess))) {
+			if !ours || !ok || !hmac.Equal([]byte(got), []byte(CSRFToken(key, sess))) {
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}

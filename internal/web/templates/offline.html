@@ -1,0 +1,59 @@
+{{define "offline-head"}}<!DOCTYPE html>
+<html lang="{{lang}}"{{with .User.Theme}} data-theme="{{.}}"{{end}}{{if eq .User.Theme "dark"}} class="dark"{{else if ne .User.Theme "light"}} class="auto-dark"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · Artifold</title>
+<link rel="stylesheet" href="/static/app.css?v={{.AssetVersion}}">
+{{end}}
+
+{{define "offline-list"}}{{template "offline-head" .}}<script src="/static/app.js?v={{.AssetVersion}}"></script>
+<script src="/static/offline.js?v={{.AssetVersion}}" data-user="{{.Worker.User}}"></script>
+</head>
+<body class="min-h-screen bg-paper font-sans text-ink antialiased">
+<main class="touch-area mx-auto max-w-3xl space-y-6 px-5 py-10">
+  <p class="flex items-center gap-1.5 font-serif text-sm text-muted">{{template "logo-mark"}}Artifold</p>
+  <h1 class="page-title">{{t "offline.title"}}</h1>
+  <p class="text-sm text-muted">{{t "offline.list_intro"}}</p>
+  <ul class="sheet" data-offline-list></ul>
+  <p class="empty" data-offline-none hidden>{{t "offline.none"}}</p>
+  <a href="/" class="btn btn-ghost">{{t "offline.try_again"}}</a>
+</main>
+</body>
+</html>{{end}}
+
+{{define "offline-copy"}}{{template "offline-head" .}}</head>
+<body class="min-h-screen bg-paper font-sans text-ink antialiased">
+<main class="touch-area mx-auto max-w-3xl space-y-6 px-5 py-10">
+  <div class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="status">
+    <p>{{t "offline.saved_0" .Offline.SavedAt}}</p>
+    <p class="mt-1"><a href="/a/{{.Page.ID}}" class="inline-link">{{t "offline.open_live"}}</a> · <a href="/" class="inline-link">{{t "offline.others"}}</a></p>
+  </div>
+  <h1 class="page-title">{{.Page.Title}}</h1>
+  {{if .Offline.Picture}}
+  <p class="text-sm text-muted">{{t "offline.picture_only"}}</p>
+  <img src="{{.Offline.Picture}}" alt="{{t "offline.picture_of_0" .Page.Title}}" class="w-full rounded-xl">
+  {{else}}
+  <article class="space-y-3">
+    {{range .Offline.Nodes}}{{template "offline-node" .}}{{end}}
+  </article>
+  {{end}}
+</main>
+</body>
+</html>{{end}}
+
+{{define "offline-node"}}
+{{- if eq .Kind "heading"}}{{if ge .Level 3}}<h4 class="pt-4 font-medium">{{template "offline-runs" .Runs}}</h4>{{else if eq .Level 2}}<h3 class="pt-4 font-serif text-xl">{{template "offline-runs" .Runs}}</h3>{{else}}<h2 class="pt-4 font-serif text-3xl">{{template "offline-runs" .Runs}}</h2>{{end}}
+{{- else if eq .Kind "bullet"}}<ul class="list-disc space-y-1 pl-5">{{range .Items}}<li class="whitespace-pre-wrap">{{template "offline-runs" .Runs}}</li>{{end}}</ul>
+{{- else if eq .Kind "number"}}<ol class="list-decimal space-y-1 pl-5">{{range .Items}}<li class="whitespace-pre-wrap">{{template "offline-runs" .Runs}}</li>{{end}}</ol>
+{{- else if eq .Kind "check"}}<ul class="space-y-1">{{range .Items}}<li><label class="check"><input type="checkbox" disabled{{if .Checked}} checked{{end}}> <span class="whitespace-pre-wrap">{{template "offline-runs" .Runs}}</span></label></li>{{end}}</ul>
+{{- else if eq .Kind "quote"}}<blockquote class="rounded-xl bg-sunk px-3 py-2 text-sm whitespace-pre-wrap">{{template "offline-runs" .Runs}}</blockquote>
+{{- else if eq .Kind "code"}}<pre class="code overflow-x-auto">{{range .Runs}}{{.T}}{{end}}</pre>
+{{- else if eq .Kind "divider"}}<hr class="border-line">
+{{- else if eq .Kind "embed"}}<p class="rounded-xl bg-sunk px-3 py-2 text-sm text-muted">{{t "offline.embed"}}</p>
+{{- else if eq .Kind "image"}}{{if .Src}}<img src="{{.Src}}" alt="{{.Alt}}">{{end}}
+{{- else if eq .Kind "table"}}<div class="overflow-x-auto"><table class="w-full text-left text-sm">{{range .Rows}}<tr class="border-b border-line">{{range .}}<td class="px-3 py-2 whitespace-pre-wrap">{{template "offline-runs" .}}</td>{{end}}</tr>{{end}}</table></div>
+{{- else}}<p class="whitespace-pre-wrap">{{template "offline-runs" .Runs}}</p>{{end}}
+{{end}}
+
+{{define "offline-runs"}}{{range .}}{{if .C}}<code class="rounded bg-sunk px-1 font-mono text-xs">{{end}}{{if .B}}<strong>{{end}}{{if .I}}<em>{{end}}{{if .A}}<a href="{{.A}}" rel="noopener noreferrer" class="underline underline-offset-2">{{.T}}</a>{{else}}{{.T}}{{end}}{{if .I}}</em>{{end}}{{if .B}}</strong>{{end}}{{if .C}}</code>{{end}}{{end}}{{end}}

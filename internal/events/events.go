@@ -11,6 +11,7 @@ const (
 	PageVersioned = "page.versioned"
 	FormResponse  = "form.response"
 	ReviewDecided = "review.decided"
+	FormApproval  = "form.approval"
 	TaskMoved     = "task.moved"
 )
 
@@ -23,7 +24,7 @@ const (
 )
 
 // Types lists every event type in display order.
-var Types = []string{PageCreated, PageVersioned, FormResponse, ReviewDecided, TaskMoved}
+var Types = []string{PageCreated, PageVersioned, FormResponse, FormApproval, ReviewDecided, TaskMoved}
 
 // Event is one change; Data holds only ids, titles and short codes, never page content.
 type Event struct {

@@ -17,9 +17,12 @@ func TestHelloNamesThePageForMembersOnly(t *testing.T) {
 			t.Fatalf("stream status %d", status)
 		}
 		var h struct {
-			Page string `json:"page"`
+			Page, Build string
 		}
 		must(t, json.Unmarshal(c.next(t, "hello"), &h))
+		if (h.Build != "") != (h.Page != "") {
+			t.Errorf("build %q with page %q", h.Build, h.Page)
+		}
 		return h.Page
 	}
 	if got := pageOf(e.memberTok(e.page.ID, e.viewer.ID)); got != e.page.ID {

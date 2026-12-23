@@ -19,10 +19,12 @@ const (
 	maxFormBody       = 512 << 10
 )
 
-// Submitter is who sends a form response: a member, or a public-link visitor who stays anonymous.
+// Submitter is who sends a form response: a member, or a public-link visitor who stays anonymous. Shell is the live
+// token's claim that no page author's script holds it; without it the member may not have sent the response themselves.
 type Submitter struct {
 	UserID int64
 	Public bool
+	Shell  bool
 }
 
 // FormSubmit answers one form response with a status and a JSON body.
@@ -95,7 +97,7 @@ func (s *Server) formSubmit(w http.ResponseWriter, r *http.Request, rawTok strin
 func (s *Server) formSubmitter(rawTok string) (Submitter, string, int64, bool) {
 	now := s.now()
 	if lt, err := content.VerifyLive(s.key, rawTok, now); err == nil {
-		return Submitter{UserID: lt.UserID}, lt.PageID, 0, true
+		return Submitter{UserID: lt.UserID, Shell: lt.Shell}, lt.PageID, 0, true
 	}
 	ct, err := content.Verify(s.key, rawTok, now)
 	if err != nil || !ct.Public || ct.Render || ct.Snapshot > 0 {

@@ -8,6 +8,8 @@ Whiteboards, documents, spreadsheets and other live pages are saved automaticall
 2. Click **Preview** next to a snapshot.
 3. Click **Restore**. You need edit access.
 
+If a dashboard is public and the snapshot would show more data, Artifold names the source pages and asks first.
+
 Everyone viewing sees the restored version at once. The state before it is saved too, so you can go back.
 
 ## Compare two snapshots

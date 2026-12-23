@@ -90,7 +90,7 @@ type app struct {
 	mon        *monitor.Monitor
 	channels   *channels.Service
 	audit      *audit.Log
-	backup     archive.Runner
+	backup     *archive.Checker
 	views      *pageviews.Recorder
 	notifier   *notify.Service
 	digest     *digest.Service
@@ -99,6 +99,7 @@ type app struct {
 	autos      *automations.Service
 	forges     *forges.Service
 	semantic   *semantic.Service
+	forms      *form.Service
 }
 
 // liveAccess gives the live routes page access and display names.
@@ -154,8 +155,15 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	})
 	liveSrv := live.NewServer(liveStore, hub, liveAccess{ps, store}, cfg.SigningKey,
 		kinds, time.Now)
-	dashboards := dashboard.NewService(liveSrv, func(id string) { hub.Publish(id, live.Event{Name: "computed", Data: []byte("{}")}) }, liveAccess{ps, store}.UserName)
-	liveSrv.OnCompute(dashboards.Compute)
+	var dashboards *dashboard.Service
+	dashboards = dashboard.NewService(liveSrv, func(key string) { refresh(hub, dashboards, key) }, liveAccess{ps, store}.UserName)
+	shared := doc.NewShared(liveSrv, cfg.AppOrigin, func(host string, uid int64, sources []string) { dashboards.Watch(readerKey(host, uid), sources) })
+	liveSrv.OnCompute(func(ctx context.Context, id, kind string, uid int64, public bool) (any, error) {
+		if kind == doc.Kind.Name {
+			return shared.Compute(ctx, id, uid, public)
+		}
+		return dashboards.Compute(ctx, id, kind, uid, public)
+	})
 	liveSrv.SetUserLang(func(ctx context.Context, id int64) (string, error) {
 		u, err := store.UserByID(ctx, id)
 		return u.Lang, err
@@ -173,6 +181,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	sem.LocateBlocks(docBlockLocator(ps, liveStore))
 	ps.OnAccessChange(func(id string) {
 		hub.CloseAll(id)
+		dashboards.Changed(id)
 		sem.Changed(id)
 	})
 	ps.OnIndex(func(id string) {
@@ -211,6 +220,10 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		nt.GuestComment(context.Background(), id, "g"+strconv.FormatInt(c.ID, 10))
 	})
 	liveSrv.OnGuestComment(func(id, thread string) { nt.GuestComment(context.Background(), id, "t"+thread) })
+	forms.OnApproval(func(ev form.ApprovalEvent) {
+		nt.Approval(context.Background(), approvalKinds[ev.Kind], ev.PageID, ev.Request, ev.Status, ev.Actor, ev.Users)
+		approvalEvent(bus, ev)
+	})
 	devices := push.NewStore(d, time.Now)
 	senders, providers := newPush(cfg)
 	var pw *push.Worker
@@ -258,6 +271,15 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	al := audit.New(d, time.Now)
 	ps.OnAudit(auditEvents(bus, al.Record))
 	store.OnAudit(al.Record)
+	forms.OnAudit(al.Record)
+	passkeys, err := auth.NewPasskeys(cfg, store)
+	if err != nil {
+		log.Printf("passkeys off: %v", err)
+	} else {
+		passkeys.OnAdd(nt.PasskeyAdded)
+		passkeys.OnRemove(nt.PasskeyRemoved)
+		passkeys.OnClone(nt.PasskeyCloned)
+	}
 	liveSrv.OnAudit(al.Record)
 	pv := pageviews.New(d, time.Now)
 	pv.OnDrop(func() { mon.Record(monitor.KindViews, monitor.ErrDropped) })
@@ -270,6 +292,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	autos = newAutomations(cfg, d, ps, liveSrv, store, nt, chans, hooks, bus)
 	fg := newForges(cfg, d, ps, liveSrv, liveStore, sealer)
 	team := templates.NewTeam(d, ps, liveSrv, time.Now)
+	bk := newBackup(cfg, d, mon)
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Logins: auth.Providers(cfg, store), Keys: keys, Pages: ps,
 		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, ps.PublicGenValid, time.Now, content.WithAttachments(ps),
@@ -280,9 +303,9 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 				u, err := store.UserByID(ctx, id)
 				return u.Theme, err
 			})),
-		MCP: mcpserver.New(keys, ps, data, liveSrv, exp, notes, store, cfg.AppOrigin, mcpserver.WithImporter(imp), mcpserver.WithWebhooks(hooks, cal), mcpserver.WithTeamTemplates(team), mcpserver.WithAutomations(autos)),
+		MCP: mcpserver.New(keys, ps, data, liveSrv, exp, notes, store, cfg.AppOrigin, mcpserver.WithImporter(imp), mcpserver.WithWebhooks(hooks, cal), mcpserver.WithTeamTemplates(team), mcpserver.WithAutomations(autos), mcpserver.WithForms(forms)),
 		API: api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes,
-			Devices: devices, Push: providers, Import: imp, Webhooks: hooks, Calendar: cal, Automations: autos}),
+			Devices: devices, Push: providers, Import: imp, Webhooks: hooks, Calendar: cal, Automations: autos, Forms: forms}),
 		Import:     imp,
 		Data:       data,
 		Hub:        hub,
@@ -292,6 +315,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		Export:     exp,
 		Notify:     notes,
 		Monitor:    mon,
+		Backups:    bk,
 		Channels:   chans,
 		Audit:      al,
 		ZipExport:  archive.NewExporter(d, archive.PageSource(ps, liveSrv), archive.MaxExportBytes, time.Now),
@@ -303,12 +327,13 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		Webhooks:   hooks,
 		Calendar:   cal,
 
+		Passkeys:      passkeys,
 		TeamTemplates: team,
 		Automations:   autos,
 		Forges:        fg,
+		Forms:         forms,
 	})
-	bk := newBackup(cfg, d, mon)
-	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL, mon, chans, al, bk, pv, nt, ds, hooks, moves, autos, fg, sem}, nil
+	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL, mon, chans, al, bk, pv, nt, ds, hooks, moves, autos, fg, sem, forms}, nil
 }
 
 // newPush builds a sender per device platform from the configured key files; a provider that fails to load is logged and left off.
@@ -580,6 +605,9 @@ func maintain(ctx context.Context, a app, now time.Time, retention time.Duration
 	if _, err := a.live.PurgeTombstones(ctx, now.Add(-tombstoneRetention)); err != nil {
 		log.Printf("purge tombstones: %v", err)
 	}
+	if _, err := a.live.PurgeOpIDs(ctx, now.Add(-live.OpIDTTL)); err != nil {
+		log.Printf("purge op ids: %v", err)
+	}
 	if _, err := a.live.PurgeDrafts(ctx, now.Add(-live.DraftTTL)); err != nil {
 		log.Printf("purge drafts: %v", err)
 	}
@@ -599,6 +627,7 @@ func maintain(ctx context.Context, a app, now time.Time, retention time.Duration
 		log.Printf("purge automation runs: %v", err)
 	}
 	backupIfDue(ctx, a, now)
+	a.backup.Watch(now)
 	remindDue(ctx, a, now)
 	a.digest.Start(ctx, now)
 	compacts := []struct {
@@ -744,6 +773,16 @@ func run() error {
 		a.forges.Run(ctx)
 		close(forgesDone)
 	}()
+	formsDone := make(chan struct{})
+	go func() {
+		a.forms.Run(ctx)
+		close(formsDone)
+	}()
+	checksDone := make(chan struct{})
+	go func() {
+		a.backup.Work(ctx)
+		close(checksDone)
+	}()
 	viewsDone := make(chan struct{})
 	go func() {
 		a.views.Run(ctx, pageviews.FlushEvery)
@@ -760,6 +799,8 @@ func run() error {
 		<-movesDone
 		<-autosDone
 		<-forgesDone
+		<-checksDone
+		<-formsDone
 		a.digest.Wait()
 	}()
 	// Renders load pages through this server, so they start only once it accepts connections.

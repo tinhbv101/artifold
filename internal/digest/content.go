@@ -123,10 +123,20 @@ func (s *Service) noteSections(ctx context.Context, sub subscriber) (Section, Se
 		}
 		if !it.Read && it.Kind != "review_request" && it.Kind != notify.KindDue {
 			text, fragment := noteLine(it, sub.lang)
-			notes.add(text, s.link(it.PageID, fragment))
+			notes.add(text, s.noteLink(it, fragment))
 		}
 	}
 	return notes, shared, nil
+}
+
+func (s *Service) noteLink(it notify.Item, fragment string) string {
+	if notify.PasskeyText(it.Kind) != "" {
+		return s.o.AppOrigin + "/settings/passkeys"
+	}
+	if notify.ApprovalText(it.Kind, it.Ref) != "" {
+		return s.o.AppOrigin + notify.ApprovalPath(it.Ref)
+	}
+	return s.link(it.PageID, fragment)
 }
 
 func noteLine(it notify.Item, lang string) (string, string) {
@@ -139,7 +149,12 @@ func noteLine(it notify.Item, lang string) (string, string) {
 	if len(it.Ref) > 1 && it.Ref[0] == 'k' {
 		card = "#card=" + url.QueryEscape(it.Ref[1:])
 	}
+	if text := notify.ApprovalText(it.Kind, it.Ref); text != "" {
+		return i18n.Phrase(lang, text, actor) + ": " + title, ""
+	}
 	switch it.Kind {
+	case notify.KindPasskey, notify.KindPasskeyRemoved, notify.KindPasskeyClone:
+		return i18n.Phrase(lang, notify.PasskeyText(it.Kind), it.Ref), ""
 	case "mention":
 		return tr("{0} nhắc bạn trong {1}"), ""
 	case "reply":

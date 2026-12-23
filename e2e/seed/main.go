@@ -17,8 +17,10 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
+	"teampages/internal/archive"
 	"teampages/internal/auth"
 	"teampages/internal/db"
 )
@@ -45,7 +47,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) < 2 {
-		return errors.New("usage: seed users|cert|expire <dir> [page id]")
+		return errors.New("usage: seed users|cert|backup|expire|session <dir> [page or user id]")
 	}
 	switch args[0] {
 	case "users":
@@ -54,6 +56,10 @@ func run(args []string) error {
 		return cert(args[1])
 	case "expire":
 		return expire(args[1], args[2])
+	case "backup":
+		return backup(args[1])
+	case "session":
+		return session(args[1], args[2])
 	}
 	return fmt.Errorf("unknown command %q", args[0])
 }
@@ -105,8 +111,40 @@ func add(ctx context.Context, store *auth.Store, p person) (account, error) {
 	return account{u.ID, session}, err
 }
 
+func openLive(dir string) (*sql.DB, error) {
+	return sql.Open("sqlite", "file:"+filepath.Join(dir, "app.db")+"?_pragma=busy_timeout(5000)")
+}
+
+func backup(dir string) error {
+	d, err := openLive(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	_, err = archive.Runner{DB: d, DataDir: dir, Dir: filepath.Join(dir, "backups")}.Run(context.Background(), time.Now())
+	return err
+}
+
+func session(dir, user string) error {
+	id, err := strconv.ParseInt(user, 10, 64)
+	if err != nil {
+		return err
+	}
+	d, err := openLive(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	token, err := auth.NewStore(d, os.Getenv("TP_ADMIN_EMAIL"), 24*time.Hour, time.Now).CreateSession(context.Background(), id)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Print(token)
+	return err
+}
+
 func expire(dir, page string) error {
-	d, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "app.db")+"?_pragma=busy_timeout(5000)")
+	d, err := openLive(dir)
 	if err != nil {
 		return err
 	}

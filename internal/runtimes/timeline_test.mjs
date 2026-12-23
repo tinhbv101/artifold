@@ -256,3 +256,16 @@ test('the card panel drops deleted dependencies when adding one and saves a repe
   assert.deepEqual(patches, [JSON.stringify({ deps: ['k2', 'k3'] }), JSON.stringify({ recur: { every: 'weekly', interval: 2, weekday: 5 } })]);
   assert.ok(all.some((n) => String(n.textContent).startsWith('Lần tới: 28/02/2026')));
 });
+
+test('the day scale reads Day in English and Ngày in Vietnamese, apart from the Date property', () => {
+  const names = (catalog) => {
+    const win = {}, c = { window: win, URL, TP_I18N: catalog, document: { readyState: 'loading', addEventListener() {} } };
+    vm.createContext(c);
+    for (const f of ['live@1.js', 'timeline@1.js']) vm.runInContext(read(f), c);
+    return plain(win.Timeline.ZOOM_NAMES);
+  };
+  const en = JSON.parse(readFileSync(new URL('../i18n/runtime.en.json', import.meta.url), 'utf8'));
+  assert.deepEqual(names(en), [['day', 'Day'], ['week', 'Week'], ['month', 'Month']]);
+  assert.deepEqual(names(undefined), [['day', 'Ngày'], ['week', 'Tuần'], ['month', 'Tháng']]);
+  assert.equal(en['Ngày'], 'Date');
+});

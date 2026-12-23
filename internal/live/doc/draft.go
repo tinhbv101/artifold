@@ -185,12 +185,81 @@ func (m *merger) one(id string, base, ours, theirs map[string]Block, pick live.D
 			ob.At = at
 			return m.overwrite(id, ob, tb)
 		case oc && content(ob) != content(tb):
+			if both, ok := mergeApart(bb, ob, tb); ok && pick == (live.DraftPick{}) {
+				both.At = at
+				return m.set(id, both)
+			}
 			return m.conflict(id, "edit", bb, ob, tb, pick)
 		case at != tb.At:
 			return m.move(id, at)
 		}
 	}
 	return nil
+}
+
+// mergeApart merges a block whose text both sides changed in places that neither overlap nor touch, with no suggestion pending.
+func mergeApart(base, ours, theirs Block) (Block, bool) {
+	frame := func(b Block) string {
+		b.Runs, b.Rows = nil, nil
+		return content(b)
+	}
+	if hasPending(theirs) || frame(base) != frame(ours) || frame(base) != frame(theirs) {
+		return Block{}, false
+	}
+	left, out := mergeSteps, theirs
+	var ok bool
+	if out.Runs, ok = mergeRunsApart(base.Runs, ours.Runs, theirs.Runs, &left); !ok {
+		return Block{}, false
+	}
+	out.Rows = nil
+	for i, r := range base.Rows {
+		if len(ours.Rows) != len(base.Rows) || len(theirs.Rows) != len(base.Rows) || len(ours.Rows[i]) != len(r) || len(theirs.Rows[i]) != len(r) {
+			return Block{}, false
+		}
+		line := make([][]Run, len(r))
+		for j, c := range r {
+			if line[j], ok = mergeRunsApart(c, ours.Rows[i][j], theirs.Rows[i][j], &left); !ok {
+				return Block{}, false
+			}
+		}
+		out.Rows = append(out.Rows, line)
+	}
+	return out, true
+}
+
+func mergeRunsApart(base, ours, theirs []Run, left *int) ([]Run, bool) {
+	b, o, t := atomsOf(base), atomsOf(ours), atomsOf(theirs)
+	if sameRuns(ours, theirs) {
+		return theirs, true
+	}
+	mo, mt := matchWords(b, o, left), matchWords(b, t, left)
+	if *left <= 0 {
+		return nil, false
+	}
+	mine, other := touched(b, o, mo.m), touched(b, t, mt.m)
+	for i := range mine {
+		if mine[i] && other[i] {
+			return nil, false
+		}
+	}
+	return weaveAtoms(b, o, t, mo, mt), true
+}
+
+// touched marks the gaps between the characters of base that a change of side reaches.
+func touched(base, side []atom, m []int) []bool {
+	gaps, next := make([]bool, len(base)+1), 0
+	for i, j := range append(slices.Clone(m), len(side)) {
+		if j < 0 {
+			gaps[i], gaps[i+1] = true, true
+			continue
+		}
+		gaps[i] = gaps[i] || j > next
+		if i < len(base) && !sameMark(*base[i].f, *side[j].f) {
+			gaps[i], gaps[i+1] = true, true
+		}
+		next = j + 1
+	}
+	return gaps
 }
 
 func (m *merger) conflict(id, kind string, bb, ob, tb Block, pick live.DraftPick) error {

@@ -256,6 +256,37 @@ func (s *Service) WriteSite(ctx context.Context, u auth.User, id int64, p SitePa
 	return s.GetSite(ctx, u, id)
 }
 
+// OnPublishedSite tells whether a published site of the page's owner lists the page, also while it is in the trash.
+func (s *Service) OnPublishedSite(ctx context.Context, id string) (bool, error) {
+	var listed bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM site_pages e JOIN sites st ON st.id = e.site_id JOIN pages p ON p.id = e.page_id
+		WHERE e.page_id = ? AND st.published = 1 AND st.owner_id = p.owner_id)`, id).Scan(&listed)
+	return listed, err
+}
+
+// SitePagesOpened lists the pages the change would newly serve to visitors, as the patch names them.
+func (s *Service) SitePagesOpened(ctx context.Context, u auth.User, id int64, p SitePatch) ([]string, error) {
+	var cur Site
+	if id != 0 {
+		var err error
+		if cur, err = s.GetSite(ctx, u, id); err != nil {
+			return nil, err
+		}
+	}
+	if p.Published != nil && !*p.Published || p.Published == nil && !cur.Published {
+		return nil, nil
+	}
+	old := entryPages(cur.Entries())
+	next := old
+	if p.Nav != nil {
+		next = navPages(*p.Nav)
+	}
+	if cur.Published {
+		next, _ = diffPages(old, next)
+	}
+	return next, nil
+}
+
 func applySitePatch(st Site, p SitePatch) (Site, error) {
 	if p.Slug != nil {
 		if !siteSlugRe.MatchString(*p.Slug) {

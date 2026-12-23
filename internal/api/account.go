@@ -9,6 +9,7 @@ import (
 
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
+	"teampages/internal/live/dashboard"
 	"teampages/internal/pages"
 )
 
@@ -122,7 +123,19 @@ func (a api) teamAccess(r *http.Request, u auth.User) (int, any, error) {
 }
 
 func (a api) enablePublicLink(r *http.Request, u auth.User) (int, any, error) {
-	tok, err := a.d.Pages.EnablePublicLink(r.Context(), u, r.PathValue("id"))
+	id := r.PathValue("id")
+	var in struct {
+		Confirm string `json:"confirm"`
+	}
+	if r.ContentLength != 0 {
+		if err := readJSON(r, &in); err != nil {
+			return 0, nil, err
+		}
+	}
+	if err := dashboard.ConfirmLink(r.Context(), a.d.Live, a.d.Pages, u, id, in.Confirm); err != nil {
+		return 0, nil, err
+	}
+	tok, err := a.d.Pages.EnablePublicLink(r.Context(), u, id)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -161,8 +174,12 @@ func (a api) patchPublicLink(r *http.Request, u auth.User) (int, any, error) {
 		Password      string  `json:"password"`
 		ClearPassword bool    `json:"clear_password"`
 		GuestComments *bool   `json:"guest_comments"`
+		Confirm       string  `json:"confirm"`
 	}
 	if err := readJSON(r, &in); err != nil {
+		return 0, nil, err
+	}
+	if err := dashboard.ConfirmLinkExpiry(r.Context(), a.d.Live, a.d.Pages, u, r.PathValue("id"), in.Expires, in.Confirm); err != nil {
 		return 0, nil, err
 	}
 	o, err := a.d.Pages.PatchPublicLinkOptions(r.Context(), u, r.PathValue("id"), pages.LinkPatch{

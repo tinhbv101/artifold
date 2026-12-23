@@ -306,8 +306,28 @@
       "$ref": "#/components/responses/BadRequest"
      }
     },
-    "description": "Pinned first, then newest; with q, best match first. unread is the caller's unread notification count.",
+    "description": "Pinned first, then newest; with q, best match first. unread is the caller's unread notification count. Without limit the answer is the whole list. With limit, next_cursor is present while more pages follow; a page changed between two parts moves to the front, so read the first part again to see it.",
     "parameters": [
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "description": "At most this many pages; leave out for the whole list.",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 500
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "description": "next_cursor of the previous answer, sent with the same filters.",
+      "schema": {
+       "type": "string"
+      }
+     },
      {
       "name": "tab",
       "in": "query",
@@ -743,7 +763,7 @@
       "$ref": "#/components/responses/BadRequest"
      },
      "409": {
-      "$ref": "#/components/responses/AudienceGrows"
+      "$ref": "#/components/responses/RestoreAsks"
      },
      "413": {
       "$ref": "#/components/responses/TooLarge"
@@ -758,7 +778,7 @@
         "properties": {
          "confirm": {
           "type": "string",
-          "description": "The confirm value of a 409 answer, sent after the user agreed that access inherited in the page tree comes back too."
+          "description": "The confirm value of a 409 answer, sent after the user agreed that access inherited in the page tree comes back too, or that the named pages' data becomes public again through a published site."
          }
         }
        },
@@ -1176,6 +1196,9 @@
        }
       }
      },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
      "401": {
       "$ref": "#/components/responses/Unauthorized"
      },
@@ -1186,13 +1209,33 @@
       "$ref": "#/components/responses/NotFound"
      },
      "409": {
-      "$ref": "#/components/responses/LiveConflict"
+      "$ref": "#/components/responses/LiveRestoreConflict"
      },
      "413": {
       "$ref": "#/components/responses/TooLarge"
      },
      "429": {
       "$ref": "#/components/responses/RateLimited"
+     }
+    },
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "confirm": {
+          "type": "string",
+          "description": "The confirm value of a 409 answer, sent after the user agreed that the named pages' data becomes public."
+         }
+        },
+        "required": []
+       },
+       "example": {
+        "confirm": "3f9a0c1b2d4e5f60"
+       }
+      }
      }
     },
     "x-scopes": [
@@ -2292,6 +2335,15 @@
        }
       }
      },
+     "409": {
+      "$ref": "#/components/responses/PublicData"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     },
      "401": {
       "$ref": "#/components/responses/Unauthorized"
      },
@@ -2300,6 +2352,26 @@
      },
      "404": {
       "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "confirm": {
+          "type": "string",
+          "description": "The confirm value of a 409 answer, sent after the user agreed that the named pages' data becomes public."
+         }
+        },
+        "required": []
+       },
+       "example": {
+        "confirm": "3f9a0c1b2d4e5f60"
+       }
+      }
      }
     },
     "x-scopes": [
@@ -2322,6 +2394,9 @@
         }
        }
       }
+     },
+     "409": {
+      "$ref": "#/components/responses/PublicData"
      },
      "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -2362,6 +2437,10 @@
          },
          "guest_comments": {
           "type": "boolean"
+         },
+         "confirm": {
+          "type": "string",
+          "description": "The confirm value of a 409 answer, given when a new last day makes an expired link of a dashboard with public data on work again."
          }
         },
         "required": []
@@ -3045,6 +3124,241 @@
      },
      "404": {
       "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/approvals": {
+   "get": {
+    "tags": [
+     "Review"
+    ],
+    "operationId": "listApprovals",
+    "summary": "Form requests waiting for you, and your own",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "waiting": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Approval"
+           }
+          },
+          "mine": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Approval"
+           }
+          }
+         },
+         "required": [
+          "waiting",
+          "mine"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/approvals/{rid}": {
+   "parameters": [
+    {
+     "name": "rid",
+     "in": "path",
+     "required": true,
+     "description": "Request id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Review"
+    ],
+    "operationId": "getApproval",
+    "summary": "A form request with its answers as sent, steps, decisions and notes",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Approval"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/approvals/{rid}/decide": {
+   "parameters": [
+    {
+     "name": "rid",
+     "in": "path",
+     "required": true,
+     "description": "Request id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Review"
+    ],
+    "operationId": "decideApproval",
+    "summary": "Approve or refuse a form request on its open step",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Approval"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "409": {
+      "description": "The step is not open; nothing was recorded.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApprovalConflict"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "step": {
+          "type": "integer",
+          "description": "The step you read and decide on."
+         },
+         "decision": {
+          "type": "string",
+          "enum": [
+           "approved",
+           "refused"
+          ]
+         },
+         "note": {
+          "type": "string",
+          "maxLength": 2000
+         }
+        },
+        "required": [
+         "step",
+         "decision"
+        ]
+       },
+       "example": {
+        "step": 1,
+        "decision": "approved",
+        "note": ""
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/approvals/{rid}/withdraw": {
+   "parameters": [
+    {
+     "name": "rid",
+     "in": "path",
+     "required": true,
+     "description": "Request id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Review"
+    ],
+    "operationId": "withdrawApproval",
+    "summary": "Withdraw your own running form request",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Approval"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "409": {
+      "description": "The request has already ended.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApprovalConflict"
+        }
+       }
+      }
      }
     },
     "x-scopes": [
@@ -4212,6 +4526,9 @@
        }
       }
      },
+     "409": {
+      "$ref": "#/components/responses/PublicData"
+     },
      "401": {
       "$ref": "#/components/responses/Unauthorized"
      },
@@ -4309,6 +4626,9 @@
         }
        }
       }
+     },
+     "409": {
+      "$ref": "#/components/responses/PublicData"
      },
      "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -5952,6 +6272,10 @@
        "$ref": "#/components/schemas/Page"
       }
      },
+     "next_cursor": {
+      "type": "string",
+      "description": "Only with limit, while more pages follow."
+     },
      "unread": {
       "type": "integer"
      }
@@ -6367,6 +6691,169 @@
      "reviewers"
     ]
    },
+   "Approval": {
+    "type": "object",
+    "description": "A form response going through approval. Lists leave out answers and steps.",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "form_id": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "submitter_id": {
+      "type": "integer"
+     },
+     "submitter": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "running",
+       "approved",
+       "refused",
+       "withdrawn"
+      ]
+     },
+     "step": {
+      "type": "integer",
+      "description": "The open step, or the one the request ended on."
+     },
+     "step_count": {
+      "type": "integer"
+     },
+     "step_name": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "closed_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "form_in_trash": {
+      "type": "boolean"
+     },
+     "stuck": {
+      "type": "boolean",
+      "description": "Nobody left can finish the open step; the form's owner has to replace someone."
+     },
+     "can_decide": {
+      "type": "boolean"
+     },
+     "can_withdraw": {
+      "type": "boolean"
+     },
+     "answers": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "label": {
+         "type": "string"
+        },
+        "type": {
+         "type": "string"
+        },
+        "value": {
+         "description": "Text or a number; missing when not answered."
+        }
+       }
+      }
+     },
+     "steps": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "step": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        },
+        "mode": {
+         "type": "string",
+         "enum": [
+          "any",
+          "all"
+         ]
+        },
+        "stuck": {
+         "type": "boolean"
+        },
+        "approvers": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "integer"
+           },
+           "name": {
+            "type": "string"
+           },
+           "decision": {
+            "type": "string",
+            "enum": [
+             "pending",
+             "approved",
+             "refused"
+            ]
+           },
+           "note": {
+            "type": "string"
+           },
+           "decided_at": {
+            "type": "string",
+            "format": "date-time"
+           },
+           "cannot_decide": {
+            "type": "boolean"
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "required": [
+     "id",
+     "form_id",
+     "title",
+     "submitter_id",
+     "submitter",
+     "status",
+     "step",
+     "step_count",
+     "created_at"
+    ]
+   },
+   "ApprovalConflict": {
+    "type": "object",
+    "properties": {
+     "error": {
+      "type": "string"
+     },
+     "request": {
+      "$ref": "#/components/schemas/Approval"
+     }
+    },
+    "required": [
+     "error",
+     "request"
+    ]
+   },
    "Review": {
     "type": "object",
     "properties": {
@@ -6718,6 +7205,10 @@
       "items": {
        "$ref": "#/components/schemas/SiteNav"
       }
+     },
+     "confirm": {
+      "type": "string",
+      "description": "The confirm value of a 409 answer, sent after the user agreed that the named pages' data becomes public."
      }
     },
     "required": [],
@@ -7495,6 +7986,78 @@
      "application/json": {
       "schema": {
        "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
+   "LiveRestoreConflict": {
+    "description": "The live page refused the change; or, when confirm is present, the page is a public dashboard and the snapshot would show data of more pages. Then nothing changed and error names them: show it to the user and repeat the request with confirm.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "error": {
+         "type": "string"
+        },
+        "confirm": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "error"
+       ]
+      }
+     }
+    }
+   },
+   "RestoreAsks": {
+    "description": "Restoring needs one confirmation; nothing changed. Either access inherited in the page tree comes back (added_users and added_pages are present), or the page is a dashboard with public data on in a published site: then error names the pages whose data would show, and also says how many people gain access if any do. Show it to the user, then repeat the request with confirm.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "error": {
+         "type": "string"
+        },
+        "added_users": {
+         "type": "integer"
+        },
+        "added_pages": {
+         "type": "integer"
+        },
+        "confirm": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "error",
+        "confirm"
+       ]
+      }
+     }
+    }
+   },
+   "PublicData": {
+    "description": "A dashboard with public data on would become readable by anyone and this was not confirmed; nothing changed. error names the pages whose data would show. Show it to the user, then repeat the request with confirm. If the pages differ by then, the answer is 409 again with a new value.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "error": {
+         "type": "string"
+        },
+        "confirm": {
+         "type": "string",
+         "description": "Names exactly which pages of which dashboards."
+        }
+       },
+       "required": [
+        "error",
+        "confirm"
+       ]
       }
      }
     }

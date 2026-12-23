@@ -79,6 +79,15 @@
     }
     return last ? [last, last.length] : [el, 0];
   }
+  function repaint(el, runs) {
+    const from = D.domToRuns(el), c = document.activeElement === el ? caretIn(el) : null, s = getSelection();
+    const back = c && c.start < c.end && offsetIn(el, s.focusNode, s.focusOffset) === c.start;
+    paintRuns(el, runs);
+    if (!c) return;
+    const end = D.movedOffset(from, runs, c.end), start = c.start === c.end ? end : Math.min(end, D.movedOffset(from, runs, c.start, true));
+    const a = pointAt(el, start), z = pointAt(el, end);
+    s.setBaseAndExtent(...(back ? [...z, ...a] : [...a, ...z]));
+  }
   function select(el, start, end = start) {
     el.focus({ preventScroll: false });
     const r = document.createRange();
@@ -96,6 +105,8 @@
     let state = {}, me = null, ready = false, final = false, focusId = null, idN = 0, panelBlock = null, people = [], lastSel = null;
     let sgOn = false, sgOpen = false, forward = false, drafting = false, hasDraft = false, draftUI = null, lastSend = null, live = null;
     const prefix = Math.random().toString(36).slice(2, 8);
+    let painting = false, moved = null, landing = null;
+    const waiting = new Map(), removed = new Map(), tableTimers = new Map();
     const nodes = new Map(), peers = new Map(), drafts = new Map();
     const canEdit = () => Boolean(me?.canEdit && !final);
     const member = () => Boolean(me && me.id > 0 && !final);
@@ -106,6 +117,7 @@
     const newId = () => `${me?.client || prefix}:${prefix}${++idN}`.slice(0, 40).replace(/[^A-Za-z0-9_.~:@+-]/g, '');
     const blocks = () => D.ordered(state);
     const block = (id) => (isObj(state.blocks?.[id]) ? { ...state.blocks[id], id } : null);
+    const cellEl = (id, i, j) => nodes.get(id)?.el.querySelectorAll('tr')[i]?.children[j] || null;
     const textEl = (id) => nodes.get(id)?.el.querySelector('.dc-text') || null;
 
     const bar = h('div', 'dc-bar', root);
@@ -160,8 +172,17 @@
       statusEl.hidden = !t;
     }
 
-    function send(ops) {
-      if (!canWrite() || !ops.length) return Promise.resolve({ ok: false });
+    const history = D.createHistory({ state: () => live.state, now: () => Date.now(), frame: () => live.outbox.frame,
+      apply: (ops, focus) => apply(ops, focus || here(), false),
+      failed: () => toast(loc('Không thực hiện được bước này vì nội dung đó đã bị người khác xoá')) });
+    function here() {
+      const el = focusId && textEl(focusId), c = el && caretIn(el);
+      return c && { id: focusId, start: c.start, end: c.end };
+    }
+    function send(list, track = true) {
+      if (!canWrite() || !list.length) return Promise.resolve({ ok: false });
+      const ops = D.withBase(list, live.state);
+      if (track) history.record(ops, live.state);
       const p = live.send(ops);
       lastSend = p;
       render(live.state);
@@ -169,8 +190,12 @@
     }
     const session = D.createSession({
       read: (id) => (textEl(id) ? D.domToRuns(textEl(id)) : []),
-      current: (id) => block(id)?.runs || [],
-      send, delay: 300, setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (t) => clearTimeout(t),
+      current: (id) => nodes.get(id)?.shown || block(id)?.runs || [],
+      send: (ops) => {
+        for (const o of ops) if (nodes.has(o.id)) nodes.get(o.id).shown = o.fields.runs;
+        return send(ops.map((o) => (moved?.id === o.id ? { ...o, seen: moved.seq } : o)));
+      },
+      delay: 300, setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (t) => clearTimeout(t),
       suggest: () => (suggesting() && me ? { uid: me.id, sid: newId() } : null),
       repaint: (id, runs, caret) => {
         const el = textEl(id);
@@ -179,15 +204,30 @@
         select(el, caret);
       },
     });
-    function apply(ops, focus) {
+    function flushAll() {
       session.flush();
+      for (const id of [...tableTimers.keys()]) flushTable(id);
+    }
+    const hasPending = (id) => session.pendingRuns(id) !== undefined || tableTimers.has(id);
+    function flushEdit(id) {
+      session.flush(id);
+      flushTable(id);
+    }
+    function travel(redo) {
+      if (session.composing || !canWrite()) return;
+      flushAll();
+      if (redo) history.redo();
+      else history.undo();
+    }
+    function apply(ops, focus, track) {
+      flushAll();
       if (!canWrite()) return;
       const ids = new Set(ops.map((o) => o.id));
       for (const id of ids) nodes.delete(id);
       focusId = null;
-      send(ops);
+      send(ops, track);
       if (focus) {
-        const el = textEl(focus.id);
+        const el = focus.cell ? cellEl(focus.id, ...focus.cell) : textEl(focus.id);
         if (el) select(el, focus.offset ?? focus.start ?? 0, focus.end ?? focus.offset ?? focus.start ?? 0);
         else nodes.get(focus.id)?.el.querySelector('[contenteditable=true]')?.focus();
       }
@@ -244,8 +284,8 @@
     function aiAsk(act) {
       aiMenu.hidden = true;
       aiBtn.setAttribute('aria-expanded', 'false');
-      session.flush();
-      const ids = aiSelection(), input = D.aiInput(blocks(), ids);
+      flushAll();
+      const ids = aiSelection(), asked = live.state, input = D.aiInput(blocks(), ids);
       if (!input.trim()) return toast(loc('Hãy đặt con trỏ hoặc chọn đoạn văn bản cần xử lý'));
       const [mode, lang] = act.split(':'), run = ++aiRun;
       aiPending = null;
@@ -256,7 +296,7 @@
         .then((t) => {
           if (run !== aiRun) return;
           aiText.textContent = t;
-          aiPending = { ids, mode, text: t };
+          aiPending = { ids, mode, text: t, asked };
           aiAccept.disabled = !t.trim();
           aiAccept.focus();
         })
@@ -266,8 +306,8 @@
       const p = aiPending;
       aiClose();
       if (!p || !canEdit()) return;
-      session.flush();
-      const ops = D.aiOps(blocks(), p.ids, p.mode, p.text, newId, keys);
+      flushAll();
+      const ops = D.withBase(D.aiOps(blocks(), p.ids, p.mode, p.text, newId, keys), p.asked);
       if (!ops.length) return toast(loc('Các khối đã chọn không còn nữa'));
       apply(ops);
     });
@@ -354,10 +394,23 @@
     }
     function buildEmbed(b, body) {
       const box = h('div', 'dc-embed', body);
+      if (b.block != null) return shared ? shared.mount(box, b) : void h('p', 'ds-note', box, loc('Đang tải…'));
       if (window.PageEmbed) window.PageEmbed.mount(box, { page: b.page, chart: str(b.chart), member: member() && !EMBEDDED });
+    }
+    let shared = null;
+    function loadShared() {
+      const s = document.createElement('script');
+      s.src = new URL('doc-shared@1.js', SELF).href;
+      s.addEventListener('load', () => {
+        shared = window.DocShared.create({ h, paintRuns, imgSrc: IMG_SRC, token: () => live.liveToken, unsent: () => live.outbox.unsent(),
+          mode: () => (!member() || EMBEDDED ? 'none' : drafting ? 'draft' : 'live') });
+        render(state, true);
+      });
+      document.head.append(s);
     }
     function loadEmbeds() {
       if (window.PageEmbed || !SELF) return;
+      loadShared();
       const s = document.createElement('script');
       s.src = new URL('page-embed@1.js', SELF).href;
       s.addEventListener('load', () => render(state, true));
@@ -389,7 +442,15 @@
       const r = D.pageLink(b.runs, range.start, range.end, it.title, it.url);
       apply([{ op: 'patch', coll: 'blocks', id, fields: { runs: r.runs } }], { id, offset: r.caret });
     }
+    async function sharePicked(it) {
+      const search = await shared.choices(it.id, (runs) => D.runsText(D.baseRuns(runs))).catch(() => null);
+      if (!search) return insertBlock({ type: 'embed', page: it.id });
+      const r = emBtn.getBoundingClientRect();
+      window.PageEmbed.picker({ x: r.left, y: r.bottom + 4, input: true, label: loc('Chọn mục hoặc khối để dùng chung'), placeholder: loc('Tìm mục hoặc khối…'), search: async (q) => search(q),
+        onPick: (b) => insertBlock({ type: 'embed', page: it.id, ...(b.id ? { block: b.id } : {}) }) });
+    }
     function embedPicked(it) {
+      if (it.kind === 'doc' && shared) return sharePicked(it);
       let chart = '';
       if (it.kind === 'sheet') {
         chart = (prompt(loc('Mã biểu đồ cần nhúng (để trống để nhúng cả bảng tính)'), '') || '').trim();
@@ -415,35 +476,179 @@
       for (const [act, t] of [['row+', loc('+ Hàng')], ['col+', loc('+ Cột')], ['row-', loc('− Hàng')], ['col-', loc('− Cột')]]) button('dc-tb', ctl, t).dataset.act = act;
     }
 
+    function sameRows(a, b) {
+      return a.length === b.length && a.every((r, i) => r.length === b[i].length && r.every((c, j) => D.sameRuns(c, b[i][j])));
+    }
+    function gridOf(rows) {
+      const list = Array.isArray(rows) ? rows : [], cols = Math.max(1, ...list.map((r) => (Array.isArray(r) ? r.length : 0)));
+      return list.map((r) => Array.from({ length: cols }, (_, j) => D.normalize(r[j])));
+    }
+    const drifted = (n, b) => (b.type === 'table' ? !sameRows(gridOf(n.shown), gridOf(b.rows)) : D.isText(b.type) && !D.sameRuns(n.shown, b.runs));
+    function onBefore(ops, told) {
+      const id = ready && focusId, held = () => D.heldBack(moved, id, { seq: live.outbox.seq, was: live.state.blocks }, ops, told);
+      if (!id || !held()) return;
+      session.flush(id);
+      const next = held();
+      if (next?.moves) moved = next;
+    }
+    function land() {
+      const { id, was, moves } = moved, n = nodes.get(id), el = textEl(id), c = el && id === focusId ? caretIn(el) : null;
+      moved = null;
+      if (!c) return;
+      const from = { ...was, [id]: { ...was[id], runs: D.domToRuns(el) } }, to = (offset, after) => D.carried(from, state.blocks, moves, id, offset, after);
+      const end = to(c.end), start = c.start < c.end ? to(c.start, true) : end;
+      if (!end) return;
+      if (end.id !== id) {
+        n.key = '';
+        focusId = null;
+      }
+      landing = [end.id, start.id === end.id ? Math.min(start.offset, end.offset) : end.offset, end.offset];
+    }
+    function syncFocused(editKey) {
+      let n = nodes.get(focusId);
+      const b = n && block(focusId);
+      if (!b || n.edit !== editKey || !drifted(n, b)) return;
+      if (session.composing) {
+        n.late = true;
+        return;
+      }
+      if (hasPending(focusId)) {
+        flushEdit(focusId);
+        state = live.state;
+        n = nodes.get(focusId);
+        if (!n || !block(focusId) || !drifted(n, block(focusId))) return;
+      }
+      const now = block(focusId);
+      if (now.type === 'table') syncTable(n, now, editKey);
+      else {
+        const el = textEl(focusId), was = D.domToRuns(el);
+        repaint(el, now.runs);
+        n.shown = D.normalize(now.runs);
+        if (pick?.id === focusId) {
+          const start = D.movedOffset(was, now.runs, pick.range.start, true);
+          Object.assign(pick.range, { start, end: Math.max(start, D.movedOffset(was, now.runs, pick.range.end)) });
+        }
+      }
+    }
+    function syncTable(n, b, editKey) {
+      const was = gridOf(n.shown), rows = gridOf(b.rows);
+      if (was.length === rows.length && was[0]?.length === rows[0]?.length) {
+        rows.forEach((r, i) => r.forEach((c, j) => { if (!D.sameRuns(was[i][j], c)) repaint(cellEl(b.id, i, j), c); }));
+        n.shown = b.rows;
+        return;
+      }
+      const cell = document.activeElement?.closest?.('.dc-cell'), tr = cell && n.el.contains(cell) ? cell.parentElement : null;
+      const at = tr && { i: [...tr.parentElement.children].indexOf(tr), j: [...tr.children].indexOf(cell), c: caretIn(cell) };
+      const el = build(b, 0, openCounts().get(b.id) || 0);
+      painting = true;
+      n.el.replaceWith(el);
+      painting = false;
+      nodes.set(b.id, { el, key: '', shown: b.rows, data: b, edit: editKey });
+      if (!at?.c) return;
+      const m = D.matchTable(was, rows), i = m.rows[at.i], j = m.cols[at.j];
+      if (i >= 0 && j >= 0) select(cellEl(b.id, i, j), D.movedOffset(was[at.i]?.[at.j], rows[i][j], at.c.end));
+      else focusId = null;
+    }
+    function onLost(ops) {
+      if (!canEdit()) return false;
+      let last = null;
+      return D.lostBlocks(ops, (id) => wasOf(id).at).map(([id, list]) => {
+        if (id !== focusId || !session.composing) {
+          const back = revive(id, list, last);
+          last = back || last;
+          return Boolean(back);
+        }
+        waiting.set(id, [...(waiting.get(id) || []), ...list]);
+        return true;
+      }).every(Boolean);
+    }
+    const wasOf = (id) => nodes.get(id)?.data || removed.get(id) || { type: 'paragraph' };
+    function revive(id, ops, after) {
+      const n = nodes.get(id), was = wasOf(id), focused = id === focusId, p = session.take(id);
+      const list = p ? [...ops, { fields: { runs: p.runs }, base: { runs: p.base } }] : ops.slice();
+      if (tableTimers.has(id)) {
+        clearTimeout(tableTimers.get(id));
+        tableTimers.delete(id);
+        list.push({ fields: { rows: readTable(id) }, base: { rows: gridOf(n.shown) } });
+      }
+      const typed = D.typedText(list), el = typed?.runs && focused ? textEl(id) : null, c = el && caretIn(el);
+      const offset = c ? D.movedOffset(D.domToRuns(el), typed.runs, c.end) : null;
+      nodes.delete(id);
+      if (focused) focusId = null;
+      if (!typed) {
+        render(live.state);
+        return null;
+      }
+      const bs = D.ordered(live.state), nid = newId();
+      const { type, level, checked } = was;
+      send(D.placeOps(bs, D.backAt(bs, was.at, after), { type, ...(level ? { level } : {}), ...(checked ? { checked } : {}), ...typed }, nid, keys), false);
+      if (offset !== null) select(textEl(nid), offset);
+      toast(loc('Khối bạn đang sửa vừa bị người khác xoá. Phần bạn vừa gõ được giữ lại trong một khối mới.'), 6000);
+      return nid;
+    }
+
     function render(next, force) {
       state = isObj(next) ? next : {};
-      const counts = openCounts(), editKey = `${canEdit()}|${member()}|${canWrite()}`, all = blocks(), seen = new Set(all.map((b) => b.id));
-      const tocKey = JSON.stringify(D.tocItems(all));
-      for (const [id, n] of nodes) {
-        if (seen.has(id)) continue;
-        if (id === focusId) toast(loc('Khối bạn đang sửa vừa bị người khác xoá'));
-        n.el.remove();
-        nodes.delete(id);
+      if (moved && !session.composing) land();
+      const mode = `${canEdit()}|${member()}|${canWrite()}`;
+      if (focusId && !moved) syncFocused(mode);
+      const counts = openCounts(), editKey = mode, all = blocks(), seen = new Set(all.map((b) => b.id));
+      let ghost = null, dropped = false;
+      painting = true;
+      try {
+        const tocKey = JSON.stringify(D.tocItems(all));
+        for (const [id, n] of nodes) {
+          if (seen.has(id)) continue;
+          if (id === focusId && (session.composing || moved || hasPending(id) || live.outbox.unsent().has(id))) {
+            ghost = n.el;
+            continue;
+          }
+          if (id === focusId) {
+            toast(loc('Khối bạn đang sửa vừa bị người khác xoá'));
+            focusId = null;
+            dropped = true;
+          }
+          removed.set(id, n.data);
+          n.el.remove();
+          nodes.delete(id);
+        }
+        let num = 0, cur = list.firstChild;
+        for (const b of all) {
+          if (cur && cur === ghost) cur = cur.nextSibling;
+          num = b.type === 'number' ? num + 1 : 0;
+          const key = JSON.stringify(b) + '|' + num + '|' + (counts.get(b.id) || 0) + '|' + editKey + (b.type === 'toc' ? tocKey : '');
+          let n = nodes.get(b.id);
+          const kept = n && b.id === focusId && n.edit === editKey;
+          if (!n || (!kept && (force || n.key !== key))) {
+            const el = build(b, num, counts.get(b.id) || 0);
+            if (n?.el === cur) cur = el;
+            if (n?.el.isConnected) n.el.replaceWith(el);
+            nodes.set(b.id, n = { el, key, shown: b.type === 'table' ? b.rows : D.normalize(b.runs), edit: editKey });
+          } else if (n.key !== key) n.stale = key;
+          n.data = b;
+          while (kept && cur && n.el !== cur) {
+            const nx = cur.nextSibling;
+            list.append(cur);
+            cur = nx;
+          }
+          if (n.el === cur) cur = cur.nextSibling;
+          else list.insertBefore(n.el, cur);
+        }
+        while (cur) {
+          const nx = cur.nextSibling;
+          if (cur !== ghost) cur.remove();
+          cur = nx;
+        }
+      } finally {
+        painting = false;
       }
-      let num = 0, cur = list.firstChild;
-      for (const b of all) {
-        num = b.type === 'number' ? num + 1 : 0;
-        const key = JSON.stringify(b) + '|' + num + '|' + (counts.get(b.id) || 0) + '|' + editKey + (b.type === 'toc' ? tocKey : '');
-        let n = nodes.get(b.id);
-        if (!n || force || (n.key !== key && b.id !== focusId)) {
-          const el = build(b, num, counts.get(b.id) || 0);
-          if (n?.el === cur) cur = el;
-          if (n?.el.isConnected) n.el.replaceWith(el);
-          nodes.set(b.id, n = { el, key });
-        } else if (n.key !== key) n.stale = key;
-        if (n.el === cur) cur = cur.nextSibling;
-        else list.insertBefore(n.el, cur);
+      if (pick && !nodes.has(pick.id)) closePick();
+      if (landing) {
+        const [id, start, end] = landing, el = textEl(id);
+        landing = null;
+        if (el) select(el, start, end);
       }
-      while (cur) {
-        const nx = cur.nextSibling;
-        cur.remove();
-        cur = nx;
-      }
+      if (dropped) sendPresence();
       emptyBtn.hidden = !canEdit() || all.length > 0;
       paintWho();
       if (panelBlock) paintPanel();
@@ -485,7 +690,6 @@
       if (!el) return null;
       return [...el.querySelectorAll('tr')].map((tr) => [...tr.children].map((td) => D.domToRuns(td)));
     }
-    const tableTimers = new Map();
     function tableInput(id) {
       clearTimeout(tableTimers.get(id));
       tableTimers.set(id, setTimeout(() => flushTable(id), 300));
@@ -494,8 +698,11 @@
       if (!tableTimers.has(id)) return;
       clearTimeout(tableTimers.get(id));
       tableTimers.delete(id);
-      const rows = readTable(id);
-      if (rows) send([{ op: 'patch', coll: 'blocks', id, fields: { rows } }]);
+      const rows = readTable(id), n = nodes.get(id);
+      if (!rows) return;
+      const base = { rows: gridOf(n.shown) };
+      n.shown = rows;
+      send([{ op: 'patch', coll: 'blocks', id, fields: { rows }, base }]);
     }
     function tableAct(id, act) {
       flushTable(id);
@@ -510,7 +717,7 @@
     }
 
     function insertBlock(data) {
-      session.flush();
+      flushAll();
       const bs = blocks(), found = lastSel ? bs.findIndex((b) => b.id === lastSel.id) : -1, at = found < 0 ? bs.length : found + 1;
       const id = newId(), ops = D.placeOps(bs, at, data, id, keys);
       if (D.isText(data.type)) return apply(ops, { id, offset: 0 });
@@ -540,22 +747,24 @@
       if (b.type === 'code') return void document.execCommand('insertText', false, '\n');
       session.flush(id);
       let runs = D.normalize(block(id).runs);
-      if (c.end > c.start) runs = D.concatRuns(D.sliceRuns(runs, 0, c.start), D.sliceRuns(runs, c.end));
+      const cut = c.end > c.start;
+      if (cut) runs = D.concatRuns(D.sliceRuns(runs, 0, c.start), D.sliceRuns(runs, c.end));
       const bs = blocks().map((x) => (x.id === id ? { ...x, runs } : x));
       const r = D.split(bs, id, c.start, newId(), keys);
-      if (r) apply(r.ops, r.focus);
+      if (r) apply([...(cut ? [{ op: 'patch', coll: 'blocks', id, fields: { runs } }] : []), ...r.ops], r.focus);
     }
     function backspace(id) {
+      flushAll();
       const r = D.merge(blocks(), id);
       if (r) apply(r.ops, r.focus);
     }
     function moveBlock(id, dir) {
-      session.flush();
+      flushAll();
       const bs = blocks(), i = bs.findIndex((b) => b.id === id), j = i + dir;
       if (i < 0 || j < 0 || j >= bs.length) return;
-      const rest = bs.filter((b) => b.id !== id), { id: _, at: __, ...data } = bs[i];
+      const rest = bs.filter((b) => b.id !== id);
       const c = caretIn(textEl(id)) || { start: 0 };
-      apply(D.placeOps(rest, j, data, id, keys), { id, offset: c.start });
+      apply(D.moveOps(rest, j, id, keys), { id, offset: c.start });
     }
     function focusNear(id, dir) {
       const bs = blocks().filter((b) => D.isText(b.type));
@@ -567,7 +776,11 @@
 
     list.addEventListener('keydown', (e) => {
       if (pick && pick.ui.key(e)) return;
-      const id = blockOf(e.target), tx = e.target.closest?.('.dc-text');
+      const id = blockOf(e.target), tx = e.target.closest?.('.dc-text'), key = e.key.toLowerCase();
+      if (id && e.target.closest?.('.dc-text, .dc-cell') && (e.ctrlKey || e.metaKey) && !e.altKey && (key === 'z' || (key === 'y' && !e.shiftKey))) {
+        e.preventDefault();
+        return travel(key === 'y' || e.shiftKey);
+      }
       if (id && e.key === 'Enter' && e.target.closest?.('.dc-cell')) return e.preventDefault();
       if (!id || !tx || !canWrite()) return;
       const mod = e.ctrlKey || e.metaKey, sg = suggesting();
@@ -599,6 +812,10 @@
     list.addEventListener('beforeinput', (e) => {
       const id = blockOf(e.target), tx = e.target.closest?.('.dc-text, .dc-cell');
       if (!id || !tx) return;
+      if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
+        e.preventDefault();
+        return travel(e.inputType === 'historyRedo');
+      }
       if (e.inputType === 'insertFromDrop' || e.inputType === 'insertFromPasteAsQuotation') return e.preventDefault();
       if (tx.classList.contains('dc-cell') && (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak')) return e.preventDefault();
       if (!tx.classList.contains('dc-text') || e.isComposing || session.composing) return;
@@ -625,18 +842,28 @@
     list.addEventListener('compositionstart', () => session.compositionStart());
     list.addEventListener('compositionend', (e) => {
       const id = blockOf(e.target);
+      if (!id) return void session.compositionEnd(null);
       if (e.target.closest?.('.dc-cell')) {
         session.compositionEnd(null);
-        return id && tableInput(id);
-      }
-      if (id) session.compositionEnd(id) && !suggesting() && shortcutCheck(id);
-      else session.compositionEnd(null);
+        tableInput(id);
+      } else if (session.compositionEnd(id) && !suggesting() && !waiting.has(id)) shortcutCheck(id);
+      settleComposed(id);
     });
+    function settleComposed(id) {
+      const lost = waiting.get(id), n = nodes.get(id);
+      waiting.delete(id);
+      if (lost) return void revive(id, lost);
+      if (!n?.late && !moved && block(id)) return;
+      if (n) n.late = false;
+      flushEdit(id);
+      render(live.state);
+    }
     function shortcutCheck(id) {
-      const b = block(id), el = textEl(id);
-      if (!b || !el || b.type !== 'paragraph') return;
-      const op = D.shortcut({ ...b, runs: D.domToRuns(el) });
-      if (op) apply([op], { id, offset: 0 });
+      const el = textEl(id);
+      if (!el || !D.shortcut({ ...block(id), runs: D.domToRuns(el) })) return;
+      flushEdit(id);
+      const at = focusId || id, b = block(at), op = b && D.shortcut(b);
+      if (op) apply([op], { id: at, offset: 0 });
     }
     list.addEventListener('input', (e) => {
       const id = blockOf(e.target);
@@ -666,8 +893,7 @@
         return void document.execCommand('insertText', false, tx.classList.contains('dc-cell') ? text.replace(/\s*\n\s*/g, ' ') : text);
       }
       session.flush(id);
-      const c = caretIn(tx) || { start: 0, end: 0 }, bs = blocks().map((x) => (x.id === id ? { ...x, runs: D.domToRuns(tx) } : x));
-      const r = D.pasteOps(bs, id, c.start, c.end, text, newId, keys);
+      const c = caretIn(tx) || { start: 0, end: 0 }, r = D.pasteOps(blocks(), id, c.start, c.end, text, newId, keys);
       if (r) apply(r.ops, r.focus);
     });
     list.addEventListener('change', (e) => {
@@ -694,13 +920,13 @@
     });
     list.addEventListener('focusout', (e) => {
       const id = blockOf(e.target);
-      if (!id || (e.relatedTarget && blockOf(e.relatedTarget) === id)) return;
+      if (painting || !id || (e.relatedTarget && blockOf(e.relatedTarget) === id)) return;
       session.flush(id);
       flushTable(id);
       closePick();
       if (focusId === id) focusId = null;
       const n = nodes.get(id);
-      if (n?.stale) render(live.state);
+      if (n?.stale || !block(id)) render(live.state);
       sendPresence();
     });
     document.addEventListener('selectionchange', () => {
@@ -819,7 +1045,7 @@
       if (!ops.length) return;
       if (ops.some((o) => o.id === focusId)) focusId = null;
       for (const o of ops) nodes.delete(o.id);
-      send(ops);
+      send(ops, false);
     }
     const quoteOf = (t) => '“' + (t.length > 160 ? t.slice(0, 160) + '…' : t) + '”';
     function paintSuggest() {
@@ -975,7 +1201,7 @@
       const mount = () => {
         draftUI = window.DocDraft.mount({ h, button, root, bar, side, toast, label: (t) => LABEL[t] || loc('Khối'),
           request: (path, body) => live.request(path, body),
-          flush: async () => { session.flush(); await lastSend; },
+          flush: async () => { flushAll(); await lastSend; },
           enter: () => connectLive(true), leave: () => connectLive(false),
           focus: (id) => { wantBlock = id; goBlock(); } });
         syncMode();
@@ -995,14 +1221,18 @@
       ready = true;
       peers.clear();
       syncMode();
-      render(st, true);
+      if (!session.composing) flushAll();
+      render(live.state, true);
+      shared?.refetch();
       loadDraftUI();
       if (wantThread) goThread(wantThread);
       if (wantBlock) goBlock();
       sendPresence();
     }
     function connectLive(draft) {
-      session.flush();
+      flushAll();
+      history.clear();
+      removed.clear();
       const liveToken = live?.liveToken;
       live?.close();
       drafting = draft;
@@ -1017,21 +1247,33 @@
         readOnly: EMBEDDED,
         draft,
         liveToken,
+        merge: D.mergeField,
+        onLost,
+        onBefore,
         onHello,
         onBatch: (ops, st) => (ready ? render(st) : null),
-        onSettle: (refs, st) => (ready ? render(st) : null),
+        onSettle: (refs, st) => {
+          if (ready) render(st);
+          shared?.settle();
+        },
+        events: { computed: () => shared?.refetch() },
         onPresence,
         onStatus: setStatus,
         onNotice: toast,
         onGone: () => {
           me = live.me;
+          const typed = session.composing || [...nodes.keys()].some(hasPending);
+          flushAll();
           syncMode();
+          shared?.clear();
           render(live.state, true);
+          shared?.refetch();
+          if (typed) toast(loc('Bạn không còn quyền sửa — các thay đổi chưa lưu đã bị huỷ'));
         },
       });
       syncMode();
     }
-    addEventListener('beforeunload', () => session.flush());
+    addEventListener('beforeunload', flushAll);
     connectLive(false);
     window.DocUI = { get state() { return state; }, get me() { return me; }, get live() { return live; }, nodes, session, peers };
   }

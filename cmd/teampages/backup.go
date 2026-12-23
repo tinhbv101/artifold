@@ -13,7 +13,7 @@ import (
 	"teampages/internal/monitor"
 )
 
-func newBackup(cfg config.Config, d *sql.DB, mon *monitor.Monitor) archive.Runner {
+func newBackup(cfg config.Config, d *sql.DB, mon *monitor.Monitor) *archive.Checker {
 	s := cfg.BackupS3
 	r := archive.Runner{DB: d, DataDir: cfg.DataDir, Dir: cfg.BackupDir, Client: &http.Client{},
 		S3: archive.S3Config{Endpoint: s.Endpoint, Bucket: s.Bucket, KeyID: s.KeyID, Secret: s.Secret, Region: s.Region}}
@@ -25,7 +25,11 @@ func newBackup(cfg config.Config, d *sql.DB, mon *monitor.Monitor) archive.Runne
 		last := list[len(list)-1]
 		mon.RecordBackup(last.At, last.Bytes, false, nil)
 	}
-	return r
+	space := statfs
+	if space == nil {
+		space = monitor.Statfs
+	}
+	return archive.NewChecker(r, space, mon.Alert)
 }
 
 func backupIfDue(ctx context.Context, a app, now time.Time) {
@@ -37,4 +41,7 @@ func backupIfDue(ctx context.Context, a app, now time.Time) {
 		err = errors.Join(monitor.ErrUpload, err)
 	}
 	a.mon.RecordBackup(now, b.Bytes, b.Uploaded, err)
+	if b.Name != "" {
+		a.backup.Request()
+	}
 }

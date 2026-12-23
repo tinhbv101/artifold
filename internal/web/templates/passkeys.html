@@ -1,0 +1,57 @@
+{{define "content"}}
+<div class="touch-area mx-auto max-w-3xl space-y-6">
+  <a href="/keys" class="back-link">{{template "icon-arrow-left"}} {{t "common.settings"}}</a>
+  <div>
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "passkeys.title"}}</h1>{{template "help-link" "passkeys"}}</div>
+    <p class="mt-1 text-sm text-muted">{{t "passkeys.intro"}}</p>
+  </div>
+  {{if .RecentSignIn}}
+  <form method="post" action="/settings/passkeys" data-passkey-add data-passkey-begin="/settings/passkeys/begin" class="card space-y-3" hidden>
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="credential" value="" autocomplete="off">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
+      <label class="block flex-1">
+        <span class="text-sm font-medium">{{t "passkeys.name"}}</span>
+        <input name="name" required maxlength="100" placeholder="{{t "common.work_laptop"}}" class="input mt-1" autocomplete="off">
+      </label>
+      <button class="btn btn-primary">{{t "passkeys.add"}}</button>
+    </div>
+    <p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert" data-passkey-problem hidden></p>
+  </form>
+  <p class="text-sm text-muted" data-passkey-unsupported hidden>{{t "passkeys.unsupported"}}</p>
+  <script src="/static/passkey.js?v={{.AssetVersion}}" defer></script>
+  {{else}}
+  <div class="card space-y-3">
+    <p class="text-sm">{{t "passkeys.sign_in_again_text"}}</p>
+    <a href="/login?next=%2Fsettings%2Fpasskeys" class="btn btn-ghost">{{t "passkeys.sign_in_again"}}</a>
+  </div>
+  {{end}}
+  {{if .Passkeys}}
+  <ul class="sheet">
+    {{range .Passkeys}}
+    <li class="sheet-row">
+      <div class="min-w-0 flex-1">
+        <p class="truncate text-sm" title="{{.Name}}">{{.Name}}</p>
+        <p class="text-xs text-muted">{{template "passkey-dates" .}}</p>
+        {{template "passkey-suspect" .}}
+      </div>
+      <div x-data="modal">
+        <button type="button" class="btn btn-ghost btn-sm" x-on:click="open" aria-label="{{t "passkeys.remove_name_0" .Name}}">{{t "sites.remove"}}</button>
+        <dialog x-ref="dlg" class="dialog">
+          <form method="post" action="/settings/passkeys/{{.ID}}/delete" class="space-y-5">
+            <h2 class="dialog-title">{{t "passkeys.remove_0" .Name}}</h2>
+            <p class="text-sm text-muted">{{t "passkeys.remove_text"}}</p>
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <div class="flex justify-end gap-2">
+              <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+              <button class="btn btn-danger">{{t "sites.remove"}}</button>
+            </div>
+          </form>
+        </dialog>
+      </div>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}<div class="empty"><p class="text-muted">{{t "passkeys.none"}}</p></div>{{end}}
+</div>
+{{end}}

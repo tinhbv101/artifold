@@ -36,7 +36,7 @@ type AutomationWriteIn struct {
 const (
 	automationsDesc     = "List your automation rules (\"khi <trigger> thì <action>\") with the trigger, action and template field names, or read one rule with its run log."
 	automationWriteDesc = "Create, update, enable, disable or delete one of your automation rules. A rule belongs to one page (page_id) or workspace (workspace_id) and runs as you with your current access;" +
-		" it pauses when you lose access, and enable re-checks it. Trigger: {type: form.response|task.created|task.moved|task.assigned|task.due|review.requested|review.decided|page.created|page.versioned|comment|schedule," +
+		" it pauses when you lose access, and enable re-checks it. Trigger: {type: form.response|form.approval|task.created|task.moved|task.assigned|task.due|review.requested|review.decided|page.created|page.versioned|comment|schedule," +
 		" keyword (comment), every: daily|weekly, weekday 0-6 (Sunday 0), at \"HH:MM\" (schedule, task.due; Vietnam time)}." +
 		" Conditions: [{field, op: equals|contains, value}], all must hold. Actions (1-10): create_card {page_id, column?, title, text?}, move_card {page_id?, card?, column}," +
 		" add_label {page_id?, card?, text}, add_tag {page_id?, text}, notify {users: [ids], text, page_id?}, post_channel {channel_id, text}, webhook {webhook_id of your outgoing webhook}," +

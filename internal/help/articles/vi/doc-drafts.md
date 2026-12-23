@@ -11,7 +11,7 @@ Viết lại một tài liệu mà chưa ai thấy, rồi đưa mọi thay đổ
 ## Xuất bản
 
 1. Bấm **Xuất bản**.
-2. Nếu người khác đã sửa cùng khối, chọn cho từng khối: **Giữ bản nháp của bạn**, **Giữ bản chung hiện tại** hoặc **Sửa tay**.
+2. Thay đổi ở những chỗ khác nhau trong một khối được gộp lại. Nếu người khác đã sửa cùng một chỗ, chọn cho từng khối: **Giữ bản nháp của bạn**, **Giữ bản chung hiện tại** hoặc **Sửa tay**.
 3. Bấm **Xuất bản** lần nữa.
 
 Trước khi xuất bản, Artifold lưu lại bản chung trong **Lịch sử**.

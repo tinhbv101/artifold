@@ -479,14 +479,13 @@ func TestExposedNamesTheSourcesVisitorsWouldSee(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.unshare(t, lost, e.editor)
-	if got, err := Exposed(ctx, e.srv, e.owner.ID, e.dash); err != nil || len(got) != 0 {
-		t.Fatalf("with public data off = %v %v", got, err)
+	if got := e.exposedPages(t); len(got) != 0 {
+		t.Fatalf("with public data off = %v", got)
 	}
 	if err := e.setPublic(e.owner, 1); err != nil {
 		t.Fatal(err)
 	}
-	got, err := Exposed(ctx, e.srv, e.owner.ID, e.dash)
-	if err != nil || len(got) != 1 || got[0] != (MetaItem{ID: fund, Name: "Sổ quỹ"}) {
-		t.Fatalf("exposed = %v %v", got, err)
+	if got := e.exposedPages(t); len(got) != 1 || got[0] != (MetaItem{ID: fund, Name: "Sổ quỹ"}) {
+		t.Fatalf("exposed = %v", got)
 	}
 }

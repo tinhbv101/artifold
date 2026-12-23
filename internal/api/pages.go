@@ -12,6 +12,7 @@ import (
 	"teampages/internal/auth"
 	"teampages/internal/export"
 	"teampages/internal/live"
+	"teampages/internal/live/dashboard"
 	"teampages/internal/live/design"
 	"teampages/internal/live/sheet"
 	"teampages/internal/pages"
@@ -162,12 +163,21 @@ func (a api) reply(r *http.Request, u auth.User, id string) (int, any, error) {
 	return http.StatusOK, a.pageJSON(r, p), nil
 }
 
+const maxListLimit = 500
+
 func (a api) listPages(r *http.Request, u auth.User) (int, any, error) {
 	f, err := pages.ParseFilter(r.URL.Query())
 	if err != nil {
 		return 0, nil, err
 	}
-	list, err := a.d.Pages.List(r.Context(), u, f)
+	q := r.URL.Query()
+	part := pages.Part{After: q.Get("cursor")}
+	if v := q.Get("limit"); v != "" {
+		if part.Limit, err = strconv.Atoi(v); err != nil || part.Limit < 1 || part.Limit > maxListLimit {
+			return 0, nil, fmt.Errorf("%w: limit must be 1 to %d", pages.ErrInvalid, maxListLimit)
+		}
+	}
+	list, next, err := a.d.Pages.ListPart(r.Context(), u, f, part)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -175,7 +185,11 @@ func (a api) listPages(r *http.Request, u auth.User) (int, any, error) {
 	for _, p := range list {
 		out = append(out, a.pageJSON(r, p))
 	}
-	return http.StatusOK, map[string]any{"pages": out, "unread": a.badge(r.Context(), u.ID)}, nil
+	body := map[string]any{"pages": out, "unread": a.badge(r.Context(), u.ID)}
+	if next != "" {
+		body["next_cursor"] = next
+	}
+	return http.StatusOK, body, nil
 }
 
 func (a api) createPage(r *http.Request, u auth.User) (int, any, error) {
@@ -242,7 +256,7 @@ func (a api) restorePage(r *http.Request, u auth.User) (int, any, error) {
 			return 0, nil, err
 		}
 	}
-	if err := a.d.Pages.Restore(r.Context(), u, id, in.Confirm); err != nil {
+	if err := dashboard.Restore(r.Context(), a.d.Live, a.d.Pages, u, id, in.Confirm); err != nil {
 		return 0, nil, err
 	}
 	return a.reply(r, u, id)

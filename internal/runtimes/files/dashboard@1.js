@@ -258,8 +258,8 @@
       const at = cards().find((c) => c.source?.page === page && data?.cards?.[c.id]?.title);
       return at ? data.cards[at.id].title : picked.get(page) || page;
     }
-    const mayConnect = (page) => !isPublic() ||
-      confirm(loc('Bảng này đang hiển thị dữ liệu công khai. Ai mở liên kết công khai, và ảnh thu nhỏ của bảng, sẽ thấy số liệu thẻ này lấy từ “{0}”. Vẫn dùng nguồn này?', pageName(page)));
+    const mayConnect = (page, linked = []) => !isPublic() ||
+      confirm(loc('Bảng này đang hiển thị dữ liệu công khai. Ai mở liên kết công khai, và ảnh thu nhỏ của bảng, sẽ thấy số liệu thẻ này lấy từ “{0}”. Vẫn dùng nguồn này?', [pageName(page), ...linked].join('”, “')));
 
     function renderTools() {
       tools.replaceChildren();
@@ -278,7 +278,7 @@
       h('span', '', lab, loc('Hiển thị dữ liệu công khai'));
       lab.title = loc('Người xem qua liên kết công khai thấy số liệu, tính bằng quyền của bạn');
       box.addEventListener('change', (e) => {
-        const on = e.target.checked, names = [...new Set(cards().filter((c) => c.type !== 'text' && isObj(c.source) && !data?.cards?.[c.id]?.denied).map((c) => `“${pageName(c.source.page)}”`))];
+        const on = e.target.checked, names = [...new Set(cards().filter((c) => c.type !== 'text' && isObj(c.source) && !data?.cards?.[c.id]?.denied).flatMap((c) => [pageName(c.source.page), ...(data?.cards?.[c.id]?.linked || [])]).map((n) => `“${n}”`))];
         if (on && names.length && !confirm(loc('Ai mở liên kết công khai của bảng này, và ảnh thu nhỏ của nó, sẽ thấy số liệu lấy từ: {0}. Vẫn bật?', names.join(', ')))) {
           e.target.checked = false;
           return;
@@ -486,7 +486,7 @@
         const take = button(acts, loc('Dùng nguồn này bằng quyền của tôi'), 'rebind');
         take.addEventListener('click', () => {
           const { by: _by, ...card } = state.cards[c.id];
-          if (!isObj(card.source) || !mayConnect(card.source.page)) return;
+          if (!isObj(card.source) || !mayConnect(card.source.page, data?.cards?.[c.id]?.linked)) return;
           take.hidden = true;
           save.focus();
           send([{ op: 'patch', coll: 'cards', id: c.id, fields: { source: null } }, { op: 'set', coll: 'cards', id: c.id, data: card }]);

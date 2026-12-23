@@ -135,11 +135,15 @@ func (f *Flow) Callback(w http.ResponseWriter, r *http.Request) {
 
 // finish signs the browser in, or for a mobile sign-in asks the person to confirm before the app gets a code.
 func (f *Flow) finish(w http.ResponseWriter, r *http.Request, u User, next string) {
+	f.finishWith(w, r, u, 0, next)
+}
+
+func (f *Flow) finishWith(w http.ResponseWriter, r *http.Request, u User, passkeyID int64, next string) {
 	if challenge, ok := strings.CutPrefix(next, mobileNext); ok {
-		f.askMobileConfirm(w, u, challenge)
+		f.askMobileConfirm(w, u, passkeyID, challenge)
 		return
 	}
-	session, err := f.store.CreateSession(r.Context(), u.ID)
+	session, err := f.store.createSession(r.Context(), u.ID, passkeyID)
 	if err != nil {
 		log.Printf("%s login: %v", f.Name, err)
 		http.Error(w, "internal error", http.StatusInternalServerError)

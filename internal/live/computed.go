@@ -13,7 +13,8 @@ import (
 const computedPerSecond = 10
 
 // ComputeFunc answers GET _live/computed with data a kind derives from other pages. uid is the member reading;
-// for public links and thumbnails it is the page owner and public is set. ErrNotLive answers 404.
+// for public links and thumbnails it is the page owner and public is set. ErrNotLive answers 404,
+// ErrRate 429.
 type ComputeFunc func(ctx context.Context, pageID, kind string, uid int64, public bool) (any, error)
 
 // OnCompute sets the computed-data handler; call it before serving.
@@ -60,6 +61,8 @@ func (s *Server) computed(w http.ResponseWriter, r *http.Request, rawTok string)
 	switch {
 	case errors.Is(err, ErrNotLive):
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": statusText[http.StatusNotFound]})
+	case errors.Is(err, ErrRate):
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": s.say(r, uid, ErrRate.Error())})
 	case err != nil:
 		log.Printf("live computed %s: %v", pageID, err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})

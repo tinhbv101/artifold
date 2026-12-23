@@ -100,7 +100,10 @@ func TestSheetCards(t *testing.T) {
 
 func TestDBCards(t *testing.T) {
 	recs := dbRecs(t)
-	run := func(c Card) Result { return dbCard(c, recs, nil, nil) }
+	run := func(c Card) Result {
+		r, _ := dbCard(c, recs, nil, nil)
+		return r
+	}
 	if r := run(card("kpi", Source{Kind: "db", Agg: "count"})); r.Value == nil || *r.Value != 3 {
 		t.Errorf("count all = %+v", r)
 	}
@@ -145,7 +148,7 @@ func TestFilters(t *testing.T) {
 	count := func(filters, sorts string) []string {
 		rs := append([]live.Record{}, recs...)
 		rs = append(rs, live.Record{Coll: "views", ID: "vt", Data: json.RawMessage(`{"at":"zz","name":"t","type":"table","filters":` + filters + `,"sorts":` + sorts + `}`)})
-		tb := dbCard(card("table", Source{Kind: "db", View: "vt"}), rs, nil, nil)
+		tb, _ := dbCard(card("table", Source{Kind: "db", View: "vt"}), rs, nil, nil)
 		var titles []string
 		for _, r := range tb.Rows {
 			titles = append(titles, r[0].(string))

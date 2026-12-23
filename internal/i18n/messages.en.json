@@ -1,4 +1,7 @@
 {
+ "biểu mẫu có bước duyệt chỉ nhận câu trả lời của thành viên, hãy bỏ các bước duyệt trước": "a form with approval steps takes answers from members only; remove the steps first",
+ "Trang biểu mẫu này có mã riêng nên không gửi được câu trả lời cần duyệt. Hãy báo cho chủ biểu mẫu.": "This form page has its own script, so it cannot send answers that need approval. Please tell the form's owner.",
+ "số bước duyệt không hợp lệ": "invalid number of approval steps",
  "\nCột: ": "\nColumn: ",
  " (trang nội dung)": " (content page)",
  " bạn xem được": " you can view",
@@ -618,6 +621,13 @@
  "hãy khôi phục trang từ thùng rác trước": "restore the page from the trash first",
  "chỉ chủ trang được đổi loại trang, hãy tạo trang mới cho loại này": "only the page owner can change its kind; create a new page for this kind",
  "trang này đã có dữ liệu của một loại trang khác, hãy tạo trang mới cho loại này": "this page already holds data of another kind of page; create a new page for this kind",
+ "mã thao tác không hợp lệ": "invalid operation id",
+ "bản gốc phải đi cùng trường được sửa": "a base must come with the field it belongs to",
+ "loại trang này không gộp thay đổi": "this kind of page does not merge changes",
+ "quá nhiều thay đổi trong một lần gửi": "too many changes in one request",
+ "bạn không có quyền tách hoặc nối khối": "you may not split or join blocks",
+ "chỉ tách hoặc nối được khối chữ": "only text blocks can be split or joined",
+ "trường này không gộp được": "this field cannot be merged",
  "loại trang này không có nhóm dữ liệu đó": "this kind of page has no such data group",
  "trang này không có bản nháp": "this page has no draft",
  "trang này chạy mã riêng của người tạo nên không đổi được mục này tại đây": "this page runs its author's own code, so this cannot be changed here",
@@ -761,5 +771,6 @@
  "ảnh trên web không được tải về": "images on the web are not downloaded",
  "Ổ dữ liệu chỉ còn %g%% trống": "The data disk has only %g%% free",
  "” đã tạm dừng: ": "” is paused: ",
- "… và ": "… and "
+ "… và ": "… and ",
+ "mã khối dùng chung không hợp lệ": "invalid shared block ID"
 }

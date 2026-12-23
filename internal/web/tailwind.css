@@ -4,6 +4,16 @@
 
 /* Dark mode follows the .dark class that app.js sets from the saved choice or the OS. */
 @custom-variant dark (&:where(.dark, .dark *));
+@custom-variant dark-root {
+  &:where(.dark) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(.auto-dark) {
+      @slot;
+    }
+  }
+}
 
 /* Paper palette: one set of variables per mode, so utilities need no dark: twins. */
 :root {
@@ -24,23 +34,25 @@
   --ok-soft: #e3ecdf;
   --ok-ink: #3d5a32;
 }
-.dark {
-  --paper: #1b1815;
-  --card: #24201c;
-  --sunk: #2b2621;
-  --ink: #ede6db;
-  --muted: #ada194;
-  --line: #3a332c;
-  --line-strong: #4a4138;
-  --control: #8a7f72;
-  --clay: #e07a52;
-  --clay-hover: #ea8f6b;
-  --clay-soft: #3d2a20;
-  --clay-ink: #f0a988;
-  --on-clay: #1b1815;
-  --danger: #f97066;
-  --ok-soft: #2a3526;
-  --ok-ink: #b5d3a5;
+:root {
+  @variant dark-root {
+    --paper: #1b1815;
+    --card: #24201c;
+    --sunk: #2b2621;
+    --ink: #ede6db;
+    --muted: #ada194;
+    --line: #3a332c;
+    --line-strong: #4a4138;
+    --control: #8a7f72;
+    --clay: #e07a52;
+    --clay-hover: #ea8f6b;
+    --clay-soft: #3d2a20;
+    --clay-ink: #f0a988;
+    --on-clay: #1b1815;
+    --danger: #f97066;
+    --ok-soft: #2a3526;
+    --ok-ink: #b5d3a5;
+  }
 }
 
 @theme inline {
@@ -76,8 +88,10 @@
   html {
     color-scheme: light;
   }
-  html.dark {
-    color-scheme: dark;
+  html {
+    @variant dark-root {
+      color-scheme: dark;
+    }
   }
   :where(a, button, summary, input, [tabindex]):focus-visible {
     @apply outline-2 outline-offset-2 outline-clay;
@@ -144,6 +158,17 @@
   .check {
     @apply inline-flex min-h-6 cursor-pointer items-center gap-2 text-sm;
   }
+  .inline-link {
+    @apply inline-flex items-center font-medium underline;
+  }
+  @media (pointer: coarse) {
+    .touch-area :is(.btn, .btn-icon, .input, .select, .back-link, .check, .link-quiet, .inline-link) {
+      @apply min-h-11;
+    }
+    .touch-area .btn-icon {
+      @apply min-w-11;
+    }
+  }
   .file-input {
     @apply max-w-full text-sm text-muted file:mr-3 file:h-8 file:cursor-pointer file:rounded-full file:border file:border-solid file:border-line file:bg-card file:px-3 file:text-[13px] file:font-medium file:text-ink hover:file:bg-sunk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clay;
   }
@@ -177,6 +202,9 @@
   .sheet-row {
     @apply flex items-center gap-4 border-b border-line px-5 py-3.5 last:border-b-0;
   }
+  a.sheet-row {
+    @apply focus-visible:-outline-offset-2;
+  }
   .empty {
     @apply rounded-2xl border border-dashed border-line-strong px-6 py-16 text-center;
   }
@@ -199,7 +227,7 @@
     @apply bg-ok-soft text-ok-ink;
   }
   .tab {
-    @apply -mb-px border-b-2 border-transparent py-2.5 text-sm whitespace-nowrap text-muted transition-colors hover:text-ink;
+    @apply -mb-px border-b-2 border-transparent py-2.5 text-sm whitespace-nowrap text-muted transition-colors hover:text-ink focus-visible:-outline-offset-2;
   }
   .tab-active {
     @apply border-ink font-medium text-ink;

@@ -57,6 +57,32 @@ type Op struct {
 	Data   json.RawMessage            `json:"data,omitempty"`
 	Fields map[string]json.RawMessage `json:"fields,omitempty"`
 	IfSeq  *int64                     `json:"if_seq,omitempty"`
+	// Base is the value of each merged field the edit started from; the store merges the edit into the current value.
+	// It is client input: it decides how texts are combined, never what the author may change.
+	Base map[string]json.RawMessage `json:"base,omitempty"`
+	// OpID names the op among its author's own, so a resend is answered without applying it twice.
+	OpID string `json:"op_id,omitempty"`
+	// Seen is the page seq the author's edit was made on, so an op on text that was split or joined since reaches that text.
+	Seen *int64 `json:"seen,omitempty"`
+	// To is the other record of a split (which gets the text from Offset, in code points of Base, on, and Data for the rest) or of a
+	// join (which gets the text of ID, after a space when Apart is 1 and two words would touch).
+	To     string `json:"to,omitempty"`
+	Offset int    `json:"offset,omitempty"`
+	Apart  int    `json:"apart,omitempty"`
+	// Settles names the suggestion a patch accepts or rejects; the patch is skipped when it is no longer pending.
+	Settles string `json:"settles,omitempty"`
+	// Moved marks an op of an expansion that carries stored text over unchanged, so Stamp leaves its authors alone. Never from a client.
+	Moved bool `json:"-"`
+}
+
+func (o Op) moves() bool { return o.Op == "split" || o.Op == "join" }
+
+// Names is the id an answer calls the op by: the record a split makes, else the one the op is on.
+func (o Op) Names() string {
+	if o.Op == "split" {
+		return o.To
+	}
+	return o.ID
 }
 
 type Record struct {
@@ -82,6 +108,13 @@ type Kind struct {
 	Colls    []string
 	Validate Validator
 	Limits
+	// Merge combines an op's base, its new value (nil: the record is being deleted) and the stored value of one field;
+	// "[]" means nothing is left; a null base puts back text that was deleted. It checks base itself and takes its work from budget.
+	// nil: the kind takes no ops with a base.
+	Merge func(field string, base, ours, cur json.RawMessage, budget *int) (json.RawMessage, error)
+	// Expand turns a split, a join, a settling patch or an op on text that moved since its author saw it into the plain sets, patches
+	// and deletes that carry it out together. nil result: nothing is left to act on. nil: the kind takes no splits, joins or settles.
+	Expand    func(v Reader, o Op) (*Expansion, error)
 	ParseSeed func([]byte) ([]Op, error) // nil: the kind never seeds; gets nil when the seed file is missing
 	Check     Checker                    // nil: no page-level rules
 	// Reclaim returns ops that free records without changing what users see, given the snapshot and the
@@ -119,6 +152,9 @@ type Kind struct {
 	RefColls []string
 	// PublicRecord returns the copy of a live record that public-link viewers get; it must not change r. nil: as stored.
 	PublicRecord func(r Record) Record
+	// PublicStream changes what is left of a record once more for the streams of public viewers and thumbnails only;
+	// templates, which copy PublicRecord, keep what it takes out. nil: no change.
+	PublicStream func(r Record) Record
 	// Draft lets editors keep a private draft of one collection and publish it as one batch. nil: no drafts.
 	Draft *DraftRules
 }
@@ -168,6 +204,14 @@ type Result struct {
 	Applied []Record `json:"applied"`
 	Skipped []string `json:"skipped"`
 	Created []Record `json:"-"`
+	// Repeated maps the author's op ids that an earlier batch applied to that batch's seq; OpIDs are those of this batch.
+	Repeated map[string]int64 `json:"repeated,omitempty"`
+	OpIDs    []string         `json:"-"`
+	// SkippedOps names the skipped ops that carry an op id.
+	SkippedOps []string `json:"skipped_ops,omitempty"`
+	// Unfollowed names the ops applied to their own record though its text was split or joined since, further than it is followed.
+	Unfollowed []string `json:"unfollowed,omitempty"`
+	Moves      []Move   `json:"-"`
 }
 
 type RefusedError struct {
@@ -193,6 +237,23 @@ func checkOpShape(o Op) error {
 	}
 	if !ValidID(o.ID) {
 		return refuse(o.ID, "mã phần tử không hợp lệ")
+	}
+	if o.OpID != "" && !ValidID(o.OpID) || o.OpID == "" && o.Base != nil && !o.moves() || o.Seen != nil && *o.Seen < 0 {
+		return refuse(o.Names(), "mã thao tác không hợp lệ")
+	}
+	if o.moves() {
+		if !ValidID(o.To) || o.To == o.ID || o.Offset < 0 || o.Settles != "" {
+			return refuse(o.Names(), "thao tác không hợp lệ")
+		}
+		return nil
+	}
+	for f, base := range o.Base {
+		if _, ok := o.Fields[f]; !ok && o.Op == "patch" || o.Op == "set" && !isNull(base) {
+			return refuse(o.ID, "bản gốc phải đi cùng trường được sửa")
+		}
+	}
+	if o.Settles != "" && (o.Op != "patch" || !ValidID(o.Settles)) {
+		return refuse(o.ID, "thao tác không hợp lệ")
 	}
 	switch o.Op {
 	case "patch":

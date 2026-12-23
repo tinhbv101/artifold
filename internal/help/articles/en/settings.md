@@ -1,0 +1,31 @@
+# Personal settings
+
+Click **Settings** in the top bar.
+
+## Change the language
+
+1. Find **Language**.
+2. Choose one under **Interface language**.
+3. Click **Save**.
+
+Emails and notifications sent to you use this language too.
+
+## Choose light or dark
+
+1. Find **Appearance**.
+2. Choose **Match the device**, **Light** or **Dark**.
+3. Click **Save**.
+
+Your choice applies on every device you sign in on. Exported files are always light.
+
+## Get a digest email
+
+1. Find **Digest email**.
+2. Under **Frequency**, choose **Daily** or **Weekly**. Choose **Turn off** to stop.
+3. Click **Save**.
+
+It is sent at 8 a.m.; the weekly one on Mondays. If the server cannot send email yet, this section says so.
+
+## See your storage
+
+**Storage** shows how much space your pages use, and your quota if you have one. Pages in the trash do not count.

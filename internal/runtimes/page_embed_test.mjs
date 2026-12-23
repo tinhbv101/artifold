@@ -127,3 +127,21 @@ test('the picker lists results and picks with the keyboard', async () => {
   assert.equal(picked.id, OTHER);
   assert.equal(p.el.hidden, true);
 });
+
+test('the picker lists other choices, names the active one and stays inside a phone screen', async () => {
+  const e = env();
+  Object.assign(e.context, { innerWidth: 360, innerHeight: 640 });
+  let picked = null;
+  const p = e.PE.picker({ x: 300, y: 600, input: true, label: 'Chọn khối', placeholder: 'Tìm khối…', search: async (q) => [{ id: '', title: 'Cả trang' }, { id: 'b1', title: 'Mục: ' + q }], onPick: (it) => { picked = it; } });
+  await e.tick(300);
+  assert.equal(e.sent.length, 0, 'the app is not asked');
+  const [input] = all(p.el, (n) => n.tagName === 'INPUT');
+  assert.equal(input.placeholder, 'Tìm khối…');
+  assert.ok(parseFloat(p.el.style.left) + 280 <= 360 && parseFloat(p.el.style.top) < 600, `${p.el.style.left} ${p.el.style.top}`);
+  const active = () => all(p.el, (n) => n.id && n.id === input.attrs['aria-activedescendant'])[0]?.textContent;
+  assert.equal(active(), 'Cả trang');
+  p.key({ key: 'ArrowDown', preventDefault() {} });
+  assert.equal(active(), 'Mục: ');
+  p.key({ key: 'Enter', preventDefault() {} });
+  assert.equal(picked.id, 'b1');
+});

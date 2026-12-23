@@ -16,6 +16,7 @@ import (
 
 	"teampages/internal/content"
 	"teampages/internal/pages"
+	"teampages/internal/runtimes"
 )
 
 const (
@@ -267,6 +268,14 @@ type hello struct {
 	Final     bool      `json:"final,omitempty"` // no events follow; the client must not reconnect
 	Draft     bool      `json:"draft,omitempty"`
 	Now       int64     `json:"now"`
+	// Applied lists the caller's own op ids, of those it asked about, that the page already holds.
+	Applied []string `json:"applied,omitempty"`
+	// Merge says that ops with a base are merged on this connection; without it they are plain writes.
+	Merge bool `json:"merge,omitempty"`
+	// Moves are the splits and joins after the seq the browser had.
+	Moves []Move `json:"moves,omitempty"`
+	// Build names the page code this server gives out; a tab that loaded another one is out of date.
+	Build string `json:"build,omitempty"`
 }
 
 type by struct {
@@ -354,7 +363,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
 			return
 		}
-		h.Page = pageID
+		h.Page, h.Build = pageID, runtimes.Build
 		if !view {
 			h.LiveToken = content.SignLive(s.key, content.LiveToken{PageID: pageID, UserID: uid, Exp: now.Add(LiveTokenTTL), Shell: shell})
 		}
@@ -379,6 +388,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 	if public {
 		h.Me.Color = colorForClient(c.ID)
 	}
+	h.Merge = h.LiveToken != "" && shell && s.kinds[kind].Merge != nil
 	h.Me.CanDraft = canEdit && shell && s.kinds[kind].Draft != nil
 	h.Draft = h.Me.CanDraft && s.HasDraft(ctx, uid, pageID)
 
@@ -396,6 +406,14 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 		log.Printf("live hello %s: %v", pageID, err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
 		return
+	}
+	if sent := r.URL.Query().Get("sent"); sent != "" && shell && !public {
+		var err error
+		if h.Applied, err = appliedOf(ctx, s.store.db, pageID, uid, sent); err != nil {
+			log.Printf("live hello %s: %v", pageID, err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
+			return
+		}
 	}
 	h.Now = s.now().UnixMilli()
 	data, err := json.Marshal(h)
@@ -482,14 +500,19 @@ func startSSE(w http.ResponseWriter) *http.ResponseController {
 
 // fillHello sends the changes after since when they can be replayed, else a full snapshot;
 // public viewers get neither's private collections.
-func (s *Server) fillHello(ctx context.Context, pageID, sinceRaw string, k Kind, public bool, h *hello) error {
+func (s *Server) fillHello(ctx context.Context, pageID, sinceRaw string, k Kind, public bool, h *hello) (err error) {
 	filter := func(recs []Record) []Record {
 		if public {
-			return k.publicView(recs)
+			return k.streamView(recs)
 		}
 		return recs
 	}
 	since, _ := strconv.ParseInt(sinceRaw, 10, 64)
+	defer func() {
+		if err == nil && since > 0 && !public && k.Expand != nil {
+			h.Moves, err = s.store.MovesSince(ctx, pageID, since, h.Seq)
+		}
+	}()
 	if since > 0 {
 		seq, recs, err := s.store.Since(ctx, pageID, since)
 		if err != nil && !errors.Is(err, ErrStale) {
@@ -599,15 +622,18 @@ func (s *Server) commit(ctx context.Context, pageID string, a Author, ops []Op, 
 		By  by    `json:"by"`
 		Ops []Op  `json:"ops"`
 		Now int64 `json:"now"`
+		// OpIDs lets the author's own tab drop its unanswered copy of an op the batch already holds.
+		OpIDs []string `json:"op_ids,omitempty"`
+		Moves []Move   `json:"moves,omitempty"`
 	}
 	// Merged records, not the request's ops, so skipped ops never reach clients.
-	b := batch{Seq: res.Seq, By: by{a.ID, a.Name, colorFor(a.ID)}, Ops: batchOps(res.Applied), Now: s.now().UnixMilli()}
+	b := batch{Seq: res.Seq, By: by{a.ID, a.Name, colorFor(a.ID)}, Ops: batchOps(res.Applied), Now: s.now().UnixMilli(), OpIDs: res.OpIDs, Moves: res.Moves}
 	data, err := json.Marshal(b)
 	if err != nil {
 		return res, err
 	}
 	// Public viewers still get the seq when every op is private, so their seq tracking stays in step.
-	b.By, b.Ops = by{Name: publicName}, batchOps(k.publicBatch(res.Applied))
+	b.By, b.Ops, b.OpIDs, b.Moves = by{Name: publicName}, batchOps(k.publicBatch(res.Applied)), nil, nil
 	pub, err := json.Marshal(b)
 	if err != nil {
 		return res, err
@@ -741,6 +767,9 @@ func (s *Server) ops(w http.ResponseWriter, r *http.Request, rawTok string) {
 	if !decodeBody(w, r, maxBody, &body) {
 		return
 	}
+	if !lt.Shell {
+		body.Ops = withoutMerge(body.Ops)
+	}
 	a, err := s.author(r.Context(), lt.UserID)
 	if err != nil {
 		log.Printf("live user %d: %v", lt.UserID, err)
@@ -768,7 +797,17 @@ func (s *Server) ops(w http.ResponseWriter, r *http.Request, rawTok string) {
 		log.Printf("live write %s: %v", lt.PageID, err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
 	default:
-		writeJSON(w, http.StatusOK, map[string]any{"seq": res.Seq, "skipped": res.Skipped})
+		out := map[string]any{"seq": res.Seq, "skipped": res.Skipped}
+		if len(res.Repeated) > 0 {
+			out["repeated"] = res.Repeated
+		}
+		if len(res.SkippedOps) > 0 {
+			out["skipped_ops"] = res.SkippedOps
+		}
+		if len(res.Unfollowed) > 0 {
+			out["unfollowed"] = res.Unfollowed
+		}
+		writeJSON(w, http.StatusOK, out)
 	}
 }
 

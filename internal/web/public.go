@@ -14,6 +14,7 @@ import (
 
 	"teampages/internal/auth"
 	"teampages/internal/content"
+	"teampages/internal/live/dashboard"
 	"teampages/internal/pages"
 	"teampages/internal/ratelimit"
 )
@@ -257,7 +258,7 @@ func (h linkHandlers) guestComment(w http.ResponseWriter, r *http.Request) {
 
 func (h pageHandlers) setPublicLink(r *http.Request, u auth.User, id string) error {
 	if r.PostFormValue("on") == "1" {
-		if err := h.confirmExposed(r, u, id); err != nil {
+		if err := dashboard.ConfirmLink(r.Context(), h.d.Live, h.d.Pages, u, id, r.PostFormValue("confirm")); err != nil {
 			return err
 		}
 		_, err := h.d.Pages.EnablePublicLink(r.Context(), u, id)
@@ -267,10 +268,14 @@ func (h pageHandlers) setPublicLink(r *http.Request, u auth.User, id string) err
 }
 
 func (h pageHandlers) setLinkOptions(r *http.Request, u auth.User, id string) error {
+	expires := r.PostFormValue("expires")
+	if err := dashboard.ConfirmLinkExpiry(r.Context(), h.d.Live, h.d.Pages, u, id, &expires, r.PostFormValue("confirm")); err != nil {
+		return err
+	}
 	up := pages.LinkUpdate{Password: r.PostFormValue("password"), ClearPassword: r.PostFormValue("clear_password") == "1",
 		GuestComments: r.PostFormValue("guests") == "1"}
-	if d := r.PostFormValue("expires"); d != "" {
-		exp, err := pages.LinkExpiryDay(d)
+	if expires != "" {
+		exp, err := pages.LinkExpiryDay(expires)
 		if err != nil {
 			return err
 		}

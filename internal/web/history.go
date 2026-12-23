@@ -10,6 +10,7 @@ import (
 
 	"teampages/internal/content"
 	"teampages/internal/live"
+	"teampages/internal/live/dashboard"
 	"teampages/internal/pages"
 )
 
@@ -106,6 +107,10 @@ func (h pageHandlers) restoreSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	if err := dashboard.ConfirmChange(r.Context(), h.d.Live, h.d.Pages, d.User, id, r.PostFormValue("confirm"), dashboard.RestoredFrom(r.Context(), h.d.Live, d.User, sid)); err != nil {
+		h.historyFail(w, r, err)
+		return
+	}
 	if _, err := h.d.Live.Restore(r.Context(), d.User.ID, id, sid); err != nil {
 		h.historyFail(w, r, err)
 		return

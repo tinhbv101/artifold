@@ -3,6 +3,8 @@ package web
 import (
 	"testing"
 	"time"
+
+	"teampages/internal/pages"
 )
 
 func TestAgo(t *testing.T) {
@@ -42,9 +44,9 @@ func TestAgoInVietnamese(t *testing.T) {
 }
 
 func TestSize(t *testing.T) {
-	for n, want := range map[int64]string{0: "0 B", 1023: "1023 B", 1536: "1.5 KB", 5 << 20: "5.0 MB"} {
-		if got := size(n); got != want {
-			t.Errorf("size(%d) = %q, want %q", n, got, want)
+	for n, want := range map[int64]string{0: "0 B", 1023: "1023 B", 1536: "1.5 KB", 5 << 20: "5.0 MB", 19 << 30: "19.0 GB"} {
+		if got := pages.HumanBytes(n); got != want {
+			t.Errorf("HumanBytes(%d) = %q, want %q", n, got, want)
 		}
 	}
 }

@@ -110,7 +110,7 @@ prototypes, one-off tools. One Go binary, one SQLite file.
 - **Semantic search and "Hỏi"**: an opt-in personal index built with your own AI key; answers cite pages
   (and doc blocks) you can view now.
 - **Guest accounts**: invite an outside email to specific pages with an expiry; guests see only those pages.
-- **Sign-in** with Google, Microsoft, GitHub or a generic OIDC provider, all behind the email whitelist
+- **Sign-in** with Google, Microsoft, GitHub, a generic OIDC provider or a passkey, all behind the email whitelist
   (optionally limited to email domains); per-user storage quotas, trash auto-purge and workspace retention.
 - **Page tree** ("Cây trang"): give a page a parent, drag to move or reorder, and let a subpage inherit its
   parent's access; a move that would let more people in asks first.
@@ -246,7 +246,7 @@ Notes for page authors:
 - Web Workers loaded from a URL (`new Worker("w.js")`) do not work in the sandbox.
 - `update` needs the complete file set; files left out are dropped.
 
-Removing an email from the whitelist revokes its sessions and API keys.
+Removing an email from the whitelist revokes its sessions, passkeys and API keys.
 
 ### Notion data
 
@@ -372,7 +372,9 @@ The mobile apps use `/api/v1` on the app origin. The full contract is in the
 [mobile design](docs/superpowers/specs/2026-12-07-mobile-apps-design.md).
 
 - **Sign-in**: the app opens `/auth/mobile/start?code_challenge=<S256>` in the system browser.
-  After Google sign-in the server redirects to `artifold://auth?code=…`. The code is single use,
+  Without `provider`, and when there is more than one provider or someone here has a passkey, a page
+  lets the person choose; `provider=google` goes
+  straight to Google. After sign-in the server redirects to `artifold://auth?code=…`. The code is single use,
   valid for 60 s and bound to the challenge. The app posts `{code, code_verifier}` to
   `POST /api/v1/auth/token` and gets `{token, user}`.
 - **Auth**: every other call sends `Authorization: Bearer <token>`. The token is a normal session,

@@ -66,7 +66,7 @@ test('settle builds ops for every block holding the suggestion; suggestions are 
   const blocks = D.ordered(st);
   eq(D.suggestions(blocks).map((s) => [s.id, s.block, s.kind, s.inserted, s.deleted, s.by]),
     [['s1', 'a', 'insert', 'y', '', 'An'], ['s2', 'b', 'delete', '', 'z', 'Bình']]);
-  eq(D.settleOps(blocks, 's2', true), [{ op: 'patch', coll: 'blocks', id: 'b', fields: { runs: [] } }]);
+  eq(D.settleOps(blocks, 's2', true), [{ op: 'patch', coll: 'blocks', id: 'b', fields: { runs: [] }, base: { runs: st.blocks.b.runs }, settles: 's2' }]);
   eq(D.settleOps(blocks, null, true).map((o) => o.id), ['a', 'b']);
   eq(D.settleOps(blocks, null, false)[0].fields.runs, [{ t: 'x' }]);
 });
@@ -108,7 +108,7 @@ test('suggestion mode waits for IME composition, then suggests the composed text
   eq(painted[0].runs, [{ t: 'Xin chào' }, { t: ' bạn', s: 'x1', k: '+' }]);
   eq(painted[0].caret, 12);
   s.flush();
-  eq(sent, [{ op: 'patch', coll: 'blocks', id: 'b1', fields: { runs: painted[0].runs } }]);
+  eq(sent, [{ op: 'patch', coll: 'blocks', id: 'b1', fields: { runs: painted[0].runs }, base: { runs: [{ t: 'Xin chào' }] } }]);
 });
 
 test('suggestion mode keeps struck text when it is deleted again and repaints it', () => {

@@ -13,16 +13,18 @@ import (
 	"time"
 
 	"teampages/internal/pages"
+	"teampages/internal/ratelimit"
 )
 
 type Store struct {
 	db    *sql.DB
 	now   func() time.Time
 	colls map[string][]string
+	opIDs *ratelimit.Limiter
 }
 
 func NewStore(db *sql.DB, now func() time.Time) *Store {
-	return &Store{db: db, now: now, colls: map[string][]string{}}
+	return &Store{db: db, now: now, colls: map[string][]string{}, opIDs: ratelimit.New(opIDsPerDay, 24*time.Hour, now)}
 }
 
 type key struct{ coll, id string }
@@ -36,6 +38,7 @@ type row struct {
 	existed  bool
 	live     bool
 	changed  bool
+	into     string // the record a join of this batch moved its text to
 }
 
 func claim(ctx context.Context, tx *sql.Tx, pageID, kind string) (seq, size, records int64, err error) {
@@ -93,40 +96,62 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, k
 
 	now := s.now()
 	res := Result{Applied: []Record{}, Skipped: []string{}}
-	rows := map[key]*row{}
-	var order []key
+	b := &batch{k: k, by: by, now: now, seq: seq, rows: map[key]*row{}, work: batchWork{steps: mergeBudget, follow: followBytes}, src: &storedPage{ctx, tx, pageID}}
+	ids := opIDs{uid: by.ID}
 	for _, o := range ops {
 		if err := checkOpShape(o); err != nil {
 			return Result{}, err
 		}
 		if k.Colls != nil && !slices.Contains(k.Colls, o.Coll) {
-			return Result{}, refuse(o.ID, "loại trang này không có nhóm dữ liệu đó")
+			return Result{}, refuse(o.Names(), "loại trang này không có nhóm dữ liệu đó")
 		}
-		rk := key{o.Coll, o.ID}
-		r, ok := rows[rk]
-		if !ok {
-			if r, err = loadRow(ctx, tx, pageID, rk); err != nil {
-				return Result{}, err
-			}
-			rows[rk] = r
-		}
-		if o.IfSeq != nil && r.dbSeq > *o.IfSeq {
-			return Result{}, &ConflictError{ID: o.ID}
-		}
-		if o.Op != "set" && !r.live {
-			res.Skipped = append(res.Skipped, o.ID)
+		if again, err := ids.repeated(ctx, tx, pageID, o.OpID); err != nil {
+			return Result{}, err
+		} else if again {
 			continue
 		}
-		if err := applyOp(r, o, k, by, now); err != nil {
+		if o.IfSeq != nil {
+			if r, err := b.row(key{o.Coll, o.ID}); err != nil {
+				return Result{}, err
+			} else if r.dbSeq > *o.IfSeq {
+				return Result{}, &ConflictError{ID: o.ID}
+			}
+		}
+		done, err := b.run(o)
+		if err != nil {
 			return Result{}, err
 		}
-		if !r.changed {
-			r.changed = true
-			order = append(order, rk)
+		if !done {
+			res.skip(o)
+			continue
+		}
+		ids.applied(o.OpID)
+	}
+	rows, order := b.rows, b.order
+	for _, m := range b.moves {
+		if m.Done {
+			ids.redone++
 		}
 	}
+	res.Repeated, res.OpIDs, res.Unfollowed = ids.repeats, ids.fresh, b.lost
+	logs := !s.opIDs.Spent(opIDKey(pageID, by.ID))
 	if len(order) == 0 {
 		res.Seq = seq
+		if len(ids.fresh) == 0 && len(b.moves) == 0 {
+			return res, nil
+		}
+		if logs {
+			if err := b.saveMoves(seq); err != nil {
+				return Result{}, err
+			}
+		}
+		if err := s.saveOpIDs(ctx, tx, pageID, ids, seq, now); err != nil {
+			return Result{}, err
+		}
+		if err := tx.Commit(); err != nil {
+			return Result{}, err
+		}
+		s.countOpIDs(pageID, ids)
 		return res, nil
 	}
 
@@ -169,6 +194,15 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, k
 			res.Created = append(res.Created, rec)
 		}
 	}
+	if err := s.saveOpIDs(ctx, tx, pageID, ids, seq, now); err != nil {
+		return Result{}, err
+	}
+	if logs {
+		if err := b.saveMoves(seq); err != nil {
+			return Result{}, err
+		}
+	}
+	res.Moves = b.told(logs)
 	if k.Check != nil {
 		if err := runCheck(ctx, tx, pageID, ops, k.Check); err != nil {
 			return Result{}, err
@@ -182,6 +216,7 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, k
 	if err := tx.Commit(); err != nil {
 		return Result{}, err
 	}
+	s.countOpIDs(pageID, ids)
 	res.Seq = seq
 	return res, nil
 }
@@ -245,7 +280,46 @@ func loadRow(ctx context.Context, tx *sql.Tx, pageID string, k key) (*row, error
 	return r, nil
 }
 
-func applyOp(r *row, o Op, k Kind, by Author, now time.Time) error {
+// leftover is what a delete with a base must keep: the text that reached the record after the deleter last saw it, or nil.
+func leftover(r *row, o Op, k Kind, budget *int) (map[string]json.RawMessage, error) {
+	obj, ok := parseObject(r.data)
+	if !ok || len(o.Base) == 0 {
+		return nil, nil
+	}
+	kept, some := map[string]json.RawMessage{}, false
+	for f, base := range o.Base {
+		m, err := k.Merge(f, base, nil, obj[f], budget)
+		if err != nil {
+			return nil, err
+		}
+		kept[f] = m
+		some = some || string(m) != "[]"
+	}
+	if !some {
+		return nil, nil
+	}
+	return kept, nil
+}
+
+func applyOp(r *row, o Op, k Kind, by Author, now time.Time, work *batchWork) error {
+	if o.Base != nil && k.Merge == nil {
+		return refuse(o.ID, "loại trang này không gộp thay đổi")
+	}
+	if o.Base != nil || r.changed {
+		if work.bytes += len(r.data); work.bytes > maxRewriteBytes {
+			return refuse(o.ID, "quá nhiều thay đổi trong một lần gửi")
+		}
+	}
+	budget := &work.steps
+	if o.Op == "delete" {
+		kept, err := leftover(r, o, k, budget)
+		if err != nil {
+			return refuse(o.ID, err.Error())
+		}
+		if kept != nil {
+			o.Op, o.Fields, o.Base = "patch", kept, nil
+		}
+	}
 	if o.Op == "delete" {
 		if k.Stamp != nil {
 			// A corrupt record reads as nil so the system can still remove it.
@@ -271,13 +345,31 @@ func applyOp(r *row, o Op, k Kind, by Author, now time.Time) error {
 		if !ok {
 			return refuse(o.ID, "dữ liệu phải là một đối tượng JSON")
 		}
-		obj = m
+		if obj = m; r.live && o.Base != nil {
+			if obj, ok = parseObject(r.data); !ok {
+				return refuse(o.ID, "dữ liệu hiện tại bị hỏng")
+			}
+			for f := range o.Base {
+				back, err := k.Merge(f, json.RawMessage("null"), m[f], obj[f], budget)
+				if err != nil {
+					return refuse(o.ID, err.Error())
+				}
+				obj[f] = back
+			}
+		}
 	} else {
 		obj = old
 		if k.Stamp != nil {
 			obj = maps.Clone(old) // Stamp compares against the unmerged record
 		}
 		for f, val := range o.Fields {
+			if base, ok := o.Base[f]; ok {
+				m, err := k.Merge(f, base, val, old[f], budget)
+				if err != nil {
+					return refuse(o.ID, err.Error())
+				}
+				val = m
+			}
 			if isNull(val) {
 				delete(obj, f)
 			} else {

@@ -12,12 +12,16 @@ Viết cùng nhau: tiêu đề, danh sách, bảng, ảnh và mục lục.
 
 - **Bảng**, **Ảnh** và **Đường kẻ** có trên thanh công cụ.
 - **Mục lục** tự lấy từ các tiêu đề.
-- **Nhúng trang** đặt một trang khác, hoặc một biểu đồ của bảng tính, vào giữa tài liệu. Người xem chỉ thấy nếu họ có quyền xem trang đó.
+- **Nhúng trang** đặt một trang khác, hoặc một biểu đồ của bảng tính, vào giữa tài liệu. Người xem chỉ thấy nếu họ có quyền xem trang đó. Với tài liệu khác, bạn có thể chỉ chọn một mục hoặc một khối: xem bài Dùng chung một khối giữa các tài liệu.
 - Gõ `[[` để chèn liên kết tới một trang. Trang được nhắc sẽ hiện mục **Được nhắc đến ở**.
 
 ## Khi nhiều người cùng viết
 
-Artifold cho thấy ai đang sửa khối nào. Nếu hai người sửa cùng một khối, bản lưu sau được giữ, nên hãy tránh sửa chung một khối, hoặc dùng **Bản nháp riêng**.
+- Artifold cho thấy ai đang sửa khối nào. Nhiều người có thể gõ cùng lúc trong một đoạn hoặc một bảng: chữ của mọi người đều được giữ, và con trỏ của bạn đứng yên tại chỗ.
+- Nhấn Ctrl+Z để hoàn tác phần bạn vừa sửa; phần của người khác không đổi. Nhấn Ctrl+Shift+Z để làm lại. Nếu người khác đã xoá phần đó, Artifold báo cho bạn và giữ nguyên các bước trước.
+- Khi thấy **Có bản mới, tải lại trang**, hãy tải lại trang lúc tiện; bạn vẫn gõ tiếp được trước khi tải lại.
+- Nếu ai đó xoá đoạn bạn đang gõ, phần bạn vừa gõ được giữ lại trong một khối riêng.
+- Muốn viết riêng trước khi mọi người thấy, hãy dùng **Bản nháp riêng**.
 
 ## Viết với AI
 

@@ -1,0 +1,163 @@
+{{define "approval-state"}}<span class="badge{{if eq .Status "approved"}} badge-ok{{else if ne .Status "withdrawn"}} badge-clay{{end}}">{{t (printf "approvals.status_%s" .Status)}}</span>{{end}}
+
+{{define "approval-row"}}
+<li class="border-b border-line last:border-b-0">
+  <a href="/approvals/{{.ID}}" class="sheet-row hover:bg-sunk">
+    <span class="min-w-0 flex-1">
+      <span class="block truncate font-serif text-sm" title="{{.Title}}">{{.Title}}</span>
+      <span class="block text-xs break-words text-muted">{{.Submitter}} · {{t "approvals.step_0_of_1" .Step .StepCount}}{{with .StepName}}: {{.}}{{end}}</span>
+      <time class="text-xs text-muted" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .CreatedAt}} UTC">{{ago .CreatedAt}}</time>
+    </span>
+    {{if .Trashed}}<span class="badge">{{t "approvals.form_in_trash"}}</span>{{end}}
+    {{if .Stuck}}<span class="badge badge-clay">{{t "approvals.stuck"}}</span>{{else}}{{template "approval-state" .}}{{end}}
+  </a>
+</li>
+{{end}}
+
+{{define "content"}}
+<div class="touch-area mx-auto max-w-3xl space-y-6">
+{{if .Request}}{{template "approval-request" .}}{{else if .Slots}}{{template "approval-steps" .}}{{else}}{{template "approval-lists" .}}{{end}}
+</div>
+{{end}}
+
+{{define "approval-problem"}}{{with .Error}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{.}}</p>{{end}}{{end}}
+
+{{define "approval-lists"}}
+<div class="flex flex-wrap items-end justify-between gap-3">
+  <div class="flex items-center gap-1"><h1 class="page-title">{{t "approvals.title"}}</h1>{{template "help-link" "form-approvals"}}</div>
+  <a href="/activity" class="btn btn-ghost btn-sm">{{t "common.activity"}}</a>
+</div>
+<section class="space-y-3" aria-labelledby="approvals-waiting">
+  <h2 id="approvals-waiting" class="font-serif text-xl">{{t "approvals.waiting"}} <span class="text-muted">({{len .Waiting}})</span></h2>
+  {{if .Waiting}}<ul class="sheet" aria-labelledby="approvals-waiting">{{range .Waiting}}{{template "approval-row" .}}{{end}}</ul>
+  {{else}}<p class="text-sm text-muted">{{t "approvals.none_waiting"}}</p>{{end}}
+</section>
+<section class="space-y-3" aria-labelledby="approvals-mine">
+  <h2 id="approvals-mine" class="font-serif text-xl">{{t "approvals.mine"}} <span class="text-muted">({{len .Mine}})</span></h2>
+  {{if .Mine}}<ul class="sheet" aria-labelledby="approvals-mine">{{range .Mine}}{{template "approval-row" .}}{{end}}</ul>
+  {{else}}<p class="text-sm text-muted">{{t "approvals.none_mine"}}</p>{{end}}
+</section>
+{{end}}
+
+{{define "approval-request"}}{{$r := .Request}}
+<a href="/approvals" class="back-link">{{template "icon-arrow-left"}} {{t "approvals.title"}}</a>
+<div>
+  <div class="flex flex-wrap items-center gap-2"><h1 class="page-title">{{$r.Title}}</h1>{{template "approval-state" $r}}</div>
+  <p class="mt-1 text-sm text-muted">{{$r.Submitter}} · <time datetime="{{$r.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when $r.CreatedAt}} UTC">{{ago $r.CreatedAt}}</time></p>
+</div>
+{{template "approval-problem" .}}
+{{if $r.Trashed}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink">{{t "approvals.trashed_text"}}</p>{{end}}
+<section class="space-y-3" aria-labelledby="request-answers">
+  <h2 id="request-answers" class="font-serif text-xl">{{t "approvals.answers"}}</h2>
+  <dl class="card space-y-4">
+    {{range $r.Answers}}
+    <div>
+      <dt class="text-xs text-muted">{{.Label}}</dt>
+      <dd class="mt-1 text-sm break-words whitespace-pre-wrap">{{with .Text}}{{.}}{{else}}<span class="text-muted">{{t "approvals.no_answer"}}</span>{{end}}</dd>
+    </div>
+    {{end}}
+  </dl>
+</section>
+{{if $r.CanDecide}}
+<form method="post" action="/approvals/{{$r.ID}}/decide" class="card space-y-4" aria-labelledby="request-decide">
+  <h2 id="request-decide" class="font-serif text-xl">{{t "approvals.your_decision"}}</h2>
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="step" value="{{$r.Step}}">
+  <textarea name="note" rows="3" maxlength="2000" class="input h-auto py-2.5" placeholder="{{t "approvals.note"}}" aria-label="{{t "approvals.note"}}"></textarea>
+  <div class="flex flex-wrap justify-end gap-2">
+    <button name="decision" value="refused" class="btn btn-danger">{{t "approvals.refuse"}}</button>
+    <button name="decision" value="approved" class="btn btn-primary">{{t "approvals.approve"}}</button>
+  </div>
+</form>
+{{end}}
+<section class="space-y-3" aria-labelledby="request-steps">
+  <h2 id="request-steps" class="font-serif text-xl">{{t "approvals.steps"}}</h2>
+  <ol class="space-y-3">
+    {{range $s := $r.Steps}}
+    <li class="sheet p-4"{{if and (eq $r.Status "running") (eq .N $r.Step)}} aria-current="step"{{end}}>
+      <div class="flex flex-wrap items-center gap-2 text-sm">
+        <span class="font-medium">{{t "approvals.step_0" .N}}{{with .Name}}: {{.}}{{end}}</span>
+        <span class="text-muted">{{if eq .Mode "all"}}{{t "approvals.mode_all"}}{{else}}{{t "approvals.mode_any"}}{{end}}</span>
+        {{if and (eq $r.Status "running") (eq .N $r.Step)}}<span class="badge badge-clay">{{t "approvals.open_step"}}</span>{{end}}
+      </div>
+      <ul class="mt-3 space-y-2">
+        {{range $a := .Approvers}}
+        <li class="text-sm">
+          <span class="font-medium">{{.Name}}</span>
+          <span class="text-muted">· {{if eq .Decision "approved"}}{{t "approvals.status_approved"}}{{else if eq .Decision "refused"}}{{t "approvals.status_refused"}}{{else if and .Lost (eq $r.Status "running") (ge $s.N $r.Step)}}{{t "approvals.cannot_decide"}}{{else}}{{t "approvals.no_decision"}}{{end}}{{with .DecidedAt}} · {{ago .}}{{end}}</span>
+          {{with .Note}}<p class="mt-1 break-words whitespace-pre-wrap text-muted">{{.}}</p>{{end}}
+          {{if and $r.CanReplace .Lost (ge $s.N $r.Step)}}{{with index $.Substitutes $s.N}}
+          <form method="post" action="/approvals/{{$r.ID}}/replace" class="mt-2 flex flex-wrap items-center gap-2">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="step" value="{{$s.N}}">
+            <input type="hidden" name="from" value="{{$a.ID}}">
+            <select name="to" required class="select" aria-label="{{t "approvals.replace_0_with" $a.Name}}">
+              <option value="">{{t "approvals.choose_member"}}</option>
+              {{range .}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+            </select>
+            <button class="btn btn-ghost btn-sm">{{t "approvals.replace"}}</button>
+          </form>
+          {{end}}{{end}}
+        </li>
+        {{end}}
+      </ul>
+      {{if .Stuck}}<p class="mt-3 text-sm text-clay-ink">{{t "approvals.stuck_text"}}</p>{{end}}
+    </li>
+    {{end}}
+  </ol>
+</section>
+{{if $r.CanWithdraw}}
+<div x-data="modal" class="flex justify-end">
+  <button type="button" class="btn btn-ghost btn-sm" x-on:click="open">{{t "approvals.withdraw"}}</button>
+  <dialog x-ref="dlg" class="dialog" aria-labelledby="withdraw-title">
+    <form method="post" action="/approvals/{{$r.ID}}/withdraw" class="space-y-5">
+      <h2 id="withdraw-title" class="dialog-title">{{t "approvals.withdraw_ask"}}</h2>
+      <p class="text-sm text-muted">{{t "approvals.withdraw_text"}}</p>
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+        <button class="btn btn-danger">{{t "approvals.withdraw"}}</button>
+      </div>
+    </form>
+  </dialog>
+</div>
+{{end}}
+{{end}}
+
+{{define "approval-steps"}}
+<a href="/a/{{.Page.ID}}" class="back-link">{{template "icon-arrow-left"}} {{.Page.Title}}</a>
+<div>
+  <div class="flex items-center gap-1"><h1 class="page-title">{{t "approvals.steps"}}</h1>{{template "help-link" "form-approvals"}}</div>
+  <p class="mt-1 text-sm text-muted">{{t "approvals.steps_intro"}}</p>
+</div>
+{{if .AnswersBlocked}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{t "approvals.own_script"}}</p>{{end}}
+{{template "approval-problem" .}}
+{{if .Running}}
+<section class="space-y-3" aria-labelledby="form-running">
+  <h2 id="form-running" class="font-serif text-xl">{{t "approvals.running"}} <span class="text-muted">({{len .Running}})</span></h2>
+  <ul class="sheet" aria-labelledby="form-running">{{range .Running}}{{template "approval-row" .}}{{end}}</ul>
+</section>
+{{end}}
+<form method="post" action="/a/{{.Page.ID}}/approvals" class="space-y-4">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{range $s := .Slots}}
+  <fieldset class="card space-y-3">
+    <legend class="sr-only">{{if .Saved}}{{t "approvals.step_0" .N}}{{else}}{{t "approvals.new_step"}}{{end}}</legend>
+    <p class="text-sm font-medium" aria-hidden="true">{{if .Saved}}{{t "approvals.step_0" .N}}{{else}}{{t "approvals.new_step"}}{{end}}</p>
+    {{if .Saved}}<input type="hidden" name="saved_{{.N}}" value="1">{{end}}
+    <input name="name_{{.N}}" value="{{.Name}}" maxlength="100" class="input" placeholder="{{t "approvals.step_name"}}" aria-label="{{t "approvals.step_name"}}" autocomplete="off">
+    <div class="flex flex-wrap gap-4 text-sm">
+      <label class="check"><input type="radio" name="mode_{{.N}}" value="any"{{if ne .Mode "all"}} checked{{end}}> {{t "approvals.mode_any"}}</label>
+      <label class="check"><input type="radio" name="mode_{{.N}}" value="all"{{if eq .Mode "all"}} checked{{end}}> {{t "approvals.mode_all"}}</label>
+    </div>
+    {{if .Lost}}<p class="text-sm text-clay-ink">{{t "approvals.lost_0" .Lost}}</p>{{end}}
+    <div class="-mx-1 grid max-h-56 justify-items-start gap-1 overflow-auto p-1 text-sm" role="group" aria-label="{{t "approvals.approvers"}}">
+      {{range .Choices}}<label class="check"><input type="checkbox" name="approver_{{$s.N}}" value="{{.ID}}"{{if .On}} checked{{end}}> <span class="min-w-0 break-words">{{.Name}}{{if ne .Name .Email}} <span class="text-muted">{{.Email}}</span>{{end}}</span></label>{{end}}
+    </div>
+    {{if .Saved}}<label class="check text-sm"><input type="checkbox" name="remove_{{.N}}" value="1"> {{t "approvals.remove_step"}}</label>{{end}}
+  </fieldset>
+  {{end}}
+  <label class="check text-sm"><input type="checkbox" name="allow_self" value="1"{{if .AllowSelf}} checked{{end}}> {{t "approvals.allow_self"}}</label>
+  <div class="flex justify-end"><button class="btn btn-primary">{{t "approvals.save"}}</button></div>
+</form>
+{{end}}

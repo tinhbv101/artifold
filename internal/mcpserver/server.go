@@ -13,7 +13,6 @@ import (
 	"log"
 	"net/http"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -114,7 +113,7 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" Read open comments with design_read, apply them, then reply and resolve with design_write." +
 	" Documents: _rt/doc@1.css + <div id=\"doc\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/doc-edit@1.js\" defer> + <script src=\"_rt/design-comments@1.js\" defer> + <script src=\"_rt/doc@1.js\" defer>, in that order;" +
 	" rich text people edit together block by block, so its content goes through doc_read/doc_write, not files (a root doc.json {\"markdown\":\"…\"} seeds it once)." +
-	" Docs and boards load _rt/page-embed@1.js themselves for page embeds (doc block {type:\"embed\", page, chart?}, board element {type:\"embed\", x, y, w, h, page}) and [[ page links; pages never include it." +
+	" Docs and boards load _rt/page-embed@1.js themselves for page embeds (doc block {type:\"embed\", page, chart?}, board element {type:\"embed\", x, y, w, h, page}) and [[ page links; pages never include it. Docs also load _rt/doc-shared@1.js for blocks shared from another doc." +
 	" Keep a live page's index.html to the runtime tags only (doctype, html/head/body, meta, title, the _rt/ stylesheet, _rt/ scripts and the root div): a shell with any other tag or script or an extra html, svg or xml file, still works but gets no page embeds, [[ page search, AI actions, live dashboard data, database relations, private drafts, PR/MR status or team library." +
 	" Task boards: _rt/tasks@1.css + <div id=\"tasks\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/design-comments@1.js\" defer> + <script src=\"_rt/tasks-edit@1.js\" defer> + <script src=\"_rt/tasks@1.js\" defer>, in that order;" +
 	" a kanban of columns and cards people edit together, so its content goes through tasks_read/tasks_write, not files" +
@@ -184,6 +183,8 @@ type ListIn struct {
 	Review      string `json:"review,omitempty" jsonschema:"only pages with this review status: draft, pending, changes or approved"`
 	Workspace   int64  `json:"workspace,omitempty" jsonschema:"only pages in this workspace (ids from workspaces)"`
 	Parent      string `json:"parent,omitempty" jsonschema:"only the direct subpages of this page"`
+	Limit       int    `json:"limit,omitempty" jsonschema:"at most this many pages; omit for the whole list"`
+	Cursor      string `json:"cursor,omitempty" jsonschema:"next_cursor of the previous answer, with the same filters"`
 }
 
 type PageOut struct {
@@ -200,7 +201,8 @@ type PageOut struct {
 }
 
 type ListOut struct {
-	Pages []PageOut `json:"pages"`
+	Pages      []PageOut `json:"pages"`
+	NextCursor string    `json:"next_cursor,omitempty" jsonschema:"set when a limit left pages out"`
 }
 
 type ReadIn struct {
@@ -316,6 +318,7 @@ type handler struct {
 	cal       *calfeed.Service
 	autos     *automations.Service
 	team      *templates.Team
+	forms     *form.Service
 }
 
 // Option adds an optional service to the /mcp handler.
@@ -336,7 +339,7 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 	mcp.AddTool(srv, &mcp.Tool{Name: "templates", Description: templatesDesc}, h.templates)
 	mcp.AddTool(srv, &mcp.Tool{Name: "update", Description: "Publish a new version of a page you can edit. Send the complete file set; files left out are dropped. On a conflict, call read and retry." + pageNotes}, h.update)
 	mcp.AddTool(srv, &mcp.Tool{Name: "delete", Description: "Move a page you own to the trash. It disappears from every list and its public link stops working; the owner can bring it back with restore (or the Trash tab on the web) until it is purged."}, h.delete)
-	mcp.AddTool(srv, &mcp.Tool{Name: "list", Description: "List the pages you can view (owned, shared with you, or open to the team), newest first, or best match first with a query. Filter by kind, owner, tag, folder and updated days. trash:true lists your trashed pages instead."}, h.list)
+	mcp.AddTool(srv, &mcp.Tool{Name: "list", Description: "List the pages you can view (owned, shared with you, or open to the team), newest first, or best match first with a query. Filter by kind, owner, tag, folder and updated days. It answers the whole list unless you pass limit; then next_cursor, when present, is the cursor for the next part, and a page changed meanwhile moves to the front. trash:true lists your trashed pages instead."}, h.list)
 	h.addManageTools(srv)
 	h.addOrganizeTools(srv)
 	h.addTaskTools(srv)
@@ -374,6 +377,9 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 	}
 	if h.autos != nil {
 		h.addAutomationTools(srv)
+	}
+	if h.forms != nil {
+		h.addApprovalTools(srv)
 	}
 	bodyCap := max(maxBodyBytes(svc.Limits()), attachmentBodyBytes)
 	if h.importer != nil {
@@ -425,7 +431,10 @@ func (h *handler) user(ctx context.Context, req *mcp.CallToolRequest) (auth.User
 // toolErr turns a service error into a short tool error; internal details are only logged.
 func toolErr(tool string, err error) error {
 	var ce *pages.ConflictError
+	var exposed *dashboard.PublicDataError
 	switch {
+	case errors.As(err, &exposed):
+		return fmt.Errorf("needs confirm: %w; tell the user, and if they agree call again with confirm: %q", exposed, exposed.Hash)
 	case errors.As(err, &ce):
 		return fmt.Errorf("conflict: current version is %d; call read and retry", ce.Current)
 	case errors.Is(err, pages.ErrInvalid), errors.Is(err, livedata.ErrNotConnected):
@@ -518,16 +527,11 @@ func (h *handler) list(ctx context.Context, req *mcp.CallToolRequest, in ListIn)
 	if err != nil {
 		return nil, ListOut{}, toolErr("list", err)
 	}
-	ps, err := h.svc.List(ctx, u, f)
+	ps, next, err := h.svc.ListPart(ctx, u, f, pages.Part{Limit: in.Limit, After: in.Cursor, IgnorePins: true})
 	if err != nil {
 		return nil, ListOut{}, toolErr("list", err)
 	}
-	if f.Query == "" {
-		slices.SortStableFunc(ps, func(a, b pages.Page) int {
-			return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), strings.Compare(a.ID, b.ID))
-		})
-	}
-	out := ListOut{Pages: make([]PageOut, 0, len(ps))}
+	out := ListOut{Pages: make([]PageOut, 0, len(ps)), NextCursor: next}
 	for _, p := range ps {
 		out.Pages = append(out.Pages, PageOut{ID: p.ID, Title: p.Title, Owner: p.OwnerEmail, Role: p.MyRole.String(),
 			Version: p.CurrentVersion, UpdatedAt: p.UpdatedAt.UTC().Format(time.RFC3339), Kind: p.LiveKind, Tags: p.Tags, FolderID: p.FolderID, WorkspaceID: p.WorkspaceID})

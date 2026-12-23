@@ -53,6 +53,7 @@ type Option struct{ ID, Label string }
 // Triggers lists every trigger type in display order.
 var Triggers = []Option{
 	{events.FormResponse, "Có câu trả lời biểu mẫu"},
+	{events.FormApproval, "Kết quả duyệt biểu mẫu"},
 	{events.TaskCreated, "Thẻ mới"},
 	{events.TaskMoved, "Thẻ đổi cột"},
 	{events.TaskAssigned, "Thẻ được giao"},

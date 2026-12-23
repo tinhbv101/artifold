@@ -11,7 +11,7 @@ Rework a document without anyone seeing it, then bring all your changes into the
 ## Publish
 
 1. Click **Publish**.
-2. If someone else changed the same block, choose for each one: **Keep your draft**, **Keep the current shared version** or **Edit by hand**.
+2. Changes in different places of one block are combined. If someone else changed the same place, choose for each one: **Keep your draft**, **Keep the current shared version** or **Edit by hand**.
 3. Click **Publish** again.
 
 Artifold saves the shared version in **History** before publishing.

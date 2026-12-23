@@ -35,12 +35,16 @@ func validVerifier(s string) bool {
 }
 
 func (s *Store) CreateMobileCode(ctx context.Context, userID int64, challenge string) (string, error) {
+	return s.createMobileCode(ctx, userID, 0, challenge)
+}
+
+func (s *Store) createMobileCode(ctx context.Context, userID, passkeyID int64, challenge string) (string, error) {
 	code, err := randomString()
 	if err != nil {
 		return "", err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO mobile_codes(code_hash, user_id, challenge, expires_at) VALUES (?, ?, ?, ?)`,
-		hashToken(code), userID, challenge, s.now().Add(mobileCodeTTL).Unix())
+	_, err = s.db.ExecContext(ctx, `INSERT INTO mobile_codes(code_hash, user_id, challenge, expires_at, passkey_id) VALUES (?, ?, ?, ?, NULLIF(?, 0))`,
+		hashToken(code), userID, challenge, s.now().Add(mobileCodeTTL).Unix(), passkeyID)
 	if err != nil {
 		return "", err
 	}
@@ -49,10 +53,10 @@ func (s *Store) CreateMobileCode(ctx context.Context, userID int64, challenge st
 
 // ExchangeMobileCode consumes the code before checking the verifier, so a wrong guess burns it.
 func (s *Store) ExchangeMobileCode(ctx context.Context, code, verifier string) (string, User, error) {
-	var userID int64
+	var userID, passkeyID int64
 	var challenge string
-	err := s.db.QueryRowContext(ctx, `DELETE FROM mobile_codes WHERE code_hash = ? AND expires_at > ? RETURNING user_id, challenge`,
-		hashToken(code), s.now().Unix()).Scan(&userID, &challenge)
+	err := s.db.QueryRowContext(ctx, `DELETE FROM mobile_codes WHERE code_hash = ? AND expires_at > ? RETURNING user_id, challenge, COALESCE(passkey_id, 0)`,
+		hashToken(code), s.now().Unix()).Scan(&userID, &challenge, &passkeyID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", User{}, ErrInvalidCode
 	}
@@ -76,7 +80,7 @@ func (s *Store) ExchangeMobileCode(ctx context.Context, code, verifier string) (
 	if !ok {
 		return "", User{}, ErrInvalidCode
 	}
-	tok, err := s.CreateSession(ctx, u.ID)
+	tok, err := s.createSession(ctx, u.ID, passkeyID)
 	if err != nil {
 		return "", User{}, err
 	}

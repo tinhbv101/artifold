@@ -20,6 +20,7 @@ const maxDocOps = 200
 
 const docReadDesc = "Read a document page's live blocks in order (id, type, text as inline Markdown), the whole document as Markdown," +
 	" comment threads per block, pending suggestions (track changes; block text and Markdown show only accepted text), and who is editing now. Images appear in the Markdown as ![alt](image:<block id>); keep that form to keep the image." +
+	" A block shared from another document comes back as a link (page, source_block), never as its text: read the source page with doc_read." +
 	" Any member who can view the page may read."
 
 const docWriteDesc = "Change a document page's live blocks (edit access needed); people watching see it at once under your name. Ops run in order and atomically:" +
@@ -43,6 +44,8 @@ type DocBlockOut struct {
 	Rows       [][]string `json:"rows,omitempty"`
 	Alt        string     `json:"alt,omitempty"`
 	ImageBytes int        `json:"image_bytes,omitempty"`
+	Page       string     `json:"page,omitempty" jsonschema:"embed: the page it shows"`
+	Source     string     `json:"source_block,omitempty" jsonschema:"embed: the block of page it shows, a heading with its section; read it with doc_read on page, which needs your own access"`
 }
 
 type DocReplyOut struct {
@@ -182,7 +185,7 @@ func (h *handler) docRead(ctx context.Context, req *mcp.CallToolRequest, in DocR
 }
 
 func docBlockOut(b doc.Block) DocBlockOut {
-	o := DocBlockOut{ID: b.ID, Type: b.Type, Level: b.Level, Checked: b.Checked == 1, Alt: b.Alt, ImageBytes: len(b.Src)}
+	o := DocBlockOut{ID: b.ID, Type: b.Type, Level: b.Level, Checked: b.Checked == 1, Alt: b.Alt, ImageBytes: len(b.Src), Page: b.Page, Source: b.Block}
 	if b.Type == "code" {
 		o.Text = doc.PlainText(b.Runs)
 	} else {

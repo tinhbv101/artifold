@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"teampages/internal/auth"
+	"teampages/internal/i18n"
 	"teampages/internal/notify"
 )
 
@@ -22,7 +23,13 @@ type noteJSON struct {
 	Snoozed   string `json:"snoozed_until,omitempty"`
 }
 
-func toNoteJSON(n notify.Item) noteJSON {
+func toNoteJSON(n notify.Item, lang string) noteJSON {
+	if text := notify.PasskeyText(n.Kind); text != "" {
+		n.Kind, n.Ref = notify.KindAutomation, "p"+i18n.Phrase(lang, text, n.Ref)
+	}
+	if text := notify.ApprovalText(n.Kind, n.Ref); text != "" {
+		n.Kind, n.Ref = notify.KindAutomation, "a"+i18n.Phrase(lang, text, n.ActorName)
+	}
 	out := noteJSON{n.ID, n.Kind, n.PageID, n.PageTitle, n.ActorName, n.Ref, ts(n.CreatedAt), n.Read, ""}
 	if !n.SnoozedUntil.IsZero() {
 		out.Snoozed = ts(n.SnoozedUntil)
@@ -63,7 +70,7 @@ func (a api) listNotifications(r *http.Request, u auth.User) (int, any, error) {
 	}
 	out := make([]noteJSON, 0, len(items))
 	for _, n := range items {
-		out = append(out, toNoteJSON(n))
+		out = append(out, toNoteJSON(n, u.Lang))
 	}
 	return http.StatusOK, map[string]any{"items": out, "unread": unread}, nil
 }

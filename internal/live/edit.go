@@ -156,11 +156,20 @@ func (s *Server) Peek(ctx context.Context, userID int64, pageID, kind string) (V
 	if !ok || k.Name != kind {
 		return View{}, &NotLiveError{Kind: k.Name}
 	}
-	seq, recs, err := s.store.Snapshot(ctx, pageID)
+	return s.PeekPage(ctx, p)
+}
+
+// PeekPage is Peek for a page whose access the caller has checked, also one in the trash.
+func (s *Server) PeekPage(ctx context.Context, p pages.Page) (View, error) {
+	k, ok := s.kinds[p.LiveKind]
+	if !ok {
+		return View{}, &NotLiveError{}
+	}
+	seq, recs, err := s.store.Snapshot(ctx, p.ID)
 	if err != nil || seq > 0 || k.ParseSeed == nil {
 		return View{Page: p, Seq: seq, Records: recs}, err
 	}
-	ops, err := s.seedOps(ctx, k, pageID, p.CurrentVersion)
+	ops, err := s.seedOps(ctx, k, p.ID, p.CurrentVersion)
 	if err != nil {
 		return View{}, err
 	}

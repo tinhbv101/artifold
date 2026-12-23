@@ -21,6 +21,6 @@ Thẻ ngừng hiện số liệu với mọi người và ghi tên người đã
 
 ## Cho người ngoài xem
 
-Chủ trang bật **Hiển thị dữ liệu công khai**. Khi đó người có liên kết công khai thấy số liệu, tính bằng quyền của người đã chọn nguồn. Trước khi bật, Artifold liệt kê các trang nguồn sẽ lộ số liệu. Khi đã bật, việc chọn nguồn mới hoặc dùng nguồn bằng quyền của bạn cũng hỏi lại trước.
+Chủ trang bật **Hiển thị dữ liệu công khai**. Khi đó người có liên kết công khai thấy số liệu, tính bằng quyền của người đã chọn nguồn. Trước khi bật, Artifold liệt kê các trang nguồn sẽ lộ số liệu, kèm các cơ sở dữ liệu liên kết mà thẻ lấy giá trị. Khi đã bật, việc chọn nguồn mới hoặc dùng nguồn bằng quyền của bạn cũng hỏi lại trước.
 
-Bật liên kết trong **Chia sẻ** khi dữ liệu công khai đang bật cũng hỏi trước và ghi tên các trang nguồn. Bấm **Huỷ** thì liên kết vẫn tắt.
+Bật liên kết trong **Chia sẻ** khi dữ liệu công khai đang bật cũng hỏi trước và ghi tên các trang đó. Xuất bản trang web có bảng điều khiển này trong menu cũng vậy. Bấm **Huỷ** thì chưa có gì công khai.

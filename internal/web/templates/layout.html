@@ -15,7 +15,9 @@
 <script src="/static/ai.js?v={{.AssetVersion}}"></script>
 <script src="/static/embeds.js?v={{.AssetVersion}}"></script>
 <script src="/static/semantic.js?v={{.AssetVersion}}"></script>
-<script defer src="/static/alpine-csp.min.js?v={{.AssetVersion}}"></script>
+{{with .Worker}}{{if .User}}<link rel="manifest" href="/manifest.webmanifest">
+{{end}}<script src="/static/offline.js?v={{$.AssetVersion}}"{{if .Off}} data-off{{else if .User}} data-user="{{.User}}"{{else}} data-clear{{end}}></script>
+{{end}}<script defer src="/static/alpine-csp.min.js?v={{.AssetVersion}}"></script>
 </head>
 <body class="min-h-screen bg-paper font-sans text-ink antialiased"{{with .CSRF}} hx-headers='{"X-CSRF-Token": "{{.}}"}'{{end}}>
 {{if .User.Email}}
@@ -32,6 +34,8 @@
     </nav>
     <div class="ml-auto flex items-center gap-1 sm:gap-2">
       {{if not .User.External}}<a href="/new" class="btn btn-primary btn-sm" aria-label="{{t "common.new_page"}}">{{template "icon-plus"}}<span class="max-sm:hidden">{{t "common.new_page"}}</span></a>{{end}}
+      {{$waiting := 0}}{{with .Approvals}}{{$waiting = call .}}{{end}}
+      {{if $waiting}}<a href="/approvals" class="btn btn-ghost btn-sm max-sm:hidden" aria-label="{{t "approvals.waiting_0" $waiting}}"{{if eq .Nav "approvals.title"}} aria-current="page"{{end}}>{{t "approvals.title"}} <span class="badge badge-clay" aria-hidden="true">{{$waiting}}</span></a>{{end}}
       {{$unread := 0}}{{with .Unread}}{{$unread = call .}}{{end}}
       <a href="/activity" class="btn-icon relative{{if eq .Nav "common.activity"}} text-ink{{end}}" aria-label="{{t "common.activity"}}{{if $unread}} {{t "layout.0_unread" $unread}}{{end}}" title="{{t "common.activity"}}"{{if eq .Nav "common.activity"}} aria-current="page"{{end}}>
         {{template "icon-bell"}}{{if $unread}}<span class="bell-badge" data-unread-badge aria-hidden="true">{{if gt $unread 99}}99+{{else}}{{$unread}}{{end}}</span>{{end}}
@@ -44,7 +48,8 @@
         <summary class="cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-clay" aria-label="{{t "common.account"}}" title="{{.User.Email}}"><span class="avatar">{{printf "%.1s" .User.Email}}</span></summary>
         <div class="menu w-60">
           <p class="truncate px-3 pt-2 pb-1 text-xs text-muted" title="{{.User.Email}}">{{.User.Email}}</p>
-          {{if not .User.External}}<a href="/keys" class="menu-item sm:hidden">{{t "common.settings"}}</a>
+          {{if not .User.External}}<a href="/approvals" class="menu-item">{{t "approvals.title"}}{{if $waiting}} ({{$waiting}}){{end}}</a>
+          <a href="/keys" class="menu-item sm:hidden">{{t "common.settings"}}</a>
           <a href="/sites" class="menu-item sm:hidden">{{t "nav.sites"}}</a>
           <a href="/export/pages.zip" class="menu-item" data-export data-method="post" download>{{t "layout.download_all_pages"}}</a>{{end}}
           {{if .User.IsAdmin}}<a href="/admin/audit" class="menu-item">{{t "common.audit_log"}}</a>{{end}}
@@ -67,7 +72,12 @@
 </header>
 {{end}}
 <main class="mx-auto max-w-6xl px-5 py-10">
-{{template "content" .}}
+{{if and .BackupAlert (not .Live)}}{{with call .BackupAlert}}
+<div class="touch-area mb-6 rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">
+  {{range .}}<p>{{t (printf "status.check_%s" .)}}</p>{{end}}
+  <a href="/admin/status#backup-title" class="inline-link">{{t "status.check_see_status"}}</a>
+</div>
+{{end}}{{end}}{{template "content" .}}
 </main>
 {{if and .User.Email (not .User.External)}}{{template "quick-switcher" .}}{{end}}
 <div x-data="toasts" class="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4" aria-live="polite">

@@ -8,6 +8,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"teampages/internal/live/dashboard"
 	"teampages/internal/pages"
 )
 
@@ -105,6 +106,7 @@ type PublicLinkIn struct {
 	Password      string  `json:"password,omitempty" jsonschema:"set a password visitors must enter (8-128 characters); omit to keep"`
 	ClearPassword bool    `json:"clear_password,omitempty" jsonschema:"remove the link's password"`
 	GuestComments *bool   `json:"guest_comments,omitempty" jsonschema:"let visitors comment under a display name; omit to keep"`
+	Confirm       string  `json:"confirm,omitempty" jsonschema:"only after a needs confirm answer and the user's yes: the value it gave"`
 }
 
 type PublicLinkOut struct {
@@ -147,11 +149,11 @@ type MarkReadOut struct {
 
 type RestoreIn struct {
 	ID      string `json:"id" jsonschema:"page id"`
-	Confirm string `json:"confirm,omitempty" jsonschema:"the confirm code from the error, only after the user agreed that more people gain access"`
+	Confirm string `json:"confirm,omitempty" jsonschema:"the confirm code from the error, only after the user agreed to what it names"`
 }
 
 func (h *handler) addManageTools(srv *mcp.Server) {
-	mcp.AddTool(srv, &mcp.Tool{Name: "restore", Description: "Bring a page you own back from the trash. Its public link stays off. When access inherited in the page tree would come back too, it fails with a confirm code; call again with that code once the user agrees."}, h.restore)
+	mcp.AddTool(srv, &mcp.Tool{Name: "restore", Description: "Bring a page you own back from the trash. Its public link stays off. When access inherited in the page tree would come back too, or when a published site would show the data of a dashboard with public data on again, it fails with a confirm code; call again with that code once the user agrees."}, h.restore)
 	mcp.AddTool(srv, &mcp.Tool{Name: "rename", Description: "Change a page's title (edit access needed); no new version is made."}, h.rename)
 	mcp.AddTool(srv, &mcp.Tool{Name: "versions", Description: "List a page's versions, newest first."}, h.versions)
 	mcp.AddTool(srv, &mcp.Tool{Name: "restore_version", Description: "Publish a copy of an older version as the new current version (edit access needed)."}, h.restoreVersion)
@@ -162,7 +164,7 @@ func (h *handler) addManageTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{Name: "sharing", Description: "Show who a page you own is shared with, its team access and its public link."}, h.sharing)
 	mcp.AddTool(srv, &mcp.Tool{Name: "share", Description: "Share a page you own with a whitelisted member (email) or a group (group id from groups) as view or edit, or remove the share with role none."}, h.share)
 	mcp.AddTool(srv, &mcp.Tool{Name: "team_access", Description: "Give every whitelisted member view or edit access to a page you own, or turn it off with none. For a page in a workspace this reaches only that workspace's members."}, h.teamAccess)
-	mcp.AddTool(srv, &mcp.Tool{Name: "public_link", Description: "Turn a page's public link on or off (owner only). Anyone with the link can read the page without signing in; ask the user before turning it on. While turning it on you may also set an expiry day, a password and guest comments; options you omit are kept, also across off and on. Changing the password or expiry signs out visitors already viewing."}, h.publicLink)
+	mcp.AddTool(srv, &mcp.Tool{Name: "public_link", Description: "Turn a page's public link on or off (owner only). Anyone with the link can read the page without signing in; ask the user before turning it on. While turning it on you may also set an expiry day, a password and guest comments; options you omit are kept, also across off and on. Changing the password or expiry signs out visitors already viewing. For a dashboard with public data on, the first call answers needs confirm and names the source pages whose data becomes public; so does making an expired link work again."}, h.publicLink)
 	mcp.AddTool(srv, &mcp.Tool{Name: "notifications", Description: "Your notifications (mentions, replies, comments, shares), newest first, with the unread count."}, h.notifications)
 	mcp.AddTool(srv, &mcp.Tool{Name: "mark_read", Description: "Mark notifications read by id, all of one page with page_id, or all with all:true."}, h.markRead)
 }
@@ -182,7 +184,7 @@ func rfc3339(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 func (h *handler) restore(ctx context.Context, req *mcp.CallToolRequest, in RestoreIn) (*mcp.CallToolResult, OKOut, error) {
 	u, err := h.user(ctx, req)
 	if err == nil {
-		err = h.svc.Restore(ctx, u, in.ID, in.Confirm)
+		err = dashboard.Restore(ctx, h.boards, h.svc, u, in.ID, in.Confirm)
 	}
 	if err != nil {
 		return nil, OKOut{}, ownerOnly("restore", "restore it", err)
@@ -379,6 +381,12 @@ func (h *handler) publicLink(ctx context.Context, req *mcp.CallToolRequest, in P
 	}
 	wasOn, err := h.svc.PublicLink(ctx, u, in.ID)
 	if err != nil {
+		return nil, PublicLinkOut{}, ownerOnly("public_link", "change its public link", err)
+	}
+	if err := dashboard.ConfirmLink(ctx, h.boards, h.svc, u, in.ID, in.Confirm); err != nil {
+		return nil, PublicLinkOut{}, ownerOnly("public_link", "change its public link", err)
+	}
+	if err := dashboard.ConfirmLinkExpiry(ctx, h.boards, h.svc, u, in.ID, in.Expires, in.Confirm); err != nil {
 		return nil, PublicLinkOut{}, ownerOnly("public_link", "change its public link", err)
 	}
 	if _, err := h.svc.EnablePublicLink(ctx, u, in.ID); err != nil {

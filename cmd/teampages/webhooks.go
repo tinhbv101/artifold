@@ -13,6 +13,8 @@ import (
 	"teampages/internal/config"
 	"teampages/internal/events"
 	"teampages/internal/live"
+	"teampages/internal/live/form"
+	"teampages/internal/notify"
 	"teampages/internal/pages"
 	"teampages/internal/webhooks"
 )
@@ -49,6 +51,15 @@ func reviewEvent(bus *events.Bus, ev pages.ReviewEvent) {
 		bus.Publish(events.Event{Type: events.ReviewDecided, PageID: ev.PageID, ActorID: ev.Actor.ID, Data: map[string]any{"decision": ev.Decision}})
 	case pages.ReviewEventRequest:
 		bus.Publish(events.Event{Type: events.ReviewRequested, PageID: ev.PageID, ActorID: ev.Actor.ID, Data: map[string]any{"round": ev.Round}})
+	}
+}
+
+var approvalKinds = map[string]string{form.EventAsked: notify.KindApproval, form.EventClosed: notify.KindApprovalResult, form.EventStuck: notify.KindApprovalStuck}
+
+// approvalEvent publishes form.approval once a request ends; answers and notes never leave the server.
+func approvalEvent(bus *events.Bus, ev form.ApprovalEvent) {
+	if ev.Kind == form.EventClosed {
+		bus.Publish(events.Event{Type: events.FormApproval, PageID: ev.PageID, ActorID: ev.Actor, Data: map[string]any{"request": ev.Request, "decision": ev.Status}})
 	}
 }
 

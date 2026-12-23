@@ -25,15 +25,15 @@ type area struct {
 }
 
 var areas = []area{
-	{key: "start", slugs: []string{"getting-started", "create-page", "templates", "settings"}},
+	{key: "start", slugs: []string{"getting-started", "create-page", "templates", "settings", "passkeys"}},
 	{key: "organize", slugs: []string{"organize", "tree", "search", "versions", "trash"}},
 	{key: "share", slugs: []string{"share", "public-link", "guests", "workspaces"}},
-	{key: "kinds", slugs: []string{"board", "board-diagrams", "board-workshop", "sheet", "sheet-advanced", "design", "doc", "doc-suggestions", "doc-drafts", "tasks", "timeline", "form", "db", "dashboard"}},
+	{key: "kinds", slugs: []string{"board", "board-diagrams", "board-workshop", "sheet", "sheet-advanced", "design", "doc", "doc-suggestions", "doc-drafts", "doc-shared", "tasks", "timeline", "form", "form-approvals", "db", "dashboard"}},
 	{key: "together", slugs: []string{"comments", "notifications", "history", "reviews", "attachments"}},
 	{key: "connect", slugs: []string{"import-export", "sites", "automations", "webhooks", "calendar", "forges", "notion"}},
 	{key: "ai", slugs: []string{"ai", "ask", "mcp"}},
-	{key: "apps", slugs: []string{"extension", "mobile"}},
-	{key: "admin", admin: true, slugs: []string{"admin-members", "admin-groups", "admin-channels", "admin-storage", "admin-status"}},
+	{key: "apps", slugs: []string{"extension", "mobile", "offline"}},
+	{key: "admin", admin: true, slugs: []string{"admin-members", "admin-groups", "admin-channels", "admin-storage", "admin-status", "admin-backup-check"}},
 }
 
 // Article is one help page in one language.

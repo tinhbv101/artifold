@@ -128,7 +128,18 @@ func growth(before, after map[grantKey]int) *AudienceError {
 	return &AudienceError{Users: len(users), Pages: len(pages), Hash: hex.EncodeToString(sum[:8])}
 }
 
-func (s *Service) changeAudience(ctx context.Context, u auth.User, id string, ask bool, confirm string, baseline, change func(*sql.Tx) error) (*AudienceError, error) {
+func confirmedBy(confirm string) func(*AudienceError) error {
+	return func(g *AudienceError) error {
+		if g != nil && confirm != g.Hash {
+			return g
+		}
+		return nil
+	}
+}
+
+// changeAudience commits change unless accept, told what it would open (nil: nothing), returns an error; a nil accept
+// takes any change.
+func (s *Service) changeAudience(ctx context.Context, u auth.User, id string, accept func(*AudienceError) error, baseline, change func(*sql.Tx) error) (*AudienceError, error) {
 	byPage, err := s.prepared(ctx, pageAudience)
 	if err != nil {
 		return nil, err
@@ -155,8 +166,10 @@ func (s *Service) changeAudience(ctx context.Context, u auth.User, id string, as
 		return nil, err
 	}
 	g := growth(before, after)
-	if ask && g != nil && confirm != g.Hash {
-		return nil, g
+	if accept != nil {
+		if err := accept(g); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -223,7 +236,7 @@ func (s *Service) SetParent(ctx context.Context, u auth.User, id, parentID strin
 			return fmt.Errorf("%w: trang con phải cùng không gian làm việc với trang cha", ErrInvalid)
 		}
 	}
-	g, err := s.changeAudience(ctx, u, id, true, confirm, nil, func(tx *sql.Tx) error {
+	g, err := s.changeAudience(ctx, u, id, confirmedBy(confirm), nil, func(tx *sql.Tx) error {
 		if parentID == "" {
 			_, err := tx.ExecContext(ctx, `UPDATE pages SET parent_id = NULL, position = 0 WHERE id = ?`, id)
 			return err
@@ -310,7 +323,7 @@ func (s *Service) SetInherit(ctx context.Context, u auth.User, id string, on boo
 	if p.DeletedAt != nil {
 		return errTrashedMove
 	}
-	g, err := s.changeAudience(ctx, u, id, true, confirm, nil, func(tx *sql.Tx) error {
+	g, err := s.changeAudience(ctx, u, id, confirmedBy(confirm), nil, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `UPDATE pages SET inherit_access = ? WHERE id = ?`, on, id)
 		return err
 	})

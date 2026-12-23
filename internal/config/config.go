@@ -36,6 +36,8 @@ type Config struct {
 	// WebhooksAllowPrivate (TP_WEBHOOKS_ALLOW_PRIVATE=1) lets outgoing webhooks and self-hosted GitLab reach private
 	// networks; loopback, link-local and metadata addresses stay blocked.
 	WebhooksAllowPrivate bool
+	// OfflineOff (TP_OFFLINE_OFF=1) makes browsers remove the service worker and every offline copy.
+	OfflineOff bool
 	// SiteHosts maps a lower-case custom host (TP_SITE_HOSTS) to the slug of the published site it serves at "/".
 	SiteHosts map[string]string
 	// DebugAddr (TP_DEBUG_ADDR) serves profiles and process counters without login, so only a loopback IP is accepted; empty turns it off.
@@ -127,6 +129,7 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	c.AIAllowPrivate = getenv("TP_AI_ALLOW_PRIVATE") == "1"
 	c.WebhooksAllowPrivate = getenv("TP_WEBHOOKS_ALLOW_PRIVATE") == "1"
+	c.OfflineOff = getenv("TP_OFFLINE_OFF") == "1"
 	if c.SiteHosts, err = parseSiteHosts(getenv("TP_SITE_HOSTS"), c.AppOrigin, c.ContentOrigin); err != nil {
 		return Config{}, err
 	}

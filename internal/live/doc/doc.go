@@ -20,7 +20,7 @@ import (
 
 var Kind = live.Kind{Name: "doc", Marker: "_rt/doc@1.js", SeedFile: "doc.json", Label: "Tài liệu",
 	Colls:    []string{"blocks", "comments"},
-	Validate: Validate, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, Private: []string{"comments"}, ViewerWrites: true, PublicRecord: publicBlock,
+	Validate: Validate, Merge: Merge, Expand: Expand, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, Private: []string{"comments"}, ViewerWrites: true, PublicRecord: publicBlock, PublicStream: hideSource, Binds: Binds, RefColls: []string{"blocks"},
 	Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 8 << 20, MaxRecordBytes: 256 << 10}, Draft: draftRules}
 
 const (
@@ -59,6 +59,8 @@ type Block struct {
 	Alt     string    `json:"alt,omitempty"`
 	Page    string    `json:"page,omitempty"`
 	Chart   string    `json:"chart,omitempty"`
+	// Block is the block of Page an embed shows, a heading with its section; empty for the whole page.
+	Block string `json:"block,omitempty"`
 }
 
 type Comment struct {
@@ -76,7 +78,7 @@ type Comment struct {
 
 var (
 	textTypes = map[string]bool{"heading": true, "paragraph": true, "bullet": true, "number": true, "check": true, "quote": true, "code": true}
-	fieldsOf  = map[string][]string{"heading": {"level", "runs"}, "check": {"checked", "runs"}, "table": {"rows"}, "image": {"src", "alt"}, "divider": nil, "embed": {"page", "chart"}, "toc": nil}
+	fieldsOf  = map[string][]string{"heading": {"level", "runs"}, "check": {"checked", "runs"}, "table": {"rows"}, "image": {"src", "alt"}, "divider": nil, "embed": {"page", "chart", "block"}, "toc": nil}
 	runKeys   = map[string]bool{"t": true, "b": true, "i": true, "c": true, "a": true}
 	comKeys   = map[string]bool{"block": true, "text": true, "parent": true, "resolved": true, "gone": true, "by": true, "uid": true, "at": true, "guest": true, "re": true}
 )
@@ -143,6 +145,9 @@ func validBlock(d map[string]json.RawMessage) error {
 		}
 		if raw, ok := d["chart"]; ok && !live.ValidID(str(raw)) {
 			return errors.New("mã biểu đồ không hợp lệ")
+		}
+		if raw, ok := d["block"]; ok && (!live.ValidID(str(raw)) || d["chart"] != nil) {
+			return errors.New("mã khối dùng chung không hợp lệ")
 		}
 	case "image":
 		var alt string
@@ -258,6 +263,9 @@ func validComment(id string, d map[string]json.RawMessage) error {
 
 func Stamp(a live.Author, op live.Op, old, merged map[string]json.RawMessage, now time.Time) (map[string]json.RawMessage, error) {
 	if op.Coll == "blocks" {
+		if op.Moved {
+			return merged, nil
+		}
 		return stampBlock(a, old, merged, now)
 	}
 	if op.Coll != "comments" {

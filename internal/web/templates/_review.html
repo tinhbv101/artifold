@@ -11,7 +11,7 @@
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <fieldset class="flex flex-wrap gap-4 text-sm">
           <legend class="sr-only">{{t "review.decision"}}</legend>
-          <label class="check"><input type="radio" name="decision" value="approved" required> {{t "review.review"}}</label>
+          <label class="check"><input type="radio" name="decision" value="approved" required> {{t "review.approve"}}</label>
           <label class="check"><input type="radio" name="decision" value="changes"> {{t "review.changes_needed"}}</label>
         </fieldset>
         <textarea name="note" rows="3" maxlength="2000" class="input h-auto py-2.5" placeholder="{{t "review.note_required_when_changes_needed"}}" aria-label="{{t "review.note_requester"}}"></textarea>

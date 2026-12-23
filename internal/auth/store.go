@@ -96,7 +96,7 @@ func (s *Store) AddAllowed(ctx context.Context, email string) error {
 	return nil
 }
 
-// RemoveAllowed drops the email and revokes its sessions and API keys; re-adding does not restore keys.
+// RemoveAllowed drops the email and revokes its sessions, passkeys and API keys; re-adding does not restore them.
 func (s *Store) RemoveAllowed(ctx context.Context, email string) error {
 	email = NormalizeEmail(email)
 	if email == s.adminEmail {
@@ -118,6 +118,17 @@ func (s *Store) RemoveAllowed(ctx context.Context, email string) error {
 		s.now().Unix(), email); err != nil {
 		return err
 	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM passkeys WHERE user_id IN (SELECT id FROM users WHERE email = ?)`, email)
+	if err != nil {
+		return err
+	}
+	passkeys, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET passkey_handle = NULL WHERE email = ?`, email); err != nil {
+		return err
+	}
 	// So a departed owner's pages stop serving Notion data.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM notion_connections WHERE user_id IN (SELECT id FROM users WHERE email = ?)`, email); err != nil {
 		return err
@@ -134,6 +145,9 @@ func (s *Store) RemoveAllowed(ctx context.Context, email string) error {
 		return err
 	}
 	s.auditWhitelist(ctx, "whitelist_remove", email)
+	if passkeys > 0 {
+		s.auditWhitelist(ctx, "passkey_remove", email)
+	}
 	return nil
 }
 
@@ -217,14 +231,19 @@ func hashToken(token string) string {
 }
 
 func (s *Store) CreateSession(ctx context.Context, userID int64) (string, error) {
+	return s.createSession(ctx, userID, 0)
+}
+
+// createSession ties the session to the passkey that opened it, if any, so removing the passkey ends it.
+func (s *Store) createSession(ctx context.Context, userID, passkeyID int64) (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
 	token := base64.RawURLEncoding.EncodeToString(b)
 	now := s.now()
-	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions(token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)`,
-		hashToken(token), userID, now.Add(s.sessionTTL).Unix(), now.Unix())
+	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions(token_hash, user_id, expires_at, created_at, passkey_id) VALUES (?, ?, ?, ?, NULLIF(?, 0))`,
+		hashToken(token), userID, now.Add(s.sessionTTL).Unix(), now.Unix(), passkeyID)
 	if err != nil {
 		return "", err
 	}
@@ -261,9 +280,12 @@ func (s *Store) DeleteSession(ctx context.Context, token string) error {
 	return err
 }
 
-// PurgeExpiredSessions deletes expired session rows and mobile codes; lookups already ignore them.
+// PurgeExpiredSessions deletes expired session rows, mobile codes and used passkey challenges; lookups already ignore them.
 func (s *Store) PurgeExpiredSessions(ctx context.Context) (int, error) {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM mobile_codes WHERE expires_at <= ?`, s.now().Unix()); err != nil {
+		return 0, err
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM passkey_spent WHERE expires_at <= ?`, s.now().Unix()); err != nil {
 		return 0, err
 	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= ?`, s.now().Unix())

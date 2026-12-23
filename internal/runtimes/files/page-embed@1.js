@@ -4,7 +4,7 @@
   const PAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   const HTTP = /^https?:\/\/[^\s"<>]+$/i;
   const CHART_ID = /^[A-Za-z0-9_.~:@+-]{1,40}$/;
-  const WAIT_MS = 8000, SEARCH_MS = 150, MAX_ITEMS = 10;
+  const WAIT_MS = 8000, SEARCH_MS = 150, MAX_ITEMS = 10, PICK_W = 280, PICK_H = 320, EDGE = 8;
   const NO_ACCESS = loc('Không có quyền xem');
   const CSS = '.pe-box{position:relative;width:100%;height:100%;min-height:120px;border:1px solid var(--tp-line-strong,#d9d4c7);border-radius:8px;overflow:hidden;background:var(--tp-card,#fff)}' +
     '.pe-box iframe{display:block;width:100%;height:100%;min-height:120px;border:0}' +
@@ -111,26 +111,37 @@
     const el = h('div', 'pe-pick', document.body);
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-label', o.label || loc('Chọn trang'));
-    el.style.left = (o.x || 0) + 'px';
-    el.style.top = (o.y || 0) + 'px';
+    const within = (v, room) => (o.input ? Math.max(EDGE, Math.min(v || 0, room - EDGE)) : v || 0) + 'px';
+    el.style.left = within(o.x, innerWidth - PICK_W);
+    el.style.top = within(o.y, innerHeight - PICK_H);
     const input = o.input ? h('input', '', el) : null;
     if (input) {
       input.type = 'search';
-      input.placeholder = loc('Tìm trang…');
-      input.setAttribute('aria-label', loc('Tìm trang'));
+      input.placeholder = o.placeholder || loc('Tìm trang…');
+      input.setAttribute('aria-label', o.placeholder ? o.label : loc('Tìm trang'));
     }
     const list = h('div', '', el);
     list.setAttribute('role', 'listbox');
+    const listId = 'pe-list' + ++seq;
+    if (input) {
+      list.id = listId;
+      input.setAttribute('role', 'combobox');
+      input.setAttribute('aria-expanded', 'true');
+      input.setAttribute('aria-controls', listId);
+    }
     let items = [], active = 0, timer = 0, ask0 = 0;
     const paint = () => {
       list.replaceChildren();
-      if (!items.length) h('div', 'pe-empty', list, loc('Không có trang phù hợp'));
+      if (!items.length) h('div', 'pe-empty', list, o.search ? loc('Không có mục phù hợp') : loc('Không có trang phù hợp'));
       items.forEach((it, i) => {
         const opt = h('div', 'pe-opt', list, it.title);
         opt.setAttribute('role', 'option');
         opt.setAttribute('aria-selected', String(i === active));
+        opt.id = `${listId}-${i}`;
+        if (i === active && input) opt.scrollIntoView?.({ block: 'nearest' });
         opt.addEventListener('pointerdown', (e) => { e.preventDefault?.(); choose(i); });
       });
+      if (input) input.setAttribute('aria-activedescendant', items.length ? `${listId}-${active}` : '');
     };
     const close = () => {
       if (current === ui) current = null;
@@ -147,7 +158,7 @@
     const query = (q) => {
       clearTimeout(timer);
       const mine = ++ask0;
-      timer = setTimeout(() => search(q).then((r) => {
+      timer = setTimeout(() => (o.search || search)(q).then((r) => {
         if (mine !== ask0) return;
         items = r;
         active = 0;

@@ -20,6 +20,8 @@ import (
 	"teampages/internal/export"
 	"teampages/internal/importer"
 	"teampages/internal/live"
+	"teampages/internal/live/dashboard"
+	"teampages/internal/live/form"
 	"teampages/internal/notify"
 	"teampages/internal/pages"
 	"teampages/internal/push"
@@ -48,6 +50,8 @@ type Deps struct {
 	Calendar *calfeed.Service
 	// Automations serves the rule editor's API; nil turns it off.
 	Automations *automations.Service
+	// Forms serves the approval requests of forms; nil turns them off.
+	Forms *form.Service
 }
 
 type api struct{ d Deps }
@@ -151,6 +155,9 @@ func New(d Deps) http.Handler {
 	if d.Automations != nil {
 		a.automationRoutes(mux, j)
 	}
+	if d.Forms != nil {
+		a.approvalRoutes(mux, j)
+	}
 	a.clipRoutes(mux)
 	a.attachmentRoutes(mux, authed, j)
 	a.quickActionRoutes(mux, j)
@@ -244,7 +251,15 @@ func (a api) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var conflict *pages.ConflictError
 	var tooBig *http.MaxBytesError
 	var grows *pages.AudienceError
+	var exposed *dashboard.PublicDataError
 	switch {
+	case errors.As(err, &exposed):
+		lang := reqLang(r)
+		msg := i18n.T(lang, "share-dialog.public_data_unconfirmed_0", exposed.Sources(lang))
+		if g := exposed.Audience; g != nil {
+			msg += " " + i18n.T(lang, "tree.gives_0_people_1_pages", g.Users, g.Pages)
+		}
+		writeJSON(w, http.StatusConflict, map[string]string{"error": msg, "confirm": exposed.Hash})
 	case errors.As(err, &grows):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": i18n.Localize(grows, reqLang(r)), "added_users": grows.Users, "added_pages": grows.Pages, "confirm": grows.Hash})
 	case errors.Is(err, auth.ErrInvalidCode):

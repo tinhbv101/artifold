@@ -18,10 +18,17 @@ type activityItem struct {
 	Href string
 }
 
+// Phrase is what a note about an approval says; "" for other notes.
+func (i activityItem) Phrase() string { return notify.ApprovalText(i.Kind, i.Ref) }
+
 // activityHref deep-links to the design thread, the comment panel or the page.
 func activityHref(n notify.Item) string {
 	href := "/a/" + n.PageID
 	switch {
+	case notify.PasskeyText(n.Kind) != "":
+		return "/settings/passkeys"
+	case notify.ApprovalText(n.Kind, n.Ref) != "":
+		return notify.ApprovalPath(n.Ref)
 	case n.Kind == notify.KindAutomation && strings.HasPrefix(n.Ref, "p"):
 		return "/automations"
 	case n.Kind == notify.KindAutomation:

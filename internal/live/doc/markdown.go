@@ -71,6 +71,9 @@ func blockMarkdown(b Block, n int) string {
 	case "divider":
 		return "---"
 	case "embed":
+		if b.Block != "" {
+			return "[Khối dùng chung](/a/" + b.Page + "#block=" + b.Block + ")"
+		}
 		return "[Trang nhúng](/a/" + b.Page + ")"
 	case "toc":
 		return tocMarker

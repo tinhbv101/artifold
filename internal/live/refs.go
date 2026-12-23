@@ -7,6 +7,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 
 	"teampages/internal/content"
@@ -33,6 +34,21 @@ func RecordRefs(recs []Record) []string {
 		}
 	}
 	return pages.RefIDs(texts...)
+}
+
+// onlyShared lists the pages a snapshot names in shared blocks and nowhere else.
+func onlyShared(recs []Record) []string {
+	var shared, rest []Record
+	for _, r := range recs {
+		var e struct{ Type, Block string }
+		if json.Unmarshal(r.Data, &e) == nil && e.Type == "embed" && e.Block != "" {
+			shared = append(shared, r)
+		} else {
+			rest = append(rest, r)
+		}
+	}
+	open := RecordRefs(rest)
+	return slices.DeleteFunc(RecordRefs(shared), func(id string) bool { return slices.Contains(open, id) })
 }
 
 func validEmbed(d map[string]json.RawMessage) error {
@@ -64,7 +80,7 @@ func validLink(d map[string]json.RawMessage) error {
 }
 
 // embeds answers GET _live/embeds with the titles of the pages this page links to that are open by public link,
-// for viewers without the app bridge (public links and thumbnails).
+// for viewers without the app bridge (public links and thumbnails). A page named only by shared blocks is left out.
 func (s *Server) embeds(w http.ResponseWriter, r *http.Request, rawTok string) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
@@ -83,10 +99,17 @@ func (s *Server) embeds(w http.ResponseWriter, r *http.Request, rawTok string) {
 		}
 	}
 	titles, err := s.pages.PublicEmbedTitles(r.Context(), ct.PageID)
+	var recs []Record
+	if err == nil && len(titles) > 0 {
+		_, recs, err = s.store.Snapshot(r.Context(), ct.PageID)
+	}
 	if err != nil {
 		log.Printf("live embeds %s: %v", ct.PageID, err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
 		return
+	}
+	for _, id := range onlyShared(recs) {
+		delete(titles, id)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"titles": titles})
 }

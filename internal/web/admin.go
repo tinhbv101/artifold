@@ -27,6 +27,12 @@ func (h pageHandlers) whitelist(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	if h.d.Passkeys != nil {
+		if v.MemberPasskeys, err = h.d.memberPasskeys(r, v.CSRF); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+	}
 	v.Allowed, v.AdminEmail = list, auth.NormalizeEmail(h.d.Cfg.AdminEmail)
 	render(w, "admin", "layout", http.StatusOK, v)
 }

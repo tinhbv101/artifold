@@ -10,6 +10,7 @@ import (
 
 	"teampages/internal/content"
 	"teampages/internal/pages"
+	"teampages/internal/runtimes"
 )
 
 // serveDraft answers /_live/draft/{stream,ops,start,publish,discard} for the token's own user.
@@ -54,11 +55,11 @@ func (s *Server) draftPost(w http.ResponseWriter, r *http.Request, lt content.Li
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"seq": d.Seq, "base_seq": d.BaseSeq})
 	case "ops":
-		seq, skipped, err := s.DraftWrite(ctx, lt.UserID, lt.PageID, body.Ops)
+		res, err := s.DraftWrite(ctx, lt.UserID, lt.PageID, body.Ops)
 		if s.draftFail(w, r, lt.UserID, lt.PageID, err) {
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"seq": seq, "skipped": skipped})
+		writeJSON(w, http.StatusOK, map[string]any{"seq": res.Seq, "skipped": res.Skipped, "skipped_ops": res.SkippedOps})
 	case "publish":
 		seq, dropped, err := s.DraftPublish(ctx, lt.UserID, lt.PageID, body.Picks)
 		if s.draftFail(w, r, lt.UserID, lt.PageID, err) {
@@ -131,7 +132,11 @@ func (s *Server) draftStream(w http.ResponseWriter, r *http.Request, rawTok stri
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": statusText[http.StatusForbidden]})
 		return
 	}
-	d, err := s.DraftRead(ctx, uid, pageID)
+	_, k, err := s.draftPage(ctx, uid, pageID)
+	if s.draftFail(w, r, uid, pageID, err) {
+		return
+	}
+	d, applied, err := s.store.draftWith(ctx, pageID, uid, s.now(), r.URL.Query().Get("sent"))
 	if s.draftFail(w, r, uid, pageID, err) {
 		return
 	}
@@ -146,7 +151,7 @@ func (s *Server) draftStream(w http.ResponseWriter, r *http.Request, rawTok stri
 	}
 	defer release()
 	c := NewClient(a, true, false)
-	h := hello{Seq: d.Seq, Snapshot: &d.Records, Now: s.now().UnixMilli(), Draft: true,
+	h := hello{Seq: d.Seq, Snapshot: &d.Records, Now: s.now().UnixMilli(), Draft: true, Applied: applied, Merge: k.Merge != nil, Build: runtimes.Build,
 		LiveToken: content.SignLive(s.key, content.LiveToken{PageID: pageID, UserID: uid, Exp: now.Add(LiveTokenTTL), Shell: true}),
 		Me:        self{ID: a.ID, Name: a.Name, Color: colorFor(a.ID), CanEdit: true, CanDraft: true, Client: c.ID}}
 	data, err := json.Marshal(h)

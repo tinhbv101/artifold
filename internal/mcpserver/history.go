@@ -7,6 +7,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"teampages/internal/live"
+	"teampages/internal/live/dashboard"
 )
 
 type SnapshotOut struct {
@@ -24,11 +25,12 @@ type LiveHistoryOut struct {
 type LiveRestoreIn struct {
 	ID       string `json:"id" jsonschema:"page id"`
 	Snapshot int64  `json:"snapshot" jsonschema:"snapshot id from live_history"`
+	Confirm  string `json:"confirm,omitempty" jsonschema:"only after a needs confirm answer and the user's yes: the value it gave"`
 }
 
 const liveHistoryDesc = "List the saved snapshots of a live page (whiteboard, sheet or design), newest first. One is kept at most every 10 minutes while the page is edited, and before large writes, imports and restores; at most 50 per page: up to 20 kept as one a day for days older than 24 hours, the rest the most recent. A restore by the same person on the same page is allowed once every 30 seconds. Any member who can view the page may list."
 
-const liveRestoreDesc = "Restore a live page to a snapshot from live_history (edit access needed). It lands as one change under your name that everyone watching sees at once; the current state is saved first, so a restore can be undone by restoring that snapshot. Comments are not changed."
+const liveRestoreDesc = "Restore a live page to a snapshot from live_history (edit access needed). It lands as one change under your name that everyone watching sees at once; the current state is saved first, so a restore can be undone by restoring that snapshot. Comments are not changed. On a dashboard that is already public, a snapshot that would show data of more source pages answers needs confirm and names them; call again with that confirm once the user agrees."
 
 func (h *handler) addHistoryTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{Name: "live_history", Description: liveHistoryDesc}, h.liveHistory)
@@ -65,6 +67,9 @@ func (h *handler) liveRestore(ctx context.Context, req *mcp.CallToolRequest, in 
 	u, err := h.user(ctx, req)
 	if err != nil {
 		return nil, BoardWriteOut{}, toolErr("live_restore", err)
+	}
+	if err := dashboard.ConfirmChange(ctx, h.boards, h.svc, u, in.ID, in.Confirm, dashboard.RestoredFrom(ctx, h.boards, u, in.Snapshot)); err != nil {
+		return nil, BoardWriteOut{}, historyErr("live_restore", err)
 	}
 	seq, err := h.boards.Restore(ctx, u.ID, in.ID, in.Snapshot)
 	if err != nil {

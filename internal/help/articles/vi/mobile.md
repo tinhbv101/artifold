@@ -5,7 +5,8 @@ Xem, chia sẻ, bình luận và tải trang lên từ điện thoại. Giao di�
 ## Đăng nhập
 
 1. Mở ứng dụng. Nếu được hỏi địa chỉ máy chủ, nhập địa chỉ Artifold của nhóm bạn; hãy hỏi quản trị viên nếu chưa biết.
-2. Bấm **Đăng nhập bằng Google** và chọn tài khoản đã được cấp quyền.
+2. Bấm **Đăng nhập bằng Google**.
+3. Trong trình duyệt vừa mở, chọn cách đăng nhập: tài khoản đã được cấp quyền hoặc passkey.
 
 ## Xử lý nhanh từ thông báo
 

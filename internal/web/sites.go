@@ -202,7 +202,7 @@ func (h siteHandlers) save(w http.ResponseWriter, r *http.Request) {
 		}
 		p.Nav = &nav
 	}
-	if _, err := h.d.Pages.WriteSite(r.Context(), u, id, p); errors.Is(err, pages.ErrInvalid) {
+	if err := h.writeSite(r, u, id, p); errors.Is(err, pages.ErrInvalid) {
 		h.renderEdit(w, r, http.StatusBadRequest, i18n.LocalizePage(err, reqLang(r)))
 		return
 	} else if err != nil {
@@ -217,7 +217,7 @@ func (h siteHandlers) publish(w http.ResponseWriter, r *http.Request) {
 	id, err := siteIDOf(r)
 	if err == nil {
 		on := r.PostFormValue("on") == "1"
-		_, err = h.d.Pages.WriteSite(r.Context(), u, id, pages.SitePatch{Published: &on})
+		err = h.writeSite(r, u, id, pages.SitePatch{Published: &on})
 	}
 	if err != nil {
 		h.fail(w, r, err)

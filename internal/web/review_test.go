@@ -40,6 +40,11 @@ func TestReviewWeb(t *testing.T) {
 			t.Errorf("reviewer view lacks %q", want)
 		}
 	}
+	rev.form("/settings/lang", url.Values{"lang": {"en"}})
+	if en := rev.get("/a/" + p.ID).Body.String(); !strings.Contains(en, `value="approved" required> Approve</label>`) || !strings.Contains(en, `x-on:click="open">Review</button>`) {
+		t.Error("the English decision does not offer Approve")
+	}
+	rev.form("/settings/lang", url.Values{"lang": {"vi"}})
 	if strings.Contains(viewer.get("/a/"+p.ID).Body.String(), "/review/decide") {
 		t.Error("non-reviewer sees the decide form")
 	}

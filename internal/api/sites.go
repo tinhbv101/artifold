@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"teampages/internal/auth"
+	"teampages/internal/live/dashboard"
 	"teampages/internal/pages"
 )
 
@@ -39,6 +40,7 @@ type siteIn struct {
 	Home      *string          `json:"home"`
 	Published *bool            `json:"published"`
 	Nav       *[]pages.SiteNav `json:"nav"`
+	Confirm   string           `json:"confirm"`
 }
 
 func (in siteIn) patch() pages.SitePatch {
@@ -103,6 +105,9 @@ func (a api) writeSite(create bool) handler {
 		}
 		var in siteIn
 		if err := readJSON(r, &in); err != nil {
+			return 0, nil, err
+		}
+		if err := dashboard.ConfirmSite(r.Context(), a.d.Live, a.d.Pages, u, id, in.patch(), in.Confirm); err != nil {
 			return 0, nil, err
 		}
 		s, err := a.d.Pages.WriteSite(r.Context(), u, id, in.patch())

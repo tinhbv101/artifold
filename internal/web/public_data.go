@@ -1,47 +1,35 @@
 package web
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"net/http"
-	"strings"
 
 	"teampages/internal/auth"
 	"teampages/internal/i18n"
 	"teampages/internal/live/dashboard"
+	"teampages/internal/pages"
 )
 
-// exposedError stops a public link that would show dashboard data until the owner confirms; hash names the sources asked about.
-type exposedError struct{ titles, hash string }
-
-func (e *exposedError) Error() string { return "public link shows data from " + e.titles }
-
-func (h pageHandlers) confirmExposed(r *http.Request, u auth.User, id string) error {
-	p, err := h.d.Pages.Get(r.Context(), u, id)
-	if err != nil || p.LiveKind != dashboard.Kind.Name {
-		return err
+func (h pageHandlers) askExposed(w http.ResponseWriter, r *http.Request, e *dashboard.PublicDataError) {
+	lang := reqLang(r)
+	a := audienceView{Title: "share-dialog.show_dashboard_data", Exposed: i18n.T(lang, "share-dialog.dashboard_data_public_0", e.Sources(lang)), Hash: e.Hash}
+	switch {
+	case e.Change:
+		a.Exposed, a.Dialog = i18n.T(lang, "history-dialog.restore_shows_data_0", e.Sources(lang)), "history"
+	case e.Restore:
+		a.Title, a.Exposed = "sites.restore_shows_data", i18n.T(lang, "sites.restore_shows_data_0", e.Sources(lang))
+		if g := e.Audience; g != nil {
+			a.Users, a.Pages = g.Users, g.Pages
+		}
+	case e.Site:
+		a.Title, a.Exposed, a.Back = "sites.show_dashboard_data", i18n.T(lang, "sites.dashboard_data_public_0", e.Sources(lang)), "/sites/"+r.PathValue("sid")
 	}
-	link, err := h.d.Pages.PublicLinkOptions(r.Context(), u, id)
-	if err != nil || link.Token != "" {
-		return err
-	}
-	sources, err := dashboard.Exposed(r.Context(), h.d.Live, u.ID, id)
-	if err != nil || len(sources) == 0 {
-		return err
-	}
-	var ids, titles []string
-	for _, s := range sources {
-		ids, titles = append(ids, s.ID), append(titles, "“"+s.Name+"”")
-	}
-	sum := sha256.Sum256([]byte(strings.Join(ids, "\n")))
-	hash := hex.EncodeToString(sum[:8])
-	if r.PostFormValue("confirm") == hash {
-		return nil
-	}
-	return &exposedError{strings.Join(titles, ", "), hash}
+	h.askConfirm(w, r, map[string]any{"error": a.Exposed, "confirm": e.Hash}, a)
 }
 
-func (h pageHandlers) askExposed(w http.ResponseWriter, r *http.Request, e *exposedError) {
-	h.askConfirm(w, r, map[string]any{"error": i18n.T(reqLang(r), "share-dialog.dashboard_data_public_0", e.titles), "confirm": e.hash},
-		audienceView{Exposed: e.titles, Hash: e.hash})
+func (h siteHandlers) writeSite(r *http.Request, u auth.User, id int64, p pages.SitePatch) error {
+	if err := dashboard.ConfirmSite(r.Context(), h.d.Live, h.d.Pages, u, id, p, r.PostFormValue("confirm")); err != nil {
+		return err
+	}
+	_, err := h.d.Pages.WriteSite(r.Context(), u, id, p)
+	return err
 }

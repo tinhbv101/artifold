@@ -22,6 +22,7 @@ import (
 	"teampages/internal/forges"
 	"teampages/internal/importer"
 	"teampages/internal/live"
+	"teampages/internal/live/form"
 	"teampages/internal/livedata"
 	"teampages/internal/monitor"
 	"teampages/internal/notify"
@@ -55,6 +56,7 @@ type Deps struct {
 	}
 	// Monitor answers /healthz on every host, records 5xx answers and feeds /admin/status; nil turns all three off.
 	Monitor   *monitor.Monitor
+	Backups   *archive.Checker
 	Channels  *channels.Service
 	Audit     *audit.Log
 	ZipExport *archive.Exporter
@@ -79,6 +81,10 @@ type Deps struct {
 	Automations *automations.Service
 	// Forges serves GitHub/GitLab token settings and /hooks/forge; nil turns both off.
 	Forges *forges.Service
+	// Passkeys signs members in without an identity provider; nil turns it off.
+	Passkeys *auth.Passkeys
+	// Forms serves the approval steps of forms and their requests; nil turns both off.
+	Forms *form.Service
 }
 
 func hostOf(origin string) string {
@@ -157,10 +163,13 @@ func appMux(deps Deps) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /static/", staticHandler())
 	mux.HandleFunc("GET /i18n/en.js", scriptCatalog)
-	mux.HandleFunc("GET /login", loginPage(deps.Logins))
+	mux.HandleFunc("GET /login", ph.login)
+	if deps.Passkeys != nil {
+		passkeyHandlers{ph}.routes(mux, read, write)
+	}
 	mux.HandleFunc("GET /docs/api", ph.apiDocs)
 	mux.HandleFunc("GET /auth/google", deps.Google.Start)
-	mux.HandleFunc("GET /auth/mobile/start", mobileStart(deps.Google.Flow, deps.Logins))
+	mux.HandleFunc("GET /auth/mobile/start", ph.mobileLogin(mobileStart(deps.Google.Flow, deps.Logins)))
 	mux.HandleFunc("POST /auth/mobile/confirm", auth.MobileConfirm(deps.Auth))
 	for _, f := range deps.Logins {
 		mux.HandleFunc("GET /auth/"+f.Name, f.Start)
@@ -264,6 +273,7 @@ func appMux(deps Deps) http.Handler {
 	mux.Handle("POST /admin/workspaces/{wid}/members/delete", write(ph.adminOnly(ph.userAction(ph.removeWorkspaceMember))))
 	if deps.Monitor != nil {
 		mux.Handle("GET /admin/status", read(ph.adminOnly(ph.status)))
+		mux.Handle("POST /admin/status/check-backup", write(ph.adminOnly(ph.checkBackup)))
 	}
 	if deps.Audit != nil {
 		mux.Handle("GET /admin/audit", read(ph.adminOnly(ph.adminAudit)))
@@ -311,6 +321,7 @@ func appMux(deps Deps) http.Handler {
 	externalHandlers{ph}.routes(mux, read, write)
 	helpHandlers{ph}.routes(mux, read, write)
 	storageHandlers{ph}.routes(mux, read, write)
+	offlineHandlers{ph}.routes(mux, read)
 	treeHandlers{ph}.routes(mux, read, write)
 	attachHandlers{ph}.routes(mux, read, writeN)
 	if deps.Webhooks != nil {
@@ -321,6 +332,9 @@ func appMux(deps Deps) http.Handler {
 	}
 	if deps.Forges != nil {
 		forgeHandlers{ph}.routes(mux, read, write)
+	}
+	if deps.Forms != nil {
+		approvalHandlers{ph}.routes(mux, read, write)
 	}
 	if deps.API != nil {
 		mux.Handle("/api/v1/", deps.API)

@@ -1,0 +1,2 @@
+{{define "passkey-dates"}}{{t "passkeys.added_0" (day .CreatedAt)}}, {{if .AddedWith}}{{t "passkeys.added_with_0" .AddedWith}}{{else}}{{t "passkeys.added_without"}}{{end}} · {{if .LastUsedAt}}{{t "passkeys.last_used_0" (ago (.LastUsedAt.UTC))}}{{else}}{{t "passkeys.never_used"}}{{end}}{{end}}
+{{define "passkey-suspect"}}{{if .Suspect}}<p class="mt-1 rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" data-passkey-suspect>{{t "passkeys.suspect_0" .AddedWith}}</p>{{end}}{{end}}

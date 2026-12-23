@@ -165,6 +165,7 @@
           {{if and .IsOwner (not .Page.DeletedAt)}}
           <section aria-labelledby="more-info">
             <h2 id="more-info" class="menu-heading">{{t "view.menu_info"}}</h2>
+            {{if eq .Page.LiveKind "form"}}<a href="/a/{{.Page.ID}}/approvals" class="menu-item">{{t "approvals.steps"}}</a>{{end}}
             <a href="/a/{{.Page.ID}}/stats" class="menu-item">{{t "common.views"}}</a>
             <a href="/a/{{.Page.ID}}/audit" class="menu-item">{{t "common.page_activity"}}</a>
             <div x-data="modal">
@@ -196,6 +197,7 @@
   <div class="sheet mt-2 p-1.5 sm:p-2{{if .Live}} board-frame{{end}}">
     {{if .Live}}<div class="board-bar"><a href="/" class="btn-icon size-11" aria-label="{{t "view.back_page_list"}}">{{template "icon-arrow-left"}}</a><span class="truncate text-sm font-medium">{{.Page.Title}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="false" aria-label="{{t "common.show_full_page"}}" title="{{t "common.show_full_page"}}">{{template "icon-dots"}}</button></div>{{end}}
     {{template "tour" .}}
+    {{if .AnswersBlocked}}<p class="mb-2 rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{t "approvals.own_script"}} <a href="/a/{{.Page.ID}}/approvals" class="font-medium underline">{{t "approvals.steps"}}</a></p>{{end}}
     <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="block h-[78vh] w-full rounded-xl {{if .TrustedRuntime}}bg-paper{{else}}bg-white{{end}}"></iframe>
   </div>
   {{if not (or .Version .Page.DeletedAt)}}

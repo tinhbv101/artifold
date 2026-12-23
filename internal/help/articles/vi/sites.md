@@ -12,8 +12,10 @@ Gom nhiều trang thành một trang web công khai có menu, tìm kiếm và gi
 
 > Khi xuất bản, mọi trang trong menu thành công khai, kể cả trang chưa bật liên kết công khai hoặc có đặt mật khẩu.
 
+Nếu menu có bảng điều khiển đang bật **Hiển thị dữ liệu công khai**, Artifold ghi tên các trang nguồn sẽ lộ số liệu và hỏi trước khi xuất bản. Artifold cũng hỏi khi bạn thêm bảng điều khiển như vậy vào trang web đã xuất bản.
+
 ## Ngừng hoặc gỡ
 
-Bấm **Ngừng xuất bản** để đóng cả trang web, hoặc **Gỡ khỏi menu** để bỏ một trang. Bình luận của thành viên không bao giờ hiện trên trang web.
+Bấm **Ngừng xuất bản** để đóng cả trang web, hoặc **Gỡ** để bỏ một trang khỏi menu, rồi **Lưu**. Bình luận của thành viên không bao giờ hiện trên trang web.
 
 Muốn dùng tên miền riêng, hãy hỏi quản trị viên.

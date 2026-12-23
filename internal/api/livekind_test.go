@@ -7,13 +7,14 @@ import (
 	"testing"
 
 	"teampages/internal/live"
+	"teampages/internal/live/dashboard"
 	"teampages/internal/live/design"
 	"teampages/internal/live/sheet"
 	"teampages/internal/pages"
 )
 
 // testKinds adds the sheet, the design and a fake fourth live kind beside the board.
-var testKinds = []live.Kind{live.Board, sheet.Kind, design.Kind, {Name: "note", Marker: "_rt/note@1.js", Label: "Ghi chú"}}
+var testKinds = []live.Kind{live.Board, sheet.Kind, design.Kind, dashboard.Kind, {Name: "note", Marker: "_rt/note@1.js", Label: "Ghi chú"}}
 
 // liveAccess names users generically; the API tests never show names.
 type liveAccess struct{ *pages.Service }

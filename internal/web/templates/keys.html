@@ -30,6 +30,15 @@
   <div id="key-created"></div>
   <div id="key-list">{{template "key-list" .}}</div>
   </section>
+  {{if .PasskeysOn}}
+  <section class="touch-area space-y-4" aria-labelledby="passkeys-title">
+    <div>
+      <div class="flex items-center gap-1"><h2 id="passkeys-title" class="font-serif text-xl">{{t "passkeys.title"}}</h2>{{template "help-link" "passkeys"}}</div>
+      <p class="mt-1 text-sm text-muted">{{t "passkeys.intro"}}</p>
+    </div>
+    <a href="/settings/passkeys" class="btn btn-ghost">{{t "passkeys.manage"}}</a>
+  </section>
+  {{end}}
   <section class="space-y-4" aria-labelledby="notion-title">
     <div>
       <div class="flex items-center gap-1"><h2 id="notion-title" class="font-serif text-xl">Notion</h2>{{template "help-link" "notion"}}</div>
@@ -88,6 +97,24 @@
       <button class="btn btn-primary">{{t "common.save"}}</button>
     </form>
   </section>
+  {{if and .Worker .Worker.User}}
+  <section class="touch-area space-y-4" aria-labelledby="offline-title" data-offline-settings hidden>
+    <div>
+      <div class="flex items-center gap-1"><h2 id="offline-title" class="font-serif text-xl">{{t "offline.settings"}}</h2>{{template "help-link" "offline"}}</div>
+      <p class="mt-1 text-sm text-muted">{{t "offline.settings_intro"}}</p>
+    </div>
+    <div class="card space-y-4">
+      <label class="check"><input type="checkbox" data-offline-keep> {{t "offline.keep"}}</label>
+      <p class="text-sm text-muted" role="status">{{t "offline.kept_pages"}} <span data-offline-count>0</span> · <span data-offline-size>0</span> MB</p>
+      <div class="flex flex-wrap gap-3">
+        <button type="button" class="btn btn-ghost" data-offline-clear>{{t "offline.clear"}}</button>
+        <button type="button" class="btn btn-ghost" data-notify hidden><span data-notify-on>{{t "offline.notify_on"}}</span><span data-notify-off hidden>{{t "offline.notify_off"}}</span></button>
+        <button type="button" class="btn btn-ghost" data-install hidden>{{t "offline.install"}}</button>
+      </div>
+      <p class="text-sm text-muted" role="status" data-notify-denied hidden>{{t "offline.notify_denied"}}</p>
+    </div>
+  </section>
+  {{end}}
   {{with .Digest}}
   <section class="space-y-4" aria-labelledby="digest-title">
     <div>

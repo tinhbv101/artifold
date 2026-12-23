@@ -3,7 +3,7 @@
   if (window.Timeline) return;
   const DAY_MS = 86400000, ROW_H = 32, LABEL_W = 200;
   const ZOOMS = { day: 32, week: 12, month: 4 };
-  const ZOOM_NAMES = [['day', loc('Ngày')], ['week', loc('Tuần')], ['month', loc('Tháng')]];
+  const ZOOM_NAMES = [['day', loc('Ngày|thang thời gian').split('|')[0]], ['week', loc('Tuần')], ['month', loc('Tháng')]];
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
   const pad = (n) => String(n).padStart(2, '0');
   const list = (v) => (Array.isArray(v) ? v : []);
@@ -282,5 +282,5 @@
     return { render, root };
   }
 
-  window.Timeline = { ZOOMS, dayNum, ymd, addDays, isoWeekday, nextDate, layout, ticks, dragDates, deltaDays, criticalPath, links, mount };
+  window.Timeline = { ZOOMS, ZOOM_NAMES, dayNum, ymd, addDays, isoWeekday, nextDate, layout, ticks, dragDates, deltaDays, criticalPath, links, mount };
 })();

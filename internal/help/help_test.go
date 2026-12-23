@@ -31,9 +31,11 @@ func TestEveryListedArticleExistsAndEveryFileIsListed(t *testing.T) {
 			if a, ok := Get(i18n.VI, slug, true); !ok || a.Title == "" || len(a.Nodes) == 0 {
 				t.Errorf("%s: missing or empty Vietnamese article", slug)
 			}
+			if a, _ := Get(i18n.EN, slug, true); a.Fallback || a.Title == "" || len(a.Nodes) == 0 {
+				t.Errorf("%s: missing or empty English article", slug)
+			}
 		}
 	}
-	english := 0
 	for _, lang := range i18n.Langs {
 		files, err := fs.Glob(files, "articles/"+lang+"/*.md")
 		if err != nil {
@@ -43,13 +45,7 @@ func TestEveryListedArticleExistsAndEveryFileIsListed(t *testing.T) {
 			if slug := strings.TrimSuffix(filepath.Base(f), ".md"); !listed[slug] {
 				t.Errorf("%s is in no area", f)
 			}
-			if lang == i18n.EN {
-				english++
-			}
 		}
-	}
-	if english < 15 {
-		t.Errorf("only %d English articles", english)
 	}
 }
 

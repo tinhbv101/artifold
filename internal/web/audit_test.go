@@ -125,4 +125,10 @@ func TestStatusShowsStorageAndBackup(t *testing.T) {
 			t.Errorf("status misses %q", want)
 		}
 	}
+	if err := e.store.SetLang(context.Background(), admin.user.ID, "en"); err != nil {
+		t.Fatal(err)
+	}
+	if body := admin.get("/admin/status").Body.String(); !strings.Contains(body, `Chrome</dt><dd class="font-serif">Working<`) {
+		t.Error("the English page does not say that Chrome is working")
+	}
 }

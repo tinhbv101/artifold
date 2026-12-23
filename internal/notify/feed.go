@@ -75,7 +75,7 @@ func feed(ctx context.Context, pv Viewer, users Namer, userID int64, all []Note,
 			}
 			titles[n.PageID] = title
 		}
-		if title == nil && n.Kind == KindAutomation && strings.HasPrefix(n.Ref, "p") {
+		if title == nil && (PasskeyText(n.Kind) != "" || n.Kind == KindAutomation && strings.HasPrefix(n.Ref, "p")) {
 			title = new(string)
 		}
 		if title == nil {

@@ -80,7 +80,7 @@ func TestWebhooksAPI(t *testing.T) {
 		Outgoing []webhooks.Outgoing `json:"outgoing"`
 		Events   []string            `json:"events"`
 	}](t, c.do(http.MethodGet, "/api/v1/webhooks", nil), http.StatusOK)
-	if len(list.Incoming) != 1 || len(list.Outgoing) != 1 || len(list.Events) != 5 {
+	if len(list.Incoming) != 1 || len(list.Outgoing) != 1 || len(list.Events) != 6 {
 		t.Fatalf("list = %+v", list)
 	}
 	other := e.signIn("other@x.com")

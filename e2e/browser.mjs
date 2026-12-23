@@ -260,8 +260,11 @@ class Scope {
   }
 }
 
+const cutOff = (offline) => ['Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }];
+
 export class Page extends Scope {
   sessions = new Map();
+  workers = {};
   errors = [];
   console = [];
   dialogs = [];
@@ -294,11 +297,13 @@ export class Page extends Scope {
   async #prepare(session) {
     this.sessions.set(session.id, session);
     const quiet = (method, params) => this.browser.send(method, params, session.id).catch(() => {});
+    const resume = () => this.send('Runtime.runIfWaitingForDebugger', {}, session.id)
+      .catch((err) => this.console.push(`harness: ${session.type} ${session.url ?? ''} was not resumed: ${err.message}`));
     await Promise.all([quiet('Runtime.enable'), quiet('Page.enable'), quiet('DOM.enable'), quiet('Log.enable'), quiet('Network.enable'),
       quiet('Emulation.setFocusEmulationEnabled', { enabled: true }),
-      quiet('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }),
+      quiet('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'service_worker', exclude: true }, {}] }),
       this.options.phone && quiet('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })]);
-    await quiet('Runtime.runIfWaitingForDebugger');
+    await resume();
   }
 
   #event({ method, params, sessionId }) {
@@ -337,6 +342,16 @@ export class Page extends Scope {
     const { frameTree } = await this.send('Page.getFrameTree', {}, session.id);
     const find = (node) => node.frame.id === session.target ? node : (node.childFrames ?? []).map(find).find(Boolean);
     return (find(frameTree)?.childFrames ?? []).map((c) => c.frame.id);
+  }
+
+  async offline(cut = true) {
+    await this.send(...cutOff(cut));
+    const { targetInfos } = await this.browser.send('Target.getTargets', { filter: [{ type: 'service_worker' }] });
+    for (const worker of targetInfos.filter((i) => i.browserContextId === this.context)) {
+      this.workers[worker.targetId] ??= (await this.browser.send('Target.attachToTarget', { targetId: worker.targetId, flatten: true })).sessionId;
+      await this.send('Network.enable', {}, this.workers[worker.targetId]);
+      await this.send(...cutOff(cut), this.workers[worker.targetId]);
+    }
   }
 
   async goto(path) {

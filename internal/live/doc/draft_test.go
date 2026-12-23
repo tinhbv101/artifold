@@ -213,3 +213,49 @@ func TestMergeDraftDeleteDropsPendingSuggestions(t *testing.T) {
 		t.Fatalf("ops = %v dropped = %v", got, m.Dropped)
 	}
 }
+
+func TestMergeCombinesTextChangedInDifferentPlaces(t *testing.T) {
+	base := []live.Record{blk("b1", para("a0", "Họp lúc chín giờ sáng"))}
+	ours := []live.Record{blk("b1", para("a0", "Cuộc họp lúc chín giờ sáng"))}
+	theirs := []live.Record{blk("b1", para("a3", "Họp lúc chín giờ sáng mai"))}
+	m := mustMerge(t, base, ours, theirs, nil)
+	if got := opSummary(t, m.Ops); !slices.Equal(got, []string{"set b1 a3 Cuộc họp lúc chín giờ sáng mai"}) || len(m.Conflicts) != 0 {
+		t.Fatalf("ops = %v conflicts = %+v", got, m.Conflicts)
+	}
+	if got := opSummary(t, mustMerge(t, base, ours, theirs, map[string]live.DraftPick{"b1": {Pick: "ours"}}).Ops); !slices.Equal(got, []string{"set b1 a3 Cuộc họp lúc chín giờ sáng"}) {
+		t.Fatalf("a pick is ignored: %v", got)
+	}
+	for name, theirs := range map[string]string{
+		"touching":   para("a0", "Bữa Họp lúc chín giờ sáng"),
+		"suggestion": `{"at":"a0","type":"paragraph","runs":[{"t":"Họp lúc chín giờ sáng mai"},{"t":"!","s":"s1","k":"+","u":7}]}`,
+		"retyped":    strings.Replace(para("a0", "Họp lúc chín giờ sáng mai"), "paragraph", "quote", 1),
+	} {
+		if m := mustMerge(t, base, ours, []live.Record{blk("b1", theirs)}, nil); len(m.Conflicts) != 1 {
+			t.Errorf("%s: %v %+v", name, opSummary(t, m.Ops), m.Conflicts)
+		}
+	}
+}
+
+func TestMergeCombinesDifferentCells(t *testing.T) {
+	table := func(a, b string) []live.Record {
+		return []live.Record{blk("t1", `{"at":"a0","type":"table","rows":[[[{"t":"`+a+`"}],[{"t":"`+b+`"}]]]}`)}
+	}
+	m := mustMerge(t, table("một", "hai"), table("một!", "hai"), table("một", "hai?"), nil)
+	if len(m.Ops) != 1 || !strings.Contains(string(m.Ops[0].Data), "một!") || !strings.Contains(string(m.Ops[0].Data), "hai?") {
+		t.Fatalf("m = %+v", m)
+	}
+	if m := mustMerge(t, table("một", "hai"), table("một!", "hai"), table("một?", "hai"), nil); len(m.Conflicts) != 1 {
+		t.Fatalf("same place in a cell: %+v", m)
+	}
+}
+
+func TestTextsTooDifferentToCompareAreAConflict(t *testing.T) {
+	left := 10
+	if got, ok := mergeRunsApart([]Run{{T: "một hai ba bốn"}}, []Run{{T: "một chín ba bốn"}}, []Run{{T: "một tám ba bốn năm"}}, &left); ok {
+		t.Errorf("merged unseen overlap: %v", got)
+	}
+	left = mergeSteps
+	if got, ok := mergeRunsApart([]Run{{T: "một hai ba bốn"}}, []Run{{T: "một chín ba bốn"}}, []Run{{T: "một hai ba tám"}}, &left); !ok || PlainText(got) != "một chín ba tám" {
+		t.Errorf("apart = %v %v", got, ok)
+	}
+}

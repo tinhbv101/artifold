@@ -6,6 +6,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"teampages/internal/live/dashboard"
 	"teampages/internal/pages"
 )
 
@@ -31,6 +32,7 @@ type SiteWriteIn struct {
 	Home      *string      `json:"home,omitempty" jsonschema:"page id of the home page; must be in nav; empty uses the first page"`
 	Published *bool        `json:"published,omitempty" jsonschema:"true serves the site publicly; false stops it at once"`
 	Nav       *[]SiteNavIn `json:"nav,omitempty" jsonschema:"the whole ordered menu, replacing the current one; omit to keep"`
+	Confirm   string       `json:"confirm,omitempty" jsonschema:"only after a needs confirm answer and the user's yes: the value it gave"`
 }
 
 type SiteChildOut struct {
@@ -66,7 +68,7 @@ func (h *handler) addSiteTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{Name: "site_list", Description: "List the websites you own: groups of your pages published together at /s/<slug>/ with a menu, search and theme."}, h.siteList)
 	mcp.AddTool(srv, &mcp.Tool{Name: "site_write", Description: "Create a website (omit id) or change one you own. Only your own pages can be listed. " +
 		"While published, every listed page is readable by anyone, even without its own public link (its link password and expiry do not apply); ask the user before publishing. " +
-		"Comments and private live data are never shown. Fields you omit are kept; nav replaces the whole menu."}, h.siteWrite)
+		"Comments and private live data are never shown. Fields you omit are kept; nav replaces the whole menu. When dashboards with public data on would become public, the first call answers needs confirm and names their source pages."}, h.siteWrite)
 }
 
 func childOut(e pages.SiteEntry) SiteChildOut {
@@ -117,6 +119,9 @@ func (h *handler) siteWrite(ctx context.Context, req *mcp.CallToolRequest, in Si
 			}
 		}
 		p.Nav = &nav
+	}
+	if err := dashboard.ConfirmSite(ctx, h.boards, h.svc, u, in.ID, p, in.Confirm); err != nil {
+		return nil, SiteOut{}, toolErr("site_write", err)
 	}
 	s, err := h.svc.WriteSite(ctx, u, in.ID, p)
 	if err != nil {

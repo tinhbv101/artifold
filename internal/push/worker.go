@@ -2,6 +2,7 @@
 package push
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -166,6 +167,9 @@ func (w *Worker) deliver(ctx context.Context, n notify.Note) {
 
 // message builds the push for n; ok is false when the recipient can no longer view the page.
 func (w *Worker) message(ctx context.Context, n notify.Note) (Message, bool, error) {
+	if notify.PasskeyText(n.Kind) != "" {
+		return w.passkeyMessage(ctx, n)
+	}
 	p, err := w.pages.Access(ctx, n.UserID, n.PageID)
 	if errors.Is(err, pages.ErrNotFound) {
 		return Message{}, false, nil
@@ -181,12 +185,9 @@ func (w *Worker) message(ctx context.Context, n notify.Note) (Message, bool, err
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return Message{}, false, err
 	}
-	name := actor.Name
-	if name == "" {
-		name = actor.Email
-	}
+	name := cmp.Or(actor.Name, actor.Email)
 	if n.ActorID == 0 {
-		name = i18n.Phrase(recipient.Lang, notify.GuestName)
+		name = notify.GuestName
 	}
 	// Same viewable count as the in-app badge, so the icon matches the bell.
 	_, unread, err := w.notes.Feed(ctx, w.pages, w.users, n.UserID, 0, 0)
@@ -197,8 +198,36 @@ func (w *Worker) message(ctx context.Context, n notify.Note) (Message, bool, err
 	if p.MyRole < pages.RoleEdit {
 		card = ""
 	}
-	return Message{Title: p.Title, Body: actionLine(n.Kind, name, recipient.Lang), PageID: n.PageID, Ref: n.Ref, Collapse: n.PageID, Badge: unread,
+	title, body := Text(recipient.Lang, n, p.Title, name)
+	return Message{Title: title, Body: body, PageID: n.PageID, Ref: n.Ref, Collapse: n.PageID, Badge: unread,
 		Kind: n.Kind, Round: round, Card: card}, true, nil
+}
+
+func (w *Worker) passkeyMessage(ctx context.Context, n notify.Note) (Message, bool, error) {
+	u, err := w.users.UserByID(ctx, n.UserID)
+	if err != nil {
+		return Message{}, false, err
+	}
+	_, unread, err := w.notes.Feed(ctx, w.pages, w.users, n.UserID, 0, 0)
+	if err != nil {
+		return Message{}, false, err
+	}
+	title, body := Text(u.Lang, n, "", "")
+	return Message{Title: title, Body: body, Ref: n.Ref, Collapse: n.Kind, Badge: unread, Kind: n.Kind}, true, nil
+}
+
+// Text is all that a notification outside the app may say: the page title, who acted and what they did, never page content.
+func Text(lang string, n notify.Note, page, actor string) (title, body string) {
+	if text := notify.PasskeyText(n.Kind); text != "" {
+		return "Artifold", i18n.Phrase(lang, text, n.Ref)
+	}
+	if n.ActorID == 0 {
+		actor = i18n.Phrase(lang, actor)
+	}
+	if text := notify.ApprovalText(n.Kind, n.Ref); text != "" {
+		return page, i18n.Phrase(lang, text, actor)
+	}
+	return cmp.Or(page, "Artifold"), actionLine(n.Kind, actor, lang)
 }
 
 func actionLine(kind, name, lang string) string {

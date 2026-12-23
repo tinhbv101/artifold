@@ -44,7 +44,7 @@ func cssTheme(t *testing.T, file, light, dark string) map[string]map[string]stri
 }
 
 func shellTheme(t *testing.T) map[string]map[string]string {
-	return cssTheme(t, "tailwind.css", ":root {", ".dark {")
+	return cssTheme(t, "tailwind.css", ":root {", "@variant dark-root {")
 }
 
 func runtimeTheme(t *testing.T) map[string]map[string]string {

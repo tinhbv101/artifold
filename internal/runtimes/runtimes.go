@@ -3,7 +3,9 @@ package runtimes
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"net/http"
 	"path"
 	"regexp"
@@ -21,6 +23,9 @@ var tokens []byte
 // Looked up by exact name, so traversal, subpaths, directories and case variants all miss.
 var byName, names = load()
 
+// Build names this set of files, so that a tab left open on an older set can be told.
+var Build = build()
+
 var themed = map[string]map[string][]byte{"light": pinTheme("light", "(max-width:0)"), "dark": pinTheme("dark", "(min-width:0)")}
 
 var (
@@ -36,6 +41,15 @@ func pinTheme(theme, query string) map[string][]byte {
 		}
 	}
 	return m
+}
+
+func build() string {
+	h := sha256.New()
+	for _, n := range names {
+		h.Write([]byte(n))
+		h.Write(byName[n])
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8])
 }
 
 func load() (map[string][]byte, []string) {

@@ -12,6 +12,7 @@ import (
 	"teampages/internal/live/dashboard"
 	"teampages/internal/live/doc"
 	"teampages/internal/live/sheet"
+	"teampages/internal/pages"
 )
 
 const maxDashboardOps = 100
@@ -28,7 +29,8 @@ const dashboardWriteDesc = "Change a dashboard page (edit access needed); people
 	" {settings:{public_data: bool}} (owner only: show computed numbers on the public link and thumbnail, read with the owner's access;" +
 	" a card shows there only if the member who last set its source can view it too; off by default, public viewers then see titles only)." +
 	" Ask the user before binding a source (source in add_card or update_card) and before turning public_data on: name the source pages, and say that" +
-	" with public data on anyone with the public link sees numbers from them." +
+	" with public data on anyone with the public link sees numbers from them. When the page is already public through its link or a published site and the write would show" +
+	" data of new source pages, the first call answers needs confirm and names them; call again with that confirm once the user agrees." +
 	" Grid: x 0–11, w 1–12 with x+w ≤ 12, y ≥ 0, h 1–24. text is inline markdown (**bold**, *italic*, `code`, [link](https://…)) for text cards." +
 	" source: {page: sheet or database page id, kind: sheet|db, range: \"A1:C10\" or \"Tab!A1:C10\" (sheet), view: view id from db_read (db; omit for all rows)," +
 	" agg: sum|avg|count|min|max (kpi only), col: column letter (sheet) or property id or \"title\" (db) that agg reads — none: every cell (sheet) or a row count (db)," +
@@ -89,9 +91,10 @@ type DashboardOp struct {
 }
 
 type DashboardWriteIn struct {
-	ID    string        `json:"id" jsonschema:"page id"`
-	IfSeq *int64        `json:"if_seq,omitempty" jsonschema:"refuse when the dashboard changed after this seq (from dashboard_read)"`
-	Ops   []DashboardOp `json:"ops"`
+	ID      string        `json:"id" jsonschema:"page id"`
+	IfSeq   *int64        `json:"if_seq,omitempty" jsonschema:"refuse when the dashboard changed after this seq (from dashboard_read)"`
+	Ops     []DashboardOp `json:"ops"`
+	Confirm string        `json:"confirm,omitempty" jsonschema:"only after a needs confirm answer and the user's yes: the value it gave"`
 }
 
 type DashboardWriteOut struct {
@@ -142,19 +145,23 @@ func (h *handler) dashboardWrite(ctx context.Context, req *mcp.CallToolRequest, 
 	if err != nil {
 		return nil, DashboardWriteOut{}, toolErr("dashboard_write", err)
 	}
+	if err := dashboard.ConfirmChange(ctx, h.boards, h.svc, u, in.ID, in.Confirm, func(p pages.Page, now []live.Record) (*dashboard.Dashboard, error) {
+		e, err := editDash(now, in.Ops, ids)
+		if err != nil || e.settings != nil && p.OwnerID != u.ID {
+			return nil, nil
+		}
+		return e.result(now, u.ID), nil
+	}); err != nil {
+		return nil, DashboardWriteOut{}, liveErr("dashboard_write", dashboard.Kind.Name, err)
+	}
 	var made []string
 	seq, err := h.boards.Update(ctx, u.ID, in.ID, dashboard.Kind.Name, maxDashboardOps+1, func(seq int64, recs []live.Record) ([]live.Op, error) {
 		if in.IfSeq != nil && seq > *in.IfSeq {
 			return nil, &live.ConflictError{ID: "the dashboard"}
 		}
-		e := &dashEdit{cards: map[string]dashboard.Card{}, ids: ids}
-		for _, c := range dashboard.Load(recs).Cards {
-			e.cards[c.ID] = c
-		}
-		for i, o := range in.Ops {
-			if err := e.one(o); err != nil {
-				return nil, &live.RefusedError{Reason: fmt.Sprintf("thao tác %d: %v", i+1, err)}
-			}
+		e, err := editDash(recs, in.Ops, ids)
+		if err != nil {
+			return nil, err
 		}
 		made = e.made
 		return e.ops()
@@ -175,6 +182,34 @@ type dashEdit struct {
 	settings *bool
 	ids      func() string
 	made     []string
+}
+
+func editDash(recs []live.Record, ops []DashboardOp, ids func() string) (*dashEdit, error) {
+	e := &dashEdit{cards: map[string]dashboard.Card{}, ids: ids}
+	for _, c := range dashboard.Load(recs).Cards {
+		e.cards[c.ID] = c
+	}
+	for i, o := range ops {
+		if err := e.one(o); err != nil {
+			return nil, &live.RefusedError{Reason: fmt.Sprintf("thao tác %d: %v", i+1, err)}
+		}
+	}
+	return e, nil
+}
+
+// result is the dashboard after the edit, with uid as the binder of the cards it touched.
+func (e *dashEdit) result(now []live.Record, uid int64) *dashboard.Dashboard {
+	d := &dashboard.Dashboard{Public: dashboard.Load(now).Public}
+	if e.settings != nil {
+		d.Public = *e.settings
+	}
+	for id, c := range e.cards {
+		if slices.Contains(e.order, id) {
+			c.By = uid
+		}
+		d.Cards = append(d.Cards, c)
+	}
+	return d
 }
 
 func (e *dashEdit) touch(id string) {

@@ -84,6 +84,7 @@ export default [
       await an.command('selectAll');
       await an.type('Kế hoạch tuần\nMục tiêu chính\n- Gọi khách hàng\nGửi báo giá\n');
       await d.see('Gọi khách hàng');
+      await an.type('Hẹn lại');
       await an.reload();
       t.equal(an.dialogs.length, 1);
       await d.click({ css: '.dc-text' });

@@ -8,7 +8,11 @@ Chỉ những email trong danh sách mới đăng nhập được.
 2. Nhập email rồi bấm **Thêm**.
 3. Để xoá, bấm **Gỡ** cạnh email và xác nhận.
 
-Người bị xoá bị đăng xuất và mọi khoá API của họ ngừng hoạt động. Trang của họ vẫn còn. Thêm lại không khôi phục khoá cũ.
+Người bị xoá bị đăng xuất và mọi khoá API, passkey của họ ngừng hoạt động. Trang của họ vẫn còn. Thêm lại không khôi phục khoá và passkey cũ.
+
+Passkey của mỗi thành viên hiện dưới email của họ. Bấm **Gỡ passkey** khi người đó mất thiết bị; mọi phiên đã mở bằng passkey đó cũng kết thúc.
+
+Passkey vẫn dùng được sau khi tài khoản công ty của một người bị khoá, cho đến khi bạn xoá người đó ở đây. Cài đặt giới hạn tên miền email của từng nhà cung cấp đăng nhập không áp dụng cho passkey.
 
 ## Xem và thu hồi khách
 

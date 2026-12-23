@@ -42,12 +42,14 @@ type MetaItem struct {
 
 // Result is one card's computed data: a KPI value, chart labels and series, or table head and rows.
 // Denied means the reader may not view the source; Rebind means the reader may but Binder, who last chose it, no longer
-// may, so an editor has to choose the source again. Title names the source page to a reader who may view it.
+// may, so an editor has to choose the source again. Title names the source page to a reader who may view it, and Linked the
+// other databases the card draws values from.
 type Result struct {
 	Denied bool     `json:"denied,omitempty"`
 	Rebind bool     `json:"rebind,omitempty"`
 	Binder string   `json:"binder,omitempty"`
 	Title  string   `json:"title,omitempty"`
+	Linked []string `json:"linked,omitempty"`
 	Error  string   `json:"error,omitempty"`
 	Value  *float64 `json:"value,omitempty"`
 	Labels []string `json:"labels,omitempty"`
@@ -156,8 +158,13 @@ func Compute(ctx context.Context, read Reader, d *Dashboard, names func(int64) s
 			}
 			return linked.data.records, nil
 		}
-		r := dbCard(c, src.data.records, resolve, names)
+		r, linked := dbCard(c, src.data.records, resolve, names)
 		r.Title = src.title
+		for _, page := range linked {
+			if l := load(page, livedb.Kind.Name, c.By); l.err == nil {
+				r.Linked = append(r.Linked, l.title)
+			}
+		}
 		out[c.ID] = r
 	}
 	return out

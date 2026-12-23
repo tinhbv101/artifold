@@ -32,7 +32,8 @@ func NewStore(db *sql.DB, now func() time.Time) *Store {
 
 // knownKinds replaces the CHECK constraint migrate_15 dropped from notifications.
 var knownKinds = map[string]bool{"comment": true, "mention": true, "reply": true, "share": true,
-	KindReviewRequest: true, KindReviewDecision: true, KindAssign: true, KindDue: true, KindSuggest: true, KindAutomation: true, KindRetention: true, KindVersion: true, KindAudience: true}
+	KindReviewRequest: true, KindReviewDecision: true, KindAssign: true, KindDue: true, KindSuggest: true, KindAutomation: true, KindRetention: true, KindVersion: true, KindAudience: true, KindPasskey: true, KindPasskeyRemoved: true, KindPasskeyClone: true,
+	KindApproval: true, KindApprovalResult: true, KindApprovalStuck: true}
 
 // Insert stores the notes in one transaction and returns them with ID and CreatedAt set.
 func (s *Store) Insert(ctx context.Context, n []Note) ([]Note, error) {
@@ -48,7 +49,7 @@ func (s *Store) Insert(ctx context.Context, n []Note) ([]Note, error) {
 			return nil, fmt.Errorf("notify: unknown kind %q", note.Kind)
 		}
 		err := tx.QueryRowContext(ctx, `INSERT INTO notifications(user_id, kind, page_id, actor_id, ref, created_at)
-			VALUES (?, ?, ?, ?, ?, ?) RETURNING id`, note.UserID, note.Kind, note.PageID, note.ActorID, note.Ref, now).Scan(&note.ID)
+			VALUES (?, ?, NULLIF(?, ''), ?, ?, ?) RETURNING id`, note.UserID, note.Kind, note.PageID, note.ActorID, note.Ref, now).Scan(&note.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -66,7 +67,7 @@ func (s *Store) List(ctx context.Context, userID int64, beforeID int64, limit in
 }
 
 const (
-	noteCols = `id, user_id, actor_id, kind, page_id, ref, created_at, read_at IS NOT NULL, COALESCE(snoozed_until, 0)`
+	noteCols = `id, user_id, actor_id, kind, COALESCE(page_id, ''), ref, created_at, read_at IS NOT NULL, COALESCE(snoozed_until, 0)`
 	awake    = `(snoozed_until IS NULL OR snoozed_until <= ?4)`
 	wokenAt  = `COALESCE(snoozed_until, created_at)`
 )

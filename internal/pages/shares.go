@@ -53,7 +53,7 @@ func (s *Service) SetShare(ctx context.Context, u auth.User, id, email string, r
 	}
 	// Insert first so only a row that did not exist counts as new access.
 	var added int64
-	if _, err := s.changeAudience(ctx, u, id, false, "", nil, func(tx *sql.Tx) error {
+	if _, err := s.changeAudience(ctx, u, id, nil, nil, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `INSERT INTO page_shares(page_id, email, role) VALUES (?, ?, ?)
 			ON CONFLICT(page_id, email) DO NOTHING`, id, email, r.String())
 		if err != nil {
@@ -100,7 +100,7 @@ func (s *Service) SetTeamAccess(ctx context.Context, u auth.User, id string, r R
 	default:
 		return fmt.Errorf("%w: team access %v", ErrInvalid, r)
 	}
-	if _, err := s.changeAudience(ctx, u, id, false, "", nil, func(tx *sql.Tx) error {
+	if _, err := s.changeAudience(ctx, u, id, nil, nil, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `UPDATE pages SET team_access = ? WHERE id = ?`, team, id)
 		return err
 	}); err != nil {

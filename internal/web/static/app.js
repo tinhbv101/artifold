@@ -57,6 +57,13 @@
     });
   });
 
+  document.addEventListener("htmx:configRequest", function (e) {
+    var list = e.target.id === "rows" && e.target.querySelector("[data-list-url]");
+    if (!list) return;
+    e.detail.path = list.dataset.listUrl;
+    e.detail.parameters.shown = list.querySelectorAll(".card-item").length;
+  });
+
   function csrf() {
     var m = document.querySelector('meta[name="csrf-token"]');
     return m ? m.content : "";

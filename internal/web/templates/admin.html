@@ -15,7 +15,10 @@
   <ul class="sheet">
     <li class="sheet-row">
       <span class="avatar" aria-hidden="true">{{printf "%.1s" .AdminEmail}}</span>
-      <span class="min-w-0 flex-1 truncate text-sm">{{.AdminEmail}}</span>
+      <div class="min-w-0 flex-1">
+        <p class="truncate text-sm">{{.AdminEmail}}</p>
+        {{range index .MemberPasskeys .AdminEmail}}{{template "member-passkey" .}}{{end}}
+      </div>
       <span class="badge badge-clay">{{t "admin.admin_always_allowed"}}</span>
     </li>
     {{range .Allowed}}{{if ne .Email $.AdminEmail}}
@@ -24,6 +27,7 @@
       <div class="min-w-0 flex-1">
         <p class="truncate text-sm" title="{{.Email}}">{{.Email}}</p>
         <p class="text-xs text-muted">{{t "admin.added_0" (day .AddedAt.UTC)}}</p>
+        {{range index $.MemberPasskeys .Email}}{{template "member-passkey" .}}{{end}}
       </div>
       <div x-data="modal">
         <button type="button" class="btn btn-ghost btn-sm" x-on:click="open">{{t "sites.remove"}}</button>
@@ -43,5 +47,26 @@
     </li>
     {{end}}{{end}}
   </ul>
+</div>
+{{end}}
+
+{{define "member-passkey"}}
+<div class="touch-area mt-2 flex flex-col items-start gap-2 sm:flex-row sm:items-center" x-data="modal">
+  <div class="min-w-0 break-words sm:flex-1">
+    <p class="text-xs text-muted">{{t "passkeys.title"}}: {{.Name}} · {{template "passkey-dates" .}}</p>
+    {{template "passkey-suspect" .}}
+  </div>
+  <button type="button" class="btn btn-ghost btn-sm" x-on:click="open" aria-label="{{t "passkeys.remove_name_0" .Name}}">{{t "passkeys.remove"}}</button>
+  <dialog x-ref="dlg" class="dialog">
+    <form method="post" action="/admin/passkeys/{{.ID}}/delete" class="space-y-5">
+      <h2 class="dialog-title">{{t "passkeys.remove_0" .Name}}</h2>
+      <p class="text-sm text-muted">{{.Email}}. {{t "passkeys.admin_remove_text"}}</p>
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+        <button class="btn btn-danger">{{t "sites.remove"}}</button>
+      </div>
+    </form>
+  </dialog>
 </div>
 {{end}}

@@ -45,7 +45,7 @@ func (t dbTable) raw(row, col int) json.RawMessage {
 	return t.rows[row].Values[t.props[col-1].ID]
 }
 
-func dbCard(c Card, recs []live.Record, resolve livedb.Resolver, names func(int64) string) Result {
+func dbCard(c Card, recs []live.Record, resolve livedb.Resolver, names func(int64) string) (Result, []string) {
 	if resolve == nil {
 		resolve = func(string) ([]live.Record, error) { return nil, errNoResolve }
 	}
@@ -64,18 +64,14 @@ func dbCard(c Card, recs []live.Record, resolve livedb.Resolver, names func(int6
 		r = Result{Error: err.Error()}
 	}
 	r.Meta = meta
-	return r
+	return r, linkedPages(c, d)
 }
 
 func (t dbTable) card(c Card, views []livedb.View) (Result, error) {
 	s := c.Source
-	var view livedb.View
-	if s.View != "" {
-		i := slices.IndexFunc(views, func(v livedb.View) bool { return v.ID == s.View })
-		if i < 0 {
-			return Result{}, fmt.Errorf("dạng xem không còn")
-		}
-		view = views[i]
+	view, err := viewOf(s, views)
+	if err != nil {
+		return Result{}, err
 	}
 	order := t.query(view)
 	switch c.Type {
@@ -85,6 +81,53 @@ func (t dbTable) card(c Card, views []livedb.View) (Result, error) {
 		return t.chart(s, order)
 	}
 	return t.table(view, order)
+}
+
+func viewOf(s *Source, views []livedb.View) (livedb.View, error) {
+	if s.View == "" {
+		return livedb.View{}, nil
+	}
+	i := slices.IndexFunc(views, func(v livedb.View) bool { return v.ID == s.View })
+	if i < 0 {
+		return livedb.View{}, fmt.Errorf("dạng xem không còn")
+	}
+	return views[i], nil
+}
+
+// linkedPages lists the other databases whose values the card draws: the targets of the relation and rollup columns it
+// shows. Columns only used to filter or sort are left out.
+func linkedPages(c Card, d *livedb.DB) []string {
+	view, err := viewOf(c.Source, d.Views())
+	if err != nil {
+		return nil
+	}
+	t := dbTable{props: d.Props()}
+	var cols []int
+	switch c.Type {
+	case "kpi":
+		if i, err := t.col(c.Source.Col); err == nil {
+			cols = []int{i}
+		}
+	case "chart":
+		label, series, err := t.chartCols(c.Source)
+		if err != nil {
+			return nil
+		}
+		cols = append(series, label)
+	default:
+		cols = t.tableCols(view)
+	}
+	var out []string
+	for _, i := range cols {
+		p := t.prop(i)
+		if p.Type == "rollup" && p.Rollup != nil {
+			p, _ = d.Prop(p.Rollup.Rel)
+		}
+		if p.Type == "relation" && !slices.Contains(out, p.Target) {
+			out = append(out, p.Target)
+		}
+	}
+	return out
 }
 
 var errNoResolve = fmt.Errorf("no resolver")
@@ -114,25 +157,31 @@ func (t dbTable) kpi(s *Source, order []int) (Result, error) {
 	return Result{Value: aggregate(s.Agg, nums, n)}, nil
 }
 
-func (t dbTable) chart(s *Source, order []int) (Result, error) {
-	label, err := t.col(cmp.Or(s.Label, "title"))
-	if err != nil {
-		return Result{}, err
+func (t dbTable) chartCols(s *Source) (label int, series []int, err error) {
+	if label, err = t.col(cmp.Or(s.Label, "title")); err != nil {
+		return 0, nil, err
 	}
-	var cols []int
 	for _, id := range s.Series {
 		i, err := t.col(id)
 		if err != nil {
-			return Result{}, err
+			return 0, nil, err
 		}
-		cols = append(cols, i)
+		series = append(series, i)
 	}
-	if len(cols) == 0 {
+	if len(series) == 0 {
 		for i, p := range t.props {
 			if p.Type == "number" || p.Type == "rollup" {
-				cols = append(cols, i+1)
+				series = append(series, i+1)
 			}
 		}
+	}
+	return label, series, nil
+}
+
+func (t dbTable) chart(s *Source, order []int) (Result, error) {
+	label, cols, err := t.chartCols(s)
+	if err != nil {
+		return Result{}, err
 	}
 	if len(cols) == 0 {
 		return Result{}, fmt.Errorf("không có cột số để vẽ")
@@ -159,7 +208,7 @@ func (t dbTable) name(col int) string {
 	return t.props[col-1].Name
 }
 
-func (t dbTable) table(view livedb.View, order []int) (Result, error) {
+func (t dbTable) tableCols(view livedb.View) []int {
 	cols := []int{}
 	for _, id := range view.Props {
 		if i, err := t.col(id); err == nil {
@@ -174,6 +223,11 @@ func (t dbTable) table(view livedb.View, order []int) (Result, error) {
 	if !slices.Contains(cols, 0) {
 		cols = append([]int{0}, cols...)
 	}
+	return cols
+}
+
+func (t dbTable) table(view livedb.View, order []int) (Result, error) {
+	cols := t.tableCols(view)
 	out := Result{Head: []string{}, Rows: [][]any{}, More: len(order) > MaxTableRows}
 	for _, c := range cols {
 		out.Head = append(out.Head, t.name(c))

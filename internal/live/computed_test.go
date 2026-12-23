@@ -78,6 +78,10 @@ func TestComputedReadsWithTheReadersAccess(t *testing.T) {
 	if status, _ := e.getComputed(t, e.memberTok(e.page.ID, e.viewer.ID)); status != http.StatusNotFound {
 		t.Errorf("not a computed kind = %d", status)
 	}
+	e.srv.OnCompute(func(context.Context, string, string, int64, bool) (any, error) { return nil, ErrRate })
+	if status, _ := e.getComputed(t, e.memberTok(e.page.ID, e.viewer.ID)); status != http.StatusTooManyRequests {
+		t.Errorf("a kind's own limit = %d", status)
+	}
 	res, err := http.Post(e.url+"/t/"+e.memberTok(e.page.ID, e.viewer.ID)+"/_live/computed", "text/plain", nil)
 	must(t, err)
 	res.Body.Close()

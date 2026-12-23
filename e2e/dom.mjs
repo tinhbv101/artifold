@@ -25,6 +25,7 @@ export function locate(q) {
 export function aim(q, fx, fy, again) {
   const { el, why } = this.locate(q);
   if (!el) return { why };
+  if (el.closest('.htmx-added')) return { why: 'htmx has not wired it yet' };
   let box = el.getBoundingClientRect();
   if (box.top < 0 || box.left < 0 || box.bottom > innerHeight || box.right > innerWidth) {
     el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
@@ -52,6 +53,7 @@ export function visibleText(css) {
 export function setValue(q, value) {
   const { el, why } = this.locate(q);
   if (!el) return { why };
+  if (el.closest('.htmx-added')) return { why: 'htmx has not wired it yet' };
   let next = value;
   if (el.tagName === 'SELECT') {
     const option = [...el.options].find((o) => o.text.trim() === value) ?? [...el.options].find((o) => o.value === value);

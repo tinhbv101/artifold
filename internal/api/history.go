@@ -7,6 +7,7 @@ import (
 
 	"teampages/internal/auth"
 	"teampages/internal/live"
+	"teampages/internal/live/dashboard"
 	"teampages/internal/pages"
 )
 
@@ -36,6 +37,17 @@ func (a api) liveRestore(r *http.Request, u auth.User) (int, any, error) {
 	sid, err := strconv.ParseInt(r.PathValue("sid"), 10, 64)
 	if err != nil {
 		return 0, nil, pages.ErrNotFound
+	}
+	var in struct {
+		Confirm string `json:"confirm"`
+	}
+	if r.ContentLength != 0 {
+		if err := readJSON(r, &in); err != nil {
+			return 0, nil, err
+		}
+	}
+	if err := dashboard.ConfirmChange(r.Context(), a.d.Live, a.d.Pages, u, r.PathValue("id"), in.Confirm, dashboard.RestoredFrom(r.Context(), a.d.Live, u, sid)); err != nil {
+		return liveFail(err)
 	}
 	seq, err := a.d.Live.Restore(r.Context(), u.ID, r.PathValue("id"), sid)
 	if err != nil {

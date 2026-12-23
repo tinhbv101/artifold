@@ -21,7 +21,7 @@ function docState(spec) {
   });
   return st;
 }
-const apply = (st, ops) => L.applyOps(st, ops).state;
+const apply = (st, ops) => L.applyOps(st, D.withBase(ops, st), D.mergeField).state;
 const texts = (st) => D.ordered(st).map((b) => [b.type, D.runsText(b.runs)]);
 
 test('markdown export matches the shared vectors', () => {
@@ -42,7 +42,7 @@ test('enter splits a block and keeps list type; empty list item turns to paragra
   st = apply(st, r.ops);
   eq(texts(st).slice(3), [['paragraph', '']]);
   r = D.split(D.ordered(docState([['h', 'heading', 'Tựa', { level: 2 }]])), 'h', 3, 'n4', keys);
-  eq(r.ops[1].data.type, 'paragraph');
+  eq(r.ops[0].data.type, 'paragraph');
 });
 
 test('enter keeps order when keys tie', () => {
@@ -89,7 +89,7 @@ test('markdown shortcuts turn a paragraph into other blocks', () => {
   for (const [text, type, rest] of cases) {
     const op = D.shortcut({ id: 'a', at: 'a0', type: 'paragraph', runs: [{ t: text }] });
     if (!type) { assert.equal(op, null, text); continue; }
-    eq([op.data.type, D.runsText(op.data.runs), op.data.at], [type, rest, 'a0'], text);
+    eq([op.op, op.fields.type, D.runsText(op.fields.runs)], ['patch', type, rest], text);
   }
   assert.equal(D.shortcut({ id: 'a', at: 'a0', type: 'bullet', runs: [{ t: '# x' }] }), null);
 });
@@ -100,7 +100,7 @@ test('paste inserts plain text only, one block per line', () => {
   const r = D.pasteOps(D.ordered(st), 'a', 3, 3, '<b>một</b>\r\nhai\u0007\nba', () => 'p' + ++n, keys);
   st = apply(st, r.ops);
   eq(texts(st), [['paragraph', 'đầu<b>một</b>'], ['paragraph', 'hai'], ['paragraph', 'bađuôi'], ['paragraph', 'cuối']]);
-  eq(r.focus, { id: 'p2', offset: 2 });
+  eq(r.focus, { id: D.ordered(st)[2].id, offset: 2 });
   for (const b of D.ordered(st)) for (const run of b.runs || []) eq(Object.keys(run), ['t']);
   const one = D.pasteOps(D.ordered(st), 'z', 0, 4, 'mới', () => 'q', keys);
   eq(apply(st, one.ops).blocks.z.runs, [{ t: 'mới' }]);
@@ -139,7 +139,7 @@ test('IME composition sends the final text once', () => {
   assert.equal(t.s.compositionEnd('a'), true);
   assert.equal(t.s.input('a', false), false);
   t.tick();
-  eq(t.sent, [{ op: 'patch', coll: 'blocks', id: 'a', fields: { runs: [{ t: 'Xin chào' }] } }]);
+  eq(t.sent, [{ op: 'patch', coll: 'blocks', id: 'a', fields: { runs: [{ t: 'Xin chào' }] }, base: { runs: [{ t: 'Xin ' }] } }]);
   assert.equal(t.s.blocksKey({ key: 'Enter', keyCode: 229 }), false);
   assert.equal(t.s.blocksKey({ key: 'Enter', keyCode: 13 }), true);
 });

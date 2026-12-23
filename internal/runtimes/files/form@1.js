@@ -41,7 +41,7 @@
     });
     const prefix = Math.random().toString(36).slice(2, 8);
     let state = {}, me = null, final = false, liveTok = null, pageTitle = '', mode = 'edit', idN = 0;
-    let values = {}, errors = {}, sent = null, sending = false, addType = 'text';
+    let values = {}, errors = {}, sent = null, sending = false, addType = 'text', approval = false;
     const canEdit = () => Boolean(me?.canEdit && !final);
     const isPublic = () => Boolean(me && !(me.id > 0));
     const newId = () => `${me?.client || prefix}:${prefix}${++idN}`.slice(0, 40).replace(/[^A-Za-z0-9_.~:@+-]/g, '');
@@ -111,8 +111,10 @@
       box.type = 'checkbox';
       box.checked = s.public === 1;
       box.dataset.k = 'set-public';
+      box.disabled = info.steps > 0 && s.public !== 1;
       box.addEventListener('change', () => patchSettings({ public: box.checked ? 1 : null }));
       pub.append(loc(' Nhận câu trả lời qua liên kết công khai'));
+      if (box.disabled) h('span', '', pub, loc(' (tắt vì biểu mẫu có bước duyệt)'));
       const close = button('fm-btn' + (s.closed === 1 ? ' fm-main-btn' : ''), tools, s.closed === 1 ? loc('Mở lại biểu mẫu') : loc('Đóng biểu mẫu'));
       close.addEventListener('click', () => patchSettings({ closed: s.closed === 1 ? null : 1 }));
     }
@@ -230,6 +232,7 @@
         done.setAttribute('role', 'status');
         h('h2', '', done, loc('Đã gửi'));
         h('p', '', done, sent);
+        if (approval) h('p', '', done, loc('Câu trả lời đang chờ duyệt. Theo dõi ở mục Duyệt, phần Yêu cầu của tôi.'));
         if (!final) {
           const again = button('fm-btn', done, loc('Gửi câu trả lời khác'));
           again.dataset.k = 'again';
@@ -245,6 +248,7 @@
       const form = h('form', 'fm-form', wrap);
       form.noValidate = true;
       if (list.some((f) => f.required === 1)) h('p', 'fm-note', form, loc('Câu có dấu * là bắt buộc.'));
+      if (F.sys(state).steps > 0) h('p', 'fm-note', form, loc('Câu trả lời sẽ được gửi đi duyệt.'));
       for (const f of list) renderQuestion(form, f);
       if (errors['']) h('p', 'fm-error', form, errors['']).setAttribute('role', 'alert');
       const submit = h('button', 'fm-btn fm-main-btn fm-submit', form, sending ? loc('Đang gửi…') : loc('Gửi'));
@@ -374,6 +378,7 @@
       }
       sending = false;
       if (r?.status === 201) {
+        approval = Boolean(body.approval);
         sent = str(body.confirm) || loc('Cảm ơn bạn! Câu trả lời đã được ghi nhận.');
         values = {};
         reportDirty();

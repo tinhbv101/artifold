@@ -40,13 +40,14 @@ const (
 	DateLayout      = "2006-01-02"
 	TimeKey         = "#time"
 	WhoKey          = "#who"
+	StateKey        = "#state"
 )
 
 var (
 	Types       = []string{"text", "longtext", "number", "date", "choice", "multi", "rating", "heading"}
 	fieldKeys   = []string{"at", "type", "label", "help", "required", "options"}
 	settingKeys = []string{"title", "description", "confirm", "public", "closed"}
-	sysKeys     = []string{"sheet", "count", "tab", "head", "cols", "labels"}
+	sysKeys     = []string{"sheet", "count", "tab", "head", "cols", "labels", "steps"}
 )
 
 type Settings struct {
@@ -70,6 +71,7 @@ type Field struct {
 type Sys struct {
 	Sheet string `json:"sheet,omitempty"`
 	Count int    `json:"count,omitempty"`
+	Steps int    `json:"steps,omitempty"`
 	Layout
 }
 
@@ -172,6 +174,12 @@ func validSys(id string, d map[string]json.RawMessage) error {
 			return errors.New("số câu trả lời không hợp lệ")
 		}
 	}
+	if raw, ok := d["steps"]; ok {
+		var n int
+		if json.Unmarshal(raw, &n) != nil || n < 0 || n > MaxSteps {
+			return errors.New("số bước duyệt không hợp lệ")
+		}
+	}
 	for _, k := range []string{"tab", "head"} {
 		if raw, ok := d[k]; ok && !live.ValidID(str(raw)) {
 			return errors.New("vị trí bảng câu trả lời không hợp lệ")
@@ -205,8 +213,23 @@ func OwnerOnly(ops []live.Op) error {
 	return nil
 }
 
-// Check caps the number of fields of a form.
+const publicWithSteps = "biểu mẫu có bước duyệt chỉ nhận câu trả lời của thành viên, hãy bỏ các bước duyệt trước"
+
+// Check caps the number of fields of a form and keeps approval steps and public answers from being on together.
 func Check(read func(coll string) ([]live.Record, error), ops []live.Op) error {
+	if slices.ContainsFunc(ops, func(o live.Op) bool { return o.Coll == "settings" || o.Coll == "sys" }) {
+		settings, err := read("settings")
+		if err != nil {
+			return err
+		}
+		sys, err := read("sys")
+		if err != nil {
+			return err
+		}
+		if f := Load(append(settings, sys...)); f.Settings.Public == 1 && f.Sys.Steps > 0 {
+			return errors.New(publicWithSteps)
+		}
+	}
 	if !slices.ContainsFunc(ops, func(o live.Op) bool { return o.Coll == "fields" }) {
 		return nil
 	}

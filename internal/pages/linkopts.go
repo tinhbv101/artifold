@@ -285,6 +285,19 @@ func LinkExpiryDay(day string) (time.Time, error) {
 	return d.AddDate(0, 0, 1), nil
 }
 
+// LinkReopens tells whether setting the last day to expires ("" for none, nil to keep) makes an expired link work again.
+func (s *Service) LinkReopens(ctx context.Context, u auth.User, id string, expires *string) (bool, error) {
+	cur, err := s.PublicLinkOptions(ctx, u, id)
+	if err != nil || expires == nil || cur.Token == "" || cur.ExpiresAt.IsZero() || cur.ExpiresAt.After(s.now()) {
+		return false, err
+	}
+	if *expires == "" {
+		return true, nil
+	}
+	until, err := LinkExpiryDay(*expires)
+	return err == nil && until.After(s.now()), err
+}
+
 func (s *Service) PatchPublicLinkOptions(ctx context.Context, u auth.User, id string, p LinkPatch) (LinkOptions, error) {
 	cur, err := s.PublicLinkOptions(ctx, u, id)
 	if err != nil {

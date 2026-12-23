@@ -8,7 +8,7 @@ Let people without an account view a page. They cannot edit it, and they do not 
 2. Next to **Anyone with the link**, choose **Viewer**.
 3. Click **Copy**. Choose **Off** to turn the link off.
 
-For a dashboard with **Show public data** on, Artifold names the source pages whose data will show and asks before turning the link on.
+For a dashboard with **Show public data** on, Artifold names the source pages and linked databases whose data will show, and asks before turning the link on or extending a link that has expired. The phone apps cannot ask, so turn on this link on the web.
 
 ## Add a password or an expiry date
 

@@ -66,3 +66,34 @@ test('form: typed answers tell the page not to reload the frame until they are s
   await e.tick(10);
   assert.deepEqual(JSON.parse(JSON.stringify(e.sent.filter((m) => m.k === 'form-dirty').at(-1))), { k: 'form-dirty', on: false });
 });
+
+test('form: with approval steps the owner cannot open public answers and the sender is told where to follow the request', async () => {
+  const snapshot = [{ coll: 'settings', id: 'form', seq: 1, data: { title: 'Khảo sát' } }, SNAP[1], { coll: 'sys', id: 'form', seq: 1, data: { steps: 2 } }];
+  const fetch = async () => ({ ok: true, status: 201, json: async () => ({ ok: true, confirm: 'Cảm ơn!', approval: 7 }) });
+  const owner = formEnv({ id: 1, name: 'Chủ', canEdit: true, owner: true, client: 'c1' }, { hello: { liveToken: 'lt', snapshot } });
+  const [box] = all(owner.root, (n) => n.dataset?.k === 'set-public');
+  assert.equal(box.disabled, true);
+  assert.match(text(owner.root), /tắt vì biểu mẫu có bước duyệt/);
+
+  const e = formEnv({ id: 2, name: 'An', canEdit: false, client: 'c2' }, { fetch, hello: { liveToken: 'lt', snapshot } });
+  assert.match(text(e.root), /sẽ được gửi đi duyệt/);
+  const [input] = all(e.root, (n) => n.tagName === 'INPUT' && n.dataset?.k === 'f1');
+  input.value = 'An';
+  input.fire('input', { target: input });
+  const [form] = all(e.root, (n) => n.tagName === 'FORM');
+  form.fire('submit', { preventDefault() {} });
+  await e.tick(10);
+  assert.match(text(e.root), /Yêu cầu của tôi/);
+});
+
+test('form: without approval steps nothing about approval is shown', async () => {
+  const fetch = async () => ({ ok: true, status: 201, json: async () => ({ ok: true, confirm: 'Cảm ơn!' }) });
+  const e = formEnv({ id: 1, name: 'Chủ', canEdit: false, client: 'c1' }, { fetch, hello: { liveToken: 'lt' } });
+  const [input] = all(e.root, (n) => n.tagName === 'INPUT' && n.dataset?.k === 'f1');
+  input.value = 'An';
+  input.fire('input', { target: input });
+  all(e.root, (n) => n.tagName === 'FORM')[0].fire('submit', { preventDefault() {} });
+  await e.tick(10);
+  assert.match(text(e.root), /Cảm ơn!/);
+  assert.doesNotMatch(text(e.root), /duyệt/);
+});

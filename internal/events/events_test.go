@@ -26,7 +26,7 @@ func TestNilBusPublishIsSafe(t *testing.T) {
 }
 
 func TestTypesListsEveryEvent(t *testing.T) {
-	want := map[string]bool{"page.created": true, "page.versioned": true, "form.response": true, "review.decided": true, "task.moved": true}
+	want := map[string]bool{"page.created": true, "page.versioned": true, "form.response": true, "form.approval": true, "review.decided": true, "task.moved": true}
 	if len(Types) != len(want) {
 		t.Fatalf("Types = %v", Types)
 	}

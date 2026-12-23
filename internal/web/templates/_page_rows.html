@@ -1,7 +1,32 @@
 {{define "rows"}}
 {{if .Pages}}
-<ul class="cards">
-  {{range .Pages}}
+{{with .FirstURL}}<p class="mb-4"><a href="{{.}}" class="btn btn-ghost btn-sm">{{template "icon-arrow-left"}} {{t "list.back_to_first"}}</a></p>{{end}}
+<ul class="cards" data-list-url="{{.ListURL}}">{{template "rows-part" .}}</ul>
+{{else}}
+<div class="empty mt-2" data-list-url="{{.ListURL}}">
+  {{if .Query}}
+  <p class="font-serif text-xl">{{t "list.no_pages_match_0" .Query}}</p>
+  <p class="mt-1 text-sm text-muted">{{t "list.try_other_words"}}</p>
+  {{else if eq .Tab "shared"}}
+  <p class="font-serif text-xl">{{t "list.nothing_shared_with_you_yet"}}</p>
+  <p class="mt-1 text-sm text-muted">{{t "list.pages_teammates_share_with_you"}}</p>
+  {{else if eq .Tab "team"}}
+  <p class="font-serif text-xl">{{t "list.no_team_pages_yet"}}</p>
+  <p class="mt-1 text-sm text-muted">{{t "list.pages_opened_to_the_whole"}}</p>
+  {{else if eq .Tab "trash"}}
+  <p class="font-serif text-xl">{{t "common.trash_is_empty"}}</p>
+  <p class="mt-1 text-sm text-muted">{{t "list.deleted_pages_stay_here_for"}}</p>
+  {{else}}
+  <p class="font-serif text-xl">{{t "list.publish_your_first_page"}}</p>
+  <p class="mt-1 text-sm text-muted">{{t "list.upload_an_html_file_or"}}</p>
+  <a href="/new" class="btn btn-primary mt-5">{{t "common.new_page"}}</a>
+  {{end}}
+</div>
+{{end}}
+{{end}}
+
+{{define "rows-part"}}
+  {{range $i, $_ := .Pages}}
   <li class="card-item group">
     <div class="peek" aria-hidden="true" inert>
       <div class="peek-sheet">
@@ -10,7 +35,7 @@
       </div>
     </div>
     <div class="card-body">
-      <a href="/a/{{.ID}}" title="{{.Title}}" class="card-title after:absolute after:inset-0">{{.Title}}</a>
+      <a href="/a/{{.ID}}" title="{{.Title}}" class="card-title after:absolute after:inset-0"{{if and $.PartOnly (eq $i 0)}} autofocus{{end}}>{{.Title}}</a>
       <p class="card-meta">
         {{with index $.LiveLabels .LiveKind}}<span class="badge badge-ok">{{.}}</span>{{end}}
         {{if and .Review (ne .Review "draft")}}<span class="badge{{if eq .Review "approved"}} badge-ok{{else}} badge-clay{{end}}">{{reviewLabel .Review}}</span>{{end}}
@@ -38,26 +63,5 @@
     {{end}}
   </li>
   {{end}}
-</ul>
-{{else}}
-<div class="empty mt-2">
-  {{if .Query}}
-  <p class="font-serif text-xl">{{t "list.no_pages_match_0" .Query}}</p>
-  <p class="mt-1 text-sm text-muted">{{t "list.try_other_words"}}</p>
-  {{else if eq .Tab "shared"}}
-  <p class="font-serif text-xl">{{t "list.nothing_shared_with_you_yet"}}</p>
-  <p class="mt-1 text-sm text-muted">{{t "list.pages_teammates_share_with_you"}}</p>
-  {{else if eq .Tab "team"}}
-  <p class="font-serif text-xl">{{t "list.no_team_pages_yet"}}</p>
-  <p class="mt-1 text-sm text-muted">{{t "list.pages_opened_to_the_whole"}}</p>
-  {{else if eq .Tab "trash"}}
-  <p class="font-serif text-xl">{{t "common.trash_is_empty"}}</p>
-  <p class="mt-1 text-sm text-muted">{{t "list.deleted_pages_stay_here_for"}}</p>
-  {{else}}
-  <p class="font-serif text-xl">{{t "list.publish_your_first_page"}}</p>
-  <p class="mt-1 text-sm text-muted">{{t "list.upload_an_html_file_or"}}</p>
-  <a href="/new" class="btn btn-primary mt-5">{{t "common.new_page"}}</a>
-  {{end}}
-</div>
-{{end}}
+  {{with .NextURL}}<li id="rows-more" class="touch-area col-span-full py-3 text-center"><a href="{{.}}" hx-get="{{.}}" hx-target="#rows-more" hx-swap="outerHTML" class="btn btn-ghost">{{t "list.show_more"}}</a></li>{{end}}
 {{end}}

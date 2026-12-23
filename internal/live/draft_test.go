@@ -86,10 +86,10 @@ func TestDraftStaysPrivateUntilPublished(t *testing.T) {
 	if d.BaseSeq != 1 || len(d.Records) != 2 {
 		t.Fatalf("draft = %+v", d)
 	}
-	seq, _, err := e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"set","coll":"el","id":"a","data":{"v":"BÍ-MẬT"}},{"op":"delete","coll":"el","id":"b"},{"op":"set","coll":"el","id":"c","data":{"v":"mới"}}]`))
+	res, err := e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"set","coll":"el","id":"a","data":{"v":"BÍ-MẬT"}},{"op":"delete","coll":"el","id":"b"},{"op":"set","coll":"el","id":"c","data":{"v":"mới"}}]`))
 	must(t, err)
-	if seq != 1 {
-		t.Fatalf("draft seq = %d", seq)
+	if res.Seq != 1 {
+		t.Fatalf("draft seq = %d", res.Seq)
 	}
 	if strings.Contains(liveText(t, e), "BÍ-MẬT") || len(*committed) != 0 {
 		t.Fatalf("draft leaked into the live page: %s %v", liveText(t, e), *committed)
@@ -153,7 +153,7 @@ func TestDraftNeedsEditRole(t *testing.T) {
 	_, err := e.srv.DraftStart(ctx, e.editor.ID, e.page.ID)
 	must(t, err)
 	must(t, e.ps.SetShare(ctx, e.owner, e.page.ID, e.editor.Email, pages.RoleView))
-	if _, _, err := e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"set","coll":"el","id":"a","data":{"v":1}}]`)); !errors.Is(err, pages.ErrForbidden) {
+	if _, err := e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"set","coll":"el","id":"a","data":{"v":1}}]`)); !errors.Is(err, pages.ErrForbidden) {
 		t.Fatalf("demoted editor wrote: %v", err)
 	}
 	if _, _, err := e.srv.DraftPublish(ctx, e.editor.ID, e.page.ID, nil); !errors.Is(err, pages.ErrForbidden) {
@@ -167,7 +167,7 @@ func TestDraftConflictNeedsPick(t *testing.T) {
 	ctx := context.Background()
 	_, err := e.srv.DraftStart(ctx, e.editor.ID, e.page.ID)
 	must(t, err)
-	_, _, err = e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"set","coll":"el","id":"a","data":{"v":"nháp"}}]`))
+	_, err = e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"set","coll":"el","id":"a","data":{"v":"nháp"}}]`))
 	must(t, err)
 	e.write(t, `[{"op":"set","coll":"el","id":"a","data":{"v":"chung"}}]`)
 	e.clock.add(time.Minute)
@@ -199,7 +199,7 @@ func TestDraftOnePerUserAndDiscard(t *testing.T) {
 	ctx := context.Background()
 	_, err := e.srv.DraftStart(ctx, e.editor.ID, e.page.ID)
 	must(t, err)
-	_, _, err = e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"set","coll":"el","id":"a","data":{"v":"giữ"}}]`))
+	_, err = e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"set","coll":"el","id":"a","data":{"v":"giữ"}}]`))
 	must(t, err)
 	again, err := e.srv.DraftStart(ctx, e.editor.ID, e.page.ID)
 	must(t, err)
@@ -215,7 +215,7 @@ func TestDraftOnePerUserAndDiscard(t *testing.T) {
 	if _, err := e.srv.DraftRead(ctx, e.owner.ID, e.page.ID); err != nil {
 		t.Fatalf("discard removed another user's draft: %v", err)
 	}
-	if _, _, err := e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"set","coll":"el","id":"a","data":{"v":1}}]`)); !errors.Is(err, ErrNoDraft) {
+	if _, err := e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"set","coll":"el","id":"a","data":{"v":1}}]`)); !errors.Is(err, ErrNoDraft) {
 		t.Fatalf("write without a draft: %v", err)
 	}
 }
@@ -226,16 +226,16 @@ func TestDraftWriteRules(t *testing.T) {
 	_, err := e.srv.DraftStart(ctx, e.editor.ID, e.page.ID)
 	must(t, err)
 	var refused *RefusedError
-	if _, _, err := e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"set","coll":"el","id":"a","data":{"bad":1}}]`)); !errors.As(err, &refused) {
+	if _, err := e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"set","coll":"el","id":"a","data":{"bad":1}}]`)); !errors.As(err, &refused) {
 		t.Fatalf("Check not applied: %v", err)
 	}
-	if _, _, err := e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"set","coll":"comments","id":"c1","data":{"t":1}}]`)); !errors.As(err, &refused) {
+	if _, err := e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"set","coll":"comments","id":"c1","data":{"t":1}}]`)); !errors.As(err, &refused) {
 		t.Fatalf("other collection accepted: %v", err)
 	}
-	_, skipped, err := e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"patch","coll":"el","id":"zz","fields":{"v":1}},{"op":"patch","coll":"el","id":"a","fields":{"w":2}}]`))
+	res, err := e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"patch","coll":"el","id":"zz","fields":{"v":1}},{"op":"patch","coll":"el","id":"a","fields":{"w":2}}]`))
 	must(t, err)
-	if !slices.Equal(skipped, []string{"zz"}) {
-		t.Fatalf("skipped = %v", skipped)
+	if !slices.Equal(res.Skipped, []string{"zz"}) {
+		t.Fatalf("skipped = %v", res.Skipped)
 	}
 	d, err := e.srv.DraftRead(ctx, e.editor.ID, e.page.ID)
 	must(t, err)
@@ -324,10 +324,10 @@ func TestDraftsRespectTheOwnersQuotaAndStartRate(t *testing.T) {
 	_, err := e.srv.DraftStart(ctx, e.editor.ID, e.page.ID)
 	must(t, err)
 	must(t, e.ps.SetQuota(ctx, admin, e.owner.ID, 1))
-	if _, _, err := e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"set","coll":"el","id":"a","data":{"v":"x"}}]`)); !errors.Is(err, ErrLimit) {
+	if _, err := e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"set","coll":"el","id":"a","data":{"v":"x"}}]`)); !errors.Is(err, ErrLimit) {
 		t.Errorf("draft write over quota = %v", err)
 	}
-	if _, _, err := e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"delete","coll":"el","id":"a"}]`)); err != nil {
+	if _, err := e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"delete","coll":"el","id":"a"}]`)); err != nil {
 		t.Errorf("deleting over quota = %v", err)
 	}
 	if _, err := e.srv.DraftStart(ctx, e.owner.ID, e.page.ID); !errors.Is(err, ErrLimit) {
@@ -361,7 +361,7 @@ func TestDraftPublishIsAudited(t *testing.T) {
 	})
 	_, err := e.srv.DraftStart(ctx, e.editor.ID, e.page.ID)
 	must(t, err)
-	_, _, err = e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"set","coll":"el","id":"a","data":{"v":"x"}}]`))
+	_, err = e.srv.DraftWrite(ctx, e.editor.ID, e.page.ID, draftOps(t, `[{"op":"set","coll":"el","id":"a","data":{"v":"x"}}]`))
 	must(t, err)
 	if len(got) != 0 {
 		t.Fatalf("private work was audited: %v", got)

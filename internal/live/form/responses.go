@@ -15,21 +15,27 @@ import (
 type Head struct{ Key, Label string }
 
 // Layout is where a form's responses live in its sheet: the tab and header row ids, a column id per key, and a hash
-// of the header text last written per key, so a header cell someone changed is never overwritten.
+// of the header text last written per key, so a header cell someone changed is never overwritten. row is the id of the
+// response row Append just wrote.
 type Layout struct {
 	Tab    string            `json:"tab,omitempty"`
 	Head   string            `json:"head,omitempty"`
 	Cols   map[string]string `json:"cols,omitempty"`
 	Labels map[string]string `json:"labels,omitempty"`
+	row    string
 }
 
-// Heads lists the response columns of a form: time, who, then each question in order.
+// Heads lists the response columns of a form: time, who, each question in order, then the approval state once the form
+// has had approval steps.
 func (f *Form) Heads() []Head {
 	out := []Head{{TimeKey, "Thời gian"}, {WhoKey, "Người gửi"}}
 	for _, fl := range f.Fields {
 		if fl.Type != "heading" {
 			out = append(out, Head{fl.ID, fl.Label})
 		}
+	}
+	if f.Sys.Steps > 0 || f.Sys.Cols[StateKey] != "" {
+		out = append(out, Head{StateKey, "Trạng thái duyệt"})
 	}
 	return out
 }
@@ -93,8 +99,8 @@ func Append(recs []live.Record, lay Layout, heads []Head, row map[string]any, id
 			labels[h.Key] = labelHash(h.Label)
 		}
 	}
+	r := max(usedRows, headRank) + 1
 	if row != nil {
-		r := max(usedRows, headRank) + 1
 		for _, k := range slices.Sorted(maps.Keys(row)) {
 			if rank[k] > 0 {
 				ops = append(ops, sheet.A1Op{Tab: tabName, Set: fmt.Sprintf("%s%d", colName(rank[k]), r), Input: row[k]})
@@ -122,7 +128,11 @@ func Append(recs []live.Record, lay Layout, heads []Head, row map[string]any, id
 			cols[k] = id
 		}
 	}
-	return out, Layout{Tab: tab, Head: head, Cols: cols, Labels: labels}, nil
+	kept := Layout{Tab: tab, Head: head, Cols: cols, Labels: labels}
+	if row != nil {
+		kept.row, _ = g.RowID(tab, r)
+	}
+	return out, kept, nil
 }
 
 func colName(n int) string {

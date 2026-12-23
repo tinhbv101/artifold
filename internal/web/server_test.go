@@ -57,6 +57,7 @@ type testEnv struct {
 	mon     *monitor.Monitor
 	views   *pageviews.Recorder
 	live    *live.Server
+	deps    Deps
 }
 
 // fakeThumbs reports every version thumbnail as rendered unless has is false, and live ones only when live is true.
@@ -124,7 +125,8 @@ func newTestEnvWith(t *testing.T, fc *fakeCapture) testEnv {
 	ps.OnAudit(al.Record)
 	store.OnAudit(al.Record)
 	pv := pageviews.New(d, time.Now)
-	return testEnv{NewServer(Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data, Hub: hub, Live: liveSrv, LiveLabels: live.Labels(testKinds), Thumbs: th, Export: exp, Notify: notes, Monitor: mon, Audit: al, ZipExport: zx, Views: pv, TeamTemplates: templates.NewTeam(d, ps, liveSrv, time.Now)}), store, ps, keys, dataDir, d, hub, th, notes, mon, pv, liveSrv}
+	deps := Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data, Hub: hub, Live: liveSrv, LiveLabels: live.Labels(testKinds), Thumbs: th, Export: exp, Notify: notes, Monitor: mon, Audit: al, ZipExport: zx, Views: pv, TeamTemplates: templates.NewTeam(d, ps, liveSrv, time.Now)}
+	return testEnv{NewServer(deps), store, ps, keys, dataDir, d, hub, th, notes, mon, pv, liveSrv, deps}
 }
 
 // liveAccess names users by email, as the app does for users without a name.

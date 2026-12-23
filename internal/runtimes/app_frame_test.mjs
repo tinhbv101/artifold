@@ -25,7 +25,8 @@ function open(dataset, { active = true } = {}) {
   c.init();
   const load = () => { for (const f of doc.load || []) f({ target: frame }); };
   load();
-  return { c, posted, fetched, visited, store, load, tick: () => new Promise((r) => setTimeout(r, 20)),
+  const fire = (k, e) => { for (const f of doc[k] || []) f(e); };
+  return { c, fire, posted, fetched, visited, store, load, tick: () => new Promise((r) => setTimeout(r, 20)),
     say: (data) => { for (const f of win.message || []) f({ source: frame.contentWindow, data }); } };
 }
 
@@ -96,4 +97,18 @@ test('forms and dashboards, which have no people list, still open pages and sear
   assert.deepEqual(a.visited, ['/a/' + PAGE]);
   assert.deepEqual([a.posted.at(-1).k, a.posted.at(-1).n], ['page-search', 4]);
   assert.ok(!a.posted.some((m) => m.k === 'people'));
+});
+
+test('a refresh of the page list asks for the part, search and number of cards on screen', () => {
+  const a = open({});
+  const rows = (url, cards) => ({ id: 'rows', querySelector: (s) => (s === '[data-list-url]' && url
+    ? { dataset: { listUrl: url }, querySelectorAll: (q) => (q === '.card-item' ? Array(cards) : []) } : null) });
+  const ask = (target) => {
+    const detail = { path: '/?tab=mine', parameters: {} };
+    a.fire('htmx:configRequest', { target, detail });
+    return detail;
+  };
+  assert.deepEqual(ask(rows('/?after=1.5.x&q=quy', 120)), { path: '/?after=1.5.x&q=quy', parameters: { shown: 120 } });
+  assert.deepEqual(ask(rows('', 0)), { path: '/?tab=mine', parameters: {} });
+  assert.deepEqual(ask({ ...rows('/?q=quy', 60), id: 'search' }), { path: '/?tab=mine', parameters: {} });
 });

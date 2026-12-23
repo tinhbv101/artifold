@@ -22,6 +22,7 @@ import (
 	"teampages/internal/export"
 	"teampages/internal/i18n"
 	"teampages/internal/live"
+	"teampages/internal/live/dashboard"
 	livedb "teampages/internal/live/db"
 	"teampages/internal/live/design"
 	"teampages/internal/live/doc"
@@ -74,7 +75,7 @@ var tmpl = func() map[string]map[string]*template.Template {
 }()
 
 func pageSets(lang string) map[string]*template.Template {
-	funcs := template.FuncMap{"ago": func(t time.Time) string { return ago(lang, time.Now(), t) }, "when": func(t time.Time) string { return t.Format(whenLayouts[lang]) }, "day": func(t time.Time) string { return t.Format(dayLayouts[lang]) }, "size": size, "reviewLabel": func(s string) string { return i18n.Phrase(lang, pages.ReviewLabel(s)) },
+	funcs := template.FuncMap{"ago": func(t time.Time) string { return ago(lang, time.Now(), t) }, "when": func(t time.Time) string { return t.Format(whenLayouts[lang]) }, "day": func(t time.Time) string { return t.Format(dayLayouts[lang]) }, "size": pages.HumanBytes, "took": func(d time.Duration) string { return max(d.Round(time.Second), time.Second).String() }, "reviewLabel": func(s string) string { return i18n.Phrase(lang, pages.ReviewLabel(s)) },
 		"bytes": pages.HumanBytes, "quotaMB": func(n int64) int64 { return n >> 20 },
 		"t": i18n.Func(lang), "tv": func(vi string, args ...any) string { return i18n.Phrase(lang, vi, args...) },
 		"tm":      func(text string) string { return i18n.LocalizeText(text, lang) },
@@ -85,12 +86,13 @@ func pageSets(lang string) map[string]*template.Template {
 	out := map[string]*template.Template{}
 	sets := map[string][]string{
 		"login": {"login.html"}, "list": {"list.html", "_tree.html"}, "view": {"view.html", "_review.html", "_tree.html"}, "new": {"new.html"},
-		"error": {"error.html"}, "tree": {"_tree.html"}, "admin": {"admin.html"}, "keys": {"keys.html", "_key_created.html"},
+		"error": {"error.html"}, "tree": {"_tree.html"}, "admin": {"admin.html", "_passkey_dates.html"}, "keys": {"keys.html", "_key_created.html"},
 		"share": {"_share_dialog.html"}, "versions": {"_versions_dialog.html"},
 		"public": {"public.html"}, "data-sources": {"_data_sources_dialog.html"}, "activity": {"activity.html"}, "threads": {"threads.html"},
 		"status": {"status.html"}, "channels": {"channels.html"}, "audit": {"audit.html"}, "stats": {"stats.html"},
 		"ai": {"ai.html"}, "unsubscribe": {"unsubscribe.html"}, "groups": {"groups.html"}, "workspaces": {"workspaces.html"},
 		"save-template": {"_save_template_dialog.html"}, "externals": {"externals.html"}, "storage": {"storage.html"}, "help": {"help.html"},
+		"passkeys": {"passkeys.html", "_passkey_dates.html"}, "offline": {"offline.html"},
 	}
 	for name, files := range sets {
 		set := template.Must(base.Clone())
@@ -121,6 +123,8 @@ var tabs = []tab{{"mine", "list.tab_mine"}, {"shared", "list.tab_shared"}, {"tea
 
 // viewData feeds every template; page-specific fields stay zero elsewhere.
 type viewData struct {
+	Worker           *workerView
+	Offline          *offlineView
 	User             auth.User
 	Lang             string
 	CSRF, Title, Msg string
@@ -129,6 +133,10 @@ type viewData struct {
 	Tabs             []tab
 	Tab, Query       string
 	Pages            []pages.Page
+	ListURL          string
+	FirstURL         string
+	NextURL          string
+	PartOnly         bool
 	Thumbs           map[string]string // page ID -> thumbnail URL for the list preview
 	Page             pages.Page
 	FrameURL         string
@@ -162,6 +170,9 @@ type viewData struct {
 	ExportPNG                     string // design artboard PNG base URL, set only when the frame may request it
 	LiveLabels                    map[string]string
 	Unread                        func() int // header badge; call only when rendering the header
+	Approvals                     func() int // requests waiting for the user; call only when rendering
+	AnswersBlocked                bool       // the form's own script keeps approval steps from taking answers
+	BackupAlert                   func() []string
 	Activity                      []activityItem
 	Snoozed                       []activityItem
 	Threads                       []threadItem
@@ -197,6 +208,10 @@ type viewData struct {
 	TrashDays, TrashDefault       int
 	Used, Quota                   int64
 	Retentions                    map[int64]pages.Retention
+	PasskeysOn, RecentSignIn      bool
+	Passkeys                      []auth.Passkey
+	MemberPasskeys                map[string][]passkeyRow
+	MobileChallenge               string // code_challenge of the app this sign-in is for
 }
 
 type pageHandlers struct{ d Deps }
@@ -208,9 +223,9 @@ func (h pageHandlers) data(r *http.Request, title string) viewData {
 	tok, _ := auth.SessionTokenFrom(r.Context())
 	c := h.d.Cfg
 	lang := i18n.ForRequest(r, u.Lang)
-	return viewData{User: u, Lang: lang, CSRF: auth.CSRFToken(c.SigningKey, tok), Title: i18n.T(lang, title), Nav: title, AppOrigin: c.AppOrigin,
+	return viewData{Worker: h.workerFor(u), User: u, Lang: lang, CSRF: auth.CSRFToken(c.SigningKey, tok), Title: i18n.T(lang, title), Nav: title, AppOrigin: c.AppOrigin,
 		MaxFiles: c.MaxVersionFiles, MaxFileBytes: c.MaxFileBytes, MaxVersionBytes: c.MaxVersionBytes, LiveLabels: phraseMap(lang, h.d.LiveLabels),
-		Unread: h.unreadFunc(r, u.ID)}
+		Unread: h.unreadFunc(r, u.ID), Approvals: h.waitingFunc(r, u), BackupAlert: h.backupAlertFunc(u), PasskeysOn: h.d.Passkeys != nil}
 }
 
 func render(w http.ResponseWriter, name, block string, status int, v viewData) {
@@ -235,7 +250,7 @@ func (h pageHandlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 		h.askAudience(w, r, grows)
 		return
 	}
-	if exposed := (*exposedError)(nil); errors.As(err, &exposed) {
+	if exposed := (*dashboard.PublicDataError)(nil); errors.As(err, &exposed) {
 		h.askExposed(w, r, exposed)
 		return
 	}
@@ -264,6 +279,16 @@ func (h pageHandlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 	render(w, "error", "layout", status, v)
 }
 
+const listPartSize = 60
+
+func listURL(f pages.ListFilter, after string) string {
+	q := f.Values()
+	if after != "" {
+		q.Set("after", after)
+	}
+	return "/?" + q.Encode()
+}
+
 func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 	v := h.data(r, "nav.pages")
 	f, err := pages.ParseFilter(r.URL.Query())
@@ -276,10 +301,27 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 		f, v.Tabs = pages.ListFilter{Tab: pages.TabShared, Query: f.Query}, tabs[1:2]
 	}
 	v.Tab, v.Query = string(f.Tab), f.Query
-	list, err := h.d.Pages.List(r.Context(), v.User, f)
+	query := r.URL.Query()
+	part := pages.Part{Limit: listPartSize, After: query.Get("after")}
+	v.PartOnly = r.Header.Get("HX-Target") == "rows-more"
+	if shown, err := strconv.Atoi(query.Get("shown")); err == nil && !v.PartOnly {
+		part.Limit = max(part.Limit, shown)
+	}
+	list, next, err := h.d.Pages.ListPart(r.Context(), v.User, f, part)
+	if err == nil && len(list) == 0 && part.After != "" && !v.PartOnly {
+		part.After = ""
+		list, next, err = h.d.Pages.ListPart(r.Context(), v.User, f, part)
+	}
 	if err != nil {
 		h.fail(w, r, err)
 		return
+	}
+	v.ListURL = listURL(f, part.After)
+	if part.After != "" {
+		v.FirstURL = listURL(f, "")
+	}
+	if next != "" {
+		v.NextURL = listURL(f, next)
 	}
 	if r.Header.Get("HX-Request") != "true" && !v.User.External {
 		if v.Organize, err = h.listFacets(r, v.User, f); err != nil {
@@ -302,7 +344,11 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 	// Thumbnail URLs carry short-lived tokens; never serve them from cache or bfcache.
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Header.Get("HX-Request") == "true" {
-		render(w, "list", "rows", http.StatusOK, v)
+		block := "rows"
+		if v.PartOnly {
+			block = "rows-part"
+		}
+		render(w, "list", block, http.StatusOK, v)
 		return
 	}
 	v.Tour = h.tour(r, v, "list")
@@ -393,6 +439,10 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	// Old versions and trashed live pages keep the normal layout so their banners stay reachable.
 	v.Live = p.LiveKind != "" && p.DeletedAt == nil && v.Version == 0
 	v.TrustedRuntime = v.Live && h.d.Pages.TrustedRuntime(p)
+	if v.AnswersBlocked, err = h.answersBlocked(r, v); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	if v.Live && (p.LiveKind == live.Board.Name || p.LiveKind == doc.Kind.Name) {
 		v.Tour = h.tour(r, v, p.LiveKind)
 	}
@@ -574,16 +624,5 @@ func (h pageHandlers) remove(r *http.Request, u auth.User, id string) (string, e
 }
 
 func (h pageHandlers) restore(r *http.Request, u auth.User, id string) (string, error) {
-	return "/a/" + id, h.d.Pages.Restore(r.Context(), u, id, r.PostFormValue("confirm"))
-}
-
-// loginPage is public, so it gets no user or CSRF token.
-func loginPage(logins []*auth.Flow) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		v := viewData{Lang: i18n.ForRequest(r, ""), Title: i18n.T(i18n.ForRequest(r, ""), "title.sign_in"), Logins: logins}
-		if next := auth.SafeNext(r.URL.Query().Get("next")); next != "/" {
-			v.Next = next
-		}
-		render(w, "login", "layout", http.StatusOK, v)
-	}
+	return "/a/" + id, dashboard.Restore(r.Context(), h.d.Live, h.d.Pages, u, id, r.PostFormValue("confirm"))
 }

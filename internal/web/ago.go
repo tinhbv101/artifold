@@ -1,7 +1,6 @@
 package web
 
 import (
-	"fmt"
 	"time"
 
 	"teampages/internal/i18n"
@@ -29,15 +28,4 @@ func ago(lang string, now, t time.Time) string {
 		return t.Format(shortDayLayouts[lang])
 	}
 	return t.Format(dayLayouts[lang])
-}
-
-// size renders a byte count for the version list.
-func size(n int64) string {
-	switch {
-	case n < 1<<10:
-		return fmt.Sprintf("%d B", n)
-	case n < 1<<20:
-		return fmt.Sprintf("%.1f KB", float64(n)/(1<<10))
-	}
-	return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
 }

@@ -434,6 +434,16 @@ alert to `TP_ALERT_WEBHOOK` (see "Alerts"); the error itself is in the journal
 (`journalctl -u teampages | grep backup`). Keep an eye on disk use: 14 backups take about 14 times
 the data dir.
 
+After each backup the server restores it as a test, and `/admin/status` has a button to do the same at any
+time. The check reads the whole archive, writes only the database to `.check/` in `TP_BACKUP_DIR` (removed
+afterwards, also after a crash), runs SQLite's integrity and foreign key checks, runs the current
+migrations on the copy, and compares the files of every version and attachment with the sizes in the database.
+It needs free space of twice the database plus a reserve of 10% of the disk (at most 1 GiB), runs one at a time and stops after 2 hours.
+The last result is kept in `.check.json` in the same folder. A broken backup, or none from the last 03:00 run
+by 05:00, shows a warning to administrators in the web app and sends one alert to `TP_ALERT_WEBHOOK` per cause until
+it is resolved. A check that could not run (no backup yet, no space, timeout) is shown as such and sends no alert.
+It covers the local copy only, not the one in the bucket.
+
 Also keep `/etc/teampages.env` somewhere safe: a new `TP_SIGNING_KEY` invalidates open frame links
 and form tokens (users reload the page), but not sessions, keys or pages. Backups do not contain it.
 
@@ -536,10 +546,28 @@ To accept only some domains from a provider, set `TP_GOOGLE_ALLOWED_DOMAINS`, `T
 never widens it, and it applies to `TP_ADMIN_EMAIL` too, so keep the admin's domain in the list of any provider
 the admin signs in with.
 
-Mobile sign-in (`/auth/mobile/start?provider=google|microsoft|github|oidc`) ends on a page of this server
+Mobile sign-in (`/auth/mobile/start?provider=google|microsoft|github|oidc|passkey`) ends on a page of this server
 asking "Đăng nhập ứng dụng Artifold với tài khoản …?"; only the confirm button hands the app its one-time
 code. Mobile starts ask the provider to show its account picker (`prompt=select_account`, or `prompt=login`
-for OIDC). The apps currently start Google sign-in only, and guests cannot use the apps.
+for OIDC). The apps send no `provider`: with several providers, or once anyone on
+the server has a passkey, this server first shows a page to choose; otherwise it goes straight to Google. Guests cannot use the apps.
+
+### Passkeys
+
+Members add passkeys at `/settings/passkeys` and use them on the sign-in page, so they get in when an identity
+provider is down. There is nothing to configure and no service is called. Things to know:
+
+- The passkey is tied to the host name of `TP_APP_ORIGIN`. Changing that host makes every passkey useless;
+  members sign in another way and add new ones. An IP address cannot have passkeys: the server logs
+  `passkeys off` and hides them.
+- Adding one needs a sign-in from the last 10 minutes, and the person gets a notification when one is
+  added or removed. Guests cannot add or
+  use them. The whitelist is checked again at each sign-in; removing a member deletes their passkeys.
+- `TP_*_ALLOWED_DOMAINS` narrows its own provider only and does not apply to passkeys. A passkey keeps
+  working after the company account is closed, until the person is removed at `/admin/whitelist`.
+- Administrators see and remove members' passkeys at `/admin/whitelist`. Removing a passkey also ends the
+  sessions it opened. The audit log has each sign-in, addition,
+  removal, and refusal of a passkey whose sign counter went backwards (a possible clone).
 
 ## Guests, storage quotas and retention
 
@@ -624,6 +652,22 @@ Review and task-assignment pushes carry "Approve", "Request changes" (optional n
 actions. Android receives these pushes as data messages that the app draws, so **ship the Android app with
 this server version**: older Android builds show nothing for review and task pushes. Other pushes are
 unchanged.
+
+## Offline copies and the service worker (`TP_OFFLINE_OFF`)
+
+Members' browsers register `/sw` on the app host and keep read-only copies of recently opened pages. The worker
+carries the version of the static files, so a deploy replaces it and its stored files by itself. The reverse proxy must
+not cache `/sw` or set another `Cache-Control` on it. The path has no `.js` ending because many proxies and CDNs cache
+that ending whatever the header says; `/sw.js` answers the same for browsers that registered it earlier. While the app is down it should answer 502 or
+503, not 404: a 404 makes open tabs delete their copies until the next sync.
+
+To switch it off, set `TP_OFFLINE_OFF=1` and restart. `/sw` then unregisters itself and deletes every copy, and every
+page does the same when it loads; browsers act the next time they reach the server. Leave it on until members have
+opened the app at least once, then unset it to bring the feature back.
+
+To roll back to a release without this feature, switch it off first and roll back after members have opened the app: an
+older release answers 404 for `/sw`, and browsers then keep the worker and its copies instead of removing them.
+Browsers that never came back in between keep both until their site data is cleared.
 
 ## Load test
 

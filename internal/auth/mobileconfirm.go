@@ -17,6 +17,7 @@ const (
 
 type mobilePending struct {
 	userID    int64
+	passkeyID int64
 	email     string
 	challenge string
 	token     string
@@ -70,14 +71,14 @@ var mobileConfirmPage = template.Must(template.New("m").Parse(`<!DOCTYPE html>
 </main></html>`))
 
 // askMobileConfirm holds a finished mobile sign-in until the person confirms it on our own page.
-func (f *Flow) askMobileConfirm(w http.ResponseWriter, u User, challenge string) {
+func (f *Flow) askMobileConfirm(w http.ResponseWriter, u User, passkeyID int64, challenge string) {
 	now := time.Now()
 	token, err := randomString()
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	id, err := pendingMobile.put(mobilePending{userID: u.ID, email: u.Email, challenge: challenge, token: token, expires: now.Add(mobilePendingTTL)}, now)
+	id, err := pendingMobile.put(mobilePending{userID: u.ID, passkeyID: passkeyID, email: u.Email, challenge: challenge, token: token, expires: now.Add(mobilePendingTTL)}, now)
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
@@ -108,7 +109,7 @@ func MobileConfirm(store *Store) http.HandlerFunc {
 			return
 		}
 		http.SetCookie(w, &http.Cookie{Name: mobilePendingCookie, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
-		code, err := store.CreateMobileCode(r.Context(), v.userID, v.challenge)
+		code, err := store.createMobileCode(r.Context(), v.userID, v.passkeyID, v.challenge)
 		if err != nil {
 			log.Printf("mobile code: %v", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)

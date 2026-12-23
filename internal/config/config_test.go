@@ -222,3 +222,13 @@ func TestDebugAddrIsLoopbackOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestOfflineKillSwitch(t *testing.T) {
+	for v, want := range map[string]bool{"": false, "1": true} {
+		env := validEnv()
+		env["TP_OFFLINE_OFF"] = v
+		if c, err := Load(getenv(env)); err != nil || c.OfflineOff != want {
+			t.Errorf("%q: off = %v, err = %v", v, c.OfflineOff, err)
+		}
+	}
+}

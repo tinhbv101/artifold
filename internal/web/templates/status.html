@@ -10,7 +10,7 @@
     <div class="card"><dt class="text-xs text-muted">{{t "status.free_disk_space"}}</dt><dd class="font-serif">{{.DiskFreePct}}% ({{size .DiskFreeBytes}})</dd></div>
     <div class="card"><dt class="text-xs text-muted">{{t "organize.pages"}}</dt><dd class="font-serif">{{t "status.0_live_1" .Pages .LivePages}}</dd></div>
     <div class="card"><dt class="text-xs text-muted">{{t "status.users"}}</dt><dd class="font-serif">{{.Users}}</dd></div>
-    <div class="card"><dt class="text-xs text-muted">Chrome</dt><dd class="font-serif">{{if eq .Chrome "ok"}}{{t "common.activity"}}{{else if eq .Chrome "off"}}{{t "common.turn_off"}}{{else}}{{t "status.failing"}}{{end}}</dd></div>
+    <div class="card"><dt class="text-xs text-muted">Chrome</dt><dd class="font-serif">{{if eq .Chrome "ok"}}{{t "status.working"}}{{else if eq .Chrome "off"}}{{t "common.off"}}{{else}}{{t "status.failing"}}{{end}}</dd></div>
   </dl>
   <section class="space-y-2" aria-labelledby="jobs-title">
     <h2 id="jobs-title" class="font-medium">{{t "status.background_jobs"}}</h2>
@@ -30,6 +30,24 @@
     <p class="text-sm">{{if .Failed}}<span class="badge badge-clay">{{.Result}}</span>{{else}}{{.Result}}{{end}} · {{ago .At}}{{if .Bytes}} · {{size .Bytes}}{{end}}</p>
     {{else}}
     <p class="text-sm text-muted">{{t "status.no_backups_yet"}}</p>
+    {{end}}
+    {{with .Check}}
+    <div id="backup-check" class="touch-area space-y-2"{{if .Running}} hx-get="/admin/status" hx-trigger="every 4s" hx-select="#backup-check" hx-swap="outerHTML"{{end}}>
+      <div class="flex items-center gap-1"><h3 class="text-sm font-medium">{{t "status.check_title"}}</h3>{{template "help-link" "admin-backup-check"}}</div>
+      {{if .Stale}}<p class="text-sm"><span class="badge badge-clay">{{t "status.check_late"}}</span> {{t "status.check_stale"}}</p>{{end}}
+      {{with .Last}}
+      <p class="text-sm"><span class="badge {{if eq .Code "ok"}}badge-ok{{else}}badge-clay{{end}}">{{if eq .Code "ok"}}{{t "status.check_good"}}{{else}}{{t "status.check_bad"}}{{end}}</span> {{t (printf "status.check_%s" .Code)}}{{if .Missing}} {{t "status.check_missing_0" .Missing}}{{end}}</p>
+      <p class="text-xs text-muted">{{t "status.check_0_made_1_size_2_took_3" .Backup (ago .BackupAt) (size .Bytes) (took .Took)}} · {{ago .At}}</p>
+      {{else}}
+      <p class="text-sm text-muted">{{t "status.check_never"}}</p>
+      {{end}}
+      {{with .Skipped}}<p class="text-sm"><span class="badge">{{t "status.check_not_run"}}</span> {{t (printf "status.check_%s" .Code)}} · {{ago .At}}</p>{{end}}
+      {{if .Running}}<p class="text-sm" role="status">{{t "status.check_running"}}</p>{{end}}
+      <form method="post" action="/admin/status/check-backup">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button class="btn btn-ghost btn-sm"{{if .Running}} disabled{{end}}>{{t "status.check_now"}}</button>
+      </form>
+    </div>
     {{end}}
   </section>
   <section class="space-y-2" aria-labelledby="storage-title">

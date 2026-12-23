@@ -13,6 +13,10 @@ Khi đang lọc theo một thư mục bạn quản lý, bạn thấy nút **Đ�
 
 Ở cuối trang, nhập các thẻ cách nhau bằng dấu phẩy rồi bấm **Lưu thẻ**. Cần quyền sửa trang.
 
+## Xem thêm trang
+
+Danh sách hiện 60 trang mỗi lần. Bấm **Xem thêm trang** ở cuối để xem tiếp. Ô tìm kiếm và bộ lọc luôn áp dụng cho mọi trang, kể cả trang chưa hiện.
+
 ## Lọc và lưu góc nhìn
 
 1. Ở danh sách trang, chọn loại trang, người tạo, thẻ, thư mục, trạng thái duyệt hoặc khoảng ngày, rồi bấm **Lọc**.

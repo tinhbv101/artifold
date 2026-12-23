@@ -20,7 +20,7 @@ func (a api) snoozedNotifications(r *http.Request, u auth.User) (int, any, error
 	}
 	out := make([]noteJSON, 0, len(items))
 	for _, n := range items {
-		out = append(out, toNoteJSON(n))
+		out = append(out, toNoteJSON(n, u.Lang))
 	}
 	return http.StatusOK, map[string]any{"items": out}, nil
 }

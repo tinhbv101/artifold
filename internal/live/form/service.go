@@ -27,6 +27,9 @@ const (
 	guestName      = "Khách"
 	defaultConfirm = "Cảm ơn bạn! Câu trả lời đã được ghi nhận."
 	sheetSuffix    = " — Câu trả lời"
+	membersOnly    = "Biểu mẫu này chỉ nhận câu trả lời của thành viên"
+	ownScript      = "Trang biểu mẫu này có mã riêng nên không gửi được câu trả lời cần duyệt. Hãy báo cho chủ biểu mẫu."
+	sheetTime      = "2006-01-02 15:04:05"
 )
 
 // Service links each form to its response sheet and writes responses there as the server.
@@ -39,6 +42,8 @@ type Service struct {
 	sheetFiles func(title string) []pages.File
 	now        func() time.Time
 	locks      sync.Map
+	onApproval func(ApprovalEvent)
+	onAudit    func(ctx context.Context, actorID int64, action, pageID string, details map[string]any)
 }
 
 func (s *Service) lock(formID string) func() {
@@ -100,6 +105,12 @@ func (s *Service) sync(ctx context.Context, formID string) (*Form, string, error
 		return nil, "", err
 	}
 	f := Load(recs)
+	fl, err := s.flow(ctx, formID)
+	if err != nil {
+		return nil, "", err
+	}
+	shown := f.Sys.Steps
+	f.Sys.Steps = len(fl.Steps)
 	sheetID, err := s.ensureSheet(ctx, formID, owner, f)
 	if err != nil {
 		return nil, "", err
@@ -111,9 +122,9 @@ func (s *Service) sync(ctx context.Context, formID string) (*Form, string, error
 	if err != nil {
 		return nil, "", err
 	}
-	if f.Sys.Sheet != sheetID || !sameLayout(f.Sys.Layout, lay) {
+	if f.Sys.Sheet != sheetID || f.Sys.Steps != shown || !sameLayout(f.Sys.Layout, lay) {
 		f.Sys.Sheet, f.Sys.Layout = sheetID, lay
-		if err := s.writeSys(ctx, formID, func(sys *Sys) { sys.Sheet, sys.Layout = sheetID, lay }, keepOpen); err != nil {
+		if err := s.writeSys(ctx, formID, func(sys *Sys) { sys.Sheet, sys.Steps, sys.Layout = sheetID, len(fl.Steps), lay }, keepOpen); err != nil {
 			return nil, "", err
 		}
 	}
@@ -214,7 +225,8 @@ func (s *Service) writeSys(ctx context.Context, formID string, change func(*Sys)
 
 func msg(text string) map[string]any { return map[string]any{"error": text} }
 
-// Submit validates one response and appends it to the form's sheet.
+// Submit validates one response and appends it to the form's sheet. On a form with approval steps it first stores a
+// request, so a sheet that cannot be written for a moment does not lose it.
 func (s *Service) Submit(ctx context.Context, formID string, by live.Submitter, answers map[string]json.RawMessage) (int, any) {
 	defer s.lock(formID)()
 	f, sheetID, err := s.sync(ctx, formID)
@@ -222,11 +234,18 @@ func (s *Service) Submit(ctx context.Context, formID string, by live.Submitter, 
 		log.Printf("form submit %s: %v", formID, err)
 		return http.StatusInternalServerError, msg("lỗi máy chủ")
 	}
+	fl, err := s.flow(ctx, formID)
+	if err != nil {
+		log.Printf("form submit %s: %v", formID, err)
+		return http.StatusInternalServerError, msg("lỗi máy chủ")
+	}
 	switch {
 	case f.Settings.Closed == 1:
 		return http.StatusForbidden, msg("Biểu mẫu đã đóng, không nhận thêm câu trả lời")
-	case by.Public && f.Settings.Public != 1:
-		return http.StatusForbidden, msg("Biểu mẫu này chỉ nhận câu trả lời của thành viên")
+	case by.Public && (f.Settings.Public != 1 || len(fl.Steps) > 0):
+		return http.StatusForbidden, msg(membersOnly)
+	case len(fl.Steps) > 0 && !by.Shell:
+		return http.StatusForbidden, msg(ownScript)
 	case f.Sys.Count >= MaxResponses:
 		return s.full(ctx, formID, by, fmt.Sprintf("Biểu mẫu đã nhận đủ %d câu trả lời", MaxResponses))
 	}
@@ -246,21 +265,44 @@ func (s *Service) Submit(ctx context.Context, formID string, by live.Submitter, 
 			log.Printf("form submit %s: %v", formID, err)
 			return http.StatusInternalServerError, msg("lỗi máy chủ")
 		}
+		if u.External && len(fl.Steps) > 0 {
+			return http.StatusForbidden, msg(membersOnly)
+		}
 		who = cmp.Or(u.Name, u.Email)
 	}
-	cells[TimeKey] = "'" + s.now().In(zone).Format("2006-01-02 15:04:05")
-	cells[WhoKey] = "'" + who
-	lay, err := s.appendRow(ctx, sheetID, f, cells)
+	var request int64
+	var lay Layout
+	if len(fl.Steps) > 0 {
+		if request, err = s.startRequest(ctx, formID, by.UserID, snapshotAnswers(f.Fields, cells), fl); err != nil {
+			log.Printf("form submit %s: %v", formID, err)
+			return http.StatusInternalServerError, msg("lỗi máy chủ")
+		}
+		ctx = context.WithoutCancel(ctx)
+		lay, err = s.mirrorOne(ctx, sheetID, f, request)
+	} else {
+		cells[TimeKey] = "'" + s.now().In(zone).Format(sheetTime)
+		cells[WhoKey] = "'" + who
+		lay, err = s.appendRow(ctx, sheetID, f, cells)
+	}
 	var refused *live.RefusedError
+	full := errors.Is(err, live.ErrLimit) || errors.Is(err, sheet.ErrTooMany)
+	if request != 0 && (full || errors.As(err, &refused)) {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM form_requests WHERE id = ?`, request); err != nil {
+			log.Printf("form submit %s: %v", formID, err)
+			return http.StatusInternalServerError, msg("lỗi máy chủ")
+		}
+	}
 	switch {
-	case errors.Is(err, live.ErrLimit) || errors.Is(err, sheet.ErrTooMany):
+	case full:
 		return s.full(ctx, formID, by, "Bảng câu trả lời đã đầy")
 	case errors.As(err, &refused):
 		return http.StatusBadRequest, msg("Không ghi được câu trả lời: " + refused.Reason)
 	}
 	if err != nil {
 		log.Printf("form submit %s: %v", formID, err)
-		return http.StatusInternalServerError, msg("lỗi máy chủ")
+		if request == 0 {
+			return http.StatusInternalServerError, msg("lỗi máy chủ")
+		}
 	}
 	count := f.Sys.Count + 1
 	how := keepOpen
@@ -270,7 +312,16 @@ func (s *Service) Submit(ctx context.Context, formID string, by live.Submitter, 
 	if err := s.writeSys(ctx, formID, func(sys *Sys) { sys.Count, sys.Layout = count, lay }, how); err != nil {
 		log.Printf("form count %s: %v", formID, err)
 	}
-	return http.StatusCreated, map[string]any{"ok": true, "confirm": cmp.Or(f.Settings.Confirm, defaultConfirm)}
+	reply := map[string]any{"ok": true, "confirm": cmp.Or(f.Settings.Confirm, defaultConfirm)}
+	if request != 0 {
+		reply["approval"] = request
+		if list, err := s.list(ctx, `r.id = ?`, request); err != nil || len(list) == 0 {
+			log.Printf("form request %d: %v", request, err)
+		} else {
+			s.ask(ctx, list[0])
+		}
+	}
+	return http.StatusCreated, reply
 }
 
 // stopFor closes a form a member filled up; a public visitor only turns public answers off, so strangers cannot close it for good.

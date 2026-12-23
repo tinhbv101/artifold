@@ -23,7 +23,7 @@ var hooksTmpl = perLang(func(lang string) *template.Template {
 })
 
 var eventLabels = map[string]string{
-	events.PageCreated: "Trang mới", events.PageVersioned: "Phiên bản mới", events.FormResponse: "Câu trả lời biểu mẫu",
+	events.PageCreated: "Trang mới", events.PageVersioned: "Phiên bản mới", events.FormResponse: "Câu trả lời biểu mẫu", events.FormApproval: "Kết quả duyệt biểu mẫu",
 	events.ReviewDecided: "Kết quả duyệt", events.TaskMoved: "Thẻ việc đổi cột",
 }
 

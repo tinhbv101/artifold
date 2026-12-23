@@ -62,6 +62,8 @@ export async function startStack(people, settings = {}) {
     seed('cert', dir);
     stack.accounts = JSON.parse(seed('users', data));
     stack.expire = (page) => seed('expire', data, page);
+    stack.backup = () => seed('backup', data);
+    stack.freshSession = (id) => String(seed('session', data, String(id)));
     stack.ai = await fakeAI({ key: readFileSync(join(dir, 'key.pem')), cert: readFileSync(join(dir, 'cert.pem')) });
     stack.server = spawn(join(dir, 'artifold'), { env, stdio: ['ignore', 'pipe', 'pipe'] });
     stack.log = '';

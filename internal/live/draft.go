@@ -120,19 +120,19 @@ func (s *Server) HasDraft(ctx context.Context, uid int64, pageID string) bool {
 	return s.store.db.QueryRowContext(ctx, `SELECT 1 FROM live_drafts WHERE page_id = ? AND user_id = ?`, pageID, uid).Scan(&one) == nil
 }
 
-// DraftWrite applies ops to the caller's draft under the kind's rules and returns the draft's new seq and the skipped ids.
-func (s *Server) DraftWrite(ctx context.Context, uid int64, pageID string, ops []Op) (int64, []string, error) {
+// DraftWrite applies ops to the caller's draft under the kind's rules and returns the draft's new seq and what it skipped.
+func (s *Server) DraftWrite(ctx context.Context, uid int64, pageID string, ops []Op) (Result, error) {
 	_, k, err := s.draftPage(ctx, uid, pageID)
 	if err != nil {
-		return 0, nil, err
+		return Result{}, err
 	}
 	switch {
 	case len(ops) == 0:
-		return 0, nil, &RefusedError{Reason: "không có thao tác"}
+		return Result{}, &RefusedError{Reason: "không có thao tác"}
 	case len(ops) > MaxOps:
-		return 0, nil, limitErr("tối đa %d thao tác mỗi lần", MaxOps)
+		return Result{}, limitErr("tối đa %d thao tác mỗi lần", MaxOps)
 	case !s.allow(rateKey{uid, "\x00draft:" + pageID, false}, batchesPerSecond):
-		return 0, nil, ErrRate
+		return Result{}, ErrRate
 	}
 	return s.applyDraft(ctx, uid, pageID, k, ops)
 }
@@ -157,20 +157,20 @@ func (s *Server) DraftUpdate(ctx context.Context, uid int64, pageID string, fn f
 	if len(ops) > 2*k.MaxRecords+1 {
 		return 0, limitErr("tối đa %d thao tác mỗi lần", 2*k.MaxRecords+1)
 	}
-	seq, _, err := s.applyDraft(ctx, uid, pageID, k, ops)
-	return seq, err
+	res, err := s.applyDraft(ctx, uid, pageID, k, ops)
+	return res.Seq, err
 }
 
-func (s *Server) applyDraft(ctx context.Context, uid int64, pageID string, k Kind, ops []Op) (int64, []string, error) {
+func (s *Server) applyDraft(ctx context.Context, uid int64, pageID string, k Kind, ops []Op) (Result, error) {
 	a, err := s.author(ctx, uid)
 	if err != nil {
-		return 0, nil, err
+		return Result{}, err
 	}
-	if err := s.guard(ctx, pageID, k, a, ops); err != nil {
-		return 0, nil, err
+	if err := errors.Join(s.guard(ctx, pageID, k, a, ops), s.binds(ctx, pageID, k, a, ops)); err != nil {
+		return Result{}, err
 	}
 	if err := s.quota(ctx, pageID, a, ops); err != nil {
-		return 0, nil, err
+		return Result{}, err
 	}
 	return s.store.writeDraft(ctx, pageID, a, ops, k, s.now())
 }
@@ -282,75 +282,101 @@ func (s *Store) draft(ctx context.Context, pageID string, uid int64, now time.Ti
 	return loadDraft(ctx, s.db, pageID, uid, now)
 }
 
-func (s *Store) writeDraft(ctx context.Context, pageID string, a Author, ops []Op, k Kind, now time.Time) (int64, []string, error) {
+// draftWith is draft with the op ids in sent that it already holds, read at the same moment: a draft has no batches to tell them later.
+func (s *Store) draftWith(ctx context.Context, pageID string, uid int64, now time.Time, sent string) (Draft, []string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, nil, err
+		return Draft{}, nil, err
+	}
+	defer tx.Rollback()
+	d, err := loadDraft(ctx, tx, pageID, uid, now)
+	if err != nil {
+		return Draft{}, nil, err
+	}
+	applied, err := appliedOf(ctx, tx, pageID, uid, sent)
+	if err != nil {
+		return Draft{}, nil, err
+	}
+	return d, applied, tx.Commit()
+}
+
+func (s *Store) writeDraft(ctx context.Context, pageID string, a Author, ops []Op, k Kind, now time.Time) (Result, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Result{}, err
 	}
 	defer tx.Rollback()
 	if _, _, _, err := claim(ctx, tx, pageID, k.Name); err != nil {
-		return 0, nil, err
+		return Result{}, err
 	}
 	d, err := loadDraft(ctx, tx, pageID, a.ID, now)
 	if err != nil {
-		return 0, nil, err
+		return Result{}, err
 	}
-	rows := map[string]*row{}
-	var order []string
+	b := &batch{k: k, by: a, now: now, seq: d.Seq, rows: map[key]*row{}, work: batchWork{steps: mergeBudget}, check: k.Draft.Check}
 	for _, r := range d.Records {
-		rows[r.ID] = &row{data: r.Data, existed: true, live: true}
-		order = append(order, r.ID)
+		b.rows[key{k.Draft.Coll, r.ID}] = &row{data: r.Data, existed: true, live: true}
 	}
-	skipped := []string{}
+	res, ids := Result{Skipped: []string{}}, opIDs{uid: a.ID}
 	for _, o := range ops {
 		if err := checkOpShape(o); err != nil {
-			return 0, nil, err
+			return Result{}, err
 		}
 		if o.Coll != k.Draft.Coll {
-			return 0, nil, refuse(o.ID, "bản nháp chỉ chứa nội dung tài liệu")
+			return Result{}, refuse(o.Names(), "bản nháp chỉ chứa nội dung tài liệu")
 		}
-		r, ok := rows[o.ID]
-		if !ok {
-			r = &row{}
-			rows[o.ID] = r
-			order = append(order, o.ID)
-		}
-		if o.Op != "set" && !r.live {
-			skipped = append(skipped, o.ID)
+		if again, err := ids.repeated(ctx, tx, pageID, o.OpID); err != nil {
+			return Result{}, err
+		} else if again {
 			continue
 		}
-		if err := applyOp(r, o, k, a, now); err != nil {
-			return 0, nil, err
+		done, err := b.run(o)
+		if err != nil {
+			return Result{}, err
 		}
-		if obj, ok := parseObject(r.data); r.live && ok && k.Draft.Check != nil {
-			if err := k.Draft.Check(obj); err != nil {
-				return 0, nil, refuse(o.ID, err.Error())
-			}
+		if !done {
+			res.skip(o)
+			continue
+		}
+		ids.applied(o.OpID)
+	}
+	order := make([]key, 0, len(d.Records))
+	for _, r := range d.Records {
+		order = append(order, key{k.Draft.Coll, r.ID})
+	}
+	for _, rk := range b.order {
+		if !b.rows[rk].existed {
+			order = append(order, rk)
 		}
 	}
 	out := []Record{}
 	size := 0
-	for _, id := range order {
-		if r := rows[id]; r.live {
-			out = append(out, Record{Coll: k.Draft.Coll, ID: id, Data: r.data})
+	for _, rk := range order {
+		if r := b.rows[rk]; r.live {
+			out = append(out, Record{Coll: rk.coll, ID: rk.id, Data: r.data})
 			size += len(r.data)
 		}
 	}
 	if len(out) > k.MaxRecords {
-		return 0, nil, limitErr("tối đa %d phần tử mỗi trang", k.MaxRecords)
+		return Result{}, limitErr("tối đa %d phần tử mỗi trang", k.MaxRecords)
 	}
 	if size > k.MaxBytes {
-		return 0, nil, limitErr("tối đa %d MB mỗi trang", k.MaxBytes>>20)
+		return Result{}, limitErr("tối đa %d MB mỗi trang", k.MaxBytes>>20)
 	}
 	raw, err := json.Marshal(out)
 	if err != nil {
-		return 0, nil, err
+		return Result{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE live_drafts SET records = ?, seq = seq + 1 WHERE page_id = ? AND user_id = ?`, raw, pageID, a.ID); err != nil {
-		return 0, nil, err
+		return Result{}, err
+	}
+	if err := s.saveOpIDs(ctx, tx, pageID, ids, d.Seq+1, now); err != nil {
+		return Result{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, nil, err
+		return Result{}, err
 	}
-	return d.Seq + 1, skipped, nil
+	s.countOpIDs(pageID, ids)
+	res.Seq = d.Seq + 1
+	return res, nil
 }

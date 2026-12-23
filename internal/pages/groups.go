@@ -267,7 +267,7 @@ func (s *Service) SetGroupShare(ctx context.Context, u auth.User, id string, gro
 		return err
 	}
 	var added int64
-	if _, err := s.changeAudience(ctx, u, id, false, "", nil, func(tx *sql.Tx) error {
+	if _, err := s.changeAudience(ctx, u, id, nil, nil, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `INSERT INTO page_group_shares(page_id, group_id, role) VALUES (?, ?, ?)
 			ON CONFLICT(page_id, group_id) DO NOTHING`, id, groupID, r.String())
 		if err != nil {

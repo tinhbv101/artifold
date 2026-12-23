@@ -8,7 +8,7 @@ Cho người không có tài khoản xem trang. Người xem không sửa đư�
 2. Ở **Bất kỳ ai có liên kết**, chọn **Người xem**.
 3. Bấm **Sao chép** để chép liên kết. Chọn **Tắt** để tắt.
 
-Với bảng điều khiển đang bật **Hiển thị dữ liệu công khai**, Artifold ghi tên các trang nguồn sẽ lộ số liệu và hỏi trước khi bật liên kết.
+Với bảng điều khiển đang bật **Hiển thị dữ liệu công khai**, Artifold ghi tên các trang nguồn và cơ sở dữ liệu liên kết sẽ lộ số liệu, và hỏi trước khi bật liên kết hoặc gia hạn một liên kết đã hết hạn. Ứng dụng điện thoại không hỏi được, nên hãy bật liên kết này trên web.
 
 ## Đặt mật khẩu và ngày hết hạn
 

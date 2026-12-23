@@ -8,6 +8,8 @@ Bảng trắng, tài liệu, bảng tính và các trang sửa trực tiếp kh�
 2. Bấm **Xem trước** cạnh một bản lưu.
 3. Bấm **Khôi phục**. Bạn cần quyền sửa.
 
+Nếu bảng điều khiển đang công khai và bản lưu làm lộ thêm số liệu, Artifold ghi tên các trang nguồn và hỏi trước.
+
 Mọi người đang xem thấy bản khôi phục ngay. Trạng thái trước đó cũng được lưu lại, nên bạn có thể quay về.
 
 ## So sánh hai bản lưu

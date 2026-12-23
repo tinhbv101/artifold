@@ -16,6 +16,7 @@ import (
 	"teampages/internal/automations"
 	"teampages/internal/calfeed"
 	"teampages/internal/importer"
+	"teampages/internal/live/form"
 	"teampages/internal/webhooks"
 )
 
@@ -130,6 +131,7 @@ func TestOpenAPISpecMatchesRouter(t *testing.T) {
 func TestOpenAPISpecRoutesResolve(t *testing.T) {
 	h := newEnvWith(t, nil, func(d *Deps) {
 		d.Webhooks, d.Calendar, d.Automations, d.Import = &webhooks.Service{}, &calfeed.Service{}, &automations.Service{}, &importer.Service{}
+		d.Forms = &form.Service{}
 	}).h
 	param := regexp.MustCompile(`\{[^}]+\}`)
 	for _, r := range specRoutes(t, loadSpec(t)) {

@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -50,6 +51,7 @@ type env struct {
 	notes  *notify.Store
 	boards *live.Server
 	team   *templates.Team
+	db     *sql.DB
 }
 
 // liveAccess names users by email, like the app does for users without a name.
@@ -98,7 +100,7 @@ func newEnv(t *testing.T) *env {
 	team := templates.NewTeam(d, ps, boards, time.Now)
 	srv := httptest.NewServer(New(keys, ps, data, boards, exp, notes, store, appOrigin, WithTeamTemplates(team)))
 	t.Cleanup(srv.Close)
-	return &env{srv: srv, store: store, keys: keys, pages: ps, data: data, hub: hub, live: ls, cap: fc, notes: notes, boards: boards, team: team}
+	return &env{db: d, srv: srv, store: store, keys: keys, pages: ps, data: data, hub: hub, live: ls, cap: fc, notes: notes, boards: boards, team: team}
 }
 
 func (e *env) note(t *testing.T, userID int64, pageID string) {

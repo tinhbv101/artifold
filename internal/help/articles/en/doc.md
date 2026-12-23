@@ -12,12 +12,16 @@ Write together, with headings, lists, tables, images and a table of contents.
 
 - **Table**, **Image** and **Divider** are in the toolbar.
 - **Table of contents** is built from your headings.
-- **Embed page** shows another page, or a chart from a spreadsheet, inside the document. Readers see it only if they can view that page.
+- **Embed page** shows another page, or a chart from a spreadsheet, inside the document. Readers see it only if they can view that page. From another document you can choose just one section or block: see the article Share a block between documents.
 - Type `[[` to link another page. The linked page then lists yours under **Mentioned in**.
 
 ## When several people write
 
-Artifold shows who is editing which block. If two people edit the same block, the later save wins, so avoid sharing a block or use a **Private draft**.
+- Artifold shows who is editing which block. Several people can type in one paragraph or one table at the same time: everyone's words are kept, and your cursor stays where it is.
+- Press Ctrl+Z to undo what you just changed; other people's changes stay. Press Ctrl+Shift+Z to redo. If someone else deleted that part, Artifold tells you and keeps your earlier steps.
+- When you see **New version available, reload the page**, reload when it suits you; you can keep typing until then.
+- If someone deletes the paragraph you are typing in, what you just typed is kept in a block of its own.
+- To write on your own before others see it, use a **Private draft**.
 
 ## Write with AI
 

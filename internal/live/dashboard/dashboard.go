@@ -254,9 +254,14 @@ func validRange(s string) bool {
 
 func sameSource(a, b json.RawMessage) bool {
 	var x, y *Source
-	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil || x == nil || y == nil {
+	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && equalSource(x, y)
+}
+
+func equalSource(a, b *Source) bool {
+	if a == nil || b == nil {
 		return false
 	}
+	x, y := *a, *b
 	x.Series, y.Series = append([]string{}, x.Series...), append([]string{}, y.Series...)
 	return reflect.DeepEqual(x, y)
 }

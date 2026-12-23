@@ -178,7 +178,7 @@ func (s *Service) MoveToWorkspace(ctx context.Context, u auth.User, id string, w
 			return err
 		}
 	}
-	g, err := s.changeAudience(ctx, u, id, true, confirm, nil, func(tx *sql.Tx) error {
+	g, err := s.changeAudience(ctx, u, id, confirmedBy(confirm), nil, func(tx *sql.Tx) error {
 		if wsID != p.WorkspaceID {
 			if _, err := tx.ExecContext(ctx, `UPDATE pages SET parent_id = NULL WHERE parent_id = ?1 OR id = ?1`, id); err != nil {
 				return err

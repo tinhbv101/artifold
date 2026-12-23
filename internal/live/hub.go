@@ -17,6 +17,7 @@ type Event struct {
 	Public []byte
 	Seq    int64   // batch seq, so a new stream can skip what its hello already covered
 	Skip   *Client // the sender of a presence event
+	To     int64   // the only member who gets the event; 0: everyone
 }
 
 // Client is one open stream.
@@ -99,7 +100,7 @@ func (h *Hub) Publish(pageID string, ev Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for c := range h.pages[pageID] {
-		if c == ev.Skip {
+		if c == ev.Skip || ev.To != 0 && (c.Public || c.Author.ID != ev.To) {
 			continue
 		}
 		select {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -44,6 +45,7 @@ type env struct {
 	ps      *pages.Service
 	notes   *notify.Store
 	devices *push.Store
+	db      *sql.DB
 }
 
 // fakeThumbs reports every version thumbnail as rendered unless has is false, and live ones only when live is true.
@@ -98,7 +100,7 @@ func newEnvWith(t *testing.T, fc *fakeCapture, opts ...func(*Deps)) *env {
 	for _, o := range opts {
 		o(&deps)
 	}
-	return &env{t, New(deps), store, keys, th, ps, notes, devices}
+	return &env{t, New(deps), store, keys, th, ps, notes, devices, d}
 }
 
 type client struct {
