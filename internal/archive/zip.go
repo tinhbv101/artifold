@@ -95,8 +95,8 @@ type indexEntry struct {
 }
 
 // Write streams pages.json, then each page's current files under <id>/, live records as live/<id>.json and
-// attachments as attachments/<id>/<attachment id>-<name>.
-func (x *Exporter) Write(ctx context.Context, w io.Writer, u auth.User) error {
+// attachments as attachments/<id>/<attachment id>-<name>. It stops at the first error of proceed, asked before each page.
+func (x *Exporter) Write(ctx context.Context, w io.Writer, u auth.User, proceed func() error) error {
 	list, err := x.src.Pages(ctx, u)
 	if err != nil {
 		return err
@@ -110,6 +110,9 @@ func (x *Exporter) Write(ctx context.Context, w io.Writer, u auth.User) error {
 		return err
 	}
 	for _, p := range list {
+		if err := proceed(); err != nil {
+			return err
+		}
 		if err := x.writePage(ctx, zw, u, p); err != nil {
 			return err
 		}

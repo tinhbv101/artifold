@@ -8,6 +8,8 @@
     <button type="button" class="btn-icon" x-on:click="close" aria-label="{{t "common.close"}}">{{template "icon-x"}}</button>
   </div>
 
+  {{template "access-requests" .}}
+
   <form hx-post="/a/{{.Page.ID}}/shares" hx-target="#share-body" class="flex gap-2">
     <input name="email" type="email" required list="share-emails" placeholder="{{t "share-dialog.add_people_by_email"}}" aria-label="{{t "common.email"}}" class="input min-w-0 flex-1 max-sm:basis-full" autocomplete="off"
       hx-get="/emails" hx-trigger="input changed delay:250ms" hx-target="#share-emails" hx-sync="this:replace">
@@ -25,6 +27,7 @@
       <li class="flex items-center gap-3 py-1.5">
         <span class="avatar" aria-hidden="true">{{printf "%.1s" .Page.OwnerEmail}}</span>
         <span class="min-w-0 flex-1 truncate text-sm">{{.Page.OwnerEmail}}</span>
+        <a class="btn btn-ghost btn-sm" href="/handover?page={{.Page.ID}}">{{t "handover.title"}}</a>
         <span class="px-3 text-[13px] text-muted">{{t "common.owner"}}</span>
       </li>
       {{range .Shares}}

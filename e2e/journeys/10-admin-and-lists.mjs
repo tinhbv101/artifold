@@ -18,7 +18,6 @@ export default [
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, `backup-${stamp}.tar.gz`), 'not an archive');
       const admin = await t.open('admin', '/admin/status');
-      await admin.see('Chưa kiểm tra bản sao lưu nào.');
       const check = async (result) => {
         await admin.click('Kiểm tra ngay');
         await admin.see(result, { css: '#backup-check', ms: 20000 });

@@ -154,14 +154,19 @@ func (s *Service) ApplyRetention(ctx context.Context) (warned, trashed int, err 
 			_, err := s.db.ExecContext(ctx, `DELETE FROM retention_warnings WHERE page_id = ?`, p.id)
 			errs = append(errs, err)
 		case p.warnedAt.Valid && p.warnedAt.Int64 <= now.Unix()-int64(p.policy.GraceDays)*day:
-			if err := s.trash(ctx, p.id); err != nil {
+			if err := s.trash(ctx, p.id, p.owner); err != nil {
 				errs = append(errs, err)
 				continue
 			}
 			trashed++
 			s.audit(ctx, p.owner, "retention_trash", p.id, map[string]any{"days": p.policy.Days})
 		case stale && !p.warnedAt.Valid:
-			if _, err := s.db.ExecContext(ctx, `INSERT INTO retention_warnings(page_id, warned_at) VALUES (?, ?)`, p.id, now.Unix()); err != nil {
+			res, err := s.db.ExecContext(ctx, `INSERT INTO retention_warnings(page_id, warned_at) SELECT id, ? FROM pages WHERE id = ? AND owner_id = ?`, now.Unix(), p.id, p.owner)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			if n, err := res.RowsAffected(); err != nil || n == 0 {
 				errs = append(errs, err)
 				continue
 			}

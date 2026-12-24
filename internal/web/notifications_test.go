@@ -91,7 +91,7 @@ func TestActivityPageMarksRead(t *testing.T) {
 func TestActivityUnknownActor(t *testing.T) {
 	w := httptest.NewRecorder()
 	item := notify.Item{Note: notify.Note{ID: 1, Kind: "mention", PageID: "p1"}, PageTitle: "Doc"}
-	render(w, "activity", "layout", http.StatusOK, viewData{User: auth.User{ID: 1, Email: "an@example.com"}, Activity: []activityItem{{item, "/a/p1"}}})
+	render(w, "activity", "layout", http.StatusOK, viewData{User: auth.User{ID: 1, Email: "an@example.com"}, Activity: []activityItem{itemOf(item, "vi")}})
 	if body := w.Body.String(); !strings.Contains(body, "Ai đó nhắc bạn trong") {
 		t.Fatalf("missing actor not shown as Ai đó: %s", body)
 	}

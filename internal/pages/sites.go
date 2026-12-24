@@ -411,6 +411,13 @@ func (s *Service) saveSite(ctx context.Context, u auth.User, id int64, st Site, 
 		if err := writeNav(ctx, tx, id, nav); err != nil {
 			return 0, err
 		}
+		var foreign bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM site_pages e JOIN pages p ON p.id = e.page_id WHERE e.site_id = ? AND p.owner_id <> ?)`, id, u.ID).Scan(&foreign); err != nil {
+			return 0, err
+		}
+		if foreign {
+			return 0, ErrForbidden
+		}
 	}
 	switch {
 	case publish:

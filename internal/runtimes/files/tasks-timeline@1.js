@@ -36,6 +36,15 @@
     box.addEventListener('change', () => x.patch({ milestone: box.checked ? 1 : null }));
   }
 
+  function estimateField(x) {
+    const f = x.field(loc('Ước lượng (giờ)'));
+    const hours = control('input', f, loc('Ước lượng (giờ)'), 'tl:est', { type: 'number', min: 0.25, max: 1000, step: 0.25, value: x.c.estimate || '', disabled: x.ro });
+    hours.addEventListener('change', () => {
+      if (hours.checkValidity()) x.patch({ estimate: Number(hours.value) || null });
+      else hours.reportValidity();
+    });
+  }
+
   function depsField(x) {
     const { c, ro, cards } = x, f = x.field(loc('Phải xong trước'));
     const byId = new Map(cards.map((k) => [k.id, k])), deps = list(c.deps).filter((id) => byId.has(id));
@@ -83,6 +92,7 @@
 
   function fields(x) {
     startField(x);
+    estimateField(x);
     depsField(x);
     recurField(x);
   }

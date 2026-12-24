@@ -30,3 +30,11 @@ test('the publish notice counts blocks whose pending suggestions were dropped', 
   assert.equal(DD.notice([]), 'Đã xuất bản bản nháp');
   assert.equal(DD.notice(['a', 'b']), 'Đã xuất bản bản nháp · đã bỏ đề xuất đang chờ trên 2 khối bạn sửa');
 });
+
+test('a side of a conflict names the style that differs, so equal texts can be told apart', () => {
+  assert.equal(DD.styleText({ tone: 'tip' }), 'Khung: Mẹo');
+  assert.equal(DD.styleText({ tone: '' }), 'Trích dẫn');
+  assert.equal(DD.styleText({ lang: 'go', fold: 'closed' }), 'Ngôn ngữ: go · Thu gọn được, lúc đầu đóng');
+  assert.equal(DD.styleText({ lang: '', fold: '' }), 'Ngôn ngữ: Chữ thường · Không thu gọn');
+  assert.equal(DD.styleText(undefined), '');
+});

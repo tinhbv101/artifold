@@ -34,7 +34,7 @@ func (a api) registerDevice(r *http.Request, u auth.User) (int, any, error) {
 	if !slices.Contains(a.d.Push, providerOf[platform]) {
 		return 0, nil, fmt.Errorf("%w: push via %s is not enabled on this server", pages.ErrInvalid, providerOf[platform])
 	}
-	return http.StatusNoContent, nil, a.d.Devices.Register(r.Context(), u.ID, platform, token)
+	return http.StatusNoContent, nil, a.d.Devices.Register(r.Context(), u.ID, u.Session, platform, token)
 }
 
 // unregisterDevice works even when the provider is off, so a device can always leave.

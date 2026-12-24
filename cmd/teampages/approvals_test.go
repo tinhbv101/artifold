@@ -366,6 +366,23 @@ func TestApprovalSheetCatchesUp(t *testing.T) {
 	}
 }
 
+func TestApprovalsTheSheetNeverTakesDoNotHoldUpOthers(t *testing.T) {
+	e := newApprovalEnv(t)
+	e.flow(false, step(form.ModeAny, e.a))
+	id := e.send(e.viewer)
+	if _, err := e.db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60)
+		INSERT INTO form_requests(id, form_id, title, submitter_id, answers, status, step, created_at, mirror_at)
+		SELECT -i, r.form_id, r.title, r.submitter_id, 'broken', r.status, r.step, r.created_at, 1 FROM n, form_requests r WHERE r.id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	e.ok(e.app().forms.CatchUp(e.ctx, false))
+	e.ok(e.decide(e.a, id, 1, form.StatusApproved))
+	e.ok(e.app().forms.CatchUp(e.ctx, false))
+	if got := e.rows(); !strings.Contains(got, "Đã duyệt") {
+		t.Fatalf("sheet = %q", got)
+	}
+}
+
 func TestApprovalKeepsAResponseTheSheetCouldNotTake(t *testing.T) {
 	e := newApprovalEnv(t)
 	e.flow(false, step(form.ModeAny, e.a))

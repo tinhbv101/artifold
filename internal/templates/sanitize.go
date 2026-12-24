@@ -11,7 +11,7 @@ import (
 	"teampages/internal/live/tasks"
 )
 
-// unbound drops what ties records to people or opens the page to others: assignees, person values, pending suggestions, public and closed form switches, and dashboard public data and card binders.
+// unbound drops what ties records to people or opens the page to others: assignees, person values, pending suggestions, the public, closed and files switches of a form, and dashboard public data and card binders.
 func unbound(kind string, recs []live.Record) ([]live.Record, error) {
 	out := make([]live.Record, 0, len(recs))
 	for _, r := range recs {
@@ -40,7 +40,7 @@ func dropFields(kind, coll string) func(map[string]json.RawMessage) {
 	case kind == tasks.Kind.Name && coll == "cards":
 		return func(m map[string]json.RawMessage) { delete(m, "assignees") }
 	case kind == form.Kind.Name && coll == "settings":
-		return func(m map[string]json.RawMessage) { delete(m, "public"); delete(m, "closed") }
+		return func(m map[string]json.RawMessage) { delete(m, "public"); delete(m, "closed"); delete(m, "files") }
 	case kind == livedb.Kind.Name && coll == "rows":
 		return dropPeople
 	case kind == dashboard.Kind.Name && coll == "settings":

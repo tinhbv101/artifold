@@ -81,18 +81,21 @@ func pageSets(lang string) map[string]*template.Template {
 		"tm":      func(text string) string { return i18n.LocalizeText(text, lang) },
 		"tvJoin":  func(vi []string) string { return i18n.PhraseList(lang, vi) },
 		"helpRef": helpRefFunc(lang),
-		"lang":    func() string { return lang }}
+		"hours":   hoursText(lang), "personText": personText(lang), "shortDate": dateText(lang, shortDayLayouts), "longDate": dateText(lang, dayLayouts),
+		"lang": func() string { return lang }}
 	base := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/_page_rows.html", "templates/_organize.html", "templates/_help.html"))
 	out := map[string]*template.Template{}
 	sets := map[string][]string{
-		"login": {"login.html"}, "list": {"list.html", "_tree.html"}, "view": {"view.html", "_review.html", "_tree.html"}, "new": {"new.html"},
+		"login": {"login.html"}, "list": {"list.html", "_tree.html"}, "view": {"view.html", "_review.html", "_tree.html", "_reads.html", "_freshness.html"}, "reads": {"_reads.html"},
+		"freshness": {"_freshness.html"}, "broken-links": {"broken_links.html"}, "new": {"new.html"},
 		"error": {"error.html"}, "tree": {"_tree.html"}, "admin": {"admin.html", "_passkey_dates.html"}, "keys": {"keys.html", "_key_created.html"},
-		"share": {"_share_dialog.html"}, "versions": {"_versions_dialog.html"},
-		"public": {"public.html"}, "data-sources": {"_data_sources_dialog.html"}, "activity": {"activity.html"}, "threads": {"threads.html"},
+		"share": {"_share_dialog.html", "_access_requests.html"}, "versions": {"_versions_dialog.html"},
+		"public": {"public.html"}, "data-sources": {"_data_sources_dialog.html"}, "activity": {"activity.html", "_access_requests.html", "_reads.html"}, "threads": {"threads.html"},
 		"status": {"status.html"}, "channels": {"channels.html"}, "audit": {"audit.html"}, "stats": {"stats.html"},
 		"ai": {"ai.html"}, "unsubscribe": {"unsubscribe.html"}, "groups": {"groups.html"}, "workspaces": {"workspaces.html"},
 		"save-template": {"_save_template_dialog.html"}, "externals": {"externals.html"}, "storage": {"storage.html"}, "help": {"help.html"},
 		"passkeys": {"passkeys.html", "_passkey_dates.html"}, "offline": {"offline.html"},
+		"devices": {"devices.html"}, "workload": {"workload.html"}, "handover": {"handover.html"},
 	}
 	for name, files := range sets {
 		set := template.Must(base.Clone())
@@ -133,6 +136,7 @@ type viewData struct {
 	Tabs             []tab
 	Tab, Query       string
 	Pages            []pages.Page
+	Matches          []matchView
 	ListURL          string
 	FirstURL         string
 	NextURL          string
@@ -172,6 +176,7 @@ type viewData struct {
 	Unread                        func() int // header badge; call only when rendering the header
 	Approvals                     func() int // requests waiting for the user; call only when rendering
 	AnswersBlocked                bool       // the form's own script keeps approval steps from taking answers
+	FormFiles                     bool       // the page menu links to the files sent with the answers
 	BackupAlert                   func() []string
 	Activity                      []activityItem
 	Snoozed                       []activityItem
@@ -180,6 +185,8 @@ type viewData struct {
 	Tour                          *tourView
 	Crumbs                        []pages.Crumb
 	Audience                      *audienceView
+	AskAccess                     *askAccessView
+	AccessRequests                []pages.AccessRequest
 	Tree                          []*treeItem
 	MoveOptions, Siblings         []moveOption
 	ParentID                      string
@@ -191,6 +198,14 @@ type viewData struct {
 	Organize                      *organizeView
 	Review                        *pages.Review
 	Reviewers                     []auth.User
+	Reads                         *pages.ReadState
+	ReadReport                    *pages.ReadReport
+	Readers                       []pages.Reader
+	ToRead                        []pages.ReadRound
+	Today                         string
+	Freshness                     *pages.Freshness
+	Months                        []int
+	BrokenLinks                   *pages.BrokenLinks
 	Stats                         *statsView
 	AI                            *aiView
 	Digest                        *digestView
@@ -211,6 +226,9 @@ type viewData struct {
 	PasskeysOn, RecentSignIn      bool
 	Passkeys                      []auth.Passkey
 	MemberPasskeys                map[string][]passkeyRow
+	Devices                       []deviceRow
+	Workload                      *workloadView
+	Handover                      *handoverView
 	MobileChallenge               string // code_challenge of the app this sign-in is for
 }
 
@@ -261,6 +279,10 @@ func (h pageHandlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 		status, msg = http.StatusForbidden, i18n.T(lang, "error.forbidden")
 	case errors.Is(err, pages.ErrInvalid), errors.Is(err, apikey.ErrBadName):
 		status, msg = http.StatusBadRequest, i18n.LocalizePage(err, lang)
+	case errors.Is(err, pages.ErrRequestClosed):
+		status, msg = http.StatusConflict, i18n.T(lang, "access.closed")
+	case errors.Is(err, pages.ErrReadReplaced):
+		status, msg = http.StatusConflict, i18n.T(lang, "reads.replaced")
 	case errors.Is(err, livedata.ErrNotConnected):
 		status, msg = http.StatusConflict, i18n.LocalizePage(err, lang)
 	case errors.As(err, &conflict):
@@ -330,6 +352,12 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	v.Pages = list
+	if part.After == "" {
+		if v.Matches, err = h.matches(r, v.User, f, listMatches); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+	}
 	if h.d.Import != nil {
 		v.ImportMax = h.d.Import.MaxUpload()
 	}
@@ -337,7 +365,7 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 	v.Thumbs = make(map[string]string, len(list))
 	for _, p := range list {
 		if p.DeletedAt == nil && h.d.Thumbs != nil && h.d.Thumbs.Rev(p.ID, p.CurrentVersion, p.LiveKind != "") != 0 {
-			v.Thumbs[p.ID] = h.signURL(p.ID, p.CurrentVersion, v.User.ID, false, "_thumb.jpg")
+			v.Thumbs[p.ID] = h.signURL(p.ID, p.CurrentVersion, v.User, "_thumb.jpg")
 		}
 	}
 	w.Header().Set("Vary", "HX-Request")
@@ -374,13 +402,13 @@ func refreshMs(ttl time.Duration) int64 {
 }
 
 // frameURL signs a short-lived member token for one version of a page, bound to the viewer.
-func (h pageHandlers) frameURL(id string, version int, uid int64) string {
-	return h.signURL(id, version, uid, false, "index.html")
+func (h pageHandlers) frameURL(id string, version int, u auth.User) string {
+	return h.signURL(id, version, u, "index.html")
 }
 
-func (h pageHandlers) signURL(id string, version int, uid int64, public bool, path string) string {
+func (h pageHandlers) signURL(id string, version int, u auth.User, path string) string {
 	tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: id, Version: version,
-		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), Public: public, UserID: uid,
+		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), UserID: u.ID, Session: u.Session,
 		Shell: path == "index.html" && h.d.Pages.ShellVersion(id, version)})
 	return content.URL(h.d.Cfg.ContentOrigin, tok, path)
 }
@@ -389,10 +417,10 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	v := h.data(r, "")
 	p, version, err := h.pageAt(r, v.User)
 	if err != nil {
-		h.fail(w, r, err)
+		h.failView(w, r, v.User, err)
 		return
 	}
-	v.Title, v.Page, v.FrameURL = p.Title, p, h.frameURL(p.ID, version, v.User.ID)
+	v.Title, v.Page, v.FrameURL = p.Title, p, h.frameURL(p.ID, version, v.User)
 	h.markPageRead(r, v.User.ID, p.ID)
 	h.recordView(r, p, v.User.ID)
 	if ownSite(r) {
@@ -413,6 +441,14 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err = h.loadReview(r, &v); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		if err = h.loadReads(r, &v); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		if err = h.loadFreshness(r, &v); err != nil {
 			h.fail(w, r, err)
 			return
 		}
@@ -440,6 +476,10 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	v.Live = p.LiveKind != "" && p.DeletedAt == nil && v.Version == 0
 	v.TrustedRuntime = v.Live && h.d.Pages.TrustedRuntime(p)
 	if v.AnswersBlocked, err = h.answersBlocked(r, v); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if v.FormFiles, err = h.hasFormFiles(r, v); err != nil {
 		h.fail(w, r, err)
 		return
 	}
@@ -540,15 +580,15 @@ func (h pageHandlers) frameURLJSON(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("embed") != "" {
-		h.embedFrameURL(w, r, p, u.ID)
+		h.embedFrameURL(w, r, p, u)
 		return
 	}
 	if !ownFrame(r) {
-		tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: p.ID, Version: version, Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), UserID: u.ID})
+		tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: p.ID, Version: version, Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), UserID: u.ID, Session: u.Session})
 		writeFrameURL(w, content.URL(h.d.Cfg.ContentOrigin, tok, "index.html"))
 		return
 	}
-	writeFrameJSON(w, map[string]any{"url": h.frameURL(p.ID, version, u.ID), "version": version, "shell": h.d.Pages.ShellVersion(p.ID, version)})
+	writeFrameJSON(w, map[string]any{"url": h.frameURL(p.ID, version, u), "version": version, "shell": h.d.Pages.ShellVersion(p.ID, version)})
 }
 
 func ownFrame(r *http.Request) bool { return r.URL.Query().Get("own") == "1" }

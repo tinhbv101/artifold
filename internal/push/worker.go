@@ -170,6 +170,9 @@ func (w *Worker) message(ctx context.Context, n notify.Note) (Message, bool, err
 	if notify.PasskeyText(n.Kind) != "" {
 		return w.passkeyMessage(ctx, n)
 	}
+	if n.Kind == notify.KindOwner {
+		return w.ownerMessage(ctx, n)
+	}
 	p, err := w.pages.Access(ctx, n.UserID, n.PageID)
 	if errors.Is(err, pages.ErrNotFound) {
 		return Message{}, false, nil
@@ -214,6 +217,23 @@ func (w *Worker) passkeyMessage(ctx context.Context, n notify.Note) (Message, bo
 	}
 	title, body := Text(u.Lang, n, "", "")
 	return Message{Title: title, Body: body, Ref: n.Ref, Collapse: n.Kind, Badge: unread, Kind: n.Kind}, true, nil
+}
+
+func (w *Worker) ownerMessage(ctx context.Context, n notify.Note) (Message, bool, error) {
+	u, err := w.users.UserByID(ctx, n.UserID)
+	if err != nil {
+		return Message{}, false, err
+	}
+	actor, err := w.users.UserByID(ctx, n.ActorID)
+	if err != nil {
+		return Message{}, false, err
+	}
+	_, unread, err := w.notes.Feed(ctx, w.pages, w.users, n.UserID, 0, 0)
+	if err != nil {
+		return Message{}, false, err
+	}
+	return Message{Title: "Artifold", Body: notify.OwnerText(u.Lang, n, cmp.Or(actor.Name, actor.Email)), PageID: n.PageID, Ref: "p",
+		Collapse: cmp.Or(n.PageID, n.Kind), Badge: unread, Kind: notify.KindAutomation}, true, nil
 }
 
 // Text is all that a notification outside the app may say: the page title, who acted and what they did, never page content.

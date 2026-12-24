@@ -31,7 +31,7 @@ func (s *Service) AddSource(ctx context.Context, u auth.User, pageID string, in 
 	if err != nil {
 		return Source{}, err
 	}
-	if err := s.addInTx(ctx, pageID, src); err != nil {
+	if err := s.addInTx(ctx, u.ID, pageID, src); err != nil {
 		return Source{}, err
 	}
 	s.cache.clear()
@@ -39,12 +39,15 @@ func (s *Service) AddSource(ctx context.Context, u auth.User, pageID string, in 
 }
 
 // addInTx checks the cap and inserts in one transaction; the primary key rejects a duplicate name.
-func (s *Service) addInTx(ctx context.Context, pageID string, src Source) error {
+func (s *Service) addInTx(ctx context.Context, ownerID int64, pageID string, src Source) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := stillOwned(ctx, tx, ownerID, pageID); err != nil {
+		return err
+	}
 	var count int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM page_data_sources WHERE page_id = ?`, pageID).Scan(&count); err != nil {
 		return err
@@ -67,7 +70,8 @@ func (s *Service) RemoveSource(ctx context.Context, u auth.User, pageID, name st
 	if err := s.ownedPage(ctx, u, pageID); err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, `DELETE FROM page_data_sources WHERE page_id = ? AND name = ?`, pageID, name)
+	res, err := s.db.ExecContext(ctx, `DELETE FROM page_data_sources WHERE page_id = ?1 AND name = ?2
+		AND EXISTS (SELECT 1 FROM pages WHERE id = ?1 AND owner_id = ?3)`, pageID, name, u.ID)
 	if err != nil {
 		return err
 	}
@@ -110,19 +114,22 @@ func (s *Service) SetSources(ctx context.Context, u auth.User, pageID string, in
 			out = append(out, src)
 		}
 	}
-	if err := s.replaceSources(ctx, pageID, out); err != nil {
+	if err := s.replaceSources(ctx, u.ID, pageID, out); err != nil {
 		return nil, err
 	}
 	s.cache.clear()
 	return out, nil
 }
 
-func (s *Service) replaceSources(ctx context.Context, pageID string, srcs []Source) error {
+func (s *Service) replaceSources(ctx context.Context, ownerID int64, pageID string, srcs []Source) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := stillOwned(ctx, tx, ownerID, pageID); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM page_data_sources WHERE page_id = ?`, pageID); err != nil {
 		return err
 	}
@@ -145,6 +152,16 @@ func (s *Service) insertSource(ctx context.Context, ex execer, pageID string, sr
 	}
 	_, err = ex.ExecContext(ctx, `INSERT INTO page_data_sources(page_id, name, data_source_id, title, properties, created_at)
 		VALUES (?, ?, ?, ?, ?, ?)`, pageID, src.Name, src.DataSourceID, src.Title, string(props), s.now().Unix())
+	return err
+}
+
+// stillOwned stops a source resolved with a token of someone who gave the page away meanwhile.
+func stillOwned(ctx context.Context, tx *sql.Tx, ownerID int64, pageID string) error {
+	var ok bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pages WHERE id = ? AND owner_id = ? AND deleted_at IS NULL)`, pageID, ownerID).Scan(&ok)
+	if err == nil && !ok {
+		return pages.ErrForbidden
+	}
 	return err
 }
 

@@ -25,11 +25,11 @@ type area struct {
 }
 
 var areas = []area{
-	{key: "start", slugs: []string{"getting-started", "create-page", "templates", "settings", "passkeys"}},
-	{key: "organize", slugs: []string{"organize", "tree", "search", "versions", "trash"}},
-	{key: "share", slugs: []string{"share", "public-link", "guests", "workspaces"}},
-	{key: "kinds", slugs: []string{"board", "board-diagrams", "board-workshop", "sheet", "sheet-advanced", "design", "doc", "doc-suggestions", "doc-drafts", "doc-shared", "tasks", "timeline", "form", "form-approvals", "db", "dashboard"}},
-	{key: "together", slugs: []string{"comments", "notifications", "history", "reviews", "attachments"}},
+	{key: "start", slugs: []string{"getting-started", "create-page", "templates", "settings", "passkeys", "devices"}},
+	{key: "organize", slugs: []string{"organize", "tree", "search", "search-files", "versions", "trash", "review-day", "broken-links"}},
+	{key: "share", slugs: []string{"share", "access-requests", "change-owner", "public-link", "guests", "workspaces"}},
+	{key: "kinds", slugs: []string{"board", "board-diagrams", "board-workshop", "sheet", "sheet-advanced", "design", "doc", "doc-blocks", "doc-suggestions", "doc-drafts", "doc-shared", "find-replace", "tasks", "timeline", "workload", "form", "form-pages-files", "form-approvals", "db", "dashboard"}},
+	{key: "together", slugs: []string{"comments", "notifications", "history", "reviews", "read-confirm", "attachments"}},
 	{key: "connect", slugs: []string{"import-export", "sites", "automations", "webhooks", "calendar", "forges", "notion"}},
 	{key: "ai", slugs: []string{"ai", "ask", "mcp"}},
 	{key: "apps", slugs: []string{"extension", "mobile", "offline"}},

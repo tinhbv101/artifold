@@ -273,6 +273,44 @@ test('Outbox refuse keeps queued edits to an existing refused record; only the b
   assert.deepEqual(plain(ob.take()), [patch('r1', { b: { in: 3 } }, 'rows')]);
 });
 
+test('Outbox refuse also drops queued undo patches that build on the refused text, not an unrelated undo', () => {
+  const merge = (k, base, ours, cur) => (JSON.stringify(base) === JSON.stringify(cur) ? ours : cur);
+  const patch = (base, to) => ({ op: 'patch', coll: 'rows', id: 'r1', undo: 1, fields: { a: to }, base: { a: base } });
+  const chain = Live.Outbox({ rows: { r1: { a: '0' } } }, 1, merge);
+  chain.push([patch('0', '1')]);
+  chain.take();
+  chain.push([patch('1', '2')]);
+  chain.push([patch('2', '3')]);
+  chain.refuse(['r1']);
+  assert.equal(chain.pending, 0);
+  const other = Live.Outbox({ rows: { r1: { a: '0' } } }, 1, merge);
+  other.push([patch('0', '1')]);
+  other.take();
+  other.push([patch('0', 'x')]);
+  other.refuse(['r1']);
+  assert.deepEqual(plain(other.unsentOps().map((o) => o.fields)), [{ a: 'x' }]);
+});
+
+test('Outbox refuse keeps the undo steps after the one that takes the refused edit back, and those of other fields', () => {
+  const merge = (k, base, ours, cur) => (JSON.stringify(base) === JSON.stringify(cur) ? ours : cur);
+  const patch = (fields, base, more) => ({ op: 'patch', coll: 'blocks', id: 'b', fields, ...(base ? { base } : {}), ...more }), undo = { undo: 1 };
+  const typed = Live.Outbox({ blocks: { b: { runs: 'one two' } } }, 1, merge);
+  typed.push([patch({ runs: 'one two three' }, { runs: 'one two' })]);
+  typed.take();
+  typed.push([patch({ runs: 'one two' }, { runs: 'one two three' }, undo)]);
+  typed.push([patch({ runs: 'one' }, { runs: 'one two' }, undo)]);
+  typed.refuse(['b']);
+  assert.equal(typed.view().blocks.b.runs, 'one');
+  assert.equal(typed.pending, 1);
+  const retyped = Live.Outbox({ blocks: { b: { type: 'paragraph', runs: 'one two' } } }, 1, merge);
+  retyped.push([patch({ type: 'heading' })]);
+  retyped.take();
+  retyped.push([patch({ type: 'paragraph' }, null, undo)]);
+  retyped.push([patch({ runs: 'one' }, { runs: 'one two' }, undo)]);
+  retyped.refuse(['b']);
+  assert.deepEqual(plain(retyped.view().blocks.b), { type: 'paragraph', runs: 'one' });
+});
+
 test('Outbox refuse drops queued ops for a refused new record', () => {
   const ob = Live.Outbox({ rows: {} });
   ob.push([set('r5', { tab: 't', at: 'a0' }, 'rows')]);

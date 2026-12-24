@@ -17,6 +17,12 @@ var (
 	imageRe    = regexp.MustCompile(`^!\[(.*)\]\((\S+)\)$`)
 	tableSepRe = regexp.MustCompile(`^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$`)
 	numStartRe = regexp.MustCompile(`^(\d+)([.)])`)
+	calloutRe  = regexp.MustCompile(`^\[!([A-Za-z]+)\]$`)
+	foldRe     = regexp.MustCompile(`^(?:(.*)\s)?<!-- fold:(open|closed) -->$`)
+	notFoldRe  = regexp.MustCompile(`<!-- fold:(open|closed) -->[\s\p{Z}\x{85}]*$`)
+	backticks  = regexp.MustCompile("`+")
+	calloutOf  = map[string]string{"note": "NOTE", "tip": "TIP", "warning": "WARNING", "danger": "CAUTION"}
+	toneOf     = map[string]string{"NOTE": "note", "IMPORTANT": "note", "TIP": "tip", "WARNING": "warning", "CAUTION": "danger", "DANGER": "danger"}
 	listTypes  = map[string]bool{"bullet": true, "number": true, "check": true}
 )
 
@@ -50,6 +56,10 @@ func blockMarkdown(b Block, n int) string {
 	text := Inline(b.Runs)
 	switch b.Type {
 	case "heading":
+		text = notFoldRe.ReplaceAllString(text, `\$0`)
+		if b.Fold != "" {
+			text = strings.TrimLeft(strings.ReplaceAll(text, "\n", " ")+" <!-- fold:"+b.Fold+" -->", " ")
+		}
 		return strings.Repeat("#", max(1, min(b.Level, 3))) + " " + text
 	case "bullet":
 		return "- " + text
@@ -61,9 +71,21 @@ func blockMarkdown(b Block, n int) string {
 		}
 		return "- [ ] " + text
 	case "quote":
+		if name := calloutOf[b.Tone]; name != "" {
+			if text != "" {
+				text = "\n" + text
+			}
+			text = "[!" + name + "]" + text
+		}
 		return "> " + strings.ReplaceAll(text, "\n", "\n> ")
 	case "code":
-		return "```\n" + PlainText(BaseRuns(b.Runs)) + "\n```"
+		code, fence := PlainText(BaseRuns(b.Runs)), "```"
+		for _, run := range backticks.FindAllString(code, -1) {
+			if len(run) >= len(fence) {
+				fence = run + "`"
+			}
+		}
+		return fence + b.Lang + "\n" + code + "\n" + fence
 	case "table":
 		return tableMarkdown(b.Rows)
 	case "image":
@@ -196,12 +218,12 @@ func parseBlock(lines []string, i int) (Block, int, bool) {
 	t := strings.TrimSpace(lines[i])
 	switch {
 	case strings.HasPrefix(t, "```"):
-		j := i + 1
-		for j < len(lines) && strings.TrimSpace(lines[j]) != "```" {
+		j, fence := i+1, backticks.FindString(t)
+		for j < len(lines) && !closesFence(strings.TrimSpace(lines[j]), fence) {
 			j++
 		}
 		code := strings.Join(lines[i+1:min(j, len(lines))], "\n")
-		b := Block{Type: "code"}
+		b := Block{Type: "code", Lang: fenceLang(t)}
 		if code != "" {
 			b.Runs = []Run{{T: code}}
 		}
@@ -212,7 +234,12 @@ func parseBlock(lines []string, i int) (Block, int, bool) {
 		return Block{Type: "toc"}, i + 1, true
 	}
 	if m := headingRe.FindStringSubmatch(t); m != nil {
-		return Block{Type: "heading", Level: min(len(m[1]), 3), Runs: ParseInline(m[2])}, i + 1, true
+		b := Block{Type: "heading", Level: min(len(m[1]), 3)}
+		if f := foldRe.FindStringSubmatch(m[2]); f != nil {
+			m[2], b.Fold = f[1], f[2]
+		}
+		b.Runs = ParseInline(m[2])
+		return b, i + 1, true
 	}
 	if m := checkRe.FindStringSubmatch(t); m != nil {
 		b := Block{Type: "check", Runs: ParseInline(m[2])}
@@ -234,7 +261,12 @@ func parseBlock(lines []string, i int) (Block, int, bool) {
 			l := strings.TrimPrefix(strings.TrimSpace(lines[j]), ">")
 			q = append(q, strings.TrimPrefix(l, " "))
 		}
-		return Block{Type: "quote", Runs: ParseInline(strings.Join(q, "\n"))}, j, true
+		b := Block{Type: "quote"}
+		if m := calloutRe.FindStringSubmatch(strings.TrimSpace(q[0])); m != nil && toneOf[strings.ToUpper(m[1])] != "" {
+			b.Tone, q = toneOf[strings.ToUpper(m[1])], q[1:]
+		}
+		b.Runs = ParseInline(strings.Join(q, "\n"))
+		return b, j, true
 	}
 	if strings.HasPrefix(t, "|") && i+1 < len(lines) && tableSepRe.MatchString(strings.TrimSpace(lines[i+1])) {
 		rows := [][][]Run{tableCells(t)}
@@ -248,6 +280,21 @@ func parseBlock(lines []string, i int) (Block, int, bool) {
 		return Block{Type: "image", Src: m[2], Alt: PlainText(ParseInline(m[1]))}, i + 1, true
 	}
 	return Block{}, i, false
+}
+
+func closesFence(line, fence string) bool {
+	return len(line) >= len(fence) && strings.Trim(line, "`") == ""
+}
+
+func fenceLang(fence string) string {
+	info := strings.Fields(strings.TrimLeft(fence, "`"))
+	if len(info) == 0 {
+		return ""
+	}
+	if lang := strings.ToLower(info[0]); styleFields["lang"].MatchString(lang) {
+		return lang
+	}
+	return ""
 }
 
 func tableCells(line string) [][]Run {

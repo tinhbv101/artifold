@@ -64,6 +64,7 @@ func TestDetectAttachment(t *testing.T) {
 		{"p.webp", webpBytes, "image/webp", "p.webp"},
 		{"notes.txt", []byte("xin chào\nthế giới"), "text/plain", "notes.txt"},
 		{"data.csv", []byte("a,b\n1,2\n"), "text/csv", "data.csv"},
+		{"README.MD", []byte("# Ghi chú\n- một"), "text/markdown", "README.MD"},
 		{"report.docx", docx, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "report.docx"},
 		{"report.zip", docx, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "report.zip.docx"},
 		{"book.xlsx", xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "book.xlsx"},
@@ -92,7 +93,8 @@ func TestDetectAttachment(t *testing.T) {
 		{"a.out", []byte("\x7fELF\x02\x01\x01\x00")},
 		{"mac.bin", []byte("\xcf\xfa\xed\xfe\x07\x00\x00\x01")},
 		{"run.txt", []byte("#!/bin/sh\nrm -rf /\n")},
-		{"notes.md", []byte("# title\n")},
+		{"notes.md", []byte("<html><body>x</body></html>")},
+		{"notes.log", []byte("# title\n")},
 		{"blob.bin", []byte{0, 1, 2, 3, 4, 5}},
 		{"data.xml", []byte("<?xml version=\"1.0\"?><a/>")},
 	}

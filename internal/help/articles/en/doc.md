@@ -12,6 +12,7 @@ Write together, with headings, lists, tables, images and a table of contents.
 
 - **Table**, **Image** and **Divider** are in the toolbar.
 - **Table of contents** is built from your headings.
+- Callouts, folding sections, coloured code, diagrams and formulas: see the article Callouts, folding sections, code, diagrams and formulas.
 - **Embed page** shows another page, or a chart from a spreadsheet, inside the document. Readers see it only if they can view that page. From another document you can choose just one section or block: see the article Share a block between documents.
 - Type `[[` to link another page. The linked page then lists yours under **Mentioned in**.
 

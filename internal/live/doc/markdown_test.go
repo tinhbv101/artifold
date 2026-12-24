@@ -49,7 +49,7 @@ func TestMarkdownImportVariants(t *testing.T) {
 		{Type: "paragraph", Runs: []Run{{T: "đoạn một\nnối tiếp"}}},
 		{Type: "divider"},
 		{Type: "paragraph", Runs: []Run{{T: "x"}}},
-		{Type: "code", Runs: []Run{{T: "fmt"}}},
+		{Type: "code", Lang: "go", Runs: []Run{{T: "fmt"}}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		g, _ := json.Marshal(got)
@@ -77,5 +77,40 @@ func TestMarkdownRoundTripValid(t *testing.T) {
 				t.Errorf("%s block %d: %v", v.Name, i, err)
 			}
 		}
+	}
+}
+
+func TestMarkdownCalloutAndCodeVariants(t *testing.T) {
+	for md, want := range map[string]Block{
+		"> [!important]\n> x":         {Type: "quote", Tone: "note", Runs: []Run{{T: "x"}}},
+		">[!Danger]\n>x":              {Type: "quote", Tone: "danger", Runs: []Run{{T: "x"}}},
+		"> [!OTHER]\n> x":             {Type: "quote", Runs: []Run{{T: "[!OTHER]\nx"}}},
+		"> [!NOTE] x":                 {Type: "quote", Runs: []Run{{T: "[!NOTE] x"}}},
+		"``` JS title=a\nx\n```":      {Type: "code", Lang: "js", Runs: []Run{{T: "x"}}},
+		"```<script>\nx\n```":         {Type: "code", Runs: []Run{{T: "x"}}},
+		"## A <!-- fold:half -->":     {Type: "heading", Level: 2, Runs: []Run{{T: "A <!-- fold:half -->"}}},
+		"###### A <!-- fold:open -->": {Type: "heading", Level: 3, Fold: "open", Runs: []Run{{T: "A"}}},
+	} {
+		if got := FromMarkdown(md); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+			t.Errorf("%q = %+v", md, got)
+		}
+	}
+	if md := ToMarkdown([]Block{{Type: "heading", Level: 1, Fold: "open", Runs: []Run{{T: "một\nhai"}}}}); md != "# một hai <!-- fold:open -->\n" {
+		t.Errorf("folding heading of two lines = %q", md)
+	}
+}
+
+func TestMarkdownFoldingMarkFollowedBySpaceStaysText(t *testing.T) {
+	for _, tail := range []string{" ", "\t ", "\u00a0"} {
+		got := FromMarkdown(ToMarkdown([]Block{{Type: "heading", Level: 1, Runs: []Run{{T: "A <!-- fold:open -->" + tail}}}}))
+		if len(got) != 1 || got[0].Fold != "" || PlainText(got[0].Runs) != "A <!-- fold:open -->" {
+			t.Errorf("%q = %+v", tail, got)
+		}
+	}
+}
+
+func TestMarkdownFenceClosesOnOneAtLeastAsLong(t *testing.T) {
+	if got := FromMarkdown("````\na\n```\nb\n`````\nc"); len(got) != 2 || PlainText(got[0].Runs) != "a\n```\nb" || PlainText(got[1].Runs) != "c" {
+		t.Errorf("got %+v", got)
 	}
 }

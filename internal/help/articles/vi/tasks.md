@@ -7,6 +7,7 @@ Theo dõi việc bằng thẻ đi qua các cột trạng thái.
 1. Bấm **+ Thêm thẻ** trong một cột, gõ tên việc rồi nhấn Enter.
 2. Bấm vào thẻ để mở **Chi tiết việc**.
 3. Đặt **Người phụ trách**, **Hạn chót**, **Nhãn**, **Mô tả** và **Danh sách kiểm**.
+4. Đặt **Ước lượng (giờ)** nếu muốn việc này có trong màn hình **Khối lượng**.
 
 Người được giao nhận thông báo, và được nhắc khi việc sắp đến hạn. Chỉ giao được cho người xem được trang.
 

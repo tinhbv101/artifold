@@ -1,0 +1,104 @@
+[
+  {
+    "name": "operators by type",
+    "fields": [
+      { "id": "name", "type": "text" },
+      { "id": "age", "type": "number" },
+      { "id": "day", "type": "date" },
+      { "id": "team", "type": "choice", "options": ["Kỹ thuật", "Bán hàng"] },
+      { "id": "likes", "type": "multi", "options": ["Phở", "Bún"] },
+      { "id": "rate", "type": "rating" },
+      { "id": "cv", "type": "file" },
+      { "id": "t-is", "type": "text", "show": { "if": [{ "q": "name", "op": "is", "v": "Đồng Ý" }] } },
+      { "id": "t-not", "type": "text", "show": { "if": [{ "q": "name", "op": "not", "v": "không" }] } },
+      { "id": "t-has", "type": "text", "show": { "if": [{ "q": "name", "op": "has", "v": "đồng" }] } },
+      { "id": "t-set", "type": "text", "show": { "if": [{ "q": "name", "op": "set" }] } },
+      { "id": "n-is", "type": "text", "show": { "if": [{ "q": "age", "op": "is", "v": 0 }] } },
+      { "id": "n-not", "type": "text", "show": { "if": [{ "q": "age", "op": "not", "v": 18 }] } },
+      { "id": "n-gt", "type": "text", "show": { "if": [{ "q": "age", "op": "gt", "v": 17.5 }] } },
+      { "id": "n-lt", "type": "text", "show": { "if": [{ "q": "age", "op": "lt", "v": 18 }] } },
+      { "id": "d-gt", "type": "text", "show": { "if": [{ "q": "day", "op": "gt", "v": "2026-12-31" }] } },
+      { "id": "d-lt", "type": "text", "show": { "if": [{ "q": "day", "op": "lt", "v": "2026-12-31" }] } },
+      { "id": "c-is", "type": "text", "show": { "if": [{ "q": "team", "op": "is", "v": "Kỹ thuật" }] } },
+      { "id": "c-not", "type": "text", "show": { "if": [{ "q": "team", "op": "not", "v": "Kỹ thuật" }] } },
+      { "id": "m-has", "type": "text", "show": { "if": [{ "q": "likes", "op": "has", "v": "Bún" }] } },
+      { "id": "r-gt", "type": "text", "show": { "if": [{ "q": "rate", "op": "gt", "v": 3 }] } },
+      { "id": "f-set", "type": "text", "show": { "if": [{ "q": "cv", "op": "set" }] } }
+    ],
+    "always": ["name", "age", "day", "team", "likes", "rate", "cv"],
+    "cases": [
+      { "name": "nothing answered meets no condition, not even is not", "answers": {}, "shown": [] },
+      { "name": "blank text, empty lists and null are not answers", "answers": { "name": "  ", "likes": [], "cv": [], "age": null, "team": "" }, "shown": [] },
+      { "name": "text ignores case and spaces around it", "answers": { "name": "  đồng ý\n" }, "shown": ["t-is", "t-not", "t-has", "t-set"] },
+      { "name": "text keeps accents apart", "answers": { "name": "dong y" }, "shown": ["t-not", "t-set"] },
+      { "name": "text contains", "answers": { "name": "Tôi ĐỒNG tình" }, "shown": ["t-not", "t-has", "t-set"] },
+      { "name": "text is not", "answers": { "name": "KHÔNG" }, "shown": ["t-set"] },
+      { "name": "zero is an answer", "answers": { "age": 0 }, "shown": ["n-is", "n-not", "n-lt"] },
+      { "name": "number at the limit", "answers": { "age": 18 }, "shown": ["n-gt"] },
+      { "name": "a number sent as text is not an answer", "answers": { "age": "18" }, "shown": [] },
+      { "name": "day after", "answers": { "day": "2027-01-01" }, "shown": ["d-gt"] },
+      { "name": "same day is neither after nor before", "answers": { "day": "2026-12-31" }, "shown": [] },
+      { "name": "day before", "answers": { "day": "2026-02-28" }, "shown": ["d-lt"] },
+      { "name": "a day that does not exist is not an answer", "answers": { "day": "2026-02-30" }, "shown": [] },
+      { "name": "choice", "answers": { "team": "Kỹ thuật" }, "shown": ["c-is"] },
+      { "name": "another choice", "answers": { "team": "Bán hàng" }, "shown": ["c-not"] },
+      { "name": "a choice that is not offered is not an answer", "answers": { "team": "Khác" }, "shown": [] },
+      { "name": "several choices", "answers": { "likes": ["Phở", "Bún"] }, "shown": ["m-has"] },
+      { "name": "several choices without it", "answers": { "likes": ["Phở"] }, "shown": [] },
+      { "name": "rating", "answers": { "rate": 4 }, "shown": ["r-gt"] },
+      { "name": "a file", "answers": { "cv": ["0123456789abcdef0123456789abcdef"] }, "shown": ["f-set"] },
+      { "name": "a file name sent by an old tab is not a file", "answers": { "cv": "cv.pdf" }, "shown": [] }
+    ]
+  },
+  {
+    "name": "all, any and chains",
+    "fields": [
+      { "id": "a", "type": "text" },
+      { "id": "b", "type": "text", "show": { "if": [{ "q": "a", "op": "is", "v": "có" }] } },
+      { "id": "c", "type": "text", "show": { "if": [{ "q": "b", "op": "set" }] } },
+      { "id": "d", "type": "text", "show": { "if": [{ "q": "b", "op": "not", "v": "x" }] } },
+      { "id": "all", "type": "heading", "show": { "if": [{ "q": "a", "op": "set" }, { "q": "b", "op": "set" }] } },
+      { "id": "any", "type": "heading", "show": { "any": 1, "if": [{ "q": "a", "op": "set" }, { "q": "b", "op": "set" }] } }
+    ],
+    "always": ["a"],
+    "cases": [
+      { "name": "every link shown", "answers": { "a": "có", "b": "y", "c": "z" }, "shown": ["b", "c", "d", "all", "any"] },
+      { "name": "an answer left in a hidden question counts for nothing", "answers": { "a": "không", "b": "y", "c": "z" }, "shown": ["any"] },
+      { "name": "half of all is not all", "answers": { "a": "có" }, "shown": ["b", "any"] }
+    ]
+  },
+  {
+    "name": "conditions that no longer fit are left out",
+    "fields": [
+      { "id": "early", "type": "text", "show": { "if": [{ "q": "late", "op": "set" }] } },
+      { "id": "a", "type": "choice", "options": ["Có", "Không"] },
+      { "id": "h", "type": "heading" },
+      { "id": "self", "type": "text", "show": { "if": [{ "q": "self", "op": "set" }] } },
+      { "id": "gone", "type": "text", "show": { "if": [{ "q": "deleted", "op": "set" }] } },
+      { "id": "onhead", "type": "text", "show": { "if": [{ "q": "h", "op": "set" }] } },
+      { "id": "option", "type": "text", "show": { "if": [{ "q": "a", "op": "is", "v": "Có thể" }] } },
+      { "id": "op", "type": "text", "show": { "if": [{ "q": "a", "op": "gt", "v": 3 }] } },
+      { "id": "kind", "type": "text", "show": { "if": [{ "q": "a", "op": "is", "v": 3 }] } },
+      { "id": "rest", "type": "text", "show": { "if": [{ "q": "deleted", "op": "set" }, { "q": "a", "op": "is", "v": "Có" }] } },
+      { "id": "late", "type": "text" }
+    ],
+    "always": ["early", "a", "h", "self", "gone", "onhead", "option", "op", "kind", "late"],
+    "cases": [
+      { "name": "shown to everyone", "answers": {}, "shown": [] },
+      { "name": "the conditions that still fit decide", "answers": { "a": "Có" }, "shown": ["rest"] }
+    ]
+  },
+  {
+    "name": "files are off for visitors",
+    "files": false,
+    "fields": [
+      { "id": "a", "type": "text" },
+      { "id": "cv", "type": "file" },
+      { "id": "b", "type": "text", "show": { "if": [{ "q": "cv", "op": "set" }] } }
+    ],
+    "always": ["a"],
+    "cases": [
+      { "name": "neither the file question nor what depends on it", "answers": { "cv": ["0123456789abcdef0123456789abcdef"] }, "shown": [] }
+    ]
+  }
+]

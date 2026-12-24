@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"html/template"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"sync"
@@ -22,6 +23,7 @@ type mobilePending struct {
 	challenge string
 	token     string
 	expires   time.Time
+	from      signIn
 }
 
 type mobilePendings struct {
@@ -47,15 +49,23 @@ func (p *mobilePendings) put(v mobilePending, now time.Time) (string, error) {
 	return id, nil
 }
 
-func (p *mobilePendings) take(id, token string, now time.Time) (mobilePending, bool) {
+// take removes the entry and hands it to use before anyone else, such as drop, gets in.
+func (p *mobilePendings) take(id, token string, now time.Time, use func(mobilePending)) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	v, ok := p.byID[id]
 	if !ok || now.After(v.expires) || subtle.ConstantTimeCompare([]byte(v.token), []byte(token)) != 1 {
-		return mobilePending{}, false
+		return false
 	}
 	delete(p.byID, id)
-	return v, true
+	use(v)
+	return true
+}
+
+func (p *mobilePendings) drop(userID int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	maps.DeleteFunc(p.byID, func(_ string, v mobilePending) bool { return v.userID == userID })
 }
 
 var mobileConfirmPage = template.Must(template.New("m").Parse(`<!DOCTYPE html>
@@ -71,14 +81,14 @@ var mobileConfirmPage = template.Must(template.New("m").Parse(`<!DOCTYPE html>
 </main></html>`))
 
 // askMobileConfirm holds a finished mobile sign-in until the person confirms it on our own page.
-func (f *Flow) askMobileConfirm(w http.ResponseWriter, u User, passkeyID int64, challenge string) {
+func (f *Flow) askMobileConfirm(w http.ResponseWriter, u User, passkeyID int64, challenge string, from signIn) {
 	now := time.Now()
 	token, err := randomString()
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	id, err := pendingMobile.put(mobilePending{userID: u.ID, passkeyID: passkeyID, email: u.Email, challenge: challenge, token: token, expires: now.Add(mobilePendingTTL)}, now)
+	id, err := pendingMobile.put(mobilePending{userID: u.ID, passkeyID: passkeyID, email: u.Email, challenge: challenge, token: token, expires: now.Add(mobilePendingTTL), from: from}, now)
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
@@ -103,13 +113,14 @@ func MobileConfirm(store *Store) http.HandlerFunc {
 			http.Error(w, "đăng nhập đã hết hạn, hãy thử lại từ ứng dụng", http.StatusForbidden)
 			return
 		}
-		v, ok := pendingMobile.take(c.Value, r.PostFormValue("t"), time.Now())
-		if !ok {
+		var code string
+		if !pendingMobile.take(c.Value, r.PostFormValue("t"), time.Now(), func(v mobilePending) {
+			code, err = store.createMobileCode(r.Context(), v.userID, v.passkeyID, v.challenge, v.from)
+		}) {
 			http.Error(w, "đăng nhập đã hết hạn, hãy thử lại từ ứng dụng", http.StatusForbidden)
 			return
 		}
 		http.SetCookie(w, &http.Cookie{Name: mobilePendingCookie, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
-		code, err := store.createMobileCode(r.Context(), v.userID, v.passkeyID, v.challenge)
 		if err != nil {
 			log.Printf("mobile code: %v", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"teampages/internal/pages"
 )
 
 // AnswerError refuses a response: Fields holds a message per field id, Message one for the whole response.
@@ -25,7 +27,7 @@ func (e *AnswerError) Error() string {
 }
 
 // Answers checks a response against the fields and returns sheet cell inputs by field id;
-// text is prefixed with ' so the sheet never reads it as a formula, number or boolean.
+// the answer to a file question is the list of its upload ids, and text is prefixed with ' so the sheet never reads it as a formula, number or boolean.
 func Answers(fields []Field, raw map[string]json.RawMessage) (map[string]any, error) {
 	if len(raw) > MaxFields {
 		return nil, &AnswerError{Message: fmt.Sprintf("tối đa %d câu trả lời", MaxFields)}
@@ -56,8 +58,22 @@ func Answers(fields []Field, raw map[string]json.RawMessage) (map[string]any, er
 }
 
 func blank(raw json.RawMessage) bool {
-	t := string(bytes.TrimSpace(raw))
-	return t == "" || t == "null" || t == `""` || t == "[]"
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return true
+	}
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return false
+	}
+	switch v := v.(type) {
+	case nil:
+		return true
+	case string:
+		return strings.TrimSpace(v) == ""
+	case []any:
+		return len(v) == 0
+	}
+	return false
 }
 
 func answer(f Field, raw json.RawMessage) (any, int, string) {
@@ -71,6 +87,16 @@ func answer(f Field, raw json.RawMessage) (any, int, string) {
 			return nil, 0, "Hãy nhập một số"
 		}
 		return n, 0, ""
+	case "file":
+		var ids []string
+		if json.Unmarshal(raw, &ids) != nil || slices.ContainsFunc(ids, func(id string) bool { return !pages.ValidFormFileID(id) }) ||
+			len(slices.Compact(slices.Sorted(slices.Values(ids)))) != len(ids) {
+			return nil, 0, "Hãy tải lại trang rồi chọn tệp"
+		}
+		if len(ids) > MaxFiles {
+			return nil, 0, fmt.Sprintf("Tối đa %d tệp", MaxFiles)
+		}
+		return ids, 0, ""
 	case "rating":
 		var n float64
 		if json.Unmarshal(raw, &n) != nil || n != math.Trunc(n) || n < 1 || n > MaxRating {
@@ -96,9 +122,6 @@ func answer(f Field, raw json.RawMessage) (any, int, string) {
 	var s string
 	if json.Unmarshal(raw, &s) != nil {
 		return nil, 0, "Câu trả lời phải là chữ"
-	}
-	if strings.TrimSpace(s) == "" {
-		return nil, 0, ""
 	}
 	n := utf8.RuneCountInString(s)
 	switch {

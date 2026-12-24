@@ -3,6 +3,17 @@
 <div class="mx-auto mt-16 max-w-md text-center">
   <p class="font-mono text-sm text-clay">{{.Status}}</p>
   <h1 class="mt-2 font-serif text-3xl first-letter:uppercase">{{.Msg}}</h1>
+  {{with .AskAccess}}
+  {{if .Sent}}<p class="mt-4 text-sm" role="status">{{t "access.sent"}}</p>{{else}}
+  <p class="mt-4 text-sm text-muted">{{t "access.ask_text"}}</p>
+  <form method="post" action="/a/{{.ID}}/access-requests" class="mt-6 space-y-3 text-left">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label class="block text-sm font-medium" for="access-note">{{t "access.note"}}</label>
+    <textarea id="access-note" name="note" rows="3" maxlength="500" class="input h-auto py-2.5"></textarea>
+    <div class="flex items-center justify-end gap-1">{{template "help-link" "access-requests"}}<button class="btn btn-primary">{{t "access.ask"}}</button></div>
+  </form>
+  {{end}}
+  {{end}}
   <a href="/" class="btn btn-ghost mt-6">{{t "common.back_to_pages"}}</a>
 </div>
 {{end}}

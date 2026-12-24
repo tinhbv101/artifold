@@ -12,6 +12,7 @@ Viết cùng nhau: tiêu đề, danh sách, bảng, ảnh và mục lục.
 
 - **Bảng**, **Ảnh** và **Đường kẻ** có trên thanh công cụ.
 - **Mục lục** tự lấy từ các tiêu đề.
+- Khung ghi chú, mục thu gọn được, mã có màu, sơ đồ và công thức: xem bài Khung ghi chú, mục thu gọn, mã, sơ đồ và công thức.
 - **Nhúng trang** đặt một trang khác, hoặc một biểu đồ của bảng tính, vào giữa tài liệu. Người xem chỉ thấy nếu họ có quyền xem trang đó. Với tài liệu khác, bạn có thể chỉ chọn một mục hoặc một khối: xem bài Dùng chung một khối giữa các tài liệu.
 - Gõ `[[` để chèn liên kết tới một trang. Trang được nhắc sẽ hiện mục **Được nhắc đến ở**.
 

@@ -68,7 +68,7 @@ prototypes, one-off tools. One Go binary, one SQLite file.
 - **Review workflow**: request a review from up to five members, who approve or ask for changes; status
   badge, history, list filter and notifications.
 - **Forms** ("Biểu mẫu"): questions of several types, answers from members or through the public link
-  (rate-limited), collected into a linked sheet.
+  (rate-limited), collected into a linked sheet; conditions, several pages and file answers.
 - **Page links and embeds**: `[[` to link pages in docs and comments, "Được nhắc đến ở" backlinks, and
   read-only embeds of other pages in docs and whiteboards, shown with the viewer's own access in an
   isolated frame the host page cannot read.
@@ -116,9 +116,19 @@ prototypes, one-off tools. One Go binary, one SQLite file.
   parent's access; a move that would let more people in asks first.
 - **Timeline** ("Dòng thời gian") on task boards and databases: start and end dates, dependencies, milestones,
   repeating cards and the critical path.
+- **Workload** ("Khối lượng"): estimated hours of open cards per person and week, over the task boards the viewer can
+  open, against each person's weekly hours.
 - **Attachments** (25 MB each) with a PDF and image viewer where comments are pinned to a region.
+- **Search in files and comments**: the text of PDF, Word, Markdown, CSV and text attachments and of comments, shown
+  only to people who can open the page. PDF text needs Chrome on the server.
+- **Ask for access, hand over, confirm reading**: a member asks the owner for a page they cannot open, an owner gives
+  pages to another member, and a page can ask people to confirm that they have read it.
+- **Review day and broken links**: a page can name a person in charge and a day to check it again; a screen lists
+  links to pages that are gone.
 - **Dashboards** ("Bảng điều khiển"): number, chart, table and text cards fed live by sheets and databases, each
   computed with the reader's own access.
+- **Document blocks and find**: callouts, folding headings, coloured code, Mermaid diagrams and formulas; find and
+  replace in documents and sheets with one undo.
 - **Private drafts** of documents, published back block by block with a choice where both sides changed.
 - **Inbox**: snooze a notification, follow or mute a page, and see your open threads in "Góp ý của tôi".
 - **English and Vietnamese** interface, light and dark theme, both saved per member.
@@ -247,6 +257,7 @@ Notes for page authors:
 - `update` needs the complete file set; files left out are dropped.
 
 Removing an email from the whitelist revokes its sessions, passkeys and API keys.
+People see and end their own sessions at `/settings/devices`; ending sessions leaves API keys alone.
 
 ### Notion data
 

@@ -6,6 +6,8 @@ Click **Status** in the top bar. It shows the database size, free disk space, **
 
 Act early when the disk is nearly full or a job keeps failing.
 
+**Search in attachments** shows how many files are read, waiting or unreadable. PDFs are read only when Chrome is there; until then they wait and are read later.
+
 The server test-restores the newest backup by itself; see the article on the backup check.
 
 ## Search the log

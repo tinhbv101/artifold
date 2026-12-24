@@ -63,7 +63,23 @@ textarea.fm-input{resize:vertical}
 .fm-rating .fm-opt input{position:absolute;opacity:0;width:100%;height:100%;cursor:pointer}
 .fm-rating .fm-opt:has(input:checked){background:var(--fm-accent);border-color:var(--fm-accent);color:var(--tp-on-clay)}
 .fm-rating .fm-opt:has(input:focus-visible){outline:2px solid var(--fm-accent);outline-offset:2px}
-.fm-submit{align-self:flex-start;min-height:44px;padding:0 24px;font-weight:600}
+.fm-nav{display:flex;flex-wrap:wrap;gap:8px}
+.fm-nav .fm-btn{min-height:44px;padding:0 24px;font-weight:600}
+.fm-progress{margin:0;color:var(--fm-muted);font-size:14px}
+#form .fm-section h2:focus,#form .fm-progress:focus{outline:none}
+.fm-pick{position:relative;display:inline-flex;align-items:center;min-height:44px;margin-bottom:8px;overflow:hidden}
+.fm-pick input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.fm-pick:has(input:focus-visible){outline:2px solid var(--fm-accent);outline-offset:2px}
+.fm-pick:has(input:disabled){opacity:.5}
+.fm-files{margin:0;padding:0;list-style:none}
+.fm-files li{display:flex;align-items:center;gap:8px;min-height:44px;border-top:1px solid var(--fm-line)}
+.fm-files .fm-ibtn{min-width:44px;height:44px;margin-left:auto}
+.fm-file-name{min-width:0;overflow-wrap:anywhere}
+.fm-file-state{color:var(--fm-muted);font-size:14px}
+.fm-file-bad .fm-file-state{color:var(--fm-bad)}
+.fm-cond{flex-wrap:wrap}
+.fm-cond .fm-sel{max-width:100%;min-width:0}
+.fm-cond .fm-input{flex:1 1 120px;width:auto}
 .fm-done{padding:20px;border:1px solid var(--fm-ok);border-radius:12px;background:var(--fm-card)}
 .fm-done h2{margin:0 0 6px;color:var(--fm-ok)}
 .fm-closed{padding:16px;border:1px solid var(--fm-line);border-radius:12px;background:var(--fm-hl)}

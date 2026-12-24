@@ -416,7 +416,7 @@
         })
         .then(function (d) {
           if (n !== seq) return;
-          items = d.pages || [];
+          items = (d.pages || []).concat(d.matches || []);
           active = items.length ? 0 : -1;
           render();
         })
@@ -700,11 +700,11 @@
               if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(d.id)) location.assign("/a/" + d.id);
             });
           }
-          // #comments and #review (activity links) must reach their section even when the board fills a phone screen.
+          // The sections below the frame that notes link to must reach their section even when the board fills a phone screen.
           var root = this.$root;
           var toComments = function () {
             var anchor = location.hash.slice(1);
-            if (anchor !== "comments" && anchor !== "review") return;
+            if (["comments", "review", "reads-panel", "freshness"].indexOf(anchor) < 0) return;
             root.classList.remove("board-full");
             var t = root.querySelector('[x-on\\:click="toggleBoard"]');
             if (t) t.setAttribute("aria-pressed", "true");

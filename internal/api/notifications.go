@@ -30,6 +30,9 @@ func toNoteJSON(n notify.Item, lang string) noteJSON {
 	if text := notify.ApprovalText(n.Kind, n.Ref); text != "" {
 		n.Kind, n.Ref = notify.KindAutomation, "a"+i18n.Phrase(lang, text, n.ActorName)
 	}
+	if text := notify.OwnerText(lang, n.Note, n.ActorName); text != "" {
+		n.Kind, n.Ref = notify.KindAutomation, "p"+text
+	}
 	out := noteJSON{n.ID, n.Kind, n.PageID, n.PageTitle, n.ActorName, n.Ref, ts(n.CreatedAt), n.Read, ""}
 	if !n.SnoozedUntil.IsZero() {
 		out.Snoozed = ts(n.SnoozedUntil)

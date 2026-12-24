@@ -29,6 +29,7 @@ import (
 	"teampages/internal/digest"
 	"teampages/internal/events"
 	"teampages/internal/export"
+	"teampages/internal/filetext"
 	"teampages/internal/forges"
 	"teampages/internal/importer"
 	"teampages/internal/live"
@@ -54,6 +55,7 @@ import (
 	"teampages/internal/thumbs"
 	"teampages/internal/web"
 	"teampages/internal/webhooks"
+	"teampages/internal/workload"
 )
 
 const (
@@ -100,6 +102,7 @@ type app struct {
 	forges     *forges.Service
 	semantic   *semantic.Service
 	forms      *form.Service
+	files      *filetext.Worker
 }
 
 // liveAccess gives the live routes page access and display names.
@@ -146,6 +149,8 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	th.SetLive(liveThumbFrameURL(cfg, ps), thumbs.LiveEvery)
 	mon := newMonitor(cfg, d, r)
 	th.OnResult(mon.Recorder(monitor.KindThumbs))
+	files := filetext.New(ps, th)
+	ps.OnAttachmentAdded(files.Wake)
 	ps.OnNewVersion(func(id string, v int, owner int64) {
 		// A page that turned plain must not keep serving its old live image.
 		if err := th.DropLive(id); err != nil {
@@ -174,7 +179,10 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		forms.PageChanged(context.Background(), id)
 	})
 	var autos *automations.Service
-	liveSrv.OnFormSubmit(formEvents(bus, forms.Submit, func(id string, actor int64, a map[string]json.RawMessage) { autos.FormResponse(id, actor, a) }))
+	liveSrv.OnFormSubmit(formEvents(bus, forms.Submit))
+	liveSrv.OnFormFile(live.FormFileHandlers{Accepts: forms.AcceptsFile, Upload: forms.Upload, Drop: forms.DropFile})
+	forms.OnResponse(func(id string, actor int64, a map[string]json.RawMessage) { autos.FormResponse(id, actor, a) })
+	forms.LinkFiles(cfg.AppOrigin)
 	idx := search.NewIndexer(ps.SearchIndex(), searchRender(ps, liveStore, liveSrv.Kind), time.Now)
 	assistant := newAI(cfg, d, sealer, searchRender(ps, liveStore, liveSrv.Kind))
 	sem := newSemantic(d, assistant, ps, searchRender(ps, liveStore, liveSrv.Kind))
@@ -204,8 +212,23 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 			go nt.Version(context.Background(), ev.PageID, ev.ActorID, v)
 		}
 	})
+	ps.SetLive(liveSrv)
+	ps.OnHandover(handedOver(nt, th, cfg.DataDir))
 	ps.OnSubpageOpened(func(id, _ string, owner int64, actor auth.User) {
 		nt.SubpageOpened(context.Background(), id, owner, actor.ID)
+	})
+	ps.OnAccessRequest(func(r pages.AccessRequest, owner int64) error {
+		return nt.AccessRequest(context.Background(), r.PageID, owner, r.UserID, r.ID)
+	})
+	ps.OnRead(func(ev pages.ReadEvent) error {
+		kind := notify.KindReadRequest
+		if ev.Reminder {
+			kind = notify.KindReadReminder
+		}
+		return nt.Read(context.Background(), kind, ev.PageID, ev.ActorID, ev.Users)
+	})
+	ps.OnReviewDay(func(id string, person int64) error {
+		return nt.ReviewDay(context.Background(), id, person)
 	})
 	ps.OnRetentionWarning(func(id string, owner int64, at time.Time) {
 		if err := nt.Retention(context.Background(), owner, id, at); err != nil {
@@ -271,6 +294,9 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	al := audit.New(d, time.Now)
 	ps.OnAudit(auditEvents(bus, al.Record))
 	store.OnAudit(al.Record)
+	store.OnNewDevice(nt.NewDevice)
+	store.OnSessionEnd(func() { liveSrv.CloseEnded(context.Background()) })
+	liveSrv.SetSessions(store.SessionAlive)
 	forms.OnAudit(al.Record)
 	passkeys, err := auth.NewPasskeys(cfg, store)
 	if err != nil {
@@ -293,9 +319,10 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	fg := newForges(cfg, d, ps, liveSrv, liveStore, sealer)
 	team := templates.NewTeam(d, ps, liveSrv, time.Now)
 	bk := newBackup(cfg, d, mon)
+	load := workload.New(d, store, time.Now)
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Logins: auth.Providers(cfg, store), Keys: keys, Pages: ps,
-		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, ps.PublicGenValid, time.Now, content.WithAttachments(ps),
+		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, ps.PublicGenValid, time.Now, content.WithAttachments(ps), content.WithFormFiles(forms),
 			content.WithUserLang(func(ctx context.Context, id int64) (string, error) {
 				u, err := store.UserByID(ctx, id)
 				return u.Lang, err
@@ -305,7 +332,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 			})),
 		MCP: mcpserver.New(keys, ps, data, liveSrv, exp, notes, store, cfg.AppOrigin, mcpserver.WithImporter(imp), mcpserver.WithWebhooks(hooks, cal), mcpserver.WithTeamTemplates(team), mcpserver.WithAutomations(autos), mcpserver.WithForms(forms)),
 		API: api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes,
-			Devices: devices, Push: providers, Import: imp, Webhooks: hooks, Calendar: cal, Automations: autos, Forms: forms}),
+			Devices: devices, Push: providers, Import: imp, Webhooks: hooks, Calendar: cal, Automations: autos, Forms: forms, Workload: load}),
 		Import:     imp,
 		Data:       data,
 		Hub:        hub,
@@ -332,8 +359,9 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		Automations:   autos,
 		Forges:        fg,
 		Forms:         forms,
+		Workload:      load,
 	})
-	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL, mon, chans, al, bk, pv, nt, ds, hooks, moves, autos, fg, sem, forms}, nil
+	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL, mon, chans, al, bk, pv, nt, ds, hooks, moves, autos, fg, sem, forms, files}, nil
 }
 
 // newPush builds a sender per device platform from the configured key files; a provider that fails to load is logged and left off.
@@ -432,6 +460,8 @@ func startSearch(ctx context.Context, a app) (wait func()) {
 	go func() { a.search.Run(ctx); close(done) }()
 	semDone := make(chan struct{})
 	go func() { a.semantic.Run(ctx); close(semDone) }()
+	filesDone := make(chan struct{})
+	go func() { a.files.Run(ctx); close(filesDone) }()
 	go func() {
 		if _, err := a.pages.DeleteOrphanIndexRows(ctx); err != nil {
 			log.Printf("search orphans: %v", err)
@@ -445,7 +475,7 @@ func startSearch(ctx context.Context, a app) (wait func()) {
 			a.search.Enqueue(id)
 		}
 	}()
-	return func() { <-done; <-semDone }
+	return func() { <-done; <-semDone; <-filesDone }
 }
 
 // signFrame signs the current version for Chrome if owner can open it; plain gets a no-user token so leaked page JS cannot act as the owner.
@@ -614,6 +644,9 @@ func maintain(ctx context.Context, a app, now time.Time, retention time.Duration
 	if err := a.notify.Purge(ctx); err != nil {
 		log.Printf("purge notifications: %v", err)
 	}
+	if err := a.pages.PurgeAccessRequests(ctx); err != nil {
+		log.Printf("purge access requests: %v", err)
+	}
 	if _, err := a.devices.PurgeStale(ctx, now.Add(-a.sessionTTL)); err != nil {
 		log.Printf("purge push devices: %v", err)
 	}
@@ -622,6 +655,9 @@ func maintain(ctx context.Context, a app, now time.Time, retention time.Duration
 	}
 	if err := a.views.Purge(ctx, now); err != nil {
 		log.Printf("purge page views: %v", err)
+	}
+	if err := a.forms.SweepFiles(ctx); err != nil {
+		log.Printf("sweep form files: %v", err)
 	}
 	if err := a.autos.Purge(ctx, now); err != nil {
 		log.Printf("purge automation runs: %v", err)
@@ -655,10 +691,29 @@ func wakeSnoozed(ctx context.Context, a app) {
 	}
 }
 
+func sweepAccessRequests(ctx context.Context, a app) {
+	if err := a.pages.SweepAccessRequests(ctx); err != nil {
+		log.Printf("sweep access requests: %v", err)
+	}
+}
+
+func sweepReads(ctx context.Context, a app) {
+	if err := a.pages.SweepReads(ctx); err != nil {
+		log.Printf("sweep read requests: %v", err)
+	}
+	if err := a.pages.SweepFreshness(ctx); err != nil {
+		log.Printf("sweep review days: %v", err)
+	}
+}
+
 func maintainLoop(ctx context.Context, a app, retention time.Duration) {
 	t := time.NewTicker(maintenanceEvery)
 	defer t.Stop()
-	go every(ctx, wakeEvery, func() { wakeSnoozed(ctx, a) })
+	go every(ctx, wakeEvery, func() {
+		wakeSnoozed(ctx, a)
+		sweepAccessRequests(ctx, a)
+		sweepReads(ctx, a)
+	})
 	for {
 		maintain(ctx, a, time.Now(), retention)
 		select {

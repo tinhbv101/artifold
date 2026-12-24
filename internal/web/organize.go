@@ -200,8 +200,10 @@ func (h pageHandlers) quick(w http.ResponseWriter, r *http.Request) {
 			add(p, true)
 		}
 	}
+	matches := []quickItem{}
 	if q != "" {
-		found, err := h.d.Pages.List(r.Context(), u, pages.ListFilter{Tab: pages.TabAll, Query: q})
+		f := pages.ListFilter{Tab: pages.TabAll, Query: q}
+		found, err := h.d.Pages.List(r.Context(), u, f)
 		if err != nil {
 			h.fail(w, r, err)
 			return
@@ -209,10 +211,14 @@ func (h pageHandlers) quick(w http.ResponseWriter, r *http.Request) {
 		for _, p := range found {
 			add(p, false)
 		}
+		if matches, err = h.quickMatches(r, u, f); err != nil {
+			h.fail(w, r, err)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	if err := json.NewEncoder(w).Encode(map[string]any{"pages": out}); err != nil {
+	if err := json.NewEncoder(w).Encode(map[string]any{"pages": out, "matches": matches}); err != nil {
 		log.Printf("quick: %v", err)
 	}
 }

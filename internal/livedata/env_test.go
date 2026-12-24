@@ -71,13 +71,14 @@ func (c *clock) add(d time.Duration) { c.mu.Lock(); c.t = c.t.Add(d); c.mu.Unloc
 
 // fakeNotion answers the four Notion endpoints the service uses.
 type fakeNotion struct {
-	srv     *httptest.Server
-	queries atomic.Int32
-	mu      sync.Mutex
-	queryFn http.HandlerFunc // overrides the default query answer
-	deny    map[string]bool  // data source ids whose query answers 404
-	lastID  string           // data source id of the latest query
-	props   []string         // filter_properties of the latest query
+	onResolve func()
+	srv       *httptest.Server
+	queries   atomic.Int32
+	mu        sync.Mutex
+	queryFn   http.HandlerFunc // overrides the default query answer
+	deny      map[string]bool  // data source ids whose query answers 404
+	lastID    string           // data source id of the latest query
+	props     []string         // filter_properties of the latest query
 }
 
 func (f *fakeNotion) last() string { f.mu.Lock(); defer f.mu.Unlock(); return f.lastID }
@@ -109,6 +110,9 @@ func newFakeNotion(t *testing.T) *fakeNotion {
 		writeJSON(w, 200, map[string]any{"bot": map[string]any{"workspace_name": "Acme"}})
 	})
 	mux.HandleFunc("GET /v1/data_sources/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if f.onResolve != nil {
+			f.onResolve()
+		}
 		writeJSON(w, 200, map[string]any{"id": r.PathValue("id"), "title": []any{map[string]any{"plain_text": "Tasks"}}})
 	})
 	mux.HandleFunc("GET /v1/databases/{id}", func(w http.ResponseWriter, r *http.Request) {

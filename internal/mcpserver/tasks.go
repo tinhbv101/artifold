@@ -20,16 +20,16 @@ import (
 const maxTaskOps = 200
 
 const tasksReadDesc = "Read a task board (kanban) page: columns in order with their cards (title, description as inline Markdown, assignees," +
-	" start and due date, dependencies, milestone flag, repeat rule, labels, checklist, page links), the board's labels, the members who can be assigned, comment threads per card and who is editing now." +
+	" start and due date, estimate in hours, dependencies, milestone flag, repeat rule, labels, checklist, page links), the board's labels, the members who can be assigned, comment threads per card and who is editing now." +
 	" Any member who can view the page may read."
 
 const tasksWriteDesc = "Change a task board page (edit access needed); people watching see it at once under your name. Ops run in order and atomically:" +
 	" {add_column:{title, color?, done?, after?: column id | first?: true}}, {update_column:{id, title?, color?, done?}} (done: cards there are finished, no due reminders; a column titled Xong is done unless set false), {move_column:{id, after?|first?}}," +
 	" {delete_column:id} (only when it has no cards)," +
-	" {add_card:{column, title, desc?, assignees?: [emails], due?: YYYY-MM-DD, labels?: [label ids or names], checklist?: [texts], links?: [{id: page id, title}], start?: YYYY-MM-DD, deps?: [card ids or titles], milestone?: bool," +
+	" {add_card:{column, title, desc?, assignees?: [emails], due?: YYYY-MM-DD, estimate?: hours of work (0.25–1000 in quarter steps, for the workload screen), labels?: [label ids or names], checklist?: [texts], links?: [{id: page id, title}], start?: YYYY-MM-DD, deps?: [card ids or titles], milestone?: bool," +
 	" recur?: {every: daily|weekly|monthly, interval: 1–365, weekday?: 1 Monday…7 Sunday (weekly), day?: 1–31 (monthly)}, after?: card id | first?}} (default: end of the column)," +
 	" deps are finish-to-start and may not form a cycle; when a repeating card reaches a done column the server adds its next occurrence with dates advanced," +
-	" {update_card:{id, title?, desc?, assignees?, due? (\"\" clears), start? (\"\" clears), deps?, milestone?, recur? ({every:\"\"} clears), labels?, checklist?: [{text, done}], links?}} (a given list replaces the old one)," +
+	" {update_card:{id, title?, desc?, assignees?, due? (\"\" clears), start? (\"\" clears), estimate? (0 clears), deps?, milestone?, recur? ({every:\"\"} clears), labels?, checklist?: [{text, done}], links?}} (a given list replaces the old one)," +
 	" {move_card:{id, column?, after?|first?}}, {delete_card:id}, {add_label:{name, color}}, {update_label:{id, name?, color?}}, {delete_label:id} (also removed from cards)," +
 	" {comment:{card, text}}, {reply:{thread, text}}, {resolve:thread}. Colours: yellow, peach, pink, green, blue, purple, white." +
 	" desc is inline Markdown: **bold**, *italic*, `code`, [link](https://…). Assignees must be members who can view the page (see members). At most 200 ops per call."
@@ -74,6 +74,7 @@ type TaskCardOut struct {
 	Deps      []string       `json:"deps,omitempty" jsonschema:"ids of cards that must finish before this one starts"`
 	Milestone bool           `json:"milestone,omitempty"`
 	Recur     *tasks.Recur   `json:"recur,omitempty"`
+	Estimate  float64        `json:"estimate,omitempty" jsonschema:"hours of work"`
 }
 
 type TaskColumnOut struct {
@@ -132,6 +133,7 @@ type TaskCardIn struct {
 	Deps      []string     `json:"deps,omitempty" jsonschema:"card ids or titles this card waits for (finish-to-start)"`
 	Milestone bool         `json:"milestone,omitempty"`
 	Recur     *tasks.Recur `json:"recur,omitempty"`
+	Estimate  float64      `json:"estimate,omitempty" jsonschema:"hours of work, 0.25 to 1000 in quarter steps"`
 	After     string       `json:"after,omitempty"`
 	First     bool         `json:"first,omitempty"`
 }
@@ -149,6 +151,7 @@ type TaskCardUpdate struct {
 	Deps      []string     `json:"deps,omitempty"`
 	Milestone *bool        `json:"milestone,omitempty"`
 	Recur     *tasks.Recur `json:"recur,omitempty" jsonschema:"every \"\" clears"`
+	Estimate  *float64     `json:"estimate,omitempty" jsonschema:"hours of work; 0 clears"`
 }
 
 type TaskMove struct {
@@ -257,7 +260,7 @@ func (h *handler) tasksRead(ctx context.Context, req *mcp.CallToolRequest, in Ta
 
 func cardOut(b *tasks.Board, c tasks.Card, byID map[int64]TaskMember) TaskCardOut {
 	o := TaskCardOut{ID: c.ID, Title: c.Title, Desc: doc.Inline(c.Desc), Due: c.Due, Assignees: []TaskMember{}, Labels: []TaskLabelOut{},
-		Checklist: []TaskCheck{}, Links: []TaskLink{}, Start: c.Start, Deps: c.Deps, Milestone: c.Milestone == 1, Recur: c.Recur}
+		Checklist: []TaskCheck{}, Links: []TaskLink{}, Start: c.Start, Deps: c.Deps, Milestone: c.Milestone == 1, Recur: c.Recur, Estimate: c.Estimate}
 	for _, id := range c.Assignees {
 		m, ok := byID[id]
 		if !ok {
@@ -655,7 +658,7 @@ func (e *taskEdit) cardOp(o TaskOp) error {
 			return err
 		}
 		c := tasks.Card{ID: e.ids(), Column: in.Column, Title: in.Title, Desc: doc.ParseInline(in.Desc), Due: in.Due, Links: links(in.Links),
-			Start: in.Start, Milestone: flag(in.Milestone), Recur: in.Recur}
+			Start: in.Start, Milestone: flag(in.Milestone), Recur: in.Recur, Estimate: in.Estimate}
 		var err error
 		if c.Deps, err = e.depIDs(in.Deps); err != nil {
 			return err
@@ -751,7 +754,7 @@ func (e *taskEdit) updateCard(up TaskCardUpdate) error {
 	if up.Links != nil {
 		c.Links = links(up.Links)
 	}
-	c.Start = derefOr(up.Start, c.Start)
+	c.Start, c.Estimate = derefOr(up.Start, c.Start), derefOr(up.Estimate, c.Estimate)
 	if up.Deps != nil {
 		if c.Deps, err = e.depIDs(up.Deps); err != nil {
 			return err

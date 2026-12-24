@@ -23,6 +23,26 @@
   {{end}}
 </div>
 {{end}}
+{{template "matches" .}}
+{{end}}
+
+{{define "matches"}}
+{{if .Matches}}
+<section class="mt-8 space-y-2" aria-labelledby="matches-title">
+  <div class="flex items-center gap-1"><h2 id="matches-title" class="font-serif text-xl">{{t "list.matches_title"}}</h2>{{template "help-link" "search-files"}}</div>
+  <ul class="sheet">
+    {{range .Matches}}
+    <li class="sheet-row">
+      <div class="min-w-0 flex-1">
+        <a href="{{.URL}}" class="block truncate text-sm font-medium hover:underline">{{.Title}}</a>
+        <p class="truncate text-xs text-muted">{{.PageTitle}}</p>
+        <p class="card-snippet">{{if .Mark}}{{slice .Text 0 (index .Mark 0)}}<mark>{{slice .Text (index .Mark 0) (index .Mark 1)}}</mark>{{slice .Text (index .Mark 1)}}{{else}}{{.Text}}{{end}}</p>
+      </div>
+    </li>
+    {{end}}
+  </ul>
+</section>
+{{end}}
 {{end}}
 
 {{define "rows-part"}}
@@ -39,6 +59,7 @@
       <p class="card-meta">
         {{with index $.LiveLabels .LiveKind}}<span class="badge badge-ok">{{.}}</span>{{end}}
         {{if and .Review (ne .Review "draft")}}<span class="badge{{if eq .Review "approved"}} badge-ok{{else}} badge-clay{{end}}">{{reviewLabel .Review}}</span>{{end}}
+        {{if .Outdated}}<span class="badge badge-clay">{{t "freshness.outdated"}}</span>{{end}}
         {{if .DeletedAt}}{{t "common.in_trash"}}
         {{else if eq .MyRole.String "owner"}}{{if .Public}}<span class="text-clay-ink">{{t "stats.public_link"}}</span>{{else if eq .TeamAccess.String "none"}}{{t "common.private"}}{{else}}<span class="text-clay-ink">{{t "common.team"}}</span>{{end}}
         {{else if .OwnerEmail}}<span class="truncate" title="{{.OwnerEmail}}">{{.OwnerEmail}}</span>{{end}}

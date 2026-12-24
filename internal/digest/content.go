@@ -131,10 +131,13 @@ func (s *Service) noteSections(ctx context.Context, sub subscriber) (Section, Se
 
 func (s *Service) noteLink(it notify.Item, fragment string) string {
 	if notify.PasskeyText(it.Kind) != "" {
-		return s.o.AppOrigin + "/settings/passkeys"
+		return s.o.AppOrigin + notify.AccountPath(it.Kind)
+	}
+	if it.Kind == notify.KindOwner {
+		return s.o.AppOrigin + notify.OwnerPath(it.Note)
 	}
 	if notify.ApprovalText(it.Kind, it.Ref) != "" {
-		return s.o.AppOrigin + notify.ApprovalPath(it.Ref)
+		return s.o.AppOrigin + notify.NotePath(it.Note)
 	}
 	return s.link(it.PageID, fragment)
 }
@@ -149,11 +152,14 @@ func noteLine(it notify.Item, lang string) (string, string) {
 	if len(it.Ref) > 1 && it.Ref[0] == 'k' {
 		card = "#card=" + url.QueryEscape(it.Ref[1:])
 	}
+	if text := notify.OwnerText(lang, it.Note, actor); text != "" {
+		return text, ""
+	}
 	if text := notify.ApprovalText(it.Kind, it.Ref); text != "" {
 		return i18n.Phrase(lang, text, actor) + ": " + title, ""
 	}
 	switch it.Kind {
-	case notify.KindPasskey, notify.KindPasskeyRemoved, notify.KindPasskeyClone:
+	case notify.KindPasskey, notify.KindPasskeyRemoved, notify.KindPasskeyClone, notify.KindNewDevice:
 		return i18n.Phrase(lang, notify.PasskeyText(it.Kind), it.Ref), ""
 	case "mention":
 		return tr("{0} nhắc bạn trong {1}"), ""

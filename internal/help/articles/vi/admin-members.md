@@ -14,6 +14,8 @@ Passkey của mỗi thành viên hiện dưới email của họ. Bấm **Gỡ p
 
 Passkey vẫn dùng được sau khi tài khoản công ty của một người bị khoá, cho đến khi bạn xoá người đó ở đây. Cài đặt giới hạn tên miền email của từng nhà cung cấp đăng nhập không áp dụng cho passkey.
 
+Bấm **Kết thúc mọi phiên** cạnh email để đăng xuất một người khỏi mọi trình duyệt và ứng dụng mà không xoá họ. Bạn không xem được danh sách thiết bị của họ. Khoá API và passkey của họ vẫn dùng được.
+
 ## Xem và thu hồi khách
 
 1. Bấm ảnh đại diện rồi chọn **Khách**.

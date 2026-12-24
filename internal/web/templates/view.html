@@ -1,5 +1,5 @@
 {{define "content"}}
-<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{if not (or .Version .Page.DeletedAt)}} data-ai="/a/{{.Page.ID}}/ai"{{end}}{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live{{end}}{{if and .Live (or (eq .Page.LiveKind "design") (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc") (eq .Page.LiveKind "tasks") (eq .Page.LiveKind "db") (eq .Page.LiveKind "sheet"))}} data-people="/a/{{.Page.ID}}/people"{{end}}{{if and .Live (eq .Page.LiveKind "form")}} data-form data-frame-version="{{.Page.CurrentVersion}}"{{end}}{{if .TrustedRuntime}} data-ai-frame{{if .CanEdit}} data-page-search{{end}}{{if or (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc")}} data-embeds{{end}}{{end}} class="space-y-5{{if .Live}} board-full{{end}}">
+<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{if not (or .Version .Page.DeletedAt)}} data-ai="/a/{{.Page.ID}}/ai"{{end}}{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live{{end}}{{if and .Live (or (eq .Page.LiveKind "design") (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc") (eq .Page.LiveKind "tasks") (eq .Page.LiveKind "db") (eq .Page.LiveKind "sheet"))}} data-people="/a/{{.Page.ID}}/people"{{end}}{{if and .Live (eq .Page.LiveKind "form")}} data-form data-frame-version="{{.Page.CurrentVersion}}"{{end}}{{if .TrustedRuntime}} data-ai-frame{{if .CanEdit}} data-page-search{{end}}{{if or (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc")}} data-embeds{{end}}{{end}} class="space-y-5{{if and .Live (not .ReadPending)}} board-full{{end}}">
   {{if .Page.DeletedAt}}
   <div class="flex items-center justify-between gap-4 rounded-2xl border border-line bg-clay-soft px-5 py-3 text-sm text-clay-ink">
     <span>{{t "view.this_page_is_in_the"}}</span>
@@ -23,6 +23,7 @@
     </div>
   </div>
   {{end}}
+  {{template "read-bar" .}}
   <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
     <a href="/" class="back-link">{{template "icon-arrow-left"}} {{t "organize.pages"}}</a>
     {{template "tree-panel" .}}
@@ -51,6 +52,7 @@
         {{with index .LiveLabels .Page.LiveKind}}<span class="badge badge-ok">{{.}}</span>{{end}}
         {{if .Live}}{{template "help-link" .Page.LiveKind}}{{end}}
         {{template "review-badge" .}}
+        {{template "freshness-badge" .}}
         {{if .Page.Public}}<span class="badge badge-clay" title="{{t "view.anyone_with_the_link_can"}}">{{template "icon-globe"}} {{t "common.public_link_on"}}</span>{{end}}
         {{if .IsOwner}}<span>{{t "common.owned_by_you"}}</span>{{else}}{{with .Page.OwnerEmail}}<span>{{.}}</span><span aria-hidden="true">·</span>{{end}}<span>{{if eq .Page.MyRole.String "edit"}}{{t "view.can_edit"}}{{else}}{{t "view.can_view"}}{{end}}</span>{{end}}
         <span aria-hidden="true">·</span>
@@ -105,6 +107,7 @@
           <section aria-labelledby="more-page">
             <h2 id="more-page" class="menu-heading">{{t "view.menu_page"}}</h2>
             <button type="button" class="menu-item" x-on:click="openFull">{{t "common.open_in_new_tab"}}</button>
+            {{if .FormFiles}}<a href="/a/{{.Page.ID}}/form-files" class="menu-item">{{t "formfiles.title"}}</a>{{end}}
             {{template "tree-actions" .}}
             {{if .CanEdit}}
             <div x-data="modal">
@@ -152,6 +155,8 @@
           <section aria-labelledby="more-people">
             <h2 id="more-people" class="menu-heading">{{t "view.menu_people"}}</h2>
             {{template "review-button" .}}
+            {{template "read-button" .}}
+            {{template "freshness-button" .}}
             {{if .CanInvite}}
             <div x-data="modal">
               <button type="button" class="menu-item" x-on:click="open" hx-get="/a/{{.Page.ID}}/guests" hx-target="#guests-body">{{t "common.invite_guest"}}</button>
@@ -195,7 +200,7 @@
     </div>
   </div>
   <div class="sheet mt-2 p-1.5 sm:p-2{{if .Live}} board-frame{{end}}">
-    {{if .Live}}<div class="board-bar"><a href="/" class="btn-icon size-11" aria-label="{{t "view.back_page_list"}}">{{template "icon-arrow-left"}}</a><span class="truncate text-sm font-medium">{{.Page.Title}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="false" aria-label="{{t "common.show_full_page"}}" title="{{t "common.show_full_page"}}">{{template "icon-dots"}}</button></div>{{end}}
+    {{if .Live}}<div class="board-bar"><a href="/" class="btn-icon size-11" aria-label="{{t "view.back_page_list"}}">{{template "icon-arrow-left"}}</a><span class="truncate text-sm font-medium">{{.Page.Title}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="{{.ReadPending}}" aria-label="{{t "common.show_full_page"}}" title="{{t "common.show_full_page"}}">{{template "icon-dots"}}</button></div>{{end}}
     {{template "tour" .}}
     {{if .AnswersBlocked}}<p class="mb-2 rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{t "approvals.own_script"}} <a href="/a/{{.Page.ID}}/approvals" class="font-medium underline">{{t "approvals.steps"}}</a></p>{{end}}
     <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="block h-[78vh] w-full rounded-xl {{if .TrustedRuntime}}bg-paper{{else}}bg-white{{end}}"></iframe>
@@ -234,6 +239,8 @@
   </section>
   {{end}}
   {{template "review-panel" .}}
+  {{template "read-section" .}}
+  {{template "freshness-section" .}}
   <section id="attachments" class="mx-auto max-w-3xl pt-6" aria-labelledby="attachments-title" hx-get="/a/{{.Page.ID}}/attachments" hx-trigger="load" hx-swap="innerHTML"></section>
   <section id="comments" class="mx-auto max-w-3xl pt-6" aria-labelledby="comments-title">
     {{template "comments" .}}

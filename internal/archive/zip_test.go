@@ -69,7 +69,7 @@ func TestZipContents(t *testing.T) {
 	}
 	must(t, x.Start(context.Background(), 1))
 	var buf bytes.Buffer
-	must(t, x.Write(context.Background(), &buf, u))
+	must(t, x.Write(context.Background(), &buf, u, func() error { return nil }))
 	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
 	must(t, err)
 	got := map[string]string{}
@@ -132,7 +132,7 @@ func TestZipSkipsPagesThatFailToRead(t *testing.T) {
 	}
 	x := NewExporter(d, src, 1<<20, time.Now)
 	var buf bytes.Buffer
-	must(t, x.Write(context.Background(), &buf, auth.User{ID: 1}))
+	must(t, x.Write(context.Background(), &buf, auth.User{ID: 1}, func() error { return nil }))
 	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
 	must(t, err)
 	var names []string

@@ -39,6 +39,13 @@
     <a href="/settings/passkeys" class="btn btn-ghost">{{t "passkeys.manage"}}</a>
   </section>
   {{end}}
+  <section class="touch-area space-y-4" aria-labelledby="devices-title">
+    <div>
+      <div class="flex items-center gap-1"><h2 id="devices-title" class="font-serif text-xl">{{t "devices.title"}}</h2>{{template "help-link" "devices"}}</div>
+      <p class="mt-1 text-sm text-muted">{{t "devices.intro"}}</p>
+    </div>
+    <a href="/settings/devices" class="btn btn-ghost">{{t "devices.manage"}}</a>
+  </section>
   <section class="space-y-4" aria-labelledby="notion-title">
     <div>
       <div class="flex items-center gap-1"><h2 id="notion-title" class="font-serif text-xl">Notion</h2>{{template "help-link" "notion"}}</div>

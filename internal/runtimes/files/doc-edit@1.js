@@ -315,6 +315,12 @@
     return weaveAtoms(b, o, c, matchWords(b, o, left), matchWords(b, c, left));
   }
 
+  function mergeCost(base, ours) {
+    const left = { n: MERGE_STEPS };
+    matchWords(atomsOf(base), atomsOf(ours), left);
+    return MERGE_STEPS - left.n;
+  }
+
   function restoreRuns(ours, cur, left = { n: MERGE_STEPS }) {
     const o = atomsOf(ours), c = atomsOf(cur), { m } = matchWords(o, c, left), ws = tokensOf(o).filter((t) => t.word);
     if (sameRuns(ours, cur) || (ws.length && ws.every((t) => m[t.at] >= 0))) return normalize(cur);
@@ -555,11 +561,27 @@
   }
   Object.assign(mergeField, { expand: expandOp, undo: undoOp });
 
+  const startsOf = (atoms) => atoms.reduce((out, x) => (out.push(out[out.length - 1] + x.t.length), out), [0]);
+  function keptSpans(from, to) {
+    const a = atomsOf(from), b = atomsOf(to), { m } = matchWords(a, b, { n: MERGE_STEPS }), into = startsOf(b);
+    const at = new Map(startsOf(a).map((n, i) => [n, i]));
+    return (start, end) => {
+      const i = at.get(start), k = at.get(end);
+      if (i === undefined || k === undefined) return null;
+      const first = i < a.length ? m[i] : b.length;
+      if (i === k) {
+        const opens = (x, y) => x && y && !isWord(x) && isWord(y), after = !i ? 0 : m[i - 1] >= 0 ? m[i - 1] + 1 : -1;
+        const p = [after, first].find((n) => n >= 0 && !opens(a[i], b[n]) && !opens(a[i - 1], b[n - 1]));
+        return p === undefined ? null : [into[p], into[p]];
+      }
+      for (let j = i; j < k; j++) if (m[j] < 0 || m[j] !== first + j - i) return null;
+      return [into[first], into[first + k - i]];
+    };
+  }
   function movedOffset(from, to, offset, after) {
     const a = atomsOf([{ t: runsText(from) }]), b = atomsOf([{ t: runsText(to) }]), { m, hunks } = matchWords(a, b, { n: MERGE_STEPS });
-    const starts = (atoms) => atoms.reduce((out, x) => (out.push(out[out.length - 1] + x.t.length), out), [0]);
     const inWord = (atoms, k) => k > 0 && k < atoms.length && isWord(atoms[k - 1]) && isWord(atoms[k]);
-    let i = starts(a).findIndex((s) => s >= offset);
+    let i = startsOf(a).findIndex((s) => s >= offset);
     if (i < 0) i = a.length;
     const h = hunks.find((x) => x.a1 > x.a0 && x.a0 <= i && i <= x.a1);
     let j = after ? (i < a.length ? m[i] : b.length) : i > 0 ? m[i - 1] + 1 : 0;
@@ -572,7 +594,7 @@
       j = !rest ? h.b1 : lead && (rest <= e && (after || lead > p)) ? h.b1 - rest : lead <= p ? h.b0 + lead : h.b1 - e;
     }
     if (!inWord(a, i)) while (inWord(b, j)) j += after ? -1 : 1;
-    return starts(b)[j];
+    return startsOf(b)[j];
   }
 
   function insertText(runs, offset, text, marks) {
@@ -653,7 +675,7 @@
 
   function retype(blk, type, extra = {}) {
     const { runs: _, ...fields } = blockData(type, [], extra);
-    for (const k of ['level', 'checked']) if (blk[k] !== undefined && fields[k] === undefined) fields[k] = null;
+    for (const k of ['level', 'checked', 'tone', 'lang', 'fold']) if (blk[k] !== undefined && fields[k] === undefined && !(k === 'fold' && type === 'heading' && blk.type === 'heading')) fields[k] = null;
     return { op: 'patch', coll: 'blocks', id: blk.id, fields };
   }
 
@@ -746,7 +768,7 @@
     function record(ops, before) {
       const back = inverse(ops, before);
       if (!back.length) return;
-      const last = past[past.length - 1], now = o.now(), x = typed(back), y = last && typed(last.ops);
+      const last = past[past.length - 1], now = o.now(), x = typed(back), y = last?.ops && typed(last.ops);
       future.length = 0;
       const field = x && Object.keys(x.fields)[0];
       if (y && x && y.id === x.id && now - last.t < TYPING_MS && y.base[field] && JSON.stringify(y.base[field]) === JSON.stringify(x.fields[field])) {
@@ -754,7 +776,10 @@
         last.t = now;
         return;
       }
-      past.push({ ops: back, t: now });
+      keep({ ops: back, t: now });
+    }
+    function keep(entry) {
+      past.push(entry);
       if (past.length > HISTORY_MAX) past.shift();
     }
     const before = (was, now) => {
@@ -763,9 +788,11 @@
     };
     function step(from, to) {
       if (!from.length) return false;
+      const entry = from.pop();
+      if (entry.change) return turn(entry.change, to);
       const state = o.state(), f = o.frame?.() || {}, ops = [], back = [], all = copied(f.log);
       let next = state, gone = true;
-      for (const x of from.pop().ops) {
+      for (const x of entry.ops) {
         const e = effect(next, x, all);
         if (!e) continue;
         gone = false;
@@ -784,8 +811,24 @@
       o.apply(ops, id ? { id, ...changeAt(state.blocks?.[id], next.blocks[id]) } : before(state, next));
       return true;
     }
+    function turn(change, to) {
+      const { ops, back } = change.turn();
+      if (ops.length) to.push({ change: back }), o.apply(ops);
+      return ops.length > 0;
+    }
     return {
       record,
+      add(change) {
+        future.length = 0;
+        keep({ change });
+      },
+      drop(change) {
+        for (const list of [past, future]) {
+          const i = list.findIndex((e) => e.change === change);
+          if (i >= 0) list.splice(i, 1);
+        }
+      },
+      get top() { return past.at(-1)?.change || null; },
       undo: () => step(past, future),
       redo: () => step(future, past),
       clear() { past.length = future.length = 0; },
@@ -1015,6 +1058,16 @@
   const tocItems = (blocks) => blocks.filter((b) => b.type === 'heading')
     .map((b) => ({ id: b.id, level: Math.max(1, Math.min(3, b.level || 1)), text: runsText(baseRuns(b.runs)) }));
 
+  function foldsOver(blocks) {
+    const open = [];
+    return new Map(blocks.map((b) => {
+      if (b.type === 'heading') while (open.length && open.at(-1).level >= b.level) open.pop();
+      const over = open.map((x) => x.id);
+      if (b.type === 'heading' && b.fold) open.push(b);
+      return [b.id, over];
+    }));
+  }
+
   function runView(r) {
     if (!r?.s) return null;
     const when = Number.isInteger(r.w) ? ' · ' + new Date(r.w * 1000).toLocaleString('vi-VN') : '';
@@ -1047,15 +1100,26 @@
     });
     return out.join('\n');
   }
+  const CALLOUT = { note: 'NOTE', tip: 'TIP', warning: 'WARNING', danger: 'CAUTION' };
+  function headingMd(b, text) {
+    const plain = text.replace(/<!-- fold:(open|closed) -->[\s\u0085]*$/, '\\$&');
+    return '#'.repeat(Math.max(1, Math.min(3, b.level || 1))) + ' ' + (b.fold ? `${plain.replace(/\n/g, ' ')} <!-- fold:${b.fold} -->`.trimStart() : plain);
+  }
+  const quoteMd = (b, text) => '> ' + (CALLOUT[b.tone] ? `[!${CALLOUT[b.tone]}]${text && '\n' + text}` : text).replace(/\n/g, '\n> ');
+  function codeMd(b) {
+    const code = runsText(baseRuns(b.runs)), runs = code.match(/`+/g) || [];
+    const fence = '`'.repeat(runs.reduce((n, r) => Math.max(n, r.length + 1), 3));
+    return fence + str(b.lang) + '\n' + code + '\n' + fence;
+  }
   function blockMd(b, n) {
     const text = inlineMd(b.runs);
     switch (b.type) {
-      case 'heading': return '#'.repeat(Math.max(1, Math.min(3, b.level || 1))) + ' ' + text;
+      case 'heading': return headingMd(b, text);
       case 'bullet': return '- ' + text;
       case 'number': return n + '. ' + text;
       case 'check': return (b.checked === 1 ? '- [x] ' : '- [ ] ') + text;
-      case 'quote': return '> ' + text.replace(/\n/g, '\n> ');
-      case 'code': return '```\n' + runsText(baseRuns(b.runs)) + '\n```';
+      case 'quote': return quoteMd(b, text);
+      case 'code': return codeMd(b);
       case 'table': return tableMd(Array.isArray(b.rows) ? b.rows : []);
       case 'image': return '![' + esc(str(b.alt)) + '](' + str(b.src) + ')';
       case 'divider': return '---';
@@ -1120,8 +1184,8 @@
   window.DocEdit = {
     aiInput, aiOps,
     isText, validHref, normalize, runsText, lengthOf, sliceRuns, concatRuns, insertText, hasMark, toggleMark, setLink,
-    mergeRuns, mergeRows, mergeField, splitRuns, restoreRuns, matchTable, movedOffset, carried, heldBack, around, follow, sameRuns, withBase, typedText, moveOps, createHistory,
-    accept, reject, baseRuns, suggestEdit, runView, suggestions, settleOps, tocItems,
+    mergeRuns, mergeCost, mergeRows, mergeField, splitRuns, restoreRuns, matchTable, keptSpans, movedOffset, carried, heldBack, around, follow, sameRuns, withBase, typedText, moveOps, createHistory,
+    accept, reject, baseRuns, suggestEdit, runView, suggestions, settleOps, tocItems, foldsOver,
     linkQuery, pageLink, ordered, placeOps, lostBlocks, backAt, blockData, retype, split, merge, shortcut, pasteOps, domToRuns, changedIds, createSession, toMarkdown,
   };
 })();

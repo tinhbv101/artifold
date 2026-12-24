@@ -10,12 +10,14 @@ import (
 
 	"teampages/internal/auth"
 	"teampages/internal/live"
+	"teampages/internal/pages"
 )
 
 // Pages is satisfied by *pages.Service.
 type Pages interface {
 	Viewers(ctx context.Context, pageID string) ([]auth.User, error)
 	OwnerVersion(ctx context.Context, pageID string) (owner int64, version int, err error)
+	Access(ctx context.Context, userID int64, id string) (pages.Page, error)
 }
 
 // Users is satisfied by *auth.Store.

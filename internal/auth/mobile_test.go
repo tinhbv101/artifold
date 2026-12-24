@@ -159,7 +159,7 @@ func TestFinishLogin(t *testing.T) {
 			!strings.Contains(page, testAdmin) || !strings.Contains(page, `action="/auth/mobile/confirm"`) {
 			t.Fatalf("interstitial = %d %q %s", w.Code, w.Header().Get("Location"), page)
 		}
-		if c := w.Header().Get("Set-Cookie"); strings.Contains(c, SessionCookie+"=") || !strings.Contains(c, mobilePendingCookie) || !strings.Contains(c, "SameSite=Strict") {
+		if c := strings.Join(w.Header().Values("Set-Cookie"), "\n"); strings.Contains(c, SessionCookie+"=") || !strings.Contains(c, mobilePendingCookie) || !strings.Contains(c, "SameSite=Strict") {
 			t.Fatalf("cookies = %q", c)
 		}
 		tok := page[strings.Index(page, `name="t" value="`)+len(`name="t" value="`):]
@@ -197,7 +197,7 @@ func TestFinishLogin(t *testing.T) {
 	t.Run("web", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		g.finish(w, httptest.NewRequest(http.MethodGet, "/auth/callback", nil), u, "/a/x")
-		if w.Code != http.StatusFound || w.Header().Get("Location") != "/a/x" || !strings.Contains(w.Header().Get("Set-Cookie"), SessionCookie) {
+		if w.Code != http.StatusFound || w.Header().Get("Location") != "/a/x" || !strings.Contains(strings.Join(w.Header().Values("Set-Cookie"), "\n"), SessionCookie+"=") {
 			t.Fatalf("got %d %q %q", w.Code, w.Header().Get("Location"), w.Header().Get("Set-Cookie"))
 		}
 	})

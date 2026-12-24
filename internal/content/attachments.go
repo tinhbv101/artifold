@@ -33,6 +33,7 @@ type Option func(*options)
 
 type options struct {
 	att       AttachmentStore
+	formFiles FormFileStore
 	userLang  func(ctx context.Context, userID int64) (string, error)
 	userTheme func(ctx context.Context, userID int64) (string, error)
 }

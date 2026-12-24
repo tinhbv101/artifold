@@ -36,6 +36,8 @@ type User struct {
 	External  bool
 	Lang      string
 	Theme     string
+	// Session is the id of the signed-in session the request came with; 0 for an API key.
+	Session int64
 }
 
 type AllowedEmail struct {
@@ -49,6 +51,9 @@ type Store struct {
 	sessionTTL time.Duration
 	now        func() time.Time
 	onAudit    func(ctx context.Context, actorID int64, action, pageID string, details map[string]any)
+
+	onNewDevice  func(ctx context.Context, userID int64, device string)
+	onSessionEnd func()
 }
 
 // NormalizeEmail is the only form in which emails are stored or compared.
@@ -59,6 +64,9 @@ func NormalizeEmail(s string) string {
 func NewStore(db *sql.DB, adminEmail string, sessionTTL time.Duration, now func() time.Time) *Store {
 	return &Store{db: db, adminEmail: NormalizeEmail(adminEmail), sessionTTL: sessionTTL, now: now}
 }
+
+// AdminEmail is the address that is a member without being on the whitelist, for queries over many users.
+func (s *Store) AdminEmail() string { return s.adminEmail }
 
 func (s *Store) IsAllowed(ctx context.Context, email string) (bool, error) {
 	email = NormalizeEmail(email)
@@ -96,7 +104,7 @@ func (s *Store) AddAllowed(ctx context.Context, email string) error {
 	return nil
 }
 
-// RemoveAllowed drops the email and revokes its sessions, passkeys and API keys; re-adding does not restore them.
+// RemoveAllowed drops the email and revokes its sessions, devices, passkeys and API keys; re-adding does not restore them.
 func (s *Store) RemoveAllowed(ctx context.Context, email string) error {
 	email = NormalizeEmail(email)
 	if email == s.adminEmail {
@@ -110,8 +118,10 @@ func (s *Store) RemoveAllowed(ctx context.Context, email string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM allowed_emails WHERE email = ?`, email); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email = ?)`, email); err != nil {
-		return err
+	for _, table := range []string{"sessions", "known_devices", "push_devices", "mobile_codes"} {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE user_id IN (SELECT id FROM users WHERE email = ?)`, email); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE api_keys SET revoked_at = ? WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE email = ?)`,
@@ -126,7 +136,7 @@ func (s *Store) RemoveAllowed(ctx context.Context, email string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET passkey_handle = NULL WHERE email = ?`, email); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET passkey_handle = NULL, signed_in = 0 WHERE email = ?`, email); err != nil {
 		return err
 	}
 	// So a departed owner's pages stop serving Notion data.
@@ -144,6 +154,7 @@ func (s *Store) RemoveAllowed(ctx context.Context, email string) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	s.sessionsEnded()
 	s.auditWhitelist(ctx, "whitelist_remove", email)
 	if passkeys > 0 {
 		s.auditWhitelist(ctx, "passkey_remove", email)
@@ -231,21 +242,42 @@ func hashToken(token string) string {
 }
 
 func (s *Store) CreateSession(ctx context.Context, userID int64) (string, error) {
-	return s.createSession(ctx, userID, 0)
+	return s.createSession(ctx, userID, 0, signIn{})
 }
 
-// createSession ties the session to the passkey that opened it, if any, so removing the passkey ends it.
-func (s *Store) createSession(ctx context.Context, userID, passkeyID int64) (string, error) {
+// createSession ties the session to the passkey that opened it, if any, so removing the passkey ends it, and tells the
+// user when o is a device they have not used before.
+func (s *Store) createSession(ctx context.Context, userID, passkeyID int64, o signIn) (string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	return s.commitSession(ctx, tx, userID, passkeyID, o)
+}
+
+// commitSession adds the session to tx, commits it and tells the user about a new device.
+func (s *Store) commitSession(ctx context.Context, tx *sql.Tx, userID, passkeyID int64, o signIn) (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
 	token := base64.RawURLEncoding.EncodeToString(b)
-	now := s.now()
-	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions(token_hash, user_id, expires_at, created_at, passkey_id) VALUES (?, ?, ?, ?, NULLIF(?, 0))`,
-		hashToken(token), userID, now.Add(s.sessionTTL).Unix(), now.Unix(), passkeyID)
+	device, tell, err := s.knowDevice(ctx, tx, userID, o.device)
 	if err != nil {
 		return "", err
+	}
+	now := s.now()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO sessions(token_hash, user_id, expires_at, created_at, last_used_at, passkey_id, device_id, method, client, system, network)
+		VALUES (?, ?, ?, ?, ?, NULLIF(?, 0), ?, ?, ?, ?, ?)`,
+		hashToken(token), userID, now.Add(s.sessionTTL).Unix(), now.Unix(), now.Unix(), passkeyID, device, o.method, o.client, o.system, o.network); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	if tell && s.onNewDevice != nil {
+		s.onNewDevice(context.WithoutCancel(ctx), userID, o.label())
 	}
 	return token, nil
 }
@@ -254,10 +286,11 @@ func (s *Store) createSession(ctx context.Context, userID, passkeyID int64) (str
 // expired or were revoked fails even if a session row survived.
 func (s *Store) SessionUser(ctx context.Context, token string) (User, error) {
 	var u User
+	var used sql.NullInt64
 	err := s.db.QueryRowContext(ctx, `
-		SELECT u.id, u.email, u.name, u.avatar_url, u.lang, u.theme FROM sessions s JOIN users u ON u.id = s.user_id
+		SELECT s.id, s.last_used_at, u.id, u.email, u.name, u.avatar_url, u.lang, u.theme FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ? AND s.expires_at > ?`, hashToken(token), s.now().Unix()).
-		Scan(&u.ID, &u.Email, &u.Name, &u.AvatarURL, &u.Lang, &u.Theme)
+		Scan(&u.Session, &used, &u.ID, &u.Email, &u.Name, &u.AvatarURL, &u.Lang, &u.Theme)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNoSession
 	}
@@ -272,15 +305,20 @@ func (s *Store) SessionUser(ctx context.Context, token string) (User, error) {
 		return User{}, ErrNoSession
 	}
 	u.IsAdmin, u.External = u.Email == s.adminEmail, guest
+	s.touchSession(ctx, u.Session, used)
 	return u, nil
 }
 
 func (s *Store) DeleteSession(ctx context.Context, token string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, hashToken(token))
-	return err
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, hashToken(token)); err != nil {
+		return err
+	}
+	s.sessionsEnded()
+	return nil
 }
 
-// PurgeExpiredSessions deletes expired session rows, mobile codes and used passkey challenges; lookups already ignore them.
+// PurgeExpiredSessions deletes expired session rows, mobile codes and used passkey challenges, and devices not used to
+// sign in for a year; lookups already ignore them.
 func (s *Store) PurgeExpiredSessions(ctx context.Context) (int, error) {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM mobile_codes WHERE expires_at <= ?`, s.now().Unix()); err != nil {
 		return 0, err
@@ -288,10 +326,16 @@ func (s *Store) PurgeExpiredSessions(ctx context.Context) (int, error) {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM passkey_spent WHERE expires_at <= ?`, s.now().Unix()); err != nil {
 		return 0, err
 	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM known_devices WHERE last_seen_at <= ?`, s.now().Add(-deviceTTL).Unix()); err != nil {
+		return 0, err
+	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= ?`, s.now().Unix())
 	if err != nil {
 		return 0, err
 	}
 	n, err := res.RowsAffected()
+	if n > 0 {
+		s.sessionsEnded()
+	}
 	return int(n), err
 }

@@ -7,6 +7,7 @@ Track work as cards that move through status columns.
 1. Click **+ Add card** in a column, type a title and press Enter.
 2. Click the card to open **Task details**.
 3. Set the **Assignee**, **Due date**, **Label**, **Description** and **Checklist**.
+4. Set the **Estimate (hours)** if the task should count on the **Workload** screen.
 
 Assignees are notified, and reminded when the task is due soon. You can assign only people who can view the page.
 

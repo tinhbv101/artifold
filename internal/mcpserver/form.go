@@ -23,12 +23,14 @@ const formReadDesc = "Read a form page: its settings (title, description, thank-
 	" Any member who can view the page may read."
 
 const formWriteDesc = "Change a form page (edit access needed); people watching see it at once. Ops run in order and atomically:" +
-	" {settings:{title?, description?, confirm?, public?: bool, closed?: bool}}," +
-	" {add_field:{type, label, help?, required?, options?, after?: field id | first?: true}} (default: last)," +
-	" {update_field:{id, type?, label?, help?, required?, options?}} (a given list replaces the old one), {move_field:{id, after?|first?}}, {delete_field:id}." +
-	" Types: text, longtext, number, date, choice (options), multi (options), rating (1–5), heading (a section title, no answer)." +
+	" {settings:{title?, description?, confirm?, public?: bool, closed?: bool, files?: bool}}," +
+	" {add_field:{type, label, help?, required?, options?, page?, show?, kinds?, after?: field id | first?: true}} (default: last)," +
+	" {update_field:{id, type?, label?, help?, required?, options?, page?, show?, kinds?}} (a given list replaces the old one; show with an empty if removes the condition), {move_field:{id, after?|first?}}, {delete_field:id}." +
+	" Types: text, longtext, number, date, choice (options), multi (options), rating (1–5), file (up to 5 files of 10 MB), heading (a section title, no answer; page:true starts a new page there)." +
+	" show:{if:[{q: id of an earlier question, op, v}], any?: 1} shows a question or heading only when all (any:1: one) of up to 5 conditions hold;" +
+	" op: is, not, has (contains: text, or one option of multi), gt, lt (numbers, ratings, dates), set (is answered, no v); an unanswered or hidden question meets none." +
 	" At most 100 questions, 50 options each. Renamed questions keep their response column; deleted ones keep their old answers in the sheet." +
-	" public:true lets visitors of the page's public link answer (anonymously); closed:true stops all answers; only the page owner may change public or closed."
+	" public:true lets visitors of the page's public link answer (anonymously); closed:true stops all answers; files:true also takes files from those visitors; only the page owner may change public, closed or files."
 
 type FormReadIn struct {
 	ID string `json:"id" jsonschema:"page id"`
@@ -40,15 +42,19 @@ type FormSettingsOut struct {
 	Confirm     string `json:"confirm"`
 	Public      bool   `json:"public"`
 	Closed      bool   `json:"closed"`
+	Files       bool   `json:"files" jsonschema:"public-link visitors may send files"`
 }
 
 type FormFieldOut struct {
-	ID       string   `json:"id"`
-	Type     string   `json:"type"`
-	Label    string   `json:"label"`
-	Help     string   `json:"help,omitempty"`
-	Required bool     `json:"required"`
-	Options  []string `json:"options,omitempty"`
+	ID       string     `json:"id"`
+	Type     string     `json:"type"`
+	Label    string     `json:"label"`
+	Help     string     `json:"help,omitempty"`
+	Required bool       `json:"required"`
+	Options  []string   `json:"options,omitempty"`
+	Page     bool       `json:"page,omitempty" jsonschema:"on a heading: starts a new page"`
+	Show     *form.Show `json:"show,omitempty" jsonschema:"shown only when these conditions on earlier questions hold"`
+	Kinds    []string   `json:"kinds,omitempty" jsonschema:"file questions: the accepted kinds among pdf, image, doc, text, zip; left out on a new question means all"`
 }
 
 type FormReadOut struct {
@@ -67,25 +73,32 @@ type FormSettingsIn struct {
 	Confirm     *string `json:"confirm,omitempty"`
 	Public      *bool   `json:"public,omitempty"`
 	Closed      *bool   `json:"closed,omitempty"`
+	Files       *bool   `json:"files,omitempty"`
 }
 
 type FormFieldIn struct {
-	Type     string   `json:"type"`
-	Label    string   `json:"label"`
-	Help     string   `json:"help,omitempty"`
-	Required bool     `json:"required,omitempty"`
-	Options  []string `json:"options,omitempty"`
-	After    string   `json:"after,omitempty"`
-	First    bool     `json:"first,omitempty"`
+	Type     string     `json:"type"`
+	Label    string     `json:"label"`
+	Help     string     `json:"help,omitempty"`
+	Required bool       `json:"required,omitempty"`
+	Options  []string   `json:"options,omitempty"`
+	Page     bool       `json:"page,omitempty" jsonschema:"on a heading: starts a new page"`
+	Show     *form.Show `json:"show,omitempty" jsonschema:"shown only when these conditions on earlier questions hold"`
+	Kinds    []string   `json:"kinds,omitempty" jsonschema:"file questions: the accepted kinds among pdf, image, doc, text, zip; left out on a new question means all"`
+	After    string     `json:"after,omitempty"`
+	First    bool       `json:"first,omitempty"`
 }
 
 type FormFieldUpdate struct {
-	ID       string   `json:"id"`
-	Type     *string  `json:"type,omitempty"`
-	Label    *string  `json:"label,omitempty"`
-	Help     *string  `json:"help,omitempty"`
-	Required *bool    `json:"required,omitempty"`
-	Options  []string `json:"options,omitempty"`
+	ID       string     `json:"id"`
+	Type     *string    `json:"type,omitempty"`
+	Label    *string    `json:"label,omitempty"`
+	Help     *string    `json:"help,omitempty"`
+	Required *bool      `json:"required,omitempty"`
+	Options  []string   `json:"options,omitempty"`
+	Page     *bool      `json:"page,omitempty" jsonschema:"on a heading: starts a new page"`
+	Show     *form.Show `json:"show,omitempty" jsonschema:"shown only when these conditions on earlier questions hold"`
+	Kinds    []string   `json:"kinds,omitempty" jsonschema:"file questions: the accepted kinds among pdf, image, doc, text, zip; left out on a new question means all"`
 }
 
 type FormMove struct {
@@ -130,13 +143,14 @@ func (h *handler) formRead(ctx context.Context, req *mcp.CallToolRequest, in For
 	f := form.Load(v.Records)
 	s := f.Settings
 	out := FormReadOut{Title: v.Page.Title, Seq: v.Seq, EditorsOnline: []string{}, Fields: []FormFieldOut{},
-		Settings:  FormSettingsOut{Title: s.Title, Description: s.Description, Confirm: s.Confirm, Public: s.Public == 1, Closed: s.Closed == 1},
+		Settings:  FormSettingsOut{Title: s.Title, Description: s.Description, Confirm: s.Confirm, Public: s.Public == 1, Closed: s.Closed == 1, Files: s.Files == 1},
 		Responses: f.Sys.Count, ResponsesSheet: f.Sys.Sheet}
 	for _, a := range v.Online {
 		out.EditorsOnline = append(out.EditorsOnline, a.Name)
 	}
 	for _, fl := range f.Fields {
-		out.Fields = append(out.Fields, FormFieldOut{ID: fl.ID, Type: fl.Type, Label: fl.Label, Help: fl.Help, Required: fl.Required == 1, Options: fl.Options})
+		out.Fields = append(out.Fields, FormFieldOut{ID: fl.ID, Type: fl.Type, Label: fl.Label, Help: fl.Help, Required: fl.Required == 1, Options: fl.Options,
+			Page: fl.Page == 1, Show: fl.Show, Kinds: fl.Kinds})
 	}
 	return nil, out, nil
 }
@@ -200,7 +214,8 @@ func (e *formEdit) one(o FormOp) error {
 		return nil
 	case o.AddField != nil:
 		a := o.AddField
-		f := form.Field{ID: e.ids(), Type: a.Type, Label: a.Label, Help: a.Help, Options: a.Options, Required: one(a.Required)}
+		f := form.Field{ID: e.ids(), Type: a.Type, Label: a.Label, Help: a.Help, Options: a.Options, Required: one(a.Required),
+			Page: one(a.Page), Show: a.Show, Kinds: a.Kinds}
 		e.made = append(e.made, f.ID)
 		return e.place(f, a.After, a.First)
 	case o.UpdateField != nil:
@@ -232,7 +247,7 @@ func (e *formEdit) applySettings(in FormSettingsIn) {
 			e.settings[k] = rawOrNull(*v != "", *v)
 		}
 	}
-	for k, v := range map[string]*bool{"public": in.Public, "closed": in.Closed} {
+	for k, v := range map[string]*bool{"public": in.Public, "closed": in.Closed, "files": in.Files} {
 		if v != nil {
 			e.settings[k] = rawOrNull(*v, 1)
 		}
@@ -267,8 +282,25 @@ func (e *formEdit) update(up FormFieldUpdate) error {
 	if f.Type != "choice" && f.Type != "multi" {
 		f.Options = nil
 	}
+	if up.Page != nil {
+		f.Page = one(*up.Page)
+	}
+	if up.Show != nil {
+		f.Show = up.Show
+		if len(up.Show.If) == 0 {
+			f.Show = nil
+		}
+	}
+	if up.Kinds != nil {
+		f.Kinds = up.Kinds
+	}
 	if f.Type == "heading" {
 		f.Required = 0
+	} else {
+		f.Page = 0
+	}
+	if f.Type != "file" || len(f.Kinds) == 0 {
+		f.Kinds = nil
 	}
 	e.touched[f.ID] = true
 	return nil
@@ -304,6 +336,11 @@ func (e *formEdit) place(f form.Field, after string, first bool) error {
 }
 
 func (e *formEdit) flush() ([]live.Op, error) {
+	for _, id := range e.f.UnfitConditions() {
+		if e.touched[id] {
+			return nil, &live.RefusedError{IDs: []string{id}, Reason: "điều kiện phải hỏi về một câu phía trên, với phép so sánh và giá trị hợp với câu đó"}
+		}
+	}
 	var ops []live.Op
 	if len(e.settings) > 0 {
 		ops = append(ops, live.Op{Op: "patch", Coll: "settings", ID: "form", Fields: e.settings})

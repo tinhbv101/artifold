@@ -47,6 +47,7 @@ type pageJSON struct {
 	FolderID     *int64   `json:"folder_id"`
 	WorkspaceID  *int64   `json:"workspace_id"`
 	Review       string   `json:"review"`
+	Outdated     bool     `json:"outdated,omitempty"`
 }
 
 type pageDetailJSON struct {
@@ -85,7 +86,7 @@ func visibility(p pages.Page) string {
 func (a api) pageJSON(r *http.Request, p pages.Page) pageJSON {
 	out := pageJSON{ID: p.ID, Title: p.Title, Version: p.CurrentVersion, Owner: personJSON{p.OwnerEmail, p.OwnerName},
 		Role: wireRoles[p.MyRole], Visibility: visibility(p), Pinned: p.Pinned, DeletedAt: optTS(p.DeletedAt), UpdatedAt: ts(p.UpdatedAt), Kind: p.LiveKind,
-		Snippet: p.Snippet, SnippetMatch: p.SnippetMatch, Exports: []string{}, Tags: append([]string{}, p.Tags...), Review: cmp.Or(p.Review, pages.ReviewDraft)}
+		Snippet: p.Snippet, SnippetMatch: p.SnippetMatch, Exports: []string{}, Tags: append([]string{}, p.Tags...), Review: cmp.Or(p.Review, pages.ReviewDraft), Outdated: p.Outdated}
 	if p.FolderID != 0 {
 		out.FolderID = &p.FolderID
 	}
@@ -188,6 +189,15 @@ func (a api) listPages(r *http.Request, u auth.User) (int, any, error) {
 	body := map[string]any{"pages": out, "unread": a.badge(r.Context(), u.ID)}
 	if next != "" {
 		body["next_cursor"] = next
+	}
+	if part.After == "" {
+		ms, err := a.d.Pages.Matches(r.Context(), u, f, maxMatches)
+		if err != nil {
+			return 0, nil, err
+		}
+		if len(ms) > 0 {
+			body["matches"] = a.matchesJSON(ms)
+		}
 	}
 	return http.StatusOK, body, nil
 }

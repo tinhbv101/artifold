@@ -69,5 +69,39 @@
       {"type": "paragraph", "runs": [{"t": "[TOC]"}]}
     ],
     "markdown": "[TOC]\n\n# Một\n\n\\[TOC\\]\n"
-  }
+  },
+  {
+    "name": "callouts",
+    "blocks": [
+      {"type": "quote", "tone": "note", "runs": [{"t": "Đọc "}, {"t": "kỹ", "b": 1}, {"t": "\n\ndòng cuối"}]},
+      {"type": "quote", "tone": "tip"},
+      {"type": "quote", "tone": "warning", "runs": [{"t": "[!NOTE]"}]},
+      {"type": "quote", "tone": "danger", "runs": [{"t": "Dừng lại"}]},
+      {"type": "quote", "runs": [{"t": "[!NOTE]\nchữ thường"}]}
+    ],
+    "markdown": "> [!NOTE]\n> Đọc **kỹ**\n> \n> dòng cuối\n\n> [!TIP]\n\n> [!WARNING]\n> \\[!NOTE\\]\n\n> [!CAUTION]\n> Dừng lại\n\n> \\[!NOTE\\]\n> chữ thường\n"
+  },
+  {
+    "name": "folding sections",
+    "blocks": [
+      {"type": "heading", "level": 2, "fold": "closed", "runs": [{"t": "Phụ lục"}]},
+      {"type": "heading", "level": 3, "fold": "open", "runs": [{"t": "Mở "}, {"t": "sẵn", "b": 1}]},
+      {"type": "heading", "level": 1, "fold": "closed"},
+      {"type": "heading", "level": 1, "runs": [{"t": "Chữ <!-- fold:closed -->"}]},
+      {"type": "heading", "level": 1, "fold": "open", "runs": [{"t": "Chữ <!-- fold:closed -->"}]}
+    ],
+    "markdown": "## Phụ lục <!-- fold:closed -->\n\n### Mở **sẵn** <!-- fold:open -->\n\n# <!-- fold:closed -->\n\n# Chữ \\<!-- fold:closed -->\n\n# Chữ \\<!-- fold:closed --> <!-- fold:open -->\n"
+  },
+  {
+    "name": "code languages, diagram and formula",
+    "blocks": [
+      {"type": "code", "lang": "go", "runs": [{"t": "a := 1"}]},
+      {"type": "code", "lang": "mermaid", "runs": [{"t": "flowchart LR\nA-->B"}]},
+      {"type": "code", "lang": "math", "runs": [{"t": "\\frac{a}{b}"}]},
+      {"type": "code", "lang": "c++"}
+    ],
+    "markdown": "```go\na := 1\n```\n\n```mermaid\nflowchart LR\nA-->B\n```\n\n```math\n\\frac{a}{b}\n```\n\n```c++\n\n```\n"
+  },
+  {"name": "code that holds a fence", "blocks": [{"type": "code", "lang": "markdown", "runs": [{"t": "a\n```go\nx\n```\nb"}]}, {"type": "code", "runs": [{"t": "````\ntrong\n````"}]}, {"type": "code", "runs": [{"t": "một `hai` ``ba``"}]}, {"type": "paragraph", "runs": [{"t": "sau"}]}], "markdown": "````markdown\na\n```go\nx\n```\nb\n````\n\n`````\n````\ntrong\n````\n`````\n\n```\nmột `hai` ``ba``\n```\n\nsau\n"},
+  {"name": "a callout that ends in an empty line", "blocks": [{"type": "quote", "tone": "tip", "runs": [{"t": "a\n"}]}], "markdown": "> [!TIP]\n> a\n> \n"}
 ]

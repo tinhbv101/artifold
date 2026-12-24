@@ -25,13 +25,14 @@ var attachmentExts = map[string][]string{
 	"image/gif":       {".gif"},
 	"text/plain":      {".txt"},
 	"text/csv":        {".csv"},
+	"text/markdown":   {".md"},
 	"application/zip": {".zip"},
 	typeDocx:          {".docx"},
 	typeXlsx:          {".xlsx"},
 	typePptx:          {".pptx"},
 }
 
-var errAttachmentType = fmt.Errorf("%w: chỉ nhận PDF, ảnh PNG/JPEG/WebP/GIF, TXT, CSV, DOCX, XLSX, PPTX hoặc ZIP", ErrInvalid)
+var errAttachmentType = fmt.Errorf("%w: chỉ nhận PDF, ảnh PNG/JPEG/WebP/GIF, TXT, CSV, MD, DOCX, XLSX, PPTX hoặc ZIP", ErrInvalid)
 
 var markupInText = [][]byte{[]byte("<script"), []byte("<html"), []byte("<svg"), []byte("<iframe"), []byte("<body"), []byte("<!doctype")}
 
@@ -58,10 +59,10 @@ func detectAttachment(fp, name string) (string, string, error) {
 			return "", "", err
 		}
 	case "text/plain":
-		if !plainText(head) || (ext != ".txt" && ext != ".csv") {
+		ct = map[string]string{".txt": "text/plain", ".csv": "text/csv", ".md": "text/markdown"}[ext]
+		if ct == "" || !plainText(head) {
 			return "", "", errAttachmentType
 		}
-		ct = map[string]string{".txt": "text/plain", ".csv": "text/csv"}[ext]
 	default:
 		return "", "", errAttachmentType
 	}

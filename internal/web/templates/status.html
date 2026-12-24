@@ -24,6 +24,11 @@
       {{end}}
     </ul>
   </section>
+  <section class="space-y-2" aria-labelledby="files-title">
+    <div class="flex items-center gap-1"><h2 id="files-title" class="font-medium">{{t "status.files_title"}}</h2>{{template "help-link" "search-files"}}</div>
+    <p class="text-sm">{{t "status.files_done_0_empty_1_unreadable_2" .Files.Done .Files.Empty .Files.Unreadable}}{{with .Files.Waiting}} · {{t "status.files_waiting_0" .}}{{end}}{{with .Files.WaitingPDF}} · {{t "status.files_waiting_pdf_0" .}}{{end}}</p>
+    {{if ne .Chrome "ok"}}<p class="text-sm"><span class="badge badge-clay">{{t "status.files_no_pdf"}}</span> {{t "status.files_no_chrome"}}</p>{{end}}
+  </section>
   <section class="space-y-2" aria-labelledby="backup-title">
     <h2 id="backup-title" class="font-medium">{{t "status.backups"}}</h2>
     {{with .Backup}}

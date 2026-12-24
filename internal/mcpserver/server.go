@@ -77,6 +77,8 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" live@1.js and whiteboard@1.js load ai-bridge@1.js (the in-app AI assistant bridge), theme-swap@1.js (follows the app's light or dark theme) themselves, so pages never include it." +
 	" tasks@1.js loads timeline@1.js, timeline@1.css and tasks-timeline@1.js, and db@1.js loads timeline@1.js and timeline@1.css (the shared timeline view), so pages never include them." +
 	" doc@1.js loads doc-draft@1.js (private drafts) itself, so pages never include it." +
+	" It also loads text-marks@1.js and doc-code@1.js (code blocks), doc-diagram@1.js (diagrams), doc-math@1.js and katex@0.19.1.min.js (formulas) when a document has such a block; pages never include them." +
+	" doc@1.js and sheet@1.js load text-marks@1.js, text-find@1.js, text-find@1.css and doc-find@1.js or sheet-find@1.js (find and replace) themselves, so pages never include them." +
 	" attach-viewer@1.js, attach-viewer@1.css, pdfjs@6.5.438.mjs and pdfjs-worker@6.5.438.mjs belong to the attachment viewer, so pages never include them; attach files with attachment_write." +
 	" Shared runtimes are served at _rt/ (from root files; `${base}/_rt/` from nested files)." +
 	" Docs: _rt/docs@1.css + <script src=\"_rt/docs@1.js\" defer>; content in <article>; adds heading anchors, fills an empty <nav data-toc></nav>, callouts <aside class=\"note|tip|warn\">." +
@@ -117,7 +119,7 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" Keep a live page's index.html to the runtime tags only (doctype, html/head/body, meta, title, the _rt/ stylesheet, _rt/ scripts and the root div): a shell with any other tag or script or an extra html, svg or xml file, still works but gets no page embeds, [[ page search, AI actions, live dashboard data, database relations, private drafts, PR/MR status or team library." +
 	" Task boards: _rt/tasks@1.css + <div id=\"tasks\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/design-comments@1.js\" defer> + <script src=\"_rt/tasks-edit@1.js\" defer> + <script src=\"_rt/tasks@1.js\" defer>, in that order;" +
 	" a kanban of columns and cards people edit together, so its content goes through tasks_read/tasks_write, not files" +
-	" (a root tasks.json {\"columns\":[{title, color?}], \"labels\":[{name, color}], \"cards\":[{column: index, title, desc?, labels?: [names], checklist?: [texts], due?}]} seeds it once)." +
+	" (a root tasks.json {\"columns\":[{title, color?}], \"labels\":[{name, color}], \"cards\":[{column: index, title, desc?, labels?: [names], checklist?: [texts], due?, estimate?: hours}]} seeds it once)." +
 	" Databases: _rt/db@1.css + <div id=\"db\"></div> + <script src=\"_rt/live@1.js\" defer> + <script src=\"_rt/sheet-engine@1.js\" defer> + <script src=\"_rt/doc-edit@1.js\" defer> + <script src=\"_rt/db-edit@1.js\" defer> + <script src=\"_rt/db-body@1.js\" defer> + <script src=\"_rt/db-ui@1.js\" defer> + <script src=\"_rt/db@1.js\" defer>, in that order;" +
 	" typed properties, rows with a page body and table/board/calendar/gallery/timeline views, edited through db_read/db_write, not files" +
 	" (a root db.json {\"props\":[{name, type, options?: [names]}], \"rows\":[{title, values?: {prop name: value}, body?: markdown}], \"views\":[{name, type, group?, date?: prop name}]} seeds it once)." +
@@ -181,6 +183,7 @@ type ListIn struct {
 	UpdatedFrom string `json:"updated_from,omitempty" jsonschema:"only pages updated on or after this UTC day, YYYY-MM-DD"`
 	UpdatedTo   string `json:"updated_to,omitempty" jsonschema:"only pages updated on or before this UTC day, YYYY-MM-DD"`
 	Review      string `json:"review,omitempty" jsonschema:"only pages with this review status: draft, pending, changes or approved"`
+	Outdated    bool   `json:"outdated,omitempty" jsonschema:"only pages whose review day has come"`
 	Workspace   int64  `json:"workspace,omitempty" jsonschema:"only pages in this workspace (ids from workspaces)"`
 	Parent      string `json:"parent,omitempty" jsonschema:"only the direct subpages of this page"`
 	Limit       int    `json:"limit,omitempty" jsonschema:"at most this many pages; omit for the whole list"`
@@ -198,11 +201,14 @@ type PageOut struct {
 	Tags        []string `json:"tags,omitempty"`
 	FolderID    int64    `json:"folder_id,omitempty"`
 	WorkspaceID int64    `json:"workspace_id,omitempty"`
+	Outdated    bool     `json:"outdated,omitempty" jsonschema:"its review day has come, so the content may be out of date"`
 }
 
 type ListOut struct {
 	Pages      []PageOut `json:"pages"`
 	NextCursor string    `json:"next_cursor,omitempty" jsonschema:"set when a limit left pages out"`
+
+	Matches []MatchOut `json:"matches,omitempty" jsonschema:"with a query: attachments and comments on the listed pages found by their own text, at most 20"`
 }
 
 type ReadIn struct {
@@ -339,7 +345,7 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 	mcp.AddTool(srv, &mcp.Tool{Name: "templates", Description: templatesDesc}, h.templates)
 	mcp.AddTool(srv, &mcp.Tool{Name: "update", Description: "Publish a new version of a page you can edit. Send the complete file set; files left out are dropped. On a conflict, call read and retry." + pageNotes}, h.update)
 	mcp.AddTool(srv, &mcp.Tool{Name: "delete", Description: "Move a page you own to the trash. It disappears from every list and its public link stops working; the owner can bring it back with restore (or the Trash tab on the web) until it is purged."}, h.delete)
-	mcp.AddTool(srv, &mcp.Tool{Name: "list", Description: "List the pages you can view (owned, shared with you, or open to the team), newest first, or best match first with a query. Filter by kind, owner, tag, folder and updated days. It answers the whole list unless you pass limit; then next_cursor, when present, is the cursor for the next part, and a page changed meanwhile moves to the front. trash:true lists your trashed pages instead."}, h.list)
+	mcp.AddTool(srv, &mcp.Tool{Name: "list", Description: "List the pages you can view (owned, shared with you, or open to the team), newest first, or best match first with a query; a query also answers matches, the attachments and comments whose own text has the words. Filter by kind, owner, tag, folder and updated days. It answers the whole list unless you pass limit; then next_cursor, when present, is the cursor for the next part, and a page changed meanwhile moves to the front. trash:true lists your trashed pages instead."}, h.list)
 	h.addManageTools(srv)
 	h.addOrganizeTools(srv)
 	h.addTaskTools(srv)
@@ -534,7 +540,14 @@ func (h *handler) list(ctx context.Context, req *mcp.CallToolRequest, in ListIn)
 	out := ListOut{Pages: make([]PageOut, 0, len(ps)), NextCursor: next}
 	for _, p := range ps {
 		out.Pages = append(out.Pages, PageOut{ID: p.ID, Title: p.Title, Owner: p.OwnerEmail, Role: p.MyRole.String(),
-			Version: p.CurrentVersion, UpdatedAt: p.UpdatedAt.UTC().Format(time.RFC3339), Kind: p.LiveKind, Tags: p.Tags, FolderID: p.FolderID, WorkspaceID: p.WorkspaceID})
+			Version: p.CurrentVersion, UpdatedAt: p.UpdatedAt.UTC().Format(time.RFC3339), Kind: p.LiveKind, Tags: p.Tags, FolderID: p.FolderID, WorkspaceID: p.WorkspaceID, Outdated: p.Outdated})
+	}
+	if in.Cursor == "" {
+		ms, err := h.svc.Matches(ctx, u, f, maxMatches)
+		if err != nil {
+			return nil, ListOut{}, toolErr("list", err)
+		}
+		out.Matches = matchesOut(h.appOrigin, ms)
 	}
 	return nil, out, nil
 }

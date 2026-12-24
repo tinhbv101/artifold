@@ -100,7 +100,13 @@ func (h pageHandlers) exportAll(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="artifold-`+time.Now().Format("20060102")+`.zip"`)
 	w.Header().Set("Cache-Control", "no-store")
-	if err := h.d.ZipExport.Write(r.Context(), w, u); err != nil {
+	if err := h.d.ZipExport.Write(r.Context(), w, u, func() error {
+		alive, err := h.d.Auth.SessionAlive(r.Context(), u.Session)
+		if err == nil && !alive {
+			err = auth.ErrNoSession
+		}
+		return err
+	}); err != nil {
 		log.Printf("export all for user %d: %v", u.ID, err)
 	}
 }

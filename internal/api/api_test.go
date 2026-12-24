@@ -28,6 +28,7 @@ import (
 	"teampages/internal/pages"
 	"teampages/internal/push"
 	"teampages/internal/thumbs"
+	"teampages/internal/workload"
 )
 
 var testCfg = config.Config{
@@ -96,7 +97,7 @@ func newEnvWith(t *testing.T, fc *fakeCapture, opts ...func(*Deps)) *env {
 	})
 	notes := notify.NewStore(d, time.Now)
 	devices := push.NewStore(d, time.Now)
-	deps := Deps{Cfg: testCfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes, Devices: devices}
+	deps := Deps{Cfg: testCfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes, Devices: devices, Workload: workload.New(d, store, time.Now)}
 	for _, o := range opts {
 		o(&deps)
 	}

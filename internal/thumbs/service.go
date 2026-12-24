@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -51,9 +52,10 @@ type Service struct {
 	frameURL func(ctx context.Context, pageID string, version int, ownerID int64) string
 	wake     chan struct{}
 	// liveFrame and liveEvery are set by SetLive before Run.
-	liveFrame func(ctx context.Context, pageID string) string
-	liveEvery time.Duration
-	now       func() time.Time
+	liveFrame  func(ctx context.Context, pageID string) string
+	liveEvery  time.Duration
+	now        func() time.Time
+	chromeSlot chan struct{}
 
 	mu       sync.Mutex
 	pending  map[string]pendingJob
@@ -67,14 +69,15 @@ type Service struct {
 // frameURL returns "" when the version should not be rendered now; that job is dropped, not marked failed.
 func NewService(dataDir string, r Renderer, frameURL func(ctx context.Context, pageID string, version int, ownerID int64) string) *Service {
 	return &Service{
-		dataDir:  dataDir,
-		r:        r,
-		frameURL: frameURL,
-		wake:     make(chan struct{}, 1),
-		now:      time.Now,
-		pending:  map[string]pendingJob{},
-		liveDue:  map[string]time.Time{},
-		failed:   map[job]bool{},
+		dataDir:    dataDir,
+		r:          r,
+		frameURL:   frameURL,
+		wake:       make(chan struct{}, 1),
+		chromeSlot: make(chan struct{}, 1),
+		now:        time.Now,
+		pending:    map[string]pendingJob{},
+		liveDue:    map[string]time.Time{},
+		failed:     map[job]bool{},
 	}
 }
 
@@ -286,7 +289,41 @@ func (s *Service) nextLiveDue() (time.Time, bool) {
 	return next, !next.IsZero()
 }
 
+func (s *Service) takeSlot(ctx context.Context) (release func(), err error) {
+	select {
+	case s.chromeSlot <- struct{}{}:
+		return func() { <-s.chromeSlot }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// ReadsPDF reports whether Chrome is there to read PDFs.
+func (s *Service) ReadsPDF() bool {
+	_, ok := s.r.(PDFReader)
+	return ok
+}
+
+// ReadPDF reads one PDF in the slot previews use, so a preview waits for at most one file.
+func (s *Service) ReadPDF(ctx context.Context, open func() (io.ReadCloser, error)) ([]string, error) {
+	r, ok := s.r.(PDFReader)
+	if !ok {
+		return nil, ErrNoPDFReader
+	}
+	release, err := s.takeSlot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return r.ReadPDF(ctx, open)
+}
+
 func (s *Service) render(ctx context.Context, j job, ownerID int64) error {
+	release, err := s.takeSlot(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	rctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	frame := func() string { return s.frameURL(rctx, j.id, j.version, ownerID) }

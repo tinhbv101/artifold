@@ -61,7 +61,7 @@ func (s *Store) watchers(ctx context.Context, pageID, mode string) ([]int64, err
 // muteExempt notes reach a user who muted the page: direct mentions, approvals that wait for them, and notices about their
 // own page, rule or request.
 func muteExempt(n Note) bool {
-	return n.Kind == "mention" || n.Kind == KindRetention || n.Kind == KindAudience || approvalNote(n.Kind) || (n.Kind == KindAutomation && strings.HasPrefix(n.Ref, "p"))
+	return n.Kind == "mention" || n.Kind == KindRetention || n.Kind == KindAudience || n.Kind == KindOwner || approvalNote(n.Kind) || (n.Kind == KindAutomation && strings.HasPrefix(n.Ref, "p"))
 }
 
 // unmuted drops notes for users who muted the page, keeping muteExempt ones.

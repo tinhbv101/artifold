@@ -95,7 +95,7 @@ func (h pageHandlers) historyPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: p.ID, Version: p.CurrentVersion,
-		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), UserID: d.User.ID, Snapshot: sid})
+		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), UserID: d.User.ID, Session: d.User.Session, Snapshot: sid})
 	renderHistory(w, "history-preview", historyView{Lang: d.Lang, URL: content.URL(h.d.Cfg.ContentOrigin, tok, "index.html")})
 }
 

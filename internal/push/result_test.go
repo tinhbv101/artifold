@@ -11,7 +11,7 @@ func TestWorkerOnResult(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	for _, d := range []Device{{Platform: "fcm", Token: "good"}, {Platform: "apns", Token: "dead"}, {Platform: "fcm", Token: "misconf"}, {Platform: "fcm", Token: "down"}} {
-		if err := f.devices.Register(ctx, f.bob.ID, d.Platform, d.Token); err != nil {
+		if err := f.devices.Register(ctx, f.bob.ID, 0, d.Platform, d.Token); err != nil {
 			t.Fatal(err)
 		}
 	}

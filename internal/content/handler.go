@@ -82,6 +82,10 @@ func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, 
 			serveAttachmentRoute(w, r, o.att, attachmentAccess{pageID: tok.PageID, public: true, lang: o.viewerLang(r, Token{})}, attRest)
 			return
 		}
+		if id, isFormFile := strings.CutPrefix(rawPath, "_ff/"); ok && isFormFile && o.formFiles != nil {
+			serveFormFile(w, r, o.formFiles, key, rawTok, id, now())
+			return
+		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			h.Set("Allow", "GET, HEAD")
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

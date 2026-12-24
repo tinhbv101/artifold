@@ -10,6 +10,7 @@ import (
 
 	"teampages/internal/auth"
 	"teampages/internal/live"
+	"teampages/internal/pages"
 )
 
 type fakePages struct {
@@ -20,6 +21,9 @@ type fakePages struct {
 func (f fakePages) Viewers(context.Context, string) ([]auth.User, error) { return f.viewers, nil }
 func (f fakePages) OwnerVersion(context.Context, string) (int64, int, error) {
 	return f.owner, 1, nil
+}
+func (f fakePages) Access(context.Context, int64, string) (pages.Page, error) {
+	return pages.Page{}, nil
 }
 
 type fakeUsers map[string]auth.User

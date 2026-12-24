@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -93,5 +94,66 @@ func TestImportXLSXCellBomb(t *testing.T) {
 	}
 	if d := time.Since(start); d > 3*time.Second {
 		t.Errorf("refusing the bomb took %v", d)
+	}
+}
+
+func TestImportXLSXHugeTag(t *testing.T) {
+	attrs := strings.Repeat(` a=""`, 1_000_000)
+	const book, rels, sheet = "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/worksheets/s1.xml"
+	parts := func(huge string) []byte {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		for name, body := range map[string]string{
+			book:  `<workbook xmlns="` + nsMain + `" xmlns:r="` + nsRel + `"@><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+			rels:  `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"@><Relationship Id="rId1" Type="x" Target="worksheets/s1.xml"/></Relationships>`,
+			sheet: `<worksheet xmlns="` + nsMain + `"><sheetData@><row r="1"><c><v>1</v></c></row></sheetData></worksheet>`,
+		} {
+			at := ""
+			if name == huge {
+				at = attrs
+			}
+			w, _ := zw.Create(name)
+			_, _ = w.Write([]byte(strings.Replace(body, "@", at, 1)))
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	if _, err := Import(parts("")); err != nil {
+		t.Fatalf("ordinary file: %v", err)
+	}
+	for _, huge := range []string{book, rels, sheet} {
+		b := parts(huge)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, err := Import(b)
+		runtime.ReadMemStats(&after)
+		if err == nil {
+			t.Errorf("%s: accepted", huge)
+		}
+		if mb := (after.TotalAlloc - before.TotalAlloc) >> 20; mb > 20 {
+			t.Errorf("%s took %d MB", huge, mb)
+		}
+	}
+}
+
+func TestImportXLSXDeepNesting(t *testing.T) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, _ := zw.Create("xl/workbook.xml")
+	_, _ = w.Write([]byte(strings.Repeat("<a>", 1_000_000)))
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := Import(buf.Bytes())
+	runtime.ReadMemStats(&after)
+	if err == nil {
+		t.Error("accepted")
+	}
+	if mb := (after.TotalAlloc - before.TotalAlloc) >> 20; mb > 20 {
+		t.Errorf("took %d MB", mb)
 	}
 }

@@ -56,6 +56,8 @@
       }
       if (type === 'number') h('span', 'dc-mark', body, num + '.');
       if (type === 'bullet') h('span', 'dc-mark', body, '•');
+      if (type === 'quote') o.callout?.(b, el, body);
+      if (type === 'code') el.dataset.lang = str(b.lang);
       const tx = h(type === 'code' ? 'pre' : 'div', 'ds-text', body);
       if (type === 'heading') tx.setAttribute('role', 'heading'), tx.setAttribute('aria-level', String(b.level));
       o.paintRuns(tx, b.runs);
@@ -114,6 +116,7 @@
         soon(retry);
       }
       shown().forEach(paint);
+      o.painted?.();
     }
 
     setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS);

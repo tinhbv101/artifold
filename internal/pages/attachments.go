@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -120,6 +121,9 @@ func (s *Service) AddAttachment(ctx context.Context, u auth.User, pageID, name s
 		return Attachment{}, errors.Join(err, os.Remove(s.attachmentPath(pageID, a.ID)))
 	}
 	s.audit(ctx, u.ID, "attachment_add", pageID, map[string]any{"attachment": a.ID, "name": name, "bytes": size})
+	if s.onAttachmentAdded != nil {
+		s.onAttachmentAdded()
+	}
 	return a, nil
 }
 
@@ -181,8 +185,12 @@ func (s *Service) SetAttachmentsPublic(ctx context.Context, u auth.User, pageID 
 	if _, err := s.authorize(ctx, u, pageID, RoleOwner); err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE pages SET attachments_public = ? WHERE id = ?`, on, pageID); err != nil {
+	res, err := s.db.ExecContext(ctx, `UPDATE pages SET attachments_public = ? WHERE id = ? AND owner_id = ?`, on, pageID, u.ID)
+	if err != nil {
 		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return cmp.Or(err, ErrForbidden)
 	}
 	s.audit(ctx, u.ID, "attachments_public", pageID, map[string]any{"on": on})
 	return nil

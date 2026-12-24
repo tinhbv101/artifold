@@ -102,3 +102,11 @@ test('answers drop headings and blanks', () => {
   const fields = F.ordered(form(['h', 'heading'], ['name', 'text'], ['likes', 'multi', { options: ['X'] }], ['note', 'longtext']));
   eq(F.answers(fields, { h: 'x', name: 'An', likes: [], note: '  ' }), { name: 'An' });
 });
+
+const groups = JSON.parse(readFileSync(new URL('./testdata/form_conditions.json', import.meta.url), 'utf8'));
+for (const g of groups) for (const c of g.cases) {
+  test(`conditions, ${g.name}: ${c.name}`, () => {
+    const got = F.shown(g.fields, c.answers, g.files !== false).map((f) => f.id).filter((id) => !g.always.includes(id));
+    eq(got, c.shown);
+  });
+}

@@ -24,11 +24,14 @@ const docReadDesc = "Read a document page's live blocks in order (id, type, text
 	" Any member who can view the page may read."
 
 const docWriteDesc = "Change a document page's live blocks (edit access needed); people watching see it at once under your name. Ops run in order and atomically:" +
-	" {insert:{type, text?, level?, checked?, rows?, src?, alt?, after?: block id | first?: true}} (default: at the end)," +
-	" {update:{id, type?, text?, level?, checked?, rows?, alt?}}, {delete:id}, {move:{id, after?|first?}}," +
+	" {insert:{type, text?, level?, fold?, tone?, lang?, checked?, rows?, src?, alt?, after?: block id | first?: true}} (default: at the end)," +
+	" {update:{id, type?, text?, level?, fold?, tone?, lang?, checked?, rows?, alt?}}, {delete:id}, {move:{id, after?|first?}}," +
 	" {markdown:{text, mode: replace|append}} (replace swaps every block, comments stay), {comment:{block, text}}, {reply:{thread, text}}, {resolve:thread}," +
 	" {accept:suggestion id | \"all\"}, {reject:suggestion id | \"all\"} (an update with text drops that block's pending suggestions)." +
 	" Types: heading (level 1-3), paragraph, bullet, number, check, quote, code (text kept as typed), table (rows of cell texts, first row is the header), image (src data:image/png|jpeg|webp|svg+xml, ≤200 KB), divider, toc (table of contents of the headings, no fields)." +
+	" A quote with tone note|tip|warning|danger is a callout (Markdown > [!NOTE], [!TIP], [!WARNING], [!CAUTION])." +
+	" A code block takes lang, e.g. go, python, sql, json (Markdown ```go); lang mermaid is drawn as a diagram (flowchart, sequenceDiagram, erDiagram, classDiagram; ≤200 nodes) and lang math as a formula (LaTeX, ≤4000 characters, no \\def or \\newcommand)." +
+	" A heading with fold open|closed lets readers fold its section, which starts in that state (Markdown # Title <!-- fold:closed -->); every section shows in print and PDF. In an update, \"\" clears tone, lang or fold." +
 	" text is inline Markdown: **bold**, *italic*, `code`, [link](https://…). Read first and write only what changes; at most 200 ops per call."
 
 type DocReadIn struct {
@@ -39,6 +42,9 @@ type DocBlockOut struct {
 	ID         string     `json:"id"`
 	Type       string     `json:"type"`
 	Level      int        `json:"level,omitempty"`
+	Fold       string     `json:"fold,omitempty"`
+	Tone       string     `json:"tone,omitempty"`
+	Lang       string     `json:"lang,omitempty"`
 	Text       string     `json:"text,omitempty"`
 	Checked    bool       `json:"checked,omitempty"`
 	Rows       [][]string `json:"rows,omitempty"`
@@ -79,6 +85,9 @@ type DocInsert struct {
 	Type    string     `json:"type"`
 	Text    string     `json:"text,omitempty"`
 	Level   int        `json:"level,omitempty"`
+	Fold    string     `json:"fold,omitempty" jsonschema:"heading: open or closed"`
+	Tone    string     `json:"tone,omitempty" jsonschema:"quote: note, tip, warning or danger"`
+	Lang    string     `json:"lang,omitempty" jsonschema:"code: language, or mermaid or math"`
 	Checked bool       `json:"checked,omitempty"`
 	Rows    [][]string `json:"rows,omitempty"`
 	Src     string     `json:"src,omitempty"`
@@ -92,6 +101,9 @@ type DocUpdate struct {
 	Type    *string    `json:"type,omitempty"`
 	Text    *string    `json:"text,omitempty"`
 	Level   *int       `json:"level,omitempty"`
+	Fold    *string    `json:"fold,omitempty"`
+	Tone    *string    `json:"tone,omitempty"`
+	Lang    *string    `json:"lang,omitempty"`
 	Checked *bool      `json:"checked,omitempty"`
 	Rows    [][]string `json:"rows,omitempty"`
 	Alt     *string    `json:"alt,omitempty"`
@@ -185,7 +197,7 @@ func (h *handler) docRead(ctx context.Context, req *mcp.CallToolRequest, in DocR
 }
 
 func docBlockOut(b doc.Block) DocBlockOut {
-	o := DocBlockOut{ID: b.ID, Type: b.Type, Level: b.Level, Checked: b.Checked == 1, Alt: b.Alt, ImageBytes: len(b.Src), Page: b.Page, Source: b.Block}
+	o := DocBlockOut{ID: b.ID, Type: b.Type, Level: b.Level, Fold: b.Fold, Tone: b.Tone, Lang: b.Lang, Checked: b.Checked == 1, Alt: b.Alt, ImageBytes: len(b.Src), Page: b.Page, Source: b.Block}
 	if b.Type == "code" {
 		o.Text = doc.PlainText(b.Runs)
 	} else {
@@ -328,9 +340,15 @@ func shape(b doc.Block, text string, rows [][]string) doc.Block {
 		}
 	}
 	if b.Type != "heading" {
-		b.Level = 0
+		b.Level, b.Fold = 0, ""
 	} else if b.Level == 0 {
 		b.Level = 1
+	}
+	if b.Type != "quote" {
+		b.Tone = ""
+	}
+	if b.Type != "code" {
+		b.Lang = ""
 	}
 	if b.Type != "check" {
 		b.Checked = 0
@@ -362,7 +380,7 @@ func (e *docEdit) one(o DocOp) error {
 		if err != nil {
 			return err
 		}
-		b := shape(doc.Block{ID: e.ids(), Type: in.Type, Level: in.Level, Checked: flag(in.Checked), Src: in.Src, Alt: in.Alt}, in.Text, in.Rows)
+		b := shape(doc.Block{ID: e.ids(), Type: in.Type, Level: in.Level, Fold: in.Fold, Tone: in.Tone, Lang: in.Lang, Checked: flag(in.Checked), Src: in.Src, Alt: in.Alt}, in.Text, in.Rows)
 		e.made = append(e.made, b.ID)
 		return e.place(i, b)
 	case o.Update != nil:
@@ -372,9 +390,12 @@ func (e *docEdit) one(o DocOp) error {
 			return err
 		}
 		b := e.blocks[i]
-		b.Type = cmp.Or(derefOr(up.Type, ""), b.Type)
+		if typ := cmp.Or(derefOr(up.Type, ""), b.Type); typ != b.Type {
+			b.Type, b.Fold, b.Tone, b.Lang = typ, "", "", ""
+		}
 		b.Level = derefOr(up.Level, b.Level)
 		b.Alt = derefOr(up.Alt, b.Alt)
+		b.Fold, b.Tone, b.Lang = derefOr(up.Fold, b.Fold), derefOr(up.Tone, b.Tone), derefOr(up.Lang, b.Lang)
 		if up.Checked != nil {
 			b.Checked = flag(*up.Checked)
 		}

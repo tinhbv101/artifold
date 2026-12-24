@@ -12,7 +12,7 @@ import (
 
 var goUIFiles = []string{
 	"../web/*.go", "../push/worker.go", "../channels/send.go", "../digest/*.go", "../audit/audit.go",
-	"../automations/rule.go", "../pages/review.go", "../templates/templates.go",
+	"../automations/rule.go", "../pages/review.go", "../pages/read_confirm.go", "../pages/freshness.go", "../notify/approval.go", "../notify/handover.go", "../pages/handover.go", "../templates/templates.go",
 	"../live/board.go", "../live/sheet/model.go", "../live/design/model.go", "../live/doc/doc.go", "../live/tasks/tasks.go",
 	"../live/form/form.go", "../live/db/db.go", "../live/dashboard/dashboard.go",
 }

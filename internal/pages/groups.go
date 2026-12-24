@@ -253,7 +253,7 @@ func (s *Service) SetGroupShare(ctx context.Context, u auth.User, id string, gro
 		return err
 	}
 	if r == RoleNone {
-		if _, err := s.db.ExecContext(ctx, `DELETE FROM page_group_shares WHERE page_id = ? AND group_id = ?`, id, groupID); err != nil {
+		if err := s.asOwner(ctx, u, id, `DELETE FROM page_group_shares WHERE page_id = ? AND group_id = ?`, id, groupID); err != nil {
 			return err
 		}
 		s.accessChanged(id)

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"teampages/internal/xmlguard"
 )
 
 var (
@@ -16,16 +18,21 @@ var (
 func passCharset(_ string, in io.Reader) (io.Reader, error) { return in, nil }
 
 func scanXML(r io.Reader, html bool, lim Limits, fn func(xml.Token) error) error {
-	d := xml.NewDecoder(r)
+	src := xmlguard.NewReader(r)
+	d := xml.NewDecoder(src)
 	d.CharsetReader = passCharset
 	if html {
 		d.Strict, d.AutoClose, d.Entity = false, xml.HTMLAutoClose, xml.HTMLEntity
 	}
 	depth, n := 0, 0
 	for {
+		src.NextToken()
 		tok, err := d.Token()
 		if err == io.EOF {
 			return nil
+		}
+		if errors.Is(err, xmlguard.ErrTag) {
+			return errXMLLimit
 		}
 		if err != nil {
 			return fmt.Errorf("%w: %v", errBadXML, err)

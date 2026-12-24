@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,13 +99,17 @@ func jsonOf(t *testing.T, moves []live.Move) string {
 }
 
 func TestTheServerDoesWhatTheRecordedRoundsSay(t *testing.T) {
-	b, err := os.ReadFile(cmp.Or(os.Getenv("DOC_ROUNDS"), "../runtimes/testdata/doc_rounds.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var rounds []recordedRound
-	if err := json.Unmarshal(b, &rounds); err != nil {
-		t.Fatal(err)
+	for _, file := range strings.Split(cmp.Or(os.Getenv("DOC_ROUNDS"), "../runtimes/testdata/doc_rounds.json,../runtimes/testdata/doc_find_rounds.json"), ",") {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var list []recordedRound
+		if err := json.Unmarshal(b, &list); err != nil {
+			t.Fatal(err)
+		}
+		rounds = append(rounds, list...)
 	}
 	ctx, e := context.Background(), newDocEnv(t)
 	for i, round := range rounds {

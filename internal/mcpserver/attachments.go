@@ -50,7 +50,7 @@ type AttachmentWriteOut struct {
 
 const attachmentsDesc = "List the files attached to a page you can view: name, size, type, uploader and a download link for the web."
 
-const attachmentWriteDesc = "Attach a file to a page you can edit (action upload: name and data_base64, at most 10 MB; PDF, PNG, JPEG, WebP, GIF, TXT, CSV, DOCX, XLSX, PPTX or ZIP, checked by content), or delete one (action delete: attachment_id; its uploader or an editor). Attachments count against the page owner's storage quota."
+const attachmentWriteDesc = "Attach a file to a page you can edit (action upload: name and data_base64, at most 10 MB; PDF, PNG, JPEG, WebP, GIF, TXT, CSV, MD, DOCX, XLSX, PPTX or ZIP, checked by content), or delete one (action delete: attachment_id; its uploader or an editor). Attachments count against the page owner's storage quota."
 
 func (h *handler) addAttachmentTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{Name: "attachments", Description: attachmentsDesc}, h.attachments)

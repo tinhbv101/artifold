@@ -35,16 +35,17 @@ func validVerifier(s string) bool {
 }
 
 func (s *Store) CreateMobileCode(ctx context.Context, userID int64, challenge string) (string, error) {
-	return s.createMobileCode(ctx, userID, 0, challenge)
+	return s.createMobileCode(ctx, userID, 0, challenge, signIn{})
 }
 
-func (s *Store) createMobileCode(ctx context.Context, userID, passkeyID int64, challenge string) (string, error) {
+func (s *Store) createMobileCode(ctx context.Context, userID, passkeyID int64, challenge string, from signIn) (string, error) {
 	code, err := randomString()
 	if err != nil {
 		return "", err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO mobile_codes(code_hash, user_id, challenge, expires_at, passkey_id) VALUES (?, ?, ?, ?, NULLIF(?, 0))`,
-		hashToken(code), userID, challenge, s.now().Add(mobileCodeTTL).Unix(), passkeyID)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO mobile_codes(code_hash, user_id, challenge, expires_at, passkey_id, method, client, system, network, device_hash)
+		VALUES (?, ?, ?, ?, NULLIF(?, 0), ?, ?, ?, ?, ?)`,
+		hashToken(code), userID, challenge, s.now().Add(mobileCodeTTL).Unix(), passkeyID, from.method, from.client, from.system, from.network, from.device)
 	if err != nil {
 		return "", err
 	}
@@ -55,32 +56,39 @@ func (s *Store) createMobileCode(ctx context.Context, userID, passkeyID int64, c
 func (s *Store) ExchangeMobileCode(ctx context.Context, code, verifier string) (string, User, error) {
 	var userID, passkeyID int64
 	var challenge string
-	err := s.db.QueryRowContext(ctx, `DELETE FROM mobile_codes WHERE code_hash = ? AND expires_at > ? RETURNING user_id, challenge, COALESCE(passkey_id, 0)`,
-		hashToken(code), s.now().Unix()).Scan(&userID, &challenge, &passkeyID)
+	var from signIn
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", User{}, err
+	}
+	defer tx.Rollback()
+	err = tx.QueryRowContext(ctx, `DELETE FROM mobile_codes WHERE code_hash = ? AND expires_at > ? 
+		RETURNING user_id, challenge, COALESCE(passkey_id, 0), method, client, system, network, device_hash`,
+		hashToken(code), s.now().Unix()).Scan(&userID, &challenge, &passkeyID, &from.method, &from.client, &from.system, &from.network, &from.device)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", User{}, ErrInvalidCode
 	}
 	if err != nil {
 		return "", User{}, err
 	}
+	var allowed bool
+	if err := tx.QueryRowContext(ctx, `SELECT email = ? OR EXISTS (SELECT 1 FROM allowed_emails a WHERE a.email = u.email) FROM users u WHERE id = ?`,
+		s.adminEmail, userID).Scan(&allowed); err != nil {
+		return "", User{}, err
+	}
 	sum := sha256.Sum256([]byte(verifier))
-	if !validVerifier(verifier) ||
+	if !allowed || !validVerifier(verifier) ||
 		subtle.ConstantTimeCompare([]byte(base64.RawURLEncoding.EncodeToString(sum[:])), []byte(challenge)) != 1 {
+		if err := tx.Commit(); err != nil {
+			return "", User{}, err
+		}
 		return "", User{}, ErrInvalidCode
+	}
+	tok, err := s.commitSession(ctx, tx, userID, passkeyID, from)
+	if err != nil {
+		return "", User{}, err
 	}
 	u, err := s.UserByID(ctx, userID)
-	if err != nil {
-		return "", User{}, err
-	}
-	// RemoveAllowed does not touch codes, so a removal inside the 60 s window is caught here.
-	ok, err := s.IsAllowed(ctx, u.Email)
-	if err != nil {
-		return "", User{}, err
-	}
-	if !ok {
-		return "", User{}, ErrInvalidCode
-	}
-	tok, err := s.createSession(ctx, u.ID, passkeyID)
 	if err != nil {
 		return "", User{}, err
 	}

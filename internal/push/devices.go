@@ -21,13 +21,14 @@ func NewStore(db *sql.DB, now func() time.Time) *Store { return &Store{db: db, n
 
 const maxDevices = 10
 
-// Register adds the device or bumps it, then keeps only the user's 10 most recently seen devices.
-func (s *Store) Register(ctx context.Context, userID int64, platform, token string) error {
+// Register adds the device or bumps it, then keeps only the user's 10 most recently seen devices. The device goes when
+// the session (0: none) that registered it last ends.
+func (s *Store) Register(ctx context.Context, userID, sessionID int64, platform, token string) error {
 	now := s.now().Unix()
 	// Re-own moves a token to the caller (one phone, new account); a member who learns another's token could re-point it, but the API never exposes tokens.
-	_, err := s.db.ExecContext(ctx, `INSERT INTO push_devices(user_id, platform, token, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(platform, token) DO UPDATE SET user_id = excluded.user_id, last_seen_at = excluded.last_seen_at`,
-		userID, platform, token, now, now)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO push_devices(user_id, platform, token, created_at, last_seen_at, session_id) VALUES (?, ?, ?, ?, ?, NULLIF(?, 0))
+		ON CONFLICT(platform, token) DO UPDATE SET user_id = excluded.user_id, last_seen_at = excluded.last_seen_at, session_id = excluded.session_id`,
+		userID, platform, token, now, now, sessionID)
 	if err != nil {
 		return err
 	}

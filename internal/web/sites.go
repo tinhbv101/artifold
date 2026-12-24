@@ -254,7 +254,7 @@ func (h siteHandlers) preview(frame bool) http.HandlerFunc {
 		}
 		sign := func(e pages.SiteEntry) string {
 			tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: e.PageID, Version: e.Version,
-				Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), UserID: u.ID, View: true,
+				Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), UserID: u.ID, Session: u.Session, View: true,
 				Shell: h.d.Pages.ShellVersion(e.PageID, e.Version)})
 			return content.URL(h.d.Cfg.ContentOrigin, content.WithTheme(tok, cmp.Or(st.Theme, pages.SiteThemes[0])), "index.html")
 		}

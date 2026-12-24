@@ -1,0 +1,139 @@
+{{define "content"}}
+{{with .Workload}}{{$w := .}}
+<div class="touch-area space-y-8">
+  <div>
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "workload.title"}}</h1>{{template "help-link" "workload"}}</div>
+    <p class="mt-1 text-sm text-muted">{{t "workload.scope"}}</p>
+  </div>
+  <form method="get" action="/workload" class="card grid gap-3 sm:grid-cols-3 sm:items-end" aria-label="{{t "workload.filter"}}">
+    <input type="hidden" name="from" value="{{.Query.From}}">
+    <label class="block">
+      <span class="text-sm font-medium">{{t "workload.person"}}</span>
+      <select name="person" class="input mt-1">
+        <option value="">{{t "workload.everyone"}}</option>
+        {{range .People}}{{if .ID}}<option value="{{.ID}}"{{if eq (print .ID) $w.Query.Person}} selected{{end}}>{{personText .}}</option>{{else}}<option value="none"{{if eq $w.Query.Person "none"}} selected{{end}}>{{personText .}}</option>{{end}}{{end}}
+      </select>
+    </label>
+    <label class="block">
+      <span class="text-sm font-medium">{{t "workload.board"}}</span>
+      <select name="board" class="input mt-1">
+        <option value="">{{t "workload.all_boards"}}</option>
+        {{range .Boards}}<option value="{{.ID}}"{{if eq .ID $w.Query.Board}} selected{{end}}>{{.Title}}</option>{{end}}
+      </select>
+    </label>
+    <div><button class="btn btn-primary">{{t "common.filter"}}</button></div>
+  </form>
+  {{if .Partial}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="status">{{t "workload.partial"}}</p>{{end}}
+  <section class="space-y-3" aria-labelledby="table-title">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 id="table-title" class="font-serif text-xl">{{t "workload.hours_by_week"}}</h2>
+      <nav class="flex flex-wrap gap-2" aria-label="{{t "workload.weeks"}}">
+        <a href="{{.Prev}}" class="btn btn-ghost btn-sm">{{t "workload.earlier"}}</a>
+        <a href="{{.Reset}}" class="btn btn-ghost btn-sm">{{t "workload.this_week"}}</a>
+        <a href="{{.Next}}" class="btn btn-ghost btn-sm">{{t "workload.later"}}</a>
+      </nav>
+    </div>
+    {{if or .Query.Board .Partial}}<p class="text-sm text-muted">{{t "workload.some_boards"}}</p>{{end}}
+    {{if .Rows}}
+    <div class="card overflow-x-auto p-0" role="region" aria-labelledby="table-title" tabindex="0">
+      <table class="w-full text-left text-sm">
+        <caption class="sr-only">{{t "workload.caption"}}</caption>
+        <thead class="text-xs text-muted">
+          <tr>
+            <th scope="col" class="sticky left-0 bg-card p-3">{{t "workload.person"}}</th>
+            {{range .Weeks}}<th scope="col" class="p-3 whitespace-nowrap">{{t "workload.week_0" (shortDate .)}}{{if eq . $w.Current}}<span class="block text-clay-ink">{{t "workload.this_week"}}</span>{{end}}</th>{{end}}
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Rows}}{{$p := .Person}}
+          <tr class="border-t border-line">
+            <th scope="row" class="sticky left-0 max-w-36 bg-card p-3 font-medium break-words sm:max-w-60">{{personText $p}}{{if .HasLimit}}<span class="block text-xs font-normal text-muted">{{t "workload.limit_0" (hours .Limit)}}</span>{{end}}</th>
+            {{range .Cells}}
+            <td class="p-3 align-top whitespace-nowrap">
+              {{if .Hours}}<a href="{{$w.CellURL $p.ID .Week}}" class="inline-block min-w-8 rounded underline"{{if $w.IsPicked $p.ID .Week}} aria-current="true"{{end}} aria-label="{{personText $p}}, {{t "workload.week_0" (shortDate .Week)}}: {{t "workload.0_hours" (hours .Hours)}}{{if .Over}}, {{t "workload.over_0_hours" (hours .Over)}}{{end}}{{if .Overdue}}, {{t "workload.late_0_hours" (hours .Overdue)}}{{end}}">{{hours .Hours}}
+                {{- if .Over}}<span class="block text-xs font-medium text-danger">{{t "workload.over_0" (hours .Over)}}</span>{{end}}
+                {{- if .Overdue}}<span class="block text-xs text-muted">{{t "workload.late_0" (hours .Overdue)}}</span>{{end}}</a>
+              {{- else}}<span class="text-muted">0</span>{{end}}
+            </td>
+            {{end}}
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <div class="empty"><p class="text-muted">{{t "workload.empty"}}</p></div>
+    {{end}}
+  </section>
+  {{with .Picked}}
+  <section id="cards" class="scroll-mt-20 space-y-3" aria-labelledby="cards-title">
+    <h2 id="cards-title" class="font-serif text-xl">{{personText .}}, {{t "workload.week_0" (shortDate $w.Query.Week)}}</h2>
+    {{if $w.Items}}
+    <ul class="sheet" aria-labelledby="cards-title">
+      {{range $w.Items}}
+      <li><a href="/a/{{.Page}}#card={{.ID}}" class="sheet-row hover:bg-sunk">
+        <span class="min-w-0 flex-1">
+          <span class="block text-sm break-words">{{.Title}}</span>
+          <span class="block text-xs text-muted">{{.Card.Board}} · {{t "workload.due_0" (longDate .Due)}}{{if .Overdue}} · {{t "workload.overdue"}}{{end}}</span>
+        </span>
+        <span class="text-right text-sm">{{t "workload.0_hours" (hours .Hours)}}{{if ne .Hours .Estimate}}<span class="block text-xs text-muted">{{t "workload.of_0_hours" (hours .Estimate)}}</span>{{end}}</span>
+      </a></li>
+      {{end}}
+    </ul>
+    {{if $w.ItemsMore}}<p class="text-sm text-muted">{{t "workload.more_0" $w.ItemsMore}}</p>{{end}}
+    {{else}}<p class="text-sm text-muted">{{t "workload.no_cards"}}</p>{{end}}
+  </section>
+  {{end}}
+  {{if .Unplanned}}
+  <section class="space-y-3" aria-labelledby="unplanned-title">
+    <div>
+      <h2 id="unplanned-title" class="font-serif text-xl">{{t "workload.unplanned"}}</h2>
+      <p class="mt-1 text-sm text-muted">{{t "workload.unplanned_text"}}</p>
+    </div>
+    <ul class="sheet" aria-labelledby="unplanned-title">
+      {{range .Unplanned}}
+      <li><a href="/a/{{.Page}}#card={{.ID}}" class="sheet-row hover:bg-sunk">
+        <span class="min-w-0 flex-1">
+          <span class="block text-sm break-words">{{.Title}}</span>
+          <span class="block text-xs text-muted">{{.Board}}{{if .NoDue}} · {{t "workload.no_due"}}{{end}}{{if .NoEstimate}} · {{t "workload.no_estimate"}}{{end}}</span>
+        </span>
+      </a></li>
+      {{end}}
+    </ul>
+    {{if .UnplannedMore}}<p class="text-sm text-muted">{{t "workload.more_0" .UnplannedMore}}</p>{{end}}
+  </section>
+  {{end}}
+  <section class="space-y-3" aria-labelledby="hours-title">
+    <div>
+      <h2 id="hours-title" class="font-serif text-xl">{{t "workload.weekly_hours"}}</h2>
+      <p class="mt-1 text-sm text-muted">{{t "workload.weekly_hours_text"}}</p>
+    </div>
+    <form method="post" action="/workload/hours" class="card flex flex-col gap-3 sm:flex-row sm:items-end">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <label class="block flex-1">
+        <span class="text-sm font-medium">{{t "workload.my_hours"}}</span>
+        <input id="my-hours" name="hours" type="number" inputmode="decimal" min="0" max="168" step="0.25" value="{{.Mine}}" class="input mt-1" autocomplete="off">
+      </label>
+      <button class="btn btn-primary">{{t "common.save"}}</button>
+    </form>
+    {{if .Members}}
+    <form method="post" action="/workload/hours" class="card flex flex-col gap-3 sm:flex-row sm:items-end">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <label class="block flex-1">
+        <span class="text-sm font-medium">{{t "workload.member"}}</span>
+        <select name="person" required class="input mt-1">
+          <option value="">{{t "workload.choose_member"}}</option>
+          {{range .Members}}<option value="{{.ID}}">{{personText .}} · {{t "workload.0_hours" (hours .Limit)}}</option>{{end}}
+        </select>
+      </label>
+      <label class="block flex-1">
+        <span class="text-sm font-medium">{{t "workload.weekly_hours"}}</span>
+        <input name="hours" type="number" inputmode="decimal" min="0" max="168" step="0.25" class="input mt-1" autocomplete="off">
+      </label>
+      <button class="btn btn-primary">{{t "common.save"}}</button>
+    </form>
+    {{end}}
+  </section>
+</div>
+{{end}}
+{{end}}

@@ -45,5 +45,5 @@ func (s *Service) Recent(ctx context.Context, u auth.User, limit int) ([]Page, e
 		return nil, err
 	}
 	rows.Close()
-	return out, s.attachOrganize(ctx, out)
+	return out, s.attachOrganize(ctx, u, out)
 }

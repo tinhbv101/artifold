@@ -42,7 +42,9 @@ type Service struct {
 	sheetFiles func(title string) []pages.File
 	now        func() time.Time
 	locks      sync.Map
+	appOrigin  string
 	onApproval func(ApprovalEvent)
+	onResponse func(formID string, by int64, answers map[string]json.RawMessage)
 	onAudit    func(ctx context.Context, actorID int64, action, pageID string, details map[string]any)
 }
 
@@ -157,9 +159,18 @@ func (s *Service) ensureSheet(ctx context.Context, formID string, owner int64, f
 	if err != nil {
 		return "", err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO form_sheets(form_id, sheet_id) VALUES (?, ?)`, formID, p.ID)
-	return p.ID, err
+	res, err := s.db.ExecContext(ctx, `INSERT INTO form_sheets(form_id, sheet_id)
+		SELECT f.id, a.id FROM pages f JOIN pages a ON a.owner_id = f.owner_id WHERE f.id = ? AND a.id = ?`, formID, p.ID)
+	if err != nil {
+		return "", err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return "", errors.Join(errFormOwnerChanged, err)
+	}
+	return p.ID, nil
 }
+
+var errFormOwnerChanged = errors.New("the form changed owner while its answer sheet was being made")
 
 func newIDs() (func() string, error) {
 	b := make([]byte, 4)
@@ -225,31 +236,60 @@ func (s *Service) writeSys(ctx context.Context, formID string, change func(*Sys)
 
 func msg(text string) map[string]any { return map[string]any{"error": text} }
 
+// OnResponse registers fn to run after each stored response with the answers as accepted; call it before serving.
+func (s *Service) OnResponse(fn func(formID string, by int64, answers map[string]json.RawMessage)) {
+	s.onResponse = fn
+}
+
+// admit returns the name to store for who answers, or why the form takes no answer from them.
+func (s *Service) admit(ctx context.Context, f *Form, fl Flow, by live.Submitter) (who, refusal string, err error) {
+	switch {
+	case f.Settings.Closed == 1:
+		return "", "Biểu mẫu đã đóng, không nhận thêm câu trả lời", nil
+	case by.Public && (f.Settings.Public != 1 || len(fl.Steps) > 0):
+		return "", membersOnly, nil
+	case len(fl.Steps) > 0 && !by.Shell:
+		return "", ownScript, nil
+	case by.Public:
+		return guestName, "", nil
+	}
+	u, err := s.users.UserByID(ctx, by.UserID)
+	if err != nil {
+		return "", "", err
+	}
+	if u.External && len(fl.Steps) > 0 {
+		return "", membersOnly, nil
+	}
+	return cmp.Or(u.Name, u.Email), "", nil
+}
+
 // Submit validates one response and appends it to the form's sheet. On a form with approval steps it first stores a
 // request, so a sheet that cannot be written for a moment does not lose it.
 func (s *Service) Submit(ctx context.Context, formID string, by live.Submitter, answers map[string]json.RawMessage) (int, any) {
 	defer s.lock(formID)()
 	f, sheetID, err := s.sync(ctx, formID)
 	if err != nil {
-		log.Printf("form submit %s: %v", formID, err)
-		return http.StatusInternalServerError, msg("lỗi máy chủ")
+		return s.broke(formID, err)
 	}
 	fl, err := s.flow(ctx, formID)
 	if err != nil {
-		log.Printf("form submit %s: %v", formID, err)
-		return http.StatusInternalServerError, msg("lỗi máy chủ")
+		return s.broke(formID, err)
 	}
+	who, refusal, err := s.admit(ctx, f, fl, by)
 	switch {
-	case f.Settings.Closed == 1:
-		return http.StatusForbidden, msg("Biểu mẫu đã đóng, không nhận thêm câu trả lời")
-	case by.Public && (f.Settings.Public != 1 || len(fl.Steps) > 0):
-		return http.StatusForbidden, msg(membersOnly)
-	case len(fl.Steps) > 0 && !by.Shell:
-		return http.StatusForbidden, msg(ownScript)
+	case err != nil:
+		return s.broke(formID, err)
+	case refusal != "":
+		return http.StatusForbidden, msg(refusal)
 	case f.Sys.Count >= MaxResponses:
 		return s.full(ctx, formID, by, fmt.Sprintf("Biểu mẫu đã nhận đủ %d câu trả lời", MaxResponses))
 	}
-	cells, err := Answers(f.Fields, answers)
+	asked := Shown(f.Fields, answers, f.takesFiles(by))
+	cells, err := Answers(asked, answers)
+	var files map[string][]pages.FormFile
+	if err == nil {
+		files, err = s.claim(ctx, formID, by, asked, cells)
+	}
 	var bad *AnswerError
 	if errors.As(err, &bad) {
 		fields := bad.Fields
@@ -258,28 +298,40 @@ func (s *Service) Submit(ctx context.Context, formID string, by live.Submitter, 
 		}
 		return http.StatusBadRequest, map[string]any{"error": bad.Error(), "fields": fields}
 	}
-	who := guestName
-	if !by.Public {
-		u, err := s.users.UserByID(ctx, by.UserID)
-		if err != nil {
-			log.Printf("form submit %s: %v", formID, err)
-			return http.StatusInternalServerError, msg("lỗi máy chủ")
-		}
-		if u.External && len(fl.Steps) > 0 {
-			return http.StatusForbidden, msg(membersOnly)
-		}
-		who = cmp.Or(u.Name, u.Email)
+	if err != nil {
+		return s.broke(formID, err)
 	}
+	if len(files) > 0 {
+		ctx = context.WithoutCancel(ctx)
+	}
+	status, reply := s.keep(ctx, formID, sheetID, by, who, f, fl, snapshotAnswers(asked, cells, files))
+	if status != http.StatusCreated {
+		if err := s.pages.ReleaseFormFiles(ctx, files); err != nil {
+			log.Printf("form submit %s: %v", formID, err)
+		}
+		return status, reply
+	}
+	if text := leftOut(f.Fields, asked, answers); text != "" {
+		reply.(map[string]any)["note"] = text
+	}
+	if s.onResponse != nil {
+		s.onResponse(formID, by.UserID, told(asked, answers, files))
+	}
+	return status, reply
+}
+
+func (s *Service) keep(ctx context.Context, formID, sheetID string, by live.Submitter, who string, f *Form, fl Flow, answers []Answer) (int, any) {
 	var request int64
 	var lay Layout
+	var err error
 	if len(fl.Steps) > 0 {
-		if request, err = s.startRequest(ctx, formID, by.UserID, snapshotAnswers(f.Fields, cells), fl); err != nil {
-			log.Printf("form submit %s: %v", formID, err)
-			return http.StatusInternalServerError, msg("lỗi máy chủ")
+		if request, err = s.startRequest(ctx, formID, by.UserID, answers, fl); err != nil {
+			return s.broke(formID, err)
 		}
 		ctx = context.WithoutCancel(ctx)
 		lay, err = s.mirrorOne(ctx, sheetID, f, request)
 	} else {
+		cells := s.answerCells(answers)
 		cells[TimeKey] = "'" + s.now().In(zone).Format(sheetTime)
 		cells[WhoKey] = "'" + who
 		lay, err = s.appendRow(ctx, sheetID, f, cells)

@@ -1,0 +1,4 @@
+CREATE TABLE weekly_hours (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    hours   REAL NOT NULL CHECK (hours BETWEEN 0 AND 168)
+);

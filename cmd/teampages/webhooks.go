@@ -64,12 +64,11 @@ func approvalEvent(bus *events.Bus, ev form.ApprovalEvent) {
 }
 
 // formEvents publishes form.response after each stored response; answers never leave the server.
-func formEvents(bus *events.Bus, submit live.FormSubmit, answered func(pageID string, actorID int64, answers map[string]json.RawMessage)) live.FormSubmit {
+func formEvents(bus *events.Bus, submit live.FormSubmit) live.FormSubmit {
 	return func(ctx context.Context, pageID string, by live.Submitter, answers map[string]json.RawMessage) (int, any) {
 		status, body := submit(ctx, pageID, by, answers)
 		if status == http.StatusCreated {
 			bus.Publish(events.Event{Type: events.FormResponse, PageID: pageID, ActorID: by.UserID, Data: map[string]any{"public": by.Public}})
-			answered(pageID, by.UserID, answers)
 		}
 		return status, body
 	}

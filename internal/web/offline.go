@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"time"
 
@@ -67,6 +68,10 @@ type offlineNode struct {
 	Rows  [][][]doc.Run
 	Src   template.URL
 	Alt   string
+	Tone  string
+	Lang  string
+	Open  bool
+	Nodes []offlineNode
 }
 
 type offlineItem struct {
@@ -217,11 +222,25 @@ func (h offlineHandlers) picture(p pages.Page) (template.URL, error) {
 	return template.URL("data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(b)), nil
 }
 
+var offlineTones = map[string]string{"note": "Ghi chú", "tip": "Mẹo", "warning": "Cảnh báo", "danger": "Nguy hiểm"}
+
 func offlineNodes(blocks []doc.Block) []offlineNode {
 	var out []offlineNode
-	for _, b := range blocks {
-		n := offlineNode{Kind: b.Type, Level: b.Level, Runs: doc.BaseRuns(b.Runs), Rows: b.Rows, Alt: b.Alt}
+	for i := 0; i < len(blocks); i++ {
+		b := blocks[i]
+		n := offlineNode{Kind: b.Type, Level: b.Level, Runs: doc.BaseRuns(b.Runs), Rows: b.Rows, Alt: b.Alt, Tone: offlineTones[b.Tone], Lang: b.Lang}
 		switch b.Type {
+		case "heading":
+			if b.Fold == "" {
+				break
+			}
+			rest := blocks[i+1:]
+			end := slices.IndexFunc(rest, func(x doc.Block) bool { return x.Type == "heading" && x.Level <= b.Level })
+			if end < 0 {
+				end = len(rest)
+			}
+			n = offlineNode{Kind: "fold", Open: b.Fold == "open", Alt: doc.PlainText(n.Runs), Nodes: offlineNodes(rest[:end])}
+			i += end
 		case "bullet", "number", "check":
 			item := offlineItem{n.Runs, b.Checked == 1}
 			if last := len(out) - 1; last >= 0 && out[last].Kind == b.Type {

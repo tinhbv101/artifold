@@ -71,7 +71,7 @@ func TestWorkerDelivers(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	for _, d := range []Device{{Platform: "fcm", Token: "good"}, {Platform: "apns", Token: "dead"}, {Platform: "apns_sandbox", Token: "sbx"}, {Platform: "fcm", Token: "misconf"}} {
-		if err := f.devices.Register(ctx, f.bob.ID, d.Platform, d.Token); err != nil {
+		if err := f.devices.Register(ctx, f.bob.ID, 0, d.Platform, d.Token); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -148,7 +148,7 @@ func TestActionLine(t *testing.T) {
 func TestWorkerActorFallsBackToEmail(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if err := f.devices.Register(ctx, f.alice.ID, "fcm", "a1"); err != nil {
+	if err := f.devices.Register(ctx, f.alice.ID, 0, "fcm", "a1"); err != nil {
 		t.Fatal(err)
 	}
 	rec := &recSender{}
@@ -163,7 +163,7 @@ func TestWorkerActorFallsBackToEmail(t *testing.T) {
 func TestWorkerRetry(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if err := f.devices.Register(ctx, f.bob.ID, "fcm", "secret-device-token"); err != nil {
+	if err := f.devices.Register(ctx, f.bob.ID, 0, "fcm", "secret-device-token"); err != nil {
 		t.Fatal(err)
 	}
 	logs := captureLog(t)
@@ -207,7 +207,7 @@ func TestWorkerRetry(t *testing.T) {
 func TestSendDoesNotBlockEmit(t *testing.T) {
 	f := newFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	if err := f.devices.Register(ctx, f.bob.ID, "fcm", "t1"); err != nil {
+	if err := f.devices.Register(ctx, f.bob.ID, 0, "fcm", "t1"); err != nil {
 		t.Fatal(err)
 	}
 	logs := captureLog(t)
@@ -243,7 +243,7 @@ func TestSendDoesNotBlockEmit(t *testing.T) {
 
 func TestWorkerSkipsAfterCancel(t *testing.T) {
 	f := newFixture(t)
-	if err := f.devices.Register(context.Background(), f.bob.ID, "fcm", "t1"); err != nil {
+	if err := f.devices.Register(context.Background(), f.bob.ID, 0, "fcm", "t1"); err != nil {
 		t.Fatal(err)
 	}
 	logs := captureLog(t)
@@ -265,7 +265,7 @@ func TestWorkerSkipsAfterCancel(t *testing.T) {
 func TestWorkerNamesGuestActor(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if err := f.devices.Register(ctx, f.alice.ID, "fcm", "a1"); err != nil {
+	if err := f.devices.Register(ctx, f.alice.ID, 0, "fcm", "a1"); err != nil {
 		t.Fatal(err)
 	}
 	rec := &recSender{}

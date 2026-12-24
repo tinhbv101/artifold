@@ -139,11 +139,18 @@ func (f *Flow) finish(w http.ResponseWriter, r *http.Request, u User, next strin
 }
 
 func (f *Flow) finishWith(w http.ResponseWriter, r *http.Request, u User, passkeyID int64, next string) {
-	if challenge, ok := strings.CutPrefix(next, mobileNext); ok {
-		f.askMobileConfirm(w, u, passkeyID, challenge)
+	challenge, app := strings.CutPrefix(next, mobileNext)
+	from, err := recogniseDevice(w, r, f.Name, app)
+	if err != nil {
+		log.Printf("%s login: %v", f.Name, err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	session, err := f.store.createSession(r.Context(), u.ID, passkeyID)
+	if app {
+		f.askMobileConfirm(w, u, passkeyID, challenge, from)
+		return
+	}
+	session, err := f.store.createSession(r.Context(), u.ID, passkeyID, from)
 	if err != nil {
 		log.Printf("%s login: %v", f.Name, err)
 		http.Error(w, "internal error", http.StatusInternalServerError)

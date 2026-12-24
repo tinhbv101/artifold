@@ -6,6 +6,8 @@ Bấm **Tình trạng** trên thanh đầu trang. Ở đây có dung lượng c�
 
 Hãy xử lý sớm khi ổ đĩa sắp đầy hoặc khi một tác vụ báo lỗi liên tục.
 
+Mục **Tìm trong tệp đính kèm** cho biết bao nhiêu tệp đã đọc, đang chờ hoặc không đọc được. PDF chỉ được đọc khi có Chrome; nếu chưa có, chúng nằm chờ và được đọc sau.
+
 Máy chủ tự khôi phục thử bản sao lưu mới nhất; xem bài “Kiểm tra bản sao lưu”.
 
 ## Tra nhật ký

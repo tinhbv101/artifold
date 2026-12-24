@@ -391,7 +391,7 @@ func TestMaintainPurgesStaleDevices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.devices.Register(ctx, u.ID, "fcm", "tok"); err != nil {
+	if err := a.devices.Register(ctx, u.ID, 0, "fcm", "tok"); err != nil {
 		t.Fatal(err)
 	}
 	maintain(ctx, a, time.Now().Add(cfg.SessionTTL-time.Hour), cfg.TrashRetention)

@@ -46,7 +46,7 @@ func TestValidate(t *testing.T) {
 		{"number", "fields", "f1", `{"at":"a0","type":"number","label":"Tuổi"}`, true},
 		{"date", "fields", "f1", `{"at":"a0","type":"date","label":"Ngày"}`, true},
 		{"longtext", "fields", "f1", `{"at":"a0","type":"longtext","label":"Ý kiến"}`, true},
-		{"unknown type", "fields", "f1", `{"at":"a0","type":"file","label":"Tệp"}`, false},
+		{"unknown type", "fields", "f1", `{"at":"a0","type":"video","label":"Tệp"}`, false},
 		{"no label", "fields", "f1", `{"at":"a0","type":"text","label":" "}`, false},
 		{"long label", "fields", "f1", `{"at":"a0","type":"text","label":"` + long + `"}`, false},
 		{"bad at", "fields", "f1", `{"at":"a00","type":"text","label":"X"}`, false},

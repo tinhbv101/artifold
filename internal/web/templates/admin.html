@@ -28,6 +28,21 @@
         <p class="truncate text-sm" title="{{.Email}}">{{.Email}}</p>
         <p class="text-xs text-muted">{{t "admin.added_0" (day .AddedAt.UTC)}}</p>
         {{range index $.MemberPasskeys .Email}}{{template "member-passkey" .}}{{end}}
+        <div class="touch-area mt-2" x-data="modal">
+          <button type="button" class="btn btn-ghost btn-sm" x-on:click="open" aria-label="{{t "admin.end_sessions_0" .Email}}">{{t "admin.end_sessions"}}</button>
+          <dialog x-ref="dlg" class="dialog">
+            <form method="post" action="/admin/sessions/end" class="space-y-5">
+              <h2 class="dialog-title">{{t "admin.end_sessions_question_0" .Email}}</h2>
+              <p class="text-sm text-muted">{{t "admin.end_sessions_text"}}</p>
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <input type="hidden" name="email" value="{{.Email}}">
+              <div class="flex justify-end gap-2">
+                <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+                <button class="btn btn-danger">{{t "admin.end_sessions"}}</button>
+              </div>
+            </form>
+          </dialog>
+        </div>
       </div>
       <div x-data="modal">
         <button type="button" class="btn btn-ghost btn-sm" x-on:click="open">{{t "sites.remove"}}</button>

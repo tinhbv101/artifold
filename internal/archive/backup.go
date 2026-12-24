@@ -133,7 +133,7 @@ func writeTarGz(w io.Writer, dbFile, pagesDir string) error {
 				return filepath.SkipDir
 			case d.IsDir():
 				return tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: name + "/", Mode: 0o755, ModTime: time.Now()})
-			case d.Type().IsRegular():
+			case d.Type().IsRegular() && !arriving(name):
 				if err := addFile(tw, p, name); !errors.Is(err, fs.ErrNotExist) {
 					return err
 				}
@@ -146,6 +146,12 @@ func writeTarGz(w io.Writer, dbFile, pagesDir string) error {
 	return errors.Join(err, tw.Close(), gz.Close())
 }
 
+// arriving reports whether name is an attachment or form file still being uploaded; a published page may use the same file name.
+func arriving(name string) bool {
+	p := strings.Split(name, "/")
+	return len(p) == 4 && (p[2] == "attachments" || p[2] == "form-files") && strings.HasPrefix(p[3], ".upload-")
+}
+
 func addFile(tw *tar.Writer, path, name string) error {
 	f, err := os.Open(path)
 	if err != nil {
@@ -156,10 +162,14 @@ func addFile(tw *tar.Writer, path, name string) error {
 	if err != nil {
 		return err
 	}
+	return writeEntry(tw, name, st, f)
+}
+
+func writeEntry(tw *tar.Writer, name string, st fs.FileInfo, r io.Reader) error {
 	if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: 0o644, Size: st.Size(), ModTime: st.ModTime()}); err != nil {
 		return err
 	}
-	_, err = io.Copy(tw, f)
+	_, err := io.CopyN(tw, r, st.Size())
 	return err
 }
 

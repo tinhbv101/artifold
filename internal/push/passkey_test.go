@@ -8,7 +8,7 @@ import (
 func TestWorkerDeliversAPasskeyNoteWithoutAPage(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if err := f.devices.Register(ctx, f.bob.ID, "fcm", "good"); err != nil {
+	if err := f.devices.Register(ctx, f.bob.ID, 0, "fcm", "good"); err != nil {
 		t.Fatal(err)
 	}
 	rec := &recSender{reply: func(context.Context, Device, int) error { return nil }}

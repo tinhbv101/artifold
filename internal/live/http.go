@@ -110,6 +110,8 @@ type Server struct {
 	forgeFn ForgeFunc
 
 	computeFn ComputeFunc
+
+	sessions sessionRequests
 }
 
 type seedKey struct {
@@ -132,7 +134,7 @@ type pageStreams struct {
 func NewServer(store *Store, hub *Hub, pages Access, key []byte, kinds []Kind, now func() time.Time) *Server {
 	s := &Server{store: store, hub: hub, pages: pages, key: key, kinds: map[string]Kind{}, now: now, ping: pingEvery,
 		writeWait: writeWait, rate: map[rateKey]*window{}, streams: map[string]*pageStreams{}, seedFailed: map[seedKey]bool{},
-		reclaimNone: map[string]int64{}}
+		reclaimNone: map[string]int64{}, sessions: sessionRequests{open: map[*sessionRequest]struct{}{}}}
 	for _, k := range kinds {
 		s.Register(k)
 	}
@@ -150,6 +152,12 @@ func (s *Server) Kind(name string) (Kind, bool) {
 
 // ServeLive answers /t/{tok}/_live/{rest}; it verifies the token itself.
 func (s *Server) ServeLive(w http.ResponseWriter, r *http.Request, rawTok, rest string) {
+	r, release, status := s.inSession(r, rawTok)
+	defer release()
+	if status != 0 {
+		writeJSON(w, status, map[string]string{"error": statusText[status]})
+		return
+	}
 	method := map[string]string{"stream": http.MethodGet, "ops": http.MethodPost, "presence": http.MethodPost, "checkpoint": http.MethodPost}[rest]
 	switch {
 	case rest == "library" || rest == "library/item" || rest == "library/delete":
@@ -158,6 +166,10 @@ func (s *Server) ServeLive(w http.ResponseWriter, r *http.Request, rawTok, rest 
 		s.guestComments(w, r, rawTok)
 	case rest == "form-submit":
 		s.formSubmit(w, r, rawTok)
+	case rest == "form-file":
+		s.formFile(w, r, rawTok)
+	case rest == "form-file-drop":
+		s.formFileDrop(w, r, rawTok)
 	case rest == "import":
 		s.importFile(w, r, rawTok)
 	case rest == "embeds":
@@ -332,10 +344,14 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 	var pageID string
 	var uid int64
 	var exp time.Time
-	var linkGen int64
+	var linkGen, session int64
 	public, view, shell := false, false, false
+	liveExp := now.Add(LiveTokenTTL)
 	if lt, err := content.VerifyLive(s.key, rawTok, now); err == nil {
-		pageID, uid, shell = lt.PageID, lt.UserID, lt.Shell
+		pageID, uid, session, shell = lt.PageID, lt.UserID, lt.Session, lt.Shell
+		if session == 0 {
+			liveExp = lt.Exp
+		}
 	} else if ct, err := content.Verify(s.key, rawTok, now); err == nil && ct.Render {
 		s.renderStream(w, r, ct.PageID, ct.RenderFor)
 		return
@@ -343,7 +359,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 		s.snapshotStream(w, r, ct.PageID, ct.UserID, ct.Snapshot)
 		return
 	} else if err == nil && (ct.Public || ct.UserID > 0) {
-		pageID, uid, public, exp, linkGen, view, shell = ct.PageID, ct.UserID, ct.Public, ct.Exp, ct.LinkGen, ct.View, ct.Shell
+		pageID, uid, session, public, exp, linkGen, view, shell = ct.PageID, ct.UserID, ct.Session, ct.Public, ct.Exp, ct.LinkGen, ct.View, ct.Shell
 	} else {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": statusText[http.StatusForbidden]})
 		return
@@ -365,7 +381,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 		}
 		h.Page, h.Build = pageID, runtimes.Build
 		if !view {
-			h.LiveToken = content.SignLive(s.key, content.LiveToken{PageID: pageID, UserID: uid, Exp: now.Add(LiveTokenTTL), Shell: shell})
+			h.LiveToken = content.SignLive(s.key, content.LiveToken{PageID: pageID, UserID: uid, Session: session, Exp: liveExp, Shell: shell})
 		}
 	}
 	release, ok := s.acquireStream(pageID, uid, public)
@@ -610,12 +626,28 @@ func (s *Server) lockedCommit(ctx context.Context, pageID string, a Author, ops 
 
 // commit applies and broadcasts one batch under the kind's rules; the caller holds writeMu.
 func (s *Server) commit(ctx context.Context, pageID string, a Author, ops []Op, k Kind, maxOps int) (Result, error) {
+	if err := s.ownerOnly(ctx, pageID, k, a, ops); err != nil {
+		return Result{}, err
+	}
+	return s.commitAllowed(ctx, pageID, a, ops, k, maxOps)
+}
+
+// commitAllowed is commit for a batch whose owner-only ops were checked under the same writeMu.
+func (s *Server) commitAllowed(ctx context.Context, pageID string, a Author, ops []Op, k Kind, maxOps int) (Result, error) {
 	if err := errors.Join(s.protected(ctx, pageID, k, a, ops), s.binds(ctx, pageID, k, a, ops)); err != nil {
 		return Result{}, err
 	}
 	res, err := s.store.apply(ctx, pageID, a, ops, k, maxOps)
-	if err != nil || len(res.Applied) == 0 {
+	if err != nil {
 		return res, err
+	}
+	return res, s.announce(pageID, k, a, res)
+}
+
+// announce broadcasts a stored batch; the caller holds writeMu since before it was stored.
+func (s *Server) announce(pageID string, k Kind, a Author, res Result) error {
+	if len(res.Applied) == 0 {
+		return nil
 	}
 	type batch struct {
 		Seq int64 `json:"seq"`
@@ -630,19 +662,19 @@ func (s *Server) commit(ctx context.Context, pageID string, a Author, ops []Op, 
 	b := batch{Seq: res.Seq, By: by{a.ID, a.Name, colorFor(a.ID)}, Ops: batchOps(res.Applied), Now: s.now().UnixMilli(), OpIDs: res.OpIDs, Moves: res.Moves}
 	data, err := json.Marshal(b)
 	if err != nil {
-		return res, err
+		return err
 	}
 	// Public viewers still get the seq when every op is private, so their seq tracking stays in step.
 	b.By, b.Ops, b.OpIDs, b.Moves = by{Name: publicName}, batchOps(k.publicBatch(res.Applied)), nil, nil
 	pub, err := json.Marshal(b)
 	if err != nil {
-		return res, err
+		return err
 	}
 	s.hub.Publish(pageID, Event{Name: "batch", Data: data, Public: pub, Seq: res.Seq})
 	if s.onCommit != nil {
 		s.onCommit(pageID, k.Name, a, res)
 	}
-	return res, nil
+	return nil
 }
 
 func batchOps(recs []Record) []Op {

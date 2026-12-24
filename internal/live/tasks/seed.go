@@ -21,6 +21,7 @@ type seedFile struct {
 		Labels    []string `json:"labels"`
 		Checklist []string `json:"checklist"`
 		Due       string   `json:"due"`
+		Estimate  float64  `json:"estimate"`
 	} `json:"cards"`
 }
 
@@ -74,7 +75,7 @@ func ParseSeed(b []byte) ([]live.Op, error) {
 			return nil, err
 		}
 		last[col] = at
-		c := Card{Column: fmt.Sprint("col", col+1), At: at, Title: s.Title, Desc: doc.ParseInline(s.Desc), Due: s.Due}
+		c := Card{Column: fmt.Sprint("col", col+1), At: at, Title: s.Title, Desc: doc.ParseInline(s.Desc), Due: s.Due, Estimate: s.Estimate}
 		for _, name := range s.Labels {
 			if id, ok := labelID[name]; ok {
 				c.Labels = append(c.Labels, id)

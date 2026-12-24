@@ -145,14 +145,21 @@ func (s *Service) SetFlow(ctx context.Context, u auth.User, formID string, f Flo
 	if err != nil {
 		return err
 	}
-	if len(f.Steps) == 0 {
-		_, err = s.db.ExecContext(ctx, `DELETE FROM form_flows WHERE form_id = ?`, formID)
-	} else {
-		_, err = s.db.ExecContext(ctx, `INSERT INTO form_flows(form_id, allow_self, steps) VALUES (?, ?, ?)
+	err = s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := pages.StillOwner(ctx, tx, formID, u.ID); err != nil {
+			return err
+		}
+		if len(f.Steps) == 0 {
+			_, err := tx.ExecContext(ctx, `DELETE FROM form_flows WHERE form_id = ?`, formID)
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO form_flows(form_id, allow_self, steps) VALUES (?, ?, ?)
 			ON CONFLICT(form_id) DO UPDATE SET allow_self = excluded.allow_self, steps = excluded.steps`, formID, f.AllowSelf, string(steps))
-	}
-	if err != nil {
 		return err
+	})
+	if err != nil {
+		_, _, again := s.sync(ctx, formID)
+		return errors.Join(err, again)
 	}
 	s.audit(ctx, u.ID, "approval_steps", formID, map[string]any{"steps": f.Steps, "allow_self": f.AllowSelf})
 	_, _, err = s.sync(ctx, formID)

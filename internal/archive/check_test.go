@@ -75,9 +75,12 @@ func newCheckEnv(t *testing.T) checkEnv {
 	page := filepath.Join(dataDir, "pages", "p1")
 	must(t, os.MkdirAll(filepath.Join(page, "attachments"), 0o755))
 	must(t, os.WriteFile(filepath.Join(page, "attachments", "7"), []byte("tep"), 0o644))
+	must(t, os.MkdirAll(filepath.Join(page, "form-files"), 0o755))
+	must(t, os.WriteFile(filepath.Join(page, "form-files", "ab"), []byte("tep!"), 0o644))
 	for _, q := range []string{
 		`INSERT INTO page_versions(page_id, version, created_by, created_at, size_bytes) VALUES ('p1', 1, 1, 0, 16)`,
 		`INSERT INTO attachments(id, page_id, uploader_id, name, size, content_type, created_at) VALUES (7, 'p1', 1, 'a.txt', 3, 'text/plain', 0)`,
+		`INSERT INTO form_files(id, form_id, field_id, uploader_id, name, size, content_type, created_at, claimed_at) VALUES ('ab', 'p1', 'q', 1, 'a.txt', 4, 'text/plain', 0, 0)`,
 	} {
 		_, err := live.Exec(q)
 		must(t, err)
@@ -275,7 +278,7 @@ func without(part string) func([]entry) []entry {
 }
 
 func TestCheckFindsMissingFiles(t *testing.T) {
-	for _, part := range []string{"index.html", "pages/p1/1/", "attachments/7"} {
+	for _, part := range []string{"index.html", "pages/p1/1/", "attachments/7", "form-files/ab"} {
 		t.Run(part, func(t *testing.T) {
 			e := newCheckEnv(t)
 			e.rewrite(t, without(part))

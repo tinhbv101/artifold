@@ -26,6 +26,7 @@ import (
 	"teampages/internal/pages"
 	"teampages/internal/push"
 	"teampages/internal/webhooks"
+	"teampages/internal/workload"
 )
 
 type Deps struct {
@@ -52,6 +53,8 @@ type Deps struct {
 	Automations *automations.Service
 	// Forms serves the approval requests of forms; nil turns them off.
 	Forms *form.Service
+	// Workload adds up estimated hours per person and week; nil turns it off.
+	Workload *workload.Service
 }
 
 type api struct{ d Deps }
@@ -145,6 +148,9 @@ func New(d Deps) http.Handler {
 	mux.Handle("GET /api/v1/admin/whitelist", j(adminOnly(a.whitelist)))
 	mux.Handle("POST /api/v1/admin/whitelist", j(adminOnly(a.addAllowed)))
 	mux.Handle("DELETE /api/v1/admin/whitelist/{email}", j(adminOnly(a.removeAllowed)))
+	a.sessionRoutes(mux, j)
+	a.accessRoutes(mux, j)
+	a.readRoutes(mux, j)
 	a.siteRoutes(mux, j)
 	if d.Webhooks != nil {
 		a.webhookRoutes(mux, j)
@@ -157,6 +163,9 @@ func New(d Deps) http.Handler {
 	}
 	if d.Forms != nil {
 		a.approvalRoutes(mux, j)
+	}
+	if d.Workload != nil {
+		a.workloadRoutes(mux, j)
 	}
 	a.clipRoutes(mux)
 	a.attachmentRoutes(mux, authed, j)
@@ -266,6 +275,10 @@ func (a api) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusBadRequest, i18n.Localize(err, reqLang(r)))
 	case errors.Is(err, pages.ErrNotFound), errors.Is(err, apikey.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not found")
+	case errors.Is(err, pages.ErrRequestClosed):
+		writeError(w, http.StatusConflict, i18n.T(reqLang(r), "access.closed"))
+	case errors.Is(err, pages.ErrReadReplaced):
+		writeError(w, http.StatusConflict, i18n.T(reqLang(r), "reads.replaced"))
 	case errors.Is(err, pages.ErrForbidden):
 		writeError(w, http.StatusForbidden, "you do not have permission to do that")
 	case errors.Is(err, pages.ErrInvalid), errors.Is(err, apikey.ErrBadName):
@@ -309,7 +322,7 @@ func (a api) frameURL(r *http.Request, id string, version int) string {
 func (a api) contentURL(r *http.Request, id string, version int, path string) string {
 	u, _ := auth.UserFrom(r.Context())
 	sess, _ := auth.SessionTokenFrom(r.Context())
-	tok := content.Sign(a.d.Cfg.SigningKey, content.Token{PageID: id, Version: version, Exp: time.Now().Add(a.d.Cfg.ContentTokenTTL), UserID: u.ID,
+	tok := content.Sign(a.d.Cfg.SigningKey, content.Token{PageID: id, Version: version, Exp: time.Now().Add(a.d.Cfg.ContentTokenTTL), UserID: u.ID, Session: u.Session,
 		View: sess == "", Shell: path == "index.html" && a.d.Pages.ShellVersion(id, version)})
 	return content.URL(a.d.Cfg.ContentOrigin, tok, path)
 }

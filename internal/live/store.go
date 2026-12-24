@@ -42,6 +42,11 @@ type row struct {
 }
 
 func claim(ctx context.Context, tx *sql.Tx, pageID, kind string) (seq, size, records int64, err error) {
+	return claimAs(ctx, tx, pageID, kind, kind)
+}
+
+// claimAs is claim for a page whose latest version is of the kind shown, which is empty for a plain page.
+func claimAs(ctx context.Context, tx *sql.Tx, pageID, kind, shown string) (seq, size, records int64, err error) {
 	var current string
 	var stored sql.NullString
 	err = tx.QueryRowContext(ctx, `SELECT p.live_kind, s.kind, COALESCE(s.seq, 0), COALESCE(s.bytes, 0), COALESCE(s.records, 0)
@@ -49,7 +54,7 @@ func claim(ctx context.Context, tx *sql.Tx, pageID, kind string) (seq, size, rec
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, 0, 0, pages.ErrNotFound
 	}
-	if err == nil && (kind == "" || current != kind || stored.Valid && stored.String != kind) {
+	if err == nil && (kind == "" || current != shown || stored.Valid && stored.String != kind) {
 		err = &NotLiveError{Kind: current}
 	}
 	return seq, size, records, err
@@ -88,10 +93,21 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, k
 		return Result{}, err
 	}
 	defer tx.Rollback()
-
-	seq, size, records, err := claim(ctx, tx, pageID, k.Name)
+	res, ids, err := s.applyIn(ctx, tx, pageID, by, ops, k, k.Name)
 	if err != nil {
 		return Result{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Result{}, err
+	}
+	s.countOpIDs(pageID, ids)
+	return res, nil
+}
+
+func (s *Store) applyIn(ctx context.Context, tx *sql.Tx, pageID string, by Author, ops []Op, k Kind, shown string) (Result, opIDs, error) {
+	seq, size, records, err := claimAs(ctx, tx, pageID, k.Name, shown)
+	if err != nil {
+		return Result{}, opIDs{}, err
 	}
 
 	now := s.now()
@@ -100,26 +116,26 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, k
 	ids := opIDs{uid: by.ID}
 	for _, o := range ops {
 		if err := checkOpShape(o); err != nil {
-			return Result{}, err
+			return Result{}, opIDs{}, err
 		}
 		if k.Colls != nil && !slices.Contains(k.Colls, o.Coll) {
-			return Result{}, refuse(o.Names(), "loại trang này không có nhóm dữ liệu đó")
+			return Result{}, opIDs{}, refuse(o.Names(), "loại trang này không có nhóm dữ liệu đó")
 		}
 		if again, err := ids.repeated(ctx, tx, pageID, o.OpID); err != nil {
-			return Result{}, err
+			return Result{}, opIDs{}, err
 		} else if again {
 			continue
 		}
 		if o.IfSeq != nil {
 			if r, err := b.row(key{o.Coll, o.ID}); err != nil {
-				return Result{}, err
+				return Result{}, opIDs{}, err
 			} else if r.dbSeq > *o.IfSeq {
-				return Result{}, &ConflictError{ID: o.ID}
+				return Result{}, opIDs{}, &ConflictError{ID: o.ID}
 			}
 		}
 		done, err := b.run(o)
 		if err != nil {
-			return Result{}, err
+			return Result{}, opIDs{}, err
 		}
 		if !done {
 			res.skip(o)
@@ -138,21 +154,17 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, k
 	if len(order) == 0 {
 		res.Seq = seq
 		if len(ids.fresh) == 0 && len(b.moves) == 0 {
-			return res, nil
+			return res, ids, nil
 		}
 		if logs {
 			if err := b.saveMoves(seq); err != nil {
-				return Result{}, err
+				return Result{}, opIDs{}, err
 			}
 		}
 		if err := s.saveOpIDs(ctx, tx, pageID, ids, seq, now); err != nil {
-			return Result{}, err
+			return Result{}, opIDs{}, err
 		}
-		if err := tx.Commit(); err != nil {
-			return Result{}, err
-		}
-		s.countOpIDs(pageID, ids)
-		return res, nil
+		return res, ids, nil
 	}
 
 	// Check page limits before any INSERT, so an oversized batch costs no writes.
@@ -168,10 +180,10 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, k
 		}
 	}
 	if records > int64(k.MaxRecords) {
-		return Result{}, recordCapError{limitErr("tối đa %d phần tử mỗi trang", k.MaxRecords)}
+		return Result{}, opIDs{}, recordCapError{limitErr("tối đa %d phần tử mỗi trang", k.MaxRecords)}
 	}
 	if size > int64(k.MaxBytes) {
-		return Result{}, limitErr("tối đa %d MB mỗi trang", k.MaxBytes>>20)
+		return Result{}, opIDs{}, limitErr("tối đa %d MB mỗi trang", k.MaxBytes>>20)
 	}
 
 	seq++
@@ -186,7 +198,7 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, k
 			ON CONFLICT(page_id, coll, id) DO UPDATE SET data = excluded.data, seq = excluded.seq,
 				updated_by = excluded.updated_by, updated_at = excluded.updated_at, deleted = excluded.deleted`,
 			pageID, rk.coll, rk.id, data, seq, by.ID, now.Unix(), !r.live); err != nil {
-			return Result{}, err
+			return Result{}, opIDs{}, err
 		}
 		rec := Record{Coll: rk.coll, ID: rk.id, Data: r.data, Seq: seq, Deleted: !r.live}
 		res.Applied = append(res.Applied, rec)
@@ -195,30 +207,26 @@ func (s *Store) apply(ctx context.Context, pageID string, by Author, ops []Op, k
 		}
 	}
 	if err := s.saveOpIDs(ctx, tx, pageID, ids, seq, now); err != nil {
-		return Result{}, err
+		return Result{}, opIDs{}, err
 	}
 	if logs {
 		if err := b.saveMoves(seq); err != nil {
-			return Result{}, err
+			return Result{}, opIDs{}, err
 		}
 	}
 	res.Moves = b.told(logs)
 	if k.Check != nil {
 		if err := runCheck(ctx, tx, pageID, ops, k.Check); err != nil {
-			return Result{}, err
+			return Result{}, opIDs{}, err
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO live_stores (page_id, seq, bytes, records, kind) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(page_id) DO UPDATE SET seq = excluded.seq, bytes = excluded.bytes, records = excluded.records`,
 		pageID, seq, size, records, k.Name); err != nil {
-		return Result{}, err
+		return Result{}, opIDs{}, err
 	}
-	if err := tx.Commit(); err != nil {
-		return Result{}, err
-	}
-	s.countOpIDs(pageID, ids)
 	res.Seq = seq
-	return res, nil
+	return res, ids, nil
 }
 
 // runCheck runs after the batch's INSERTs, so reads through tx see the merged result.
@@ -419,6 +427,13 @@ func (s *Store) Snapshot(ctx context.Context, pageID string) (int64, []Record, e
 	seq, _, recs, err := s.query(ctx, pageID, `SELECT coll, id, data, seq, deleted, updated_at FROM live_records
 		WHERE page_id = ? AND deleted = 0 ORDER BY seq, coll, id`, pageID)
 	return seq, recs, err
+}
+
+// SnapshotWith is Snapshot without the records of coll that do not contain text.
+func (s *Store) SnapshotWith(ctx context.Context, pageID, coll, text string) ([]Record, error) {
+	_, _, recs, err := s.query(ctx, pageID, `SELECT coll, id, data, seq, deleted, updated_at FROM live_records
+		WHERE page_id = ? AND deleted = 0 AND (coll <> ? OR instr(data, ?) > 0) ORDER BY seq, coll, id`, pageID, coll, text)
+	return recs, err
 }
 
 // Since returns every record changed after seq `after`, tombstones included, or ErrStale if some were purged.

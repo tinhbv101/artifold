@@ -26,3 +26,16 @@ func (g *Grid) RowRank(tab, rowID string) int {
 	}
 	return 0
 }
+
+// Texts lists the text inputs a reader sees, those of gone tabs, rows and columns left out.
+func (g *Grid) Texts() []string {
+	var out []string
+	for _, t := range g.tabs {
+		for _, in := range g.tabInputs(t.ID) {
+			if s, ok := in.(string); ok {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}

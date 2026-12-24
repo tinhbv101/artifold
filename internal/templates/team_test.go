@@ -440,15 +440,15 @@ func TestTeamTemplateDropsPeopleSwitchesAndLeftovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	card := firstID(t, e, e.owner, board.ID, "cards")
-	patch(t, e, board.ID, "tasks", "cards", card, `{"assignees":[`+itoa(e.peer.ID)+`]}`)
-	if got := create(board)["cards/"+card]; got == "" || strings.Contains(got, "assignees") {
+	patch(t, e, board.ID, "tasks", "cards", card, `{"estimate":2.5,"assignees":[`+itoa(e.peer.ID)+`]}`)
+	if got := create(board)["cards/"+card]; !strings.Contains(got, `"estimate":2.5`) || strings.Contains(got, "assignees") {
 		t.Fatalf("card = %s", got)
 	}
 
 	f := e.fromBuiltin(t, "bieu-mau-khao-sat")
 	set := firstID(t, e, e.owner, f.ID, "settings")
-	patch(t, e, f.ID, "form", "settings", set, `{"public":1}`)
-	if got := create(f)["settings/"+set]; got == "" || strings.Contains(got, `"public"`) {
+	patch(t, e, f.ID, "form", "settings", set, `{"public":1,"files":1}`)
+	if got := create(f)["settings/"+set]; got == "" || strings.Contains(got, `"public"`) || strings.Contains(got, `"files"`) {
 		t.Fatalf("form settings = %s", got)
 	}
 

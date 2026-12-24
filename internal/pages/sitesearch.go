@@ -4,8 +4,9 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
+
+	"teampages/internal/search"
 )
 
 const (
@@ -91,26 +92,7 @@ func snippetAt(body, folded string, terms []string) string {
 	return out
 }
 
-var viBase = func() map[rune]rune {
-	m := map[rune]rune{'đ': 'd'}
-	for base, forms := range map[rune]string{
-		'a': "àảãáạăằẳẵắặâầẩẫấậ", 'e': "èẻẽéẹêềểễếệ", 'i': "ìỉĩíị", 'o': "òỏõóọôồổỗốộơờởỡớợ",
-		'u': "ùủũúụưừửữứự", 'y': "ỳỷỹýỵ",
-	} {
-		for _, r := range forms {
-			m[r] = base
-		}
-	}
-	return m
-}()
-
 // foldVietnamese lower-cases s and drops Vietnamese marks rune for rune, so rune offsets match s.
 func foldVietnamese(s string) string {
-	return strings.Map(func(r rune) rune {
-		r = unicode.ToLower(r)
-		if b, ok := viBase[r]; ok {
-			return b
-		}
-		return r
-	}, s)
+	return strings.Map(search.FoldRune, s)
 }

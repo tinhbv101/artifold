@@ -43,7 +43,7 @@ func (s *Service) Enqueue(notes []notify.Note) {
 			ev.kind = n.Kind
 		}
 	}
-	if notes[0].Kind == notify.KindAutomation || notes[0].Kind == notify.KindVersion || notes[0].Kind == notify.KindAudience || notify.PasskeyText(notes[0].Kind) != "" || notify.ApprovalText(notes[0].Kind, notes[0].Ref) != "" {
+	if notes[0].Kind == notify.KindAutomation || notes[0].Kind == notify.KindVersion || notes[0].Kind == notify.KindAudience || notes[0].Kind == notify.KindOwner || notify.PasskeyText(notes[0].Kind) != "" || notify.ApprovalText(notes[0].Kind, notes[0].Ref) != "" {
 		return
 	}
 	s.mu.Lock()

@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -12,17 +14,27 @@ import (
 // MaxBody caps the indexed text of one page, in bytes.
 const MaxBody = 200 << 10
 
-const snippetRunes = 160
+const (
+	// maxTerms bounds query cost, which grows quadratically with the term count.
+	maxTerms      = 16
+	maxQueryRunes = 200
 
-// maxTerms bounds query cost, which grows quadratically with the term count.
-const maxTerms = 16
+	// joiningAccents are the marks that unicode61 keeps inside a token.
+	joiningAccents = "\u0300\u0301\u0302\u0303\u0304\u0306\u0307\u0308\u0309\u030a\u030b\u030c\u030f\u0311\u031b\u0323\u0324\u0325\u0326\u0327\u0328\u032d\u032e\u0330\u0331"
+)
 
 const defaultLimit = 50
 
-// Index reads and writes the page_search FTS5 table.
-type Index struct{ db *sql.DB }
+// MaxTime bounds one search, which holds the only database connection.
+const MaxTime = 2 * time.Second
 
-func New(db *sql.DB) *Index { return &Index{db: db} }
+// Index reads and writes the page_search FTS5 table.
+type Index struct {
+	db      *sql.DB
+	maxTime time.Duration
+}
+
+func New(db *sql.DB) *Index { return &Index{db: db, maxTime: MaxTime} }
 
 // Hit is one matching page; Snippet marks matches with \x02…\x03 and is empty when only the title matched.
 type Hit struct {
@@ -30,6 +42,7 @@ type Hit struct {
 	TitleMatch bool
 	Snippet    string
 	Rank       float64
+	row        int64
 }
 
 // Put replaces the page's row.
@@ -99,9 +112,14 @@ func (ix *Index) search(ctx context.Context, query, and string, limit int, extra
 	if limit <= 0 {
 		limit = defaultLimit
 	}
+	ctx, cancel := context.WithTimeout(ctx, ix.maxTime)
+	defer cancel()
 	hits, err := ix.run(ctx, strings.Join(terms, " AND "), and, limit, extra)
-	if err != nil || len(hits) == limit {
-		return hits, err
+	if err != nil {
+		return nil, err
+	}
+	if len(hits) == limit {
+		return hits, ix.addSnippets(ctx, query, hits)
 	}
 	more, err := ix.run(ctx, MatchQuery(query), and, limit, extra)
 	if err != nil {
@@ -119,14 +137,36 @@ func (ix *Index) search(ctx context.Context, query, and string, limit int, extra
 			hits = append(hits, h)
 		}
 	}
-	return hits, nil
+	return hits, ix.addSnippets(ctx, query, hits)
+}
+
+// addSnippets reads one body at a time, so that the only database connection is free while it is searched.
+func (ix *Index) addSnippets(ctx context.Context, query string, hits []Hit) error {
+	for i := range hits {
+		h := &hits[i]
+		var body string
+		err := ix.db.QueryRowContext(ctx, `SELECT body FROM page_search WHERE rowid = ? AND page_id = ?`, h.row, h.PageID).Scan(&body)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		text, match, _ := Excerpt(body, query)
+		switch {
+		case match != nil:
+			h.Snippet = text[:match[0]] + "\x02" + text[match[0]:match[1]] + "\x03" + text[match[1]:]
+		case !h.TitleMatch:
+			h.Snippet = text
+		}
+	}
+	return nil
 }
 
 func (ix *Index) run(ctx context.Context, expr, and string, limit int, extra []any) ([]Hit, error) {
 	rows, err := ix.db.QueryContext(ctx, `
-		SELECT page_id,
+		SELECT rowid, page_id,
 		       rowid IN (SELECT rowid FROM page_search WHERE title MATCH ?1) AS tm,
-		       snippet(page_search, 2, char(2), char(3), '…', 16),
 		       bm25(page_search, 0, 10, 1) AS r
 		FROM page_search WHERE page_search MATCH ?1`+and+`
 		ORDER BY tm DESC, r LIMIT ?2`, append([]any{expr, limit}, extra...)...)
@@ -137,10 +177,9 @@ func (ix *Index) run(ctx context.Context, expr, and string, limit int, extra []a
 	var hits []Hit
 	for rows.Next() {
 		var h Hit
-		if err := rows.Scan(&h.PageID, &h.TitleMatch, &h.Snippet, &h.Rank); err != nil {
+		if err := rows.Scan(&h.row, &h.PageID, &h.TitleMatch, &h.Rank); err != nil {
 			return nil, err
 		}
-		h.Snippet = trimSnippet(h.Snippet)
 		hits = append(hits, h)
 	}
 	return hits, rows.Err()
@@ -155,7 +194,8 @@ func MatchQuery(user string) string {
 	return strings.Join(terms, " AND ")
 }
 
-// matchTerms quotes each usable word of the user's text as an FTS phrase.
+// matchTerms quotes each usable word of the user's text as an FTS phrase, up to maxTerms tokens in all.
+// A word that the index reads like an earlier one is dropped.
 func matchTerms(user string) []string {
 	var terms []string
 	// Control runes become separators; a NUL would end the FTS expression mid-string.
@@ -165,17 +205,52 @@ func matchTerms(user string) []string {
 		}
 		return r
 	}, user)
+	user = strings.Join(strings.Fields(user), " ")
+	if utf8.RuneCountInString(user) > maxQueryRunes {
+		user = string([]rune(user)[:maxQueryRunes])
+	}
+	seen := map[string]bool{}
+	left := maxTerms
 	for _, f := range strings.Fields(user) {
-		if len(terms) == maxTerms {
+		if left == 0 {
 			break
 		}
 		// A term with no letter or digit tokenizes to nothing, and an empty phrase is an FTS error.
-		if strings.IndexFunc(f, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }) < 0 {
+		f, n := firstTokens(f, left)
+		key := tokenKey(f)
+		if n == 0 || seen[key] {
 			continue
 		}
+		seen[key] = true
+		left -= n
 		terms = append(terms, `"`+strings.ReplaceAll(f, `"`, `""`)+`"`)
 	}
 	return terms
+}
+
+func tokenKey(s string) string {
+	return strings.Join(strings.FieldsFunc(strings.Map(indexRune, s), func(r rune) bool {
+		return !unicode.In(r, unicode.L, unicode.N, unicode.M, unicode.Co)
+	}), " ")
+}
+
+// firstTokens cuts s before token limit+1 and returns how many it kept, splitting as FTS5's unicode61 does.
+func firstTokens(s string, limit int) (string, int) {
+	n, inToken := 0, false
+	for i, r := range s {
+		switch {
+		case unicode.In(r, unicode.L, unicode.N, unicode.Co):
+			if !inToken && n == limit {
+				return s[:i], n
+			}
+			if !inToken {
+				n, inToken = n+1, true
+			}
+		case !strings.ContainsRune(joiningAccents, r):
+			inToken = false
+		}
+	}
+	return s, n
 }
 
 // clean drops the snippet marker characters so indexed text can never fake a match marker.
@@ -186,25 +261,6 @@ func clean(s string) string {
 		}
 		return r
 	}, s)
-}
-
-// trimSnippet keeps at most snippetRunes around the first match; long tokens can make FTS5 snippets huge.
-func trimSnippet(s string) string {
-	start := strings.IndexByte(s, '\x02')
-	if start < 0 {
-		return ""
-	}
-	r := []rune(s)
-	if len(r) <= snippetRunes {
-		return s
-	}
-	first := utf8.RuneCountInString(s[:start])
-	from := max(0, min(first-snippetRunes/3, len(r)-snippetRunes))
-	out := string(r[from : from+snippetRunes])
-	if strings.Count(out, "\x02") > strings.Count(out, "\x03") {
-		out += "\x03"
-	}
-	return out
 }
 
 // SplitSnippet removes the match markers and returns the first match's [start, end) byte offsets in the plain text, nil when none.
@@ -222,3 +278,6 @@ func SplitSnippet(s string) (string, []int) {
 	}
 	return plain, []int{start, end}
 }
+
+// WordQuery is MatchQuery for whole words only.
+func WordQuery(user string) string { return strings.Join(matchTerms(user), " AND ") }

@@ -180,3 +180,14 @@ test('the "+ Dòng mới" button under the table sends a row with a title and an
   const ops = e.posts.filter((p) => p.url.endsWith('/_live/ops')).flatMap((p) => JSON.parse(p.init.body).ops);
   assert.deepEqual(ops.map((o) => [o.op, o.coll, Object.keys(o.data).sort()]), [['set', 'rows', ['at', 'title']]]);
 });
+
+test('a callout in a row body shows its tone in words', async () => {
+  const { docPage } = await import('./testdata/docpage.mjs');
+  const p = docPage({ missing: ['doc-shared@1.js', 'page-embed@1.js'] });
+  for (const f of ['db-edit@1.js', 'db-body@1.js']) p.run(f);
+  const host = p.doc.createElement('div'), blocks = [{ id: 'a', at: 'a0', type: 'quote', tone: 'warning', runs: [{ t: 'Coi chừng' }] }, { id: 'b', at: 'a1', type: 'quote', runs: [{ t: 'Trích' }] }];
+  p.root.append(host);
+  p.window.DbBody.mount(host, { blocks: () => blocks, row: 'r1', send() {}, canEdit: () => true }).render();
+  assert.deepEqual(host.querySelectorAll('.db-tone').map((n) => n.textContent), ['Cảnh báo']);
+  assert.equal(host.querySelector('.db-btext').textContent, 'Coi chừng');
+});

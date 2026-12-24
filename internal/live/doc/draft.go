@@ -77,6 +77,25 @@ func preview(b Block) string {
 	return live.JoinText(parts)
 }
 
+var styles = []struct {
+	name string
+	of   func(*Block) *string
+}{
+	{"tone", func(b *Block) *string { return &b.Tone }},
+	{"lang", func(b *Block) *string { return &b.Lang }},
+	{"fold", func(b *Block) *string { return &b.Fold }},
+}
+
+func styleDiff(a, b Block) (inA, inB map[string]string) {
+	inA, inB = map[string]string{}, map[string]string{}
+	for _, f := range styles {
+		if x, y := *f.of(&a), *f.of(&b); x != y {
+			inA[f.name], inB[f.name] = x, y
+		}
+	}
+	return inA, inB
+}
+
 func hasPending(b Block) bool {
 	return slices.ContainsFunc(b.Runs, func(r Run) bool { return r.S != "" })
 }
@@ -201,6 +220,7 @@ func (m *merger) one(id string, base, ours, theirs map[string]Block, pick live.D
 func mergeApart(base, ours, theirs Block) (Block, bool) {
 	frame := func(b Block) string {
 		b.Runs, b.Rows = nil, nil
+		b.Tone, b.Lang, b.Fold = "", "", ""
 		return content(b)
 	}
 	if hasPending(theirs) || frame(base) != frame(ours) || frame(base) != frame(theirs) {
@@ -208,6 +228,15 @@ func mergeApart(base, ours, theirs Block) (Block, bool) {
 	}
 	left, out := mergeSteps, theirs
 	var ok bool
+	for _, f := range styles {
+		b, o, t := f.of(&base), f.of(&ours), f.of(&out)
+		if *o != *b && *t != *b && *o != *t {
+			return Block{}, false
+		}
+		if *o != *b {
+			*t = *o
+		}
+	}
 	if out.Runs, ok = mergeRunsApart(base.Runs, ours.Runs, theirs.Runs, &left); !ok {
 		return Block{}, false
 	}
@@ -289,8 +318,9 @@ func (m *merger) conflict(id, kind string, bb, ob, tb Block, pick live.DraftPick
 		ob.At = mergedAt(bb, ob, tb)
 		return m.overwrite(id, ob, tb)
 	}
+	oursStyle, theirsStyle := styleDiff(ob, tb)
 	m.out.Conflicts = append(m.out.Conflicts, live.DraftConflict{ID: id, Kind: kind, Type: firstType(ob, tb),
-		Base: preview(bb), Ours: preview(ob), Theirs: preview(tb)})
+		Base: preview(bb), Ours: preview(ob), Theirs: preview(tb), OursStyle: oursStyle, TheirsStyle: theirsStyle})
 	return nil
 }
 

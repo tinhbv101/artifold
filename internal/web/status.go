@@ -59,6 +59,7 @@ type statusView struct {
 	Counters []counterRow
 	Top      []pageviews.TopPage
 	Check    *archive.CheckStatus
+	Files    pages.FileCounts
 }
 
 func (h pageHandlers) status(w http.ResponseWriter, r *http.Request) {
@@ -76,6 +77,10 @@ func (h pageHandlers) status(w http.ResponseWriter, r *http.Request) {
 		{"Lượt xem", rep.Counters[monitor.KindViews]},
 		{"Email tóm tắt", rep.Counters[monitor.KindDigest]},
 	}}
+	if v.Health.Files, err = h.d.Pages.FileCounts(r.Context()); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	if h.d.checksBackups() {
 		s := h.d.Backups.Status(time.Now())
 		v.Health.Check = &s

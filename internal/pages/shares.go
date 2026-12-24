@@ -37,6 +37,11 @@ func (s *Service) ListShares(ctx context.Context, u auth.User, id string) ([]Sha
 
 // SetShare grants or changes a role; the email must be whitelisted to catch typos.
 func (s *Service) SetShare(ctx context.Context, u auth.User, id, email string, r Role) error {
+	return s.share(ctx, u, id, email, r, func(*sql.Tx) error { return nil })
+}
+
+// share is SetShare with first, which runs in the same transaction before the change; its error stops the change.
+func (s *Service) share(ctx context.Context, u auth.User, id, email string, r Role, first func(*sql.Tx) error) error {
 	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
 		return err
 	}
@@ -54,6 +59,9 @@ func (s *Service) SetShare(ctx context.Context, u auth.User, id, email string, r
 	// Insert first so only a row that did not exist counts as new access.
 	var added int64
 	if _, err := s.changeAudience(ctx, u, id, nil, nil, func(tx *sql.Tx) error {
+		if err := first(tx); err != nil {
+			return err
+		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO page_shares(page_id, email, role) VALUES (?, ?, ?)
 			ON CONFLICT(page_id, email) DO NOTHING`, id, email, r.String())
 		if err != nil {
@@ -78,8 +86,7 @@ func (s *Service) RemoveShare(ctx context.Context, u auth.User, id, email string
 	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM page_shares WHERE page_id = ? AND email = ?`, id, auth.NormalizeEmail(email))
-	if err != nil {
+	if err := s.asOwner(ctx, u, id, `DELETE FROM page_shares WHERE page_id = ? AND email = ?`, id, auth.NormalizeEmail(email)); err != nil {
 		return err
 	}
 	s.accessChanged(id)

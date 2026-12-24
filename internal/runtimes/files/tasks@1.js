@@ -172,6 +172,7 @@
       const meta = h('div', 'tk-meta', el);
       const ds = T.dueState(c.due, today());
       if (c.due) h('span', 'tk-due' + (ds ? ' tk-due-' + ds : ''), meta, fmtDate(c.due)).title = DUE_TEXT[ds] || loc('Hạn chót');
+      if (c.estimate > 0) h('span', 'tk-count', meta, `⏱ ${c.estimate}`).title = loc('Ước lượng {0} giờ', c.estimate);
       const items = list(c.checklist);
       if (items.length) h('span', 'tk-count', meta, `☑ ${items.filter((i) => i.done === 1).length}/${items.length}`).title = loc('Danh sách kiểm');
       const nc = Object.values(isObj(state.comments) ? state.comments : {}).filter((m) => isObj(m) && m.card === c.id && m.gone !== 1).length;

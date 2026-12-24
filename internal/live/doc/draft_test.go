@@ -259,3 +259,38 @@ func TestTextsTooDifferentToCompareAreAConflict(t *testing.T) {
 		t.Errorf("apart = %v %v", got, ok)
 	}
 }
+
+func TestDraftKeepsToneLangAndFold(t *testing.T) {
+	for _, field := range []string{`"type":"quote","tone":"tip"`, `"type":"code","lang":"go"`, `"type":"heading","level":2,"fold":"closed"`} {
+		block := func(text string) string { return `{"at":"a0",` + field + `,"runs":[{"t":"` + text + `"}]}` }
+		base := []live.Record{blk("b1", block("một hai ba bốn"))}
+		m := mustMerge(t, base, []live.Record{blk("b1", block("MỘT hai ba bốn"))}, []live.Record{blk("b1", block("một hai ba BỐN"))}, nil)
+		if len(m.Ops) != 1 || !strings.Contains(string(m.Ops[0].Data), field[strings.LastIndex(field, `,"`)+1:]) || !strings.Contains(string(m.Ops[0].Data), "MỘT hai ba BỐN") {
+			t.Errorf("%s: ops = %+v", field, m.Ops)
+		}
+	}
+}
+
+func TestDraftMergesStyleAndTextOfDifferentSides(t *testing.T) {
+	base := []live.Record{blk("b1", `{"at":"a0","type":"code","lang":"go","runs":[{"t":"một"}]}`)}
+	ours := []live.Record{blk("b1", `{"at":"a0","type":"code","lang":"sql","runs":[{"t":"một"}]}`)}
+	theirs := []live.Record{blk("b1", `{"at":"a0","type":"code","lang":"go","runs":[{"t":"một hai"}]}`)}
+	m := mustMerge(t, base, ours, theirs, nil)
+	if len(m.Conflicts) != 0 || len(m.Ops) != 1 || !strings.Contains(string(m.Ops[0].Data), `"sql"`) || !strings.Contains(string(m.Ops[0].Data), "một hai") {
+		t.Errorf("ops = %+v conflicts = %+v", m.Ops, m.Conflicts)
+	}
+}
+
+func TestDraftConflictNamesTheStyleThatDiffers(t *testing.T) {
+	quote := func(tone string) []live.Record {
+		return []live.Record{blk("b1", `{"at":"a0","type":"quote"`+tone+`,"runs":[{"t":"x"}]}`)}
+	}
+	m := mustMerge(t, quote(`,"tone":"note"`), quote(`,"tone":"tip"`), quote(""), nil)
+	if len(m.Conflicts) != 1 {
+		t.Fatalf("conflicts = %+v", m.Conflicts)
+	}
+	c := m.Conflicts[0]
+	if c.Ours != "x" || c.Theirs != "x" || len(c.OursStyle) != 1 || c.OursStyle["tone"] != "tip" || len(c.TheirsStyle) != 1 || c.TheirsStyle["tone"] != "" {
+		t.Errorf("conflict = %+v", c)
+	}
+}

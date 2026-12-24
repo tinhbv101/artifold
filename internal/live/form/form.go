@@ -44,9 +44,9 @@ const (
 )
 
 var (
-	Types       = []string{"text", "longtext", "number", "date", "choice", "multi", "rating", "heading"}
-	fieldKeys   = []string{"at", "type", "label", "help", "required", "options"}
-	settingKeys = []string{"title", "description", "confirm", "public", "closed"}
+	Types       = []string{"text", "longtext", "number", "date", "choice", "multi", "rating", "file", "heading"}
+	fieldKeys   = []string{"at", "type", "label", "help", "required", "options", "page", "show", "kinds"}
+	settingKeys = []string{"title", "description", "confirm", "public", "closed", "files"}
 	sysKeys     = []string{"sheet", "count", "tab", "head", "cols", "labels", "steps"}
 )
 
@@ -56,8 +56,10 @@ type Settings struct {
 	Confirm     string `json:"confirm,omitempty"`
 	Public      int    `json:"public,omitempty"`
 	Closed      int    `json:"closed,omitempty"`
+	Files       int    `json:"files,omitempty"`
 }
 
+// Field is a question, a section title, or with Page a section title that starts a new page.
 type Field struct {
 	ID       string   `json:"-"`
 	At       string   `json:"at"`
@@ -66,6 +68,9 @@ type Field struct {
 	Help     string   `json:"help,omitempty"`
 	Required int      `json:"required,omitempty"`
 	Options  []string `json:"options,omitempty"`
+	Page     int      `json:"page,omitempty"`
+	Show     *Show    `json:"show,omitempty"`
+	Kinds    []string `json:"kinds,omitempty"`
 }
 
 type Sys struct {
@@ -114,7 +119,7 @@ func validSettings(id string, d map[string]json.RawMessage) error {
 	}
 	return errors.Join(onlyKeys(d, settingKeys),
 		optText(d["title"], MaxTitleRunes, "tiêu đề"), optText(d["description"], MaxDescRunes, "mô tả"),
-		optText(d["confirm"], MaxConfirmRunes, "lời cảm ơn"), flag(d, "public"), flag(d, "closed"))
+		optText(d["confirm"], MaxConfirmRunes, "lời cảm ơn"), flag(d, "public"), flag(d, "closed"), flag(d, "files"))
 }
 
 func validField(d map[string]json.RawMessage) error {
@@ -128,11 +133,24 @@ func validField(d map[string]json.RawMessage) error {
 	if !slices.Contains(Types, typ) {
 		return fmt.Errorf("loại câu hỏi %q không được hỗ trợ", typ)
 	}
-	if err := errors.Join(text(d["label"], MaxLabelRunes, "nội dung câu hỏi"), optText(d["help"], MaxHelpRunes, "gợi ý"), flag(d, "required")); err != nil {
+	if err := errors.Join(text(d["label"], MaxLabelRunes, "nội dung câu hỏi"), optText(d["help"], MaxHelpRunes, "gợi ý"), flag(d, "required"), flag(d, "page")); err != nil {
 		return err
 	}
 	if typ == "heading" && d["required"] != nil {
 		return errors.New("tiêu đề phần không có bắt buộc")
+	}
+	if d["page"] != nil && (typ != "heading" || d["show"] != nil) {
+		return errors.New("chỉ tiêu đề phần mở được trang mới, và trang không có điều kiện riêng")
+	}
+	if d["show"] != nil {
+		if err := validShow(d["show"]); err != nil {
+			return err
+		}
+	}
+	if d["kinds"] != nil {
+		if err := validKinds(typ, d["kinds"]); err != nil {
+			return err
+		}
 	}
 	hasOptions := typ == "choice" || typ == "multi"
 	if raw, ok := d["options"]; ok != hasOptions {
@@ -154,6 +172,15 @@ func validOptions(raw json.RawMessage) error {
 			return fmt.Errorf("lựa chọn dài 1–%d ký tự và không trùng nhau", MaxOptionRunes)
 		}
 		seen[o] = true
+	}
+	return nil
+}
+
+func validKinds(typ string, raw json.RawMessage) error {
+	var kinds []string
+	if typ != "file" || json.Unmarshal(raw, &kinds) != nil || len(kinds) == 0 || len(slices.Compact(slices.Sorted(slices.Values(kinds)))) != len(kinds) ||
+		slices.ContainsFunc(kinds, func(k string) bool { return !slices.Contains(pages.FormFileKinds, k) }) {
+		return errors.New("loại tệp được nhận không hợp lệ")
 	}
 	return nil
 }
@@ -206,8 +233,8 @@ func Stamp(a live.Author, op live.Op, old, merged map[string]json.RawMessage, no
 // OwnerOnly keeps opening public answers and closing or reopening the form to the owner: others may only patch other settings.
 func OwnerOnly(ops []live.Op) error {
 	for _, o := range ops {
-		if o.Coll == "settings" && (o.Op != "patch" || o.Fields["public"] != nil || o.Fields["closed"] != nil) {
-			return &live.RefusedError{IDs: []string{o.ID}, Reason: "chỉ chủ biểu mẫu được đóng, mở lại hoặc nhận câu trả lời qua liên kết công khai"}
+		if o.Coll == "settings" && (o.Op != "patch" || o.Fields["public"] != nil || o.Fields["closed"] != nil || o.Fields["files"] != nil) {
+			return &live.RefusedError{IDs: []string{o.ID}, Reason: "chỉ chủ biểu mẫu được đóng, mở lại, nhận câu trả lời hoặc nhận tệp qua liên kết công khai"}
 		}
 	}
 	return nil

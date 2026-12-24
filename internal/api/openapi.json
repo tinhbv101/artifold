@@ -3,7 +3,7 @@
  "info": {
   "title": "Artifold API",
   "version": "1",
-  "description": "JSON API under /api/v1. Authenticate with `Authorization: Bearer <token>`: a session token from the mobile sign-in, or an API key (tp_…) created in Settings. Key scopes: full (everything), read (GET routes only), clips (only /api/v1/clips routes). Keys, admin, push device registration, calendar rotation and webhook creation need a session token (x-scopes is empty). Frame and thumbnail URLs given to an API key are view-only. Each operation lists the scopes that may call it in x-scopes. Errors are JSON {\"error\": \"…\"}. Responses are never cached."
+  "description": "JSON API under /api/v1. Authenticate with `Authorization: Bearer <token>`: a session token from the mobile sign-in, or an API key (tp_…) created in Settings. Key scopes: full (everything), read (GET routes only), clips (only /api/v1/clips routes). Keys, admin, access requests, push device registration, calendar rotation and webhook creation need a session token (x-scopes is empty). Frame and thumbnail URLs given to an API key are view-only. Each operation lists the scopes that may call it in x-scopes. Errors are JSON {\"error\": \"…\"}. Responses are never cached."
  },
  "servers": [
   {
@@ -167,6 +167,399 @@
      }
     },
     "security": [],
+    "x-scopes": []
+   }
+  },
+  "/api/v1/access-requests": {
+   "get": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "listAccessRequests",
+    "summary": "People waiting for access to your pages",
+    "description": "Session tokens only; an API key gets 404. Open requests on pages you own, at most 200.",
+    "parameters": [
+     {
+      "name": "page_id",
+      "in": "query",
+      "description": "Only requests for this page.",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "requests": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/AccessRequest"
+           }
+          }
+         },
+         "required": [
+          "requests"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     }
+    },
+    "x-scopes": []
+   },
+   "post": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "askForAccess",
+    "summary": "Ask a page's owner to let you view it",
+    "description": "Session tokens only; an API key gets 404. The answer is the same for a page that does not exist, a request already sent, a recent refusal and a request over the daily limit of 20, so it never tells whether the page exists.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "page_id": {
+          "type": "string"
+         },
+         "note": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Shown to the owner as plain text."
+         }
+        },
+        "required": [
+         "page_id"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "202": {
+      "description": "Taken; no body."
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     }
+    },
+    "x-scopes": []
+   }
+  },
+  "/api/v1/access-requests/{rid}/decide": {
+   "parameters": [
+    {
+     "name": "rid",
+     "in": "path",
+     "required": true,
+     "description": "Request id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "decideAccessRequest",
+    "summary": "Let the person view or edit your page, or refuse",
+    "description": "Session tokens only; an API key gets 404. Only the page's owner at this moment may decide. A refusal is not told to the person.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "role": {
+          "type": "string",
+          "enum": [
+           "viewer",
+           "editor",
+           "none"
+          ],
+          "description": "none refuses."
+         }
+        },
+        "required": [
+         "role"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "409": {
+      "description": "Already handled, or the person has access or is no longer a member.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "x-scopes": []
+   }
+  },
+  "/api/v1/read-requests": {
+   "get": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "listReadRequests",
+    "summary": "Pages that wait for you to confirm that you read them",
+    "description": "Session tokens only; an API key gets 404. The nearest due day comes first, at most 200.",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "requests": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "page_id": {
+              "type": "string"
+             },
+             "page_title": {
+              "type": "string"
+             },
+             "round": {
+              "type": "integer",
+              "description": "Send it back when you confirm."
+             },
+             "asker": {
+              "type": "string"
+             },
+             "due": {
+              "type": "string",
+              "format": "date"
+             },
+             "created_at": {
+              "type": "string",
+              "format": "date-time"
+             },
+             "changed_at": {
+              "type": "string",
+              "format": "date-time",
+              "description": "When the page last changed after the request; missing when it did not."
+             }
+            },
+            "required": [
+             "page_id",
+             "page_title",
+             "round",
+             "asker",
+             "created_at"
+            ]
+           }
+          }
+         },
+         "required": [
+          "requests"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     }
+    },
+    "x-scopes": []
+   }
+  },
+  "/api/v1/read-requests/{id}/confirm": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "confirmReading",
+    "summary": "Confirm that you read the page",
+    "description": "Session tokens only; an API key gets 404. Confirming again changes nothing.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "round": {
+          "type": "integer",
+          "description": "The round that was shown."
+         }
+        },
+        "required": [
+         "round"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "409": {
+      "description": "A newer request replaced this round; nothing was recorded.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "x-scopes": []
+   }
+  },
+  "/api/v1/sessions": {
+   "get": {
+    "tags": [
+     "Auth"
+    ],
+    "operationId": "listSessions",
+    "summary": "Your signed-in browsers and apps",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "sessions": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Session"
+           }
+          }
+         },
+         "required": [
+          "sessions"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "description": "Session tokens only. Newest first.",
+    "x-scopes": []
+   },
+   "delete": {
+    "tags": [
+     "Auth"
+    ],
+    "operationId": "endOtherSessions",
+    "summary": "End every session but the current one",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "description": "Session tokens only. API keys keep working.",
+    "x-scopes": []
+   }
+  },
+  "/api/v1/sessions/{id}": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Session id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "delete": {
+    "tags": [
+     "Auth"
+    ],
+    "operationId": "endSession",
+    "summary": "End one of your sessions",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "description": "Session tokens only. Also removes the push token that session registered.",
     "x-scopes": []
    }
   },
@@ -403,6 +796,18 @@
         "pending",
         "changes",
         "approved"
+       ]
+      }
+     },
+     {
+      "name": "outdated",
+      "in": "query",
+      "required": false,
+      "description": "1 keeps only pages whose review day has come.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "1"
        ]
       }
      },
@@ -1680,7 +2085,7 @@
      "Attachments"
     ],
     "operationId": "addAttachment",
-    "summary": "Attach a file (edit access; at most 25 MB; PDF, PNG, JPEG, WebP, GIF, TXT, CSV, DOCX, XLSX, PPTX or ZIP, checked by content)",
+    "summary": "Attach a file (edit access; at most 25 MB; PDF, PNG, JPEG, WebP, GIF, TXT, CSV, MD, DOCX, XLSX, PPTX or ZIP, checked by content)",
     "x-scopes": [
      "full"
     ],
@@ -5163,6 +5568,189 @@
     ]
    }
   },
+  "/api/v1/workload": {
+   "get": {
+    "tags": [
+     "Tasks"
+    ],
+    "operationId": "getWorkload",
+    "summary": "Estimated hours of open cards per person and week",
+    "description": "Six weeks, each named by its Monday. Counts only task boards the caller can open. Hours are spread over Monday to Friday from start to due day and shared evenly among assignees; an overdue card counts whole in the current week. People with id 0 stand for unassigned cards. state is member, guest, former or none; weekly_hours is null for former and none. unplanned lists cards without a due day or an estimate, at most 100. partial is true when there were too many cards and some boards were left out.",
+    "parameters": [
+     {
+      "name": "from",
+      "in": "query",
+      "required": false,
+      "description": "Any day (YYYY-MM-DD) of the first week, at most 53 weeks away; the current week by default.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "board",
+      "in": "query",
+      "required": false,
+      "description": "Only this task board (page id).",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "person",
+      "in": "query",
+      "required": false,
+      "description": "Only this person (id), or none for unassigned cards.",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "weeks": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "current_week": {
+           "type": "string"
+          },
+          "people": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "id": {
+              "type": "integer"
+             },
+             "name": {
+              "type": "string"
+             },
+             "state": {
+              "type": "string"
+             },
+             "weekly_hours": {
+              "type": [
+               "number",
+               "null"
+              ]
+             },
+             "weeks": {
+              "type": "array",
+              "items": {
+               "type": "object",
+               "properties": {
+                "week": {
+                 "type": "string"
+                },
+                "hours": {
+                 "type": "number"
+                },
+                "overdue": {
+                 "type": "number"
+                },
+                "over": {
+                 "type": "number",
+                 "description": "Hours above weekly_hours, from the counted boards only: 0 does not show that the person is within the limit when board is set or partial is true."
+                }
+               },
+               "required": [
+                "week",
+                "hours",
+                "overdue",
+                "over"
+               ]
+              }
+             }
+            },
+            "required": [
+             "id",
+             "name",
+             "state",
+             "weekly_hours",
+             "weeks"
+            ]
+           }
+          },
+          "unplanned": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "page_id": {
+              "type": "string"
+             },
+             "page_title": {
+              "type": "string"
+             },
+             "card_id": {
+              "type": "string"
+             },
+             "title": {
+              "type": "string"
+             },
+             "missing": {
+              "type": "array",
+              "items": {
+               "type": "string",
+               "enum": [
+                "due",
+                "estimate"
+               ]
+              }
+             }
+            },
+            "required": [
+             "page_id",
+             "page_title",
+             "card_id",
+             "title",
+             "missing"
+            ]
+           }
+          },
+          "unplanned_more": {
+           "type": "integer"
+          },
+          "partial": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "weeks",
+          "current_week",
+          "people",
+          "unplanned",
+          "unplanned_more",
+          "partial"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
   "/api/v1/calendar": {
    "get": {
     "tags": [
@@ -5995,6 +6583,44 @@
      "error"
     ]
    },
+   "AccessRequest": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "page_id": {
+      "type": "string"
+     },
+     "page_title": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string",
+      "description": "May be empty."
+     },
+     "email": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string",
+      "description": "Untrusted plain text written by the person; may be empty."
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "id",
+     "page_id",
+     "page_title",
+     "name",
+     "email",
+     "note",
+     "created_at"
+    ]
+   },
    "VersionConflict": {
     "type": "object",
     "properties": {
@@ -6212,6 +6838,10 @@
        "changes",
        "approved"
       ]
+     },
+     "outdated": {
+      "type": "boolean",
+      "description": "The review day of the page has come, so its content may be out of date; missing when it has not."
      }
     },
     "required": [
@@ -6278,11 +6908,69 @@
      },
      "unread": {
       "type": "integer"
+     },
+     "matches": {
+      "type": "array",
+      "description": "Only with q and without cursor, when any: attachments and comments found by their own text on the listed pages; at most 20, whole words first, then newest.",
+      "items": {
+       "$ref": "#/components/schemas/TextMatch"
+      }
      }
     },
     "required": [
      "pages",
      "unread"
+    ]
+   },
+   "TextMatch": {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "file",
+       "comment"
+      ]
+     },
+     "page_id": {
+      "type": "string"
+     },
+     "page_title": {
+      "type": "string"
+     },
+     "attachment_id": {
+      "type": "integer",
+      "description": "The file found, or the file the comment is on."
+     },
+     "file": {
+      "type": "string",
+      "description": "Name of that file."
+     },
+     "page_no": {
+      "type": "integer",
+      "description": "PDF page of the match, when known."
+     },
+     "snippet": {
+      "type": "string"
+     },
+     "snippet_match": {
+      "type": "array",
+      "description": "Start and end of the match in snippet, in UTF-8 bytes.",
+      "items": {
+       "type": "integer"
+      }
+     },
+     "url": {
+      "type": "string",
+      "description": "Opens the file or comment in the web app."
+     }
+    },
+    "required": [
+     "kind",
+     "page_id",
+     "page_title",
+     "snippet",
+     "url"
     ]
    },
    "PageListNoBadge": {
@@ -6765,7 +7453,25 @@
          "type": "string"
         },
         "value": {
-         "description": "Text or a number; missing when not answered."
+         "description": "Text or a number; missing when not answered. For a file question the names of its files."
+        },
+        "files": {
+         "type": "array",
+         "description": "Files sent as the answer. Someone who may read the request downloads one, signed in, at /form-files/{id} of the web app.",
+         "items": {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "name": {
+            "type": "string"
+           },
+           "size": {
+            "type": "integer"
+           }
+          }
+         }
         }
        }
       }
@@ -7005,6 +7711,60 @@
      "name",
      "email",
      "token"
+    ]
+   },
+   "Session": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "app": {
+      "type": "boolean",
+      "description": "Signed in from a mobile app."
+     },
+     "browser": {
+      "type": "string",
+      "description": "Empty when unknown or an app."
+     },
+     "system": {
+      "type": "string",
+      "description": "Empty when unknown."
+     },
+     "method": {
+      "type": "string",
+      "description": "google, microsoft, github, oidc or passkey; empty when unknown."
+     },
+     "network": {
+      "type": "string",
+      "description": "Shortened network address at sign-in; empty when unknown."
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "last_used_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "description": "Written at most every 10 minutes; null when unknown."
+     },
+     "current": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "app",
+     "browser",
+     "system",
+     "method",
+     "network",
+     "created_at",
+     "last_used_at",
+     "current"
     ]
    },
    "Key": {

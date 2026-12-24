@@ -1,0 +1,59 @@
+{{define "content"}}
+<div class="touch-area mx-auto max-w-3xl space-y-6">
+  <a href="/keys" class="back-link">{{template "icon-arrow-left"}} {{t "common.settings"}}</a>
+  <div>
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "devices.title"}}</h1>{{template "help-link" "devices"}}</div>
+    <p class="mt-1 text-sm text-muted">{{t "devices.intro"}}</p>
+    <p class="mt-1 text-sm text-muted">{{t "devices.keys_stay"}} <a class="underline" href="/keys">{{t "devices.see_keys"}}</a></p>
+  </div>
+  {{if gt (len .Devices) 1}}
+  <div x-data="modal">
+    <button type="button" class="btn btn-ghost" x-on:click="open">{{t "devices.end_others"}}</button>
+    <dialog x-ref="dlg" class="dialog">
+      <form method="post" action="/settings/devices/end-others" class="space-y-5">
+        <h2 class="dialog-title">{{t "devices.end_others_question"}}</h2>
+        <p class="text-sm text-muted">{{t "devices.end_others_text"}}</p>
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <div class="flex justify-end gap-2">
+          <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+          <button class="btn btn-danger">{{t "devices.end_all_others"}}</button>
+        </div>
+      </form>
+    </dialog>
+  </div>
+  {{end}}
+  <ul class="sheet" aria-label="{{t "devices.title"}}">
+    {{range .Devices}}
+    <li class="sheet-row">
+      <div class="min-w-0 flex-1">
+        <p class="truncate text-sm" title="{{.Name}}">{{.Name}}</p>
+        {{if .Current}}<span class="badge badge-clay">{{t "devices.current"}}</span>{{else if .SameBrowser}}<p class="text-xs text-muted">{{t "devices.same_browser"}}</p>{{end}}
+        <p class="text-xs text-muted">{{t "devices.signed_in_0" (day .CreatedAt)}} · {{t "devices.method_0" .How}} · {{t "devices.network_0" (or .Network (t "devices.unknown"))}}</p>
+        <p class="text-xs text-muted">{{if .LastUsedAt}}{{t "devices.last_used_0" (ago (.LastUsedAt.UTC))}}{{else}}{{t "devices.last_used_0" (t "devices.unknown")}}{{end}}</p>
+      </div>
+      {{if .Current}}
+      <form method="post" action="/logout">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button class="btn btn-ghost btn-sm">{{t "common.sign_out"}}</button>
+      </form>
+      {{else}}
+      <div x-data="modal">
+        <button type="button" class="btn btn-ghost btn-sm" x-on:click="open" aria-label="{{t "devices.end_0" .Name}}">{{t "devices.end"}}</button>
+        <dialog x-ref="dlg" class="dialog">
+          <form method="post" action="/settings/devices/{{.ID}}/end" class="space-y-5">
+            <h2 class="dialog-title">{{t "devices.end_question_0" .Name}}</h2>
+            <p class="text-sm text-muted">{{t "devices.end_text"}}</p>
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <div class="flex justify-end gap-2">
+              <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+              <button class="btn btn-danger">{{t "devices.end"}}</button>
+            </div>
+          </form>
+        </dialog>
+      </div>
+      {{end}}
+    </li>
+    {{end}}
+  </ul>
+</div>
+{{end}}

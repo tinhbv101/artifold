@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -61,6 +62,10 @@ type Block struct {
 	Chart   string    `json:"chart,omitempty"`
 	// Block is the block of Page an embed shows, a heading with its section; empty for the whole page.
 	Block string `json:"block,omitempty"`
+	// Tone makes a quote a callout, Lang names the language of a code block, Fold ("open" or "closed" at first) lets a heading fold its section.
+	Tone string `json:"tone,omitempty"`
+	Lang string `json:"lang,omitempty"`
+	Fold string `json:"fold,omitempty"`
 }
 
 type Comment struct {
@@ -77,10 +82,11 @@ type Comment struct {
 }
 
 var (
-	textTypes = map[string]bool{"heading": true, "paragraph": true, "bullet": true, "number": true, "check": true, "quote": true, "code": true}
-	fieldsOf  = map[string][]string{"heading": {"level", "runs"}, "check": {"checked", "runs"}, "table": {"rows"}, "image": {"src", "alt"}, "divider": nil, "embed": {"page", "chart", "block"}, "toc": nil}
-	runKeys   = map[string]bool{"t": true, "b": true, "i": true, "c": true, "a": true}
-	comKeys   = map[string]bool{"block": true, "text": true, "parent": true, "resolved": true, "gone": true, "by": true, "uid": true, "at": true, "guest": true, "re": true}
+	textTypes   = map[string]bool{"heading": true, "paragraph": true, "bullet": true, "number": true, "check": true, "quote": true, "code": true}
+	fieldsOf    = map[string][]string{"heading": {"level", "runs"}, "check": {"checked", "runs"}, "table": {"rows"}, "image": {"src", "alt"}, "divider": nil, "embed": {"page", "chart", "block"}, "toc": nil}
+	styleFields = map[string]*regexp.Regexp{"tone": regexp.MustCompile(`^(note|tip|warning|danger)$`), "lang": regexp.MustCompile(`^[a-z0-9][a-z0-9+#._-]{0,29}$`), "fold": regexp.MustCompile(`^(open|closed)$`)}
+	runKeys     = map[string]bool{"t": true, "b": true, "i": true, "c": true, "a": true}
+	comKeys     = map[string]bool{"block": true, "text": true, "parent": true, "resolved": true, "gone": true, "by": true, "uid": true, "at": true, "guest": true, "re": true}
 )
 
 func allowedFields(typ string) ([]string, bool) {
@@ -117,7 +123,13 @@ func validBlock(d map[string]json.RawMessage) error {
 	if !ok {
 		return fmt.Errorf("loại khối %q không được hỗ trợ", typ)
 	}
-	for k := range d {
+	for k, v := range d {
+		if style := styleFields[k]; style != nil && textTypes[typ] {
+			if !style.MatchString(str(v)) {
+				return fmt.Errorf("giá trị của %s không hợp lệ", k)
+			}
+			continue
+		}
 		if k != "at" && k != "type" && !slices.Contains(fields, k) {
 			return fmt.Errorf("trường %s không dùng cho khối %s", k, typ)
 		}

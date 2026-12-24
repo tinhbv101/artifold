@@ -1,0 +1,25 @@
+{{define "content"}}
+<div class="touch-area mx-auto max-w-3xl space-y-6">
+  <a href="/a/{{.Page.ID}}" class="back-link">{{template "icon-arrow-left"}} {{.Page.Title}}</a>
+  <div>
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "formfiles.title"}}</h1>{{template "help-link" "form-pages-files"}}</div>
+    <p class="mt-1 text-sm text-muted">{{t "formfiles.intro"}}</p>
+  </div>
+  {{if .Files}}
+  <ul class="sheet" aria-label="{{t "formfiles.title"}}">
+    {{range .Files}}
+    <li class="border-b border-line last:border-b-0">
+      <a href="/form-files/{{.ID}}" class="sheet-row hover:bg-sunk">
+        <span class="min-w-0 flex-1">
+          <span class="block text-sm font-medium break-words">{{.Name}}</span>
+          <span class="block text-xs break-words text-muted">{{with .Label}}{{.}} · {{end}}{{if .Uploader}}{{.Sender}}{{else}}{{t "formfiles.visitor"}}{{end}} · {{size .Size}}</span>
+          <time class="text-xs text-muted" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .CreatedAt}} UTC">{{ago .CreatedAt}}</time>
+        </span>
+        <span class="text-sm text-clay-ink">{{t "view.download"}}</span>
+      </a>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}<p class="text-sm text-muted">{{t "formfiles.none"}}</p>{{end}}
+</div>
+{{end}}

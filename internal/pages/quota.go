@@ -28,6 +28,8 @@ const usageSQL = `coalesce((SELECT sum(v.size_bytes) FROM page_versions v JOIN p
 	coalesce((SELECT sum(length(CAST(d.base AS BLOB)) + length(CAST(d.records AS BLOB))) FROM live_drafts d JOIN pages p ON p.id = d.page_id
 		WHERE p.owner_id = u.id AND p.deleted_at IS NULL), 0) +
 	coalesce((SELECT sum(a.size) FROM attachments a JOIN pages p ON p.id = a.page_id
+		WHERE p.owner_id = u.id AND p.deleted_at IS NULL), 0) +
+	coalesce((SELECT sum(f.size) FROM form_files f JOIN pages p ON p.id = f.form_id
 		WHERE p.owner_id = u.id AND p.deleted_at IS NULL), 0)`
 
 type UserUsage struct {
@@ -40,7 +42,7 @@ type rowQuerier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// Usage is the bytes of the user's untrashed pages: every stored version, live data, private drafts and attachments.
+// Usage is the bytes of the user's untrashed pages: every stored version, live data, private drafts, attachments and files sent to forms.
 func (s *Service) Usage(ctx context.Context, userID int64) (int64, error) {
 	return usageIn(ctx, s.db, userID)
 }

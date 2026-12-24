@@ -38,7 +38,12 @@
     return [...roots.values()];
   }
 
-  window.AttachViewer = { nudgeRect, normRect, toBox, tooSmall, stepZoom, threads };
+  function placeOf(hash) {
+    const [, key, n] = /^#(page|comment)=(\d{1,9})$/.exec(hash || '') || [];
+    return { page: key === 'page' ? Number(n) : 0, comment: key === 'comment' ? Number(n) : 0 };
+  }
+
+  window.AttachViewer = { placeOf, nudgeRect, normRect, toBox, tooSmall, stepZoom, threads };
 
   const el = (tag, attrs = {}, ...kids) => {
     const n = document.createElement(tag);
@@ -81,6 +86,7 @@
 
   function start() {
     const b = document.body, isPdf = b.dataset.type === 'application/pdf', canComment = b.dataset.comments === '1';
+    const place = placeOf(location.hash);
     const st = { page: 1, pages: 1, zoom: 1, pinMode: false, comments: [], active: 0, task: null, doc: null };
     const status = el('p', { class: 'av-status', role: 'status', 'aria-live': 'polite' });
     const pageLabel = el('span', { class: 'av-pageno' });
@@ -299,6 +305,7 @@
           say(loc('Đang mở PDF…'));
           st.doc = await loadPdf();
           st.pages = st.doc.pages;
+          st.page = Math.min(Math.max(place.page, 1), st.pages);
         } else {
           await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'raw'; });
         }
@@ -306,6 +313,8 @@
         say('');
         b.dataset.ready = '1';
         if (canComment) await load();
+        const wanted = st.comments.find((c) => c.id === place.comment);
+        if (wanted) focusThread(wanted.parent || wanted.id);
       } catch {
         say(loc('Không mở được tệp này. Hãy tải xuống để xem.'));
       }

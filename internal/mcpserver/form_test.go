@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"teampages/internal/live/form"
 	"teampages/internal/pages"
 )
 
@@ -75,5 +76,47 @@ func TestFormReadWrite(t *testing.T) {
 	}
 	if err := call(t, vs, "form_write", FormWriteIn{ID: pub.ID, Ops: []FormOp{{DeleteField: name}}}, nil); err == "" {
 		t.Error("viewer wrote the form")
+	}
+}
+
+func TestFormWritePagesConditionsAndFiles(t *testing.T) {
+	e := newEnv(t)
+	_, key := e.user(t, "a@example.com")
+	s := e.session(t, key)
+	var pub PublishOut
+	mustCall(t, s, "publish", PublishIn{Title: "Khảo sát", Files: append(site(formShell),
+		FileIn{Path: "form.json", Content: `{"title":"Khảo sát","fields":[{"type":"choice","label":"Có hồ sơ?","options":["Có","Không"]},{"type":"text","label":"Tên"}]}`})}, &pub)
+	read := func() (out FormReadOut) {
+		t.Helper()
+		mustCall(t, s, "form_read", FormReadIn{ID: pub.ID}, &out)
+		return out
+	}
+	write := func(ops ...FormOp) { t.Helper(); mustCall(t, s, "form_write", FormWriteIn{ID: pub.ID, Ops: ops}, nil) }
+	ask, name := read().Fields[0].ID, read().Fields[1].ID
+	yes, no := true, false
+	has := &form.Show{If: []form.Cond{{Q: ask, Op: form.OpIs, V: "Có"}}}
+	write(FormOp{Settings: &FormSettingsIn{Files: &yes}},
+		FormOp{AddField: &FormFieldIn{Type: "heading", Label: "Hồ sơ", Page: true}},
+		FormOp{AddField: &FormFieldIn{Type: "file", Label: "Tệp", Kinds: []string{"pdf"}, Show: has}})
+	got := read()
+	if f := got.Fields[3]; !got.Settings.Files || !got.Fields[2].Page || f.Show == nil || f.Show.If[0].Q != ask || len(f.Kinds) != 1 {
+		t.Fatalf("read back %+v", got)
+	}
+	cv := got.Fields[3].ID
+	for want, op := range map[string]FormOp{
+		"điều kiện": {UpdateField: &FormFieldUpdate{ID: cv, Show: &form.Show{If: []form.Cond{{Q: ask, Op: form.OpIs, V: "Có lẽ"}}}}},
+		"phía trên": {UpdateField: &FormFieldUpdate{ID: ask, Show: &form.Show{If: []form.Cond{{Q: name, Op: form.OpSet}}}}},
+	} {
+		if msg := call(t, s, "form_write", FormWriteIn{ID: pub.ID, Ops: []FormOp{op}}, nil); !strings.Contains(msg, want) {
+			t.Errorf("a condition that cannot work gave %q", msg)
+		}
+	}
+	write(FormOp{UpdateField: &FormFieldUpdate{ID: cv, Kinds: pages.FormFileKinds, Show: &form.Show{}}}, FormOp{UpdateField: &FormFieldUpdate{ID: got.Fields[2].ID, Page: &no}})
+	if got = read(); got.Fields[3].Show != nil || len(got.Fields[3].Kinds) != 5 || got.Fields[2].Page {
+		t.Errorf("after clearing %+v", got.Fields)
+	}
+	write(FormOp{UpdateField: &FormFieldUpdate{ID: cv, Kinds: []string{"zip"}}}, FormOp{UpdateField: &FormFieldUpdate{ID: cv, Type: ptr("text")}})
+	if got = read(); got.Fields[3].Kinds != nil {
+		t.Errorf("kinds stay on a text question: %+v", got.Fields[3])
 	}
 }

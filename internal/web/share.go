@@ -38,6 +38,10 @@ func (h pageHandlers) shareDialog(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if v.AccessRequests, err = h.d.Pages.AccessRequests(r.Context(), v.User, p.ID); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	if v.GroupShares, err = h.d.Pages.ListGroupShares(r.Context(), v.User, p.ID); err != nil {
 		h.fail(w, r, err)
 		return
@@ -85,14 +89,19 @@ func (h pageHandlers) removeShare(r *http.Request, u auth.User, id string) error
 }
 
 func (h pageHandlers) teamAccess(r *http.Request, u auth.User, id string) error {
-	role, s := pages.RoleNone, r.PostFormValue("role")
-	if s != "off" {
-		var err error
-		if role, err = pages.ParseRole(s); err != nil {
-			return err
-		}
+	role, err := postedRole(r)
+	if err != nil {
+		return err
 	}
 	return h.d.Pages.SetTeamAccess(r.Context(), u, id, role)
+}
+
+// postedRole reads "view", "edit" or, for none, "off".
+func postedRole(r *http.Request) (pages.Role, error) {
+	if s := r.PostFormValue("role"); s != "off" {
+		return pages.ParseRole(s)
+	}
+	return pages.RoleNone, nil
 }
 
 // emails suggests whitelisted addresses; htmx sends the input's own name, so "email" is accepted too.

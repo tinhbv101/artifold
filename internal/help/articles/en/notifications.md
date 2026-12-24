@@ -19,5 +19,5 @@ It moves to **Snoozed** and comes back on time. Click **Show again now** if you 
 Open the page, click **Notifications** and choose:
 
 - **Follow every comment and version**: hear about everything.
-- **Mute notifications unless mentioned**: hear only when someone mentions you.
+- **Mute notifications unless mentioned**: hear only when someone mentions you. You are still told when someone asks for access to your page.
 - **Default**: hear about what involves you.

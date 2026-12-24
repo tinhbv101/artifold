@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"teampages/internal/auth"
+	"teampages/internal/i18n"
 	"teampages/internal/notify"
 )
 
@@ -15,7 +16,7 @@ const activityLimit = 50
 
 type activityItem struct {
 	notify.Item
-	Href string
+	Href, Text string
 }
 
 // Phrase is what a note about an approval says; "" for other notes.
@@ -25,10 +26,12 @@ func (i activityItem) Phrase() string { return notify.ApprovalText(i.Kind, i.Ref
 func activityHref(n notify.Item) string {
 	href := "/a/" + n.PageID
 	switch {
+	case n.Kind == notify.KindOwner:
+		return notify.OwnerPath(n.Note)
 	case notify.PasskeyText(n.Kind) != "":
-		return "/settings/passkeys"
+		return notify.AccountPath(n.Kind)
 	case notify.ApprovalText(n.Kind, n.Ref) != "":
-		return notify.ApprovalPath(n.Ref)
+		return notify.NotePath(n.Note)
 	case n.Kind == notify.KindAutomation && strings.HasPrefix(n.Ref, "p"):
 		return "/automations"
 	case n.Kind == notify.KindAutomation:
@@ -45,6 +48,10 @@ func activityHref(n notify.Item) string {
 		return href + "/attachments/" + n.Ref[1:]
 	}
 	return href
+}
+
+func itemOf(n notify.Item, lang string) activityItem {
+	return activityItem{n, activityHref(n), notify.OwnerText(lang, n.Note, n.ActorName)}
 }
 
 // unreadFunc counts lazily so fragments and JSON responses that never render the header skip the scan.
@@ -69,13 +76,13 @@ func (h pageHandlers) activity(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	ids := []int64{}
+	ids, lang := []int64{}, i18n.ForRequest(r, u.Lang)
 	list := make([]activityItem, 0, len(items))
 	for _, n := range items {
 		if !n.Read {
 			ids = append(ids, n.ID)
 		}
-		list = append(list, activityItem{n, activityHref(n)})
+		list = append(list, itemOf(n, lang))
 	}
 	if ownSite(r) {
 		if err := h.d.Notify.MarkRead(r.Context(), u.ID, ids); err != nil {
@@ -89,9 +96,17 @@ func (h pageHandlers) activity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := h.data(r, "common.activity")
+	if v.AccessRequests, err = h.d.Pages.AccessRequests(r.Context(), u, ""); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if v.ToRead, err = h.d.Pages.ToRead(r.Context(), u); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	v.Activity = list
 	for _, n := range snoozed {
-		v.Snoozed = append(v.Snoozed, activityItem{n, activityHref(n)})
+		v.Snoozed = append(v.Snoozed, itemOf(n, lang))
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	render(w, "activity", "layout", http.StatusOK, v)

@@ -114,12 +114,11 @@ func (s *Service) AddComment(ctx context.Context, u auth.User, id, body string) 
 // DeleteComment removes the author's own comment, or any comment for the page owner.
 // A comment the user may not delete is reported as ErrNotFound.
 func (s *Service) DeleteComment(ctx context.Context, u auth.User, id string, commentID int64) error {
-	p, err := s.authorize(ctx, u, id, RoleView)
-	if err != nil {
+	if _, err := s.authorize(ctx, u, id, RoleView); err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, `DELETE FROM page_comments WHERE id = ? AND page_id = ? AND (user_id = ? OR ?)`,
-		commentID, id, u.ID, p.MyRole == RoleOwner)
+	res, err := s.db.ExecContext(ctx, `DELETE FROM page_comments WHERE id = ?1 AND page_id = ?2
+		AND (user_id = ?3 OR EXISTS (SELECT 1 FROM pages WHERE id = ?2 AND owner_id = ?3))`, commentID, id, u.ID)
 	if err != nil {
 		return err
 	}

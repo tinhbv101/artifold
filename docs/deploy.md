@@ -191,7 +191,9 @@ Add the two site blocks from `deploy/Caddyfile` to `/etc/caddy/Caddyfile`, then
 ## Thumbnails
 
 Page previews are rendered on the server by `chrome-headless-shell` (Chrome for Testing). Without
-`TP_CHROME` the server runs as usual and pages show no preview image.
+`TP_CHROME` the server runs as usual and pages show no preview image. The same Chrome reads the words
+of PDF attachments for search, one file at a time between previews, with no network and at most 30 s
+a file. Without it PDFs wait and the status page says so; they are read once Chrome is there.
 
 1. Install the binary under `/opt`. From the Chrome for Testing "last known good versions" JSON,
    take the **Stable** channel, platform `linux64`, download `chrome-headless-shell`, then:
@@ -253,6 +255,26 @@ Chrome opens. Once a month, and whenever Chrome ships a security release, downlo
 Stable `chrome-headless-shell` again, replace `/opt/chrome-headless-shell-linux64` (step 1; keep the
 same path so the AppArmor profile still matches), then `sudo systemctl restart teampages` and check
 the log as in step 4.
+
+**Memory.** Reading one hostile PDF took about 900 MB for Chrome in a test, and that is not a ceiling;
+page exports may run two more Chromes at the same time. Two lines in `deploy/teampages.service` keep
+a file that uses up the memory from taking the server down:
+
+- `OOMPolicy=continue`: when the kernel kills a Chrome process, the server goes on. The usual default
+  stops the whole service, and after 5 starts in 300 s systemd leaves it stopped.
+- `MemoryMax=75%`: the most the service, its Chromes and its tmpfs may use together. Adapt it to the
+  server: lower it when a proxy, a database or other services share the machine; an amount such as
+  `MemoryMax=3G` works too. With less than about 2 GB for the service, large PDFs may stay unread.
+
+An existing install gets both only when the unit file is installed again, followed by
+`sudo systemctl daemon-reload` and a restart. Then check:
+
+```sh
+systemctl show teampages -p OOMPolicy -p MemoryMax     # OOMPolicy=continue, MemoryMax in bytes
+sudo journalctl -k | grep -i 'killed process'          # after an out-of-memory kill: Chrome, not teampages
+```
+
+A file whose reading is cut short three times, by a crash or by a restart, is marked unreadable.
 
 ## Push notifications
 
@@ -568,6 +590,19 @@ provider is down. There is nothing to configure and no service is called. Things
 - Administrators see and remove members' passkeys at `/admin/whitelist`. Removing a passkey also ends the
   sessions it opened. The audit log has each sign-in, addition,
   removal, and refusal of a passkey whose sign counter went backwards (a possible clone).
+
+### Signed-in devices
+
+Members see and end their sessions at `/settings/devices` and are notified of a sign-in from a browser or app not
+seen before. Administrators can end all sessions of a member at `/admin/whitelist`, without seeing the list. Things to know:
+
+- A browser is recognised by a random cookie kept for a year and stored only as a hash. An app is recognised by the
+  same cookie of the phone's browser, which it signs in through. The cookie grants nothing.
+- Only the browser, the system and the network address cut to /24 (IPv6: /48) are stored, never the full address.
+- Ending a session stops the app, the API and live streams at once. Links already signed for a page's files work until
+  they expire (`TP_CONTENT_TOKEN_TTL`, 15 minutes by default). API keys are not affected.
+- Sessions from before the upgrade stay valid and show as unknown. A page left open during the upgrade keeps its live
+  connection for at most 12 hours, even if its session ends.
 
 ## Guests, storage quotas and retention
 

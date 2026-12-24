@@ -74,3 +74,11 @@ test('a region can be moved and resized with the arrow keys, inside the page', (
   close(V.nudgeRect({ ...r, h: 0.04 }, 'ArrowUp', true), { h: 0.04 });
   assert.equal(V.nudgeRect(r, 'a', false), null);
 });
+
+test('the address says which page or comment to open first', () => {
+  assert.deepEqual(plain(V.placeOf('#page=12')), { page: 12, comment: 0 });
+  assert.deepEqual(plain(V.placeOf('#comment=7')), { page: 0, comment: 7 });
+  for (const hash of ['', '#', '#page=', '#page=-1', '#page=1x', '#page=1&comment=2', '#comment=a', undefined]) {
+    assert.deepEqual(plain(V.placeOf(hash)), { page: 0, comment: 0 }, String(hash));
+  }
+});

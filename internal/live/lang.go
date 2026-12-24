@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"maps"
 	"net/http"
@@ -29,7 +30,7 @@ func (s *Server) say(r *http.Request, userID int64, msg string) string {
 	return i18n.LocalizeText(msg, lang)
 }
 
-// sayFields translates a form reply's error and its message per question.
+// sayFields translates a form reply's error and its message per question, and shows its note after the confirmation.
 func (s *Server) sayFields(r *http.Request, userID int64, reply map[string]any) map[string]any {
 	out := maps.Clone(reply)
 	if msg, ok := reply["error"].(string); ok {
@@ -41,6 +42,9 @@ func (s *Server) sayFields(r *http.Request, userID int64, reply map[string]any) 
 			said[id] = s.say(r, userID, msg)
 		}
 		out["fields"] = said
+	}
+	if note, ok := reply["note"].(string); ok {
+		out["confirm"] = fmt.Sprintf("%v (%s)", reply["confirm"], s.say(r, userID, note))
 	}
 	return out
 }

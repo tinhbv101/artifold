@@ -46,7 +46,7 @@ const (
 	maxReserve   = 1 << 30
 )
 
-// Check is one attempt to restore a backup; Missing counts the versions and attachments without their files.
+// Check is one attempt to restore a backup; Missing counts the versions, attachments and files of form answers without their files.
 type Check struct {
 	Backup   string
 	BackupAt time.Time
@@ -236,10 +236,10 @@ func sizeKey(name string) string {
 	switch {
 	case len(p) < 3:
 		return ""
-	case p[2] != "attachments":
+	case p[2] != "attachments" && p[2] != "form-files":
 		return p[1] + "/" + p[2]
 	case len(p) == 4:
-		return p[1] + "/attachments/" + p[3]
+		return p[1] + "/" + p[2] + "/" + p[3]
 	}
 	return ""
 }
@@ -303,7 +303,8 @@ func foreignKeys(ctx context.Context, d *sql.DB) error {
 }
 
 const storedSQL = `SELECT page_id || '/' || version, size_bytes FROM page_versions
-	UNION ALL SELECT page_id || '/attachments/' || id, size FROM attachments`
+	UNION ALL SELECT page_id || '/attachments/' || id, size FROM attachments
+	UNION ALL SELECT form_id || '/form-files/' || id, size FROM form_files WHERE claimed_at IS NOT NULL`
 
 func eachStored(ctx context.Context, d *sql.DB, fn func(key string, size int64)) error {
 	rows, err := d.QueryContext(ctx, storedSQL)

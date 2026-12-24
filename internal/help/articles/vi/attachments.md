@@ -7,7 +7,7 @@ Gắn tệp vào bất kỳ trang nào và góp ý ngay trên PDF hoặc ảnh.
 1. Mở trang bạn sửa được và kéo xuống mục **Tệp đính kèm**.
 2. Chọn tệp rồi bấm **Tải lên**.
 
-Mỗi tệp tối đa 25 MB: PDF, ảnh, TXT, CSV, DOCX, XLSX, PPTX hoặc ZIP. Dung lượng tính cho chủ trang.
+Mỗi tệp tối đa 25 MB: PDF, ảnh, TXT, CSV, MD, DOCX, XLSX, PPTX hoặc ZIP. Dung lượng tính cho chủ trang.
 
 ## Góp ý trên PDF và ảnh
 

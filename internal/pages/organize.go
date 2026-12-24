@@ -37,6 +37,12 @@ func ParseFilter(q url.Values) (ListFilter, error) {
 		}
 		f.Workspace = n
 	}
+	if v := q.Get("outdated"); v != "" {
+		if v != "1" {
+			return ListFilter{}, fmt.Errorf("%w: outdated %q", ErrInvalid, v)
+		}
+		f.Outdated = true
+	}
 	if _, ok := tabWhere[f.Tab]; !ok {
 		return ListFilter{}, fmt.Errorf("%w: tab %q", ErrInvalid, f.Tab)
 	}
@@ -85,6 +91,9 @@ func (f ListFilter) Values() url.Values {
 	if f.Workspace > 0 {
 		v.Set("workspace", strconv.FormatInt(f.Workspace, 10))
 	}
+	if f.Outdated {
+		v.Set("outdated", "1")
+	}
 	if !f.From.IsZero() {
 		v.Set("updated_from", f.From.Format(dateLayout))
 	}
@@ -95,10 +104,10 @@ func (f ListFilter) Values() url.Values {
 }
 
 func (f ListFilter) Narrowed() bool {
-	return f.Parent != "" || f.Kind != "" || f.Owner != "" || f.Tag != "" || f.Review != "" || f.Folder > 0 || f.Workspace > 0 || !f.From.IsZero() || !f.To.IsZero()
+	return f.Parent != "" || f.Kind != "" || f.Owner != "" || f.Tag != "" || f.Review != "" || f.Outdated || f.Folder > 0 || f.Workspace > 0 || !f.From.IsZero() || !f.To.IsZero()
 }
 
-func (f ListFilter) where() (string, []any, error) {
+func (f ListFilter) where(today string) (string, []any, error) {
 	var sb strings.Builder
 	var args []any
 	switch {
@@ -121,6 +130,10 @@ func (f ListFilter) where() (string, []any, error) {
 	if f.Review != "" {
 		sb.WriteString(` AND ` + reviewStatusExpr + ` = ?`)
 		args = append(args, f.Review)
+	}
+	if f.Outdated {
+		sb.WriteString(` AND ` + outdatedExpr)
+		args = append(args, today)
 	}
 	if f.Workspace > 0 {
 		sb.WriteString(` AND p.workspace_id = ?`)
@@ -145,7 +158,7 @@ func (f ListFilter) where() (string, []any, error) {
 	return sb.String(), args, nil
 }
 
-func (s *Service) attachOrganize(ctx context.Context, ps []Page) error {
+func (s *Service) attachOrganize(ctx context.Context, u auth.User, ps []Page) error {
 	if len(ps) == 0 {
 		return nil
 	}
@@ -154,22 +167,23 @@ func (s *Service) attachOrganize(ctx context.Context, ps []Page) error {
 		return err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT p.id, COALESCE(p.folder_id, 0),
-		(SELECT json_group_array(tag) FROM (SELECT tag FROM page_tags WHERE page_id = p.id ORDER BY tag)), `+reviewStatusExpr+`
-		FROM pages p WHERE p.id IN (SELECT value FROM json_each(?))`, string(b))
+		(SELECT json_group_array(tag) FROM (SELECT tag FROM page_tags WHERE page_id = p.id ORDER BY tag)), `+reviewStatusExpr+`, `+outdatedExpr+`
+		FROM pages p WHERE p.id IN (SELECT value FROM json_each(?))`, s.today(), string(b))
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	type extra struct {
-		folder int64
-		tags   []string
-		review string
+		folder   int64
+		tags     []string
+		review   string
+		outdated bool
 	}
 	byID := map[string]extra{}
 	for rows.Next() {
 		var id, tags string
 		var x extra
-		if err := rows.Scan(&id, &x.folder, &tags, &x.review); err != nil {
+		if err := rows.Scan(&id, &x.folder, &tags, &x.review, &x.outdated); err != nil {
 			return err
 		}
 		if err := json.Unmarshal([]byte(tags), &x.tags); err != nil {
@@ -183,6 +197,7 @@ func (s *Service) attachOrganize(ctx context.Context, ps []Page) error {
 	for i := range ps {
 		x := byID[ps[i].ID]
 		ps[i].FolderID, ps[i].Tags, ps[i].Review = x.folder, x.tags, cmp.Or(x.review, ReviewDraft)
+		ps[i].Outdated = x.outdated && !u.External
 		if ps[i].Tags == nil {
 			ps[i].Tags = []string{}
 		}
@@ -450,6 +465,5 @@ func (s *Service) MoveToFolder(ctx context.Context, u auth.User, id string, fold
 		}
 		folder = sql.NullInt64{Int64: folderID, Valid: true}
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE pages SET folder_id = ? WHERE id = ?`, folder, id)
-	return err
+	return s.asOwner(ctx, u, id, `UPDATE pages SET folder_id = ? WHERE id = ?`, folder, id)
 }

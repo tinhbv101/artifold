@@ -53,7 +53,7 @@
     {{range $r.Answers}}
     <div>
       <dt class="text-xs text-muted">{{.Label}}</dt>
-      <dd class="mt-1 text-sm break-words whitespace-pre-wrap">{{with .Text}}{{.}}{{else}}<span class="text-muted">{{t "approvals.no_answer"}}</span>{{end}}</dd>
+      <dd class="mt-1 text-sm break-words whitespace-pre-wrap">{{if .Files}}<ul class="space-y-1">{{range .Files}}<li><a href="/form-files/{{.ID}}" class="font-medium underline">{{.Name}}</a> <span class="text-muted">({{size .Size}})</span></li>{{end}}</ul>{{else if .Text}}{{.Text}}{{else}}<span class="text-muted">{{t "approvals.no_answer"}}</span>{{end}}</dd>
     </div>
     {{end}}
   </dl>

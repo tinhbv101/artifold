@@ -128,6 +128,7 @@ input.db-check,.db-check input,.db-bcheck{width:18px;height:18px;accent-color:va
 .db-t-bullet::before{content:"•";padding-top:2px}
 .db-bnum{padding-top:2px;color:var(--db-muted)}
 .db-t-quote .db-btext{border-left:3px solid var(--db-line);padding-left:10px;color:var(--db-muted)}
+.db-tone{padding-top:2px;font-size:13px}
 .db-t-code .db-btext{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;background:var(--db-col)}
 .db-bcheck{margin-top:6px}
 .db-bimg{max-width:100%;border-radius:8px}

@@ -4,6 +4,8 @@
 
 Type in the **Search pages** box. Results cover titles, content, comments, tags and creators. Accents do not matter.
 
+Below the list of pages is **In files and comments**; see the article on searching files and comments.
+
 ## Open a page from the keyboard
 
 1. Press ⌘K on a Mac or Ctrl+K on Windows. This also works inside a whiteboard or document.

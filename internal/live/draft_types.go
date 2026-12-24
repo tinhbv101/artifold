@@ -28,6 +28,9 @@ type DraftConflict struct {
 	Base   string `json:"base"`
 	Ours   string `json:"ours"`
 	Theirs string `json:"theirs"`
+	// OursStyle and TheirsStyle hold the fields besides the text that differ between the two sides; "" is none.
+	OursStyle   map[string]string `json:"ours_style,omitempty"`
+	TheirsStyle map[string]string `json:"theirs_style,omitempty"`
 }
 
 // DraftMerge is a merge's batch, its unresolved conflicts and the records whose pending suggestions it drops.

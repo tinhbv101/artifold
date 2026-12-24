@@ -263,3 +263,34 @@ func TestShellClaimRoundTrip(t *testing.T) {
 		t.Errorf("four-part token: %+v %v", old, err)
 	}
 }
+
+func TestTokensCarryTheSession(t *testing.T) {
+	key := []byte("test-key-0123456789")
+	now := time.Unix(1_800_000_000, 0)
+	exp := now.Add(time.Minute)
+	for _, tok := range []Token{
+		{PageID: "p", Version: 1, Exp: exp, UserID: 7, Session: 12},
+		{PageID: "p", Version: 1, Exp: exp, UserID: 7, Session: 12, Shell: true},
+		{PageID: "p", Version: 1, Exp: exp, UserID: 7, Session: 12, View: true},
+		{PageID: "p", Version: 1, Exp: exp, UserID: 7, Session: 12, Snapshot: 3},
+		{PageID: "p", Version: 1, Exp: exp, UserID: 7},
+	} {
+		if got, err := Verify(key, Sign(key, tok), now); err != nil || got != tok {
+			t.Errorf("got %+v %v, want %+v", got, err, tok)
+		}
+	}
+	for _, tok := range []LiveToken{{PageID: "p", UserID: 7, Session: 12, Exp: exp, Shell: true}, {PageID: "p", UserID: 7, Exp: exp}} {
+		if got, err := VerifyLive(key, SignLive(key, tok), now); err != nil || got != tok {
+			t.Errorf("got %+v %v, want %+v", got, err, tok)
+		}
+	}
+	at := strconv.FormatInt(exp.Unix(), 10)
+	for _, raw := range []string{"p|1|" + at + "|m|7.0", "p|1|" + at + "|m|7.-1", "p|1|" + at + "|m|7.x", "p|1|" + at + "|m|7.", "p|1|" + at + "|p|0.4", "p|1|" + at + "|r|7.4", "p|1|" + at + "|s|7.0|3"} {
+		if got, err := Verify(key, signPayload(key, raw), now); err == nil {
+			t.Errorf("%s = %+v", raw, got)
+		}
+	}
+	if got, err := VerifyLive(key, signPayload(key, "live|p|7.0|"+at), now); err == nil {
+		t.Errorf("live = %+v", got)
+	}
+}

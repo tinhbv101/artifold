@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"teampages/internal/live"
+	"teampages/internal/xmlguard"
 )
 
 const (
@@ -85,7 +86,7 @@ func parseXLSX(b []byte) ([]impSheet, error) {
 			return err
 		}
 		defer pr.rc.Close()
-		if err := xml.NewDecoder(pr).Decode(v); err != nil {
+		if err := xmlguard.NewDecoder(pr).Decode(v); err != nil {
 			if pr.over {
 				return errImportTooBig
 			}
@@ -237,7 +238,7 @@ type impXCell struct {
 
 func readWorksheet(r io.Reader, shared []xText, dates []bool) (impSheet, error) {
 	sh := impSheet{cells: map[[2]int]impCell{}}
-	dec := xml.NewDecoder(r)
+	dec := xmlguard.NewDecoder(r)
 	row, col, seen := 0, 0, 0
 	for {
 		tok, err := dec.Token()

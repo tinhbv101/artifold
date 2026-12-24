@@ -31,6 +31,7 @@ import (
 	"teampages/internal/semantic"
 	"teampages/internal/templates"
 	"teampages/internal/webhooks"
+	"teampages/internal/workload"
 )
 
 type Deps struct {
@@ -85,6 +86,8 @@ type Deps struct {
 	Passkeys *auth.Passkeys
 	// Forms serves the approval steps of forms and their requests; nil turns both off.
 	Forms *form.Service
+	// Workload adds up estimated hours per person and week; nil turns the screen off.
+	Workload *workload.Service
 }
 
 func hostOf(origin string) string {
@@ -321,6 +324,11 @@ func appMux(deps Deps) http.Handler {
 	externalHandlers{ph}.routes(mux, read, write)
 	helpHandlers{ph}.routes(mux, read, write)
 	storageHandlers{ph}.routes(mux, read, write)
+	handoverHandlers{ph}.routes(mux, read, write)
+	deviceHandlers{ph}.routes(mux, read, write)
+	accessHandlers{ph}.routes(mux, write)
+	readHandlers{ph}.routes(mux, read, write)
+	freshnessHandlers{ph}.routes(mux, read, write)
 	offlineHandlers{ph}.routes(mux, read)
 	treeHandlers{ph}.routes(mux, read, write)
 	attachHandlers{ph}.routes(mux, read, writeN)
@@ -335,6 +343,10 @@ func appMux(deps Deps) http.Handler {
 	}
 	if deps.Forms != nil {
 		approvalHandlers{ph}.routes(mux, read, write)
+		formFileHandlers{ph}.routes(mux, read)
+	}
+	if deps.Workload != nil {
+		workloadHandlers{ph}.routes(mux, read, write)
 	}
 	if deps.API != nil {
 		mux.Handle("/api/v1/", deps.API)

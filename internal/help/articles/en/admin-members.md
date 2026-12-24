@@ -12,6 +12,8 @@ People you remove are signed out and all their API keys and passkeys stop workin
 
 Each member's passkeys are listed under their email. Click **Remove passkey** when that person loses a device.
 
+Click **End all sessions** next to an email to sign that person out of every browser and app without removing them. You cannot see their list of devices. Their API keys and passkeys keep working.
+
 ## See and revoke guests
 
 1. Click your avatar and choose **Guests**.

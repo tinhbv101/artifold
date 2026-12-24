@@ -34,6 +34,7 @@
   <label class="flex items-center gap-1 text-xs text-muted">{{t "common.to_2"}}
     <input type="date" name="updated_to" class="input h-9 w-auto" value="{{if not .Filter.To.IsZero}}{{day .Filter.To}}{{end}}" aria-label="{{t "organize.updated_until_utc"}}">
   </label>
+  {{if not $.User.External}}<label class="check h-9 text-xs"><input type="checkbox" name="outdated" value="1"{{if .Filter.Outdated}} checked{{end}} data-autosubmit> {{t "freshness.outdated"}}</label>{{end}}
   <button class="btn btn-ghost btn-sm">{{t "common.filter"}}</button>
   {{if .Filter.Narrowed}}<a href="/?tab={{$.Tab}}" class="btn btn-ghost btn-sm">{{t "organize.clear_filters"}}</a>{{end}}
 </form>
@@ -157,6 +158,7 @@
 {{with .Tag}}<input type="hidden" name="tag" value="{{.}}">{{end}}
 {{with .Folder}}<input type="hidden" name="folder" value="{{.}}">{{end}}
 {{with .Review}}<input type="hidden" name="review" value="{{.}}">{{end}}
+{{if .Outdated}}<input type="hidden" name="outdated" value="1">{{end}}
 {{if not .From.IsZero}}<input type="hidden" name="updated_from" value="{{.From.Format "2006-01-02"}}">{{end}}
 {{if not .To.IsZero}}<input type="hidden" name="updated_to" value="{{.To.Format "2006-01-02"}}">{{end}}
 {{end}}{{end}}{{end}}

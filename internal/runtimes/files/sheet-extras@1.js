@@ -884,7 +884,7 @@
     return loc(`Ô cần điền: {0}{1}\nDòng tiêu đề (dòng 1): {2}\nYêu cầu: {3}`, E.colName(ci + 1), ri + 1, heads.join('; ') || loc('không có'), description);
   }
 
-  const pure = { protectedHit, protectWho, pivotRows, aiFormulaOps, aiFormulaPrompt, PALETTE, toIdRange, boxOf, anchorIds, chartData, chartShapes, cfMatch, cfStyles, listFor, listOk, viewIds, viewActive, viewGrid, sortOps, parseCSV, csvImportOps, compare };
+  const pure = { protectedHit, lockedBoxes, inBox, protectWho, pivotRows, aiFormulaOps, aiFormulaPrompt, PALETTE, toIdRange, boxOf, anchorIds, chartData, chartShapes, cfMatch, cfStyles, listFor, listOk, viewIds, viewActive, viewGrid, sortOps, parseCSV, csvImportOps, compare };
   window.SheetExtras = { ...pure, attach: attachUI };
   if (window.SheetUI?.sheet) attachUI(window.SheetUI.sheet);
 })();

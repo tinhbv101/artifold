@@ -62,11 +62,13 @@ type Chrome struct {
 	tmpDir    string
 	proxyAddr string
 	timeout   time.Duration
+
+	pdfTimeout time.Duration
 }
 
 // NewChrome returns a renderer running bin with throwaway profiles under tmpDir.
 func NewChrome(bin, tmpDir, proxyAddr string) *Chrome {
-	return &Chrome{bin: bin, tmpDir: tmpDir, proxyAddr: proxyAddr, timeout: renderTimeout}
+	return &Chrome{bin: bin, tmpDir: tmpDir, proxyAddr: proxyAddr, timeout: renderTimeout, pdfTimeout: pdfReadTimeout}
 }
 
 func (c *Chrome) Render(ctx context.Context, pageURL string) ([]byte, error) {
@@ -87,19 +89,15 @@ func (c *Chrome) Capture(ctx context.Context, pageURL string, s Shot) (out []byt
 	if perr != nil || (pageURL != "about:blank" && ((u.Scheme != "http" && u.Scheme != "https") || u.Host == "")) {
 		return nil, errors.New("chrome: refusing non-http(s) URL")
 	}
-	profile, err := os.MkdirTemp(c.tmpDir, "chrome-")
+	profile, err := c.newProfile()
 	if err != nil {
-		return nil, fmt.Errorf("chrome: profile dir: %w", err)
+		return nil, err
 	}
 	defer func() {
-		if rmErr := os.RemoveAll(profile); rmErr != nil {
-			out, err = nil, errors.Join(err, fmt.Errorf("chrome: remove profile: %w", rmErr))
+		if rmErr := removeProfile(profile); rmErr != nil {
+			out, err = nil, errors.Join(err, rmErr)
 		}
 	}()
-	tmp := filepath.Join(profile, "tmp")
-	if err := os.Mkdir(tmp, 0o700); err != nil {
-		return nil, fmt.Errorf("chrome: tmp dir: %w", err)
-	}
 	outFile := filepath.Join(profile, "shot.png")
 	if s.PDF {
 		outFile = filepath.Join(profile, "shot.pdf")
@@ -109,11 +107,7 @@ func (c *Chrome) Capture(ctx context.Context, pageURL string, s Shot) (out []byt
 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, c.bin, chromeArgs(c.proxyAddr, filepath.Join(profile, "data"), outFile, pageURL, s)...)
-	// Never inherit the server env: it holds signing keys and other secrets.
-	cmd.Env = []string{"HOME=" + profile, "TMPDIR=" + tmp, "PATH=/usr/bin:/bin"}
-	cmd.Dir = profile
-	stderr, runErr, killErr := runGroup(cmd)
+	stderr, runErr, killErr := runGroup(c.command(ctx, profile, chromeArgs(c.proxyAddr, filepath.Join(profile, "data"), outFile, pageURL, s)))
 	if runErr != nil {
 		if ctx.Err() != nil {
 			runErr = ctx.Err()
@@ -140,6 +134,32 @@ func (c *Chrome) Capture(ctx context.Context, pageURL string, s Shot) (out []byt
 		return nil, fmt.Errorf("chrome: output over %d bytes", maxBytes)
 	}
 	return shot, nil
+}
+
+func (c *Chrome) newProfile() (string, error) {
+	profile, err := os.MkdirTemp(c.tmpDir, "chrome-")
+	if err != nil {
+		return "", fmt.Errorf("chrome: profile dir: %w", err)
+	}
+	if err := os.Mkdir(filepath.Join(profile, "tmp"), 0o700); err != nil {
+		return "", errors.Join(fmt.Errorf("chrome: tmp dir: %w", err), removeProfile(profile))
+	}
+	return profile, nil
+}
+
+func removeProfile(profile string) error {
+	if err := os.RemoveAll(profile); err != nil {
+		return fmt.Errorf("chrome: remove profile: %w", err)
+	}
+	return nil
+}
+
+func (c *Chrome) command(ctx context.Context, profile string, args []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, c.bin, args...)
+	// Never inherit the server env: it holds signing keys and other secrets.
+	cmd.Env = []string{"HOME=" + profile, "TMPDIR=" + filepath.Join(profile, "tmp"), "PATH=/usr/bin:/bin"}
+	cmd.Dir = profile
+	return cmd
 }
 
 // Check renders about:blank once so a Chrome that cannot start (e.g. no sandbox) is caught at startup.
@@ -200,15 +220,19 @@ func chromeArgs(proxyAddr, profileDir, outFile, pageURL string, s Shot) []string
 	if s.Scale > 0 {
 		args = append(args, "--force-device-scale-factor="+strconv.FormatFloat(s.Scale, 'f', -1, 64))
 	}
-	return append(args,
-		"--virtual-time-budget=5000",
-		"--hide-scrollbars",
-		"--user-data-dir="+profileDir,
+	args = append(args, "--virtual-time-budget=5000", "--hide-scrollbars")
+	return append(append(args, guardArgs(proxyAddr, profileDir)...), pageURL)
+}
+
+// guardArgs are the flags every run gets: a throwaway profile, all traffic through proxyAddr, no background services.
+func guardArgs(proxyAddr, profileDir string) []string {
+	return []string{
+		"--user-data-dir=" + profileDir,
 		// Keeps site storage (IndexedDB, OPFS, cache) in memory rather than in the profile on disk.
 		"--incognito",
-		"--user-agent="+userAgent,
+		"--user-agent=" + userAgent,
 		// All page traffic, loopback included, must go through the guard proxy.
-		"--proxy-server=http://"+proxyAddr,
+		"--proxy-server=http://" + proxyAddr,
 		"--proxy-bypass-list=<-loopback>",
 		// QUIC and non-proxied WebRTC UDP would bypass an HTTP proxy.
 		"--disable-quic",
@@ -232,8 +256,7 @@ func chromeArgs(proxyAddr, profileDir, outFile, pageURL string, s Shot) []string
 		"--no-first-run",
 		"--no-default-browser-check",
 		"--mute-audio",
-		pageURL,
-	)
+	}
 }
 
 func toJPEG(pngData []byte) ([]byte, error) {

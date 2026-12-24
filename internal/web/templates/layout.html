@@ -49,6 +49,8 @@
         <div class="menu w-60">
           <p class="truncate px-3 pt-2 pb-1 text-xs text-muted" title="{{.User.Email}}">{{.User.Email}}</p>
           {{if not .User.External}}<a href="/approvals" class="menu-item">{{t "approvals.title"}}{{if $waiting}} ({{$waiting}}){{end}}</a>
+          <a href="/workload" class="menu-item">{{t "workload.title"}}</a>
+          <a href="/broken-links" class="menu-item">{{t "broken.title"}}</a>
           <a href="/keys" class="menu-item sm:hidden">{{t "common.settings"}}</a>
           <a href="/sites" class="menu-item sm:hidden">{{t "nav.sites"}}</a>
           <a href="/export/pages.zip" class="menu-item" data-export data-method="post" download>{{t "layout.download_all_pages"}}</a>{{end}}

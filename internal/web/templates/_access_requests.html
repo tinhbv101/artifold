@@ -1,0 +1,27 @@
+{{define "access-requests"}}
+{{$inDialog := .Page.ID}}{{$csrf := .CSRF}}
+{{with .AccessRequests}}
+<section aria-labelledby="access-title">
+  <h2 id="access-title" class="text-xs font-medium tracking-wide text-muted uppercase">{{t "access.waiting"}}</h2>
+  <ul class="sheet mt-2">
+    {{range .}}
+    <li id="access-{{.ID}}" class="sheet-row flex-wrap">
+      <span class="avatar" aria-hidden="true">{{printf "%.1s" .Who}}</span>
+      <div class="min-w-0 flex-1">
+        <p class="text-sm font-medium"><bdi>{{.Who}}</bdi>{{if .Name}} <span class="font-normal text-muted">{{.Email}}</span>{{end}}</p>
+        {{if not $inDialog}}<a href="/a/{{.PageID}}" class="block truncate font-serif text-sm">{{.PageTitle}}</a>{{end}}
+        {{with .Note}}<p dir="auto" class="mt-1 text-sm break-words whitespace-pre-wrap">{{.}}</p>{{end}}
+        <time class="text-xs text-muted" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .CreatedAt}} UTC">{{ago .CreatedAt}}</time>
+      </div>
+      <form method="post" action="/a/{{.PageID}}/access-requests/{{.ID}}"{{if $inDialog}} hx-post="/a/{{.PageID}}/access-requests/{{.ID}}" hx-target="#share-body"{{end}} class="flex flex-wrap gap-2">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <button class="btn btn-primary btn-sm" name="role" value="view" aria-label="{{t "access.allow_view"}}: {{.Who}}">{{t "access.allow_view"}}</button>
+        <button class="btn btn-ghost btn-sm" name="role" value="edit" aria-label="{{t "access.allow_edit"}}: {{.Who}}">{{t "access.allow_edit"}}</button>
+        <button class="btn btn-ghost btn-sm" name="role" value="off" aria-label="{{t "access.refuse"}}: {{.Who}}">{{t "access.refuse"}}</button>
+      </form>
+    </li>
+    {{end}}
+  </ul>
+</section>
+{{end}}
+{{end}}

@@ -12,19 +12,8 @@ func (s *Server) guard(ctx context.Context, pageID string, k Kind, a Author, ops
 	if a.System() {
 		return nil
 	}
-	if k.OwnerOnly != nil {
-		if err := k.OwnerOnly(ops); err != nil {
-			owner, _, oerr := s.pages.OwnerVersion(ctx, pageID)
-			if oerr != nil {
-				return oerr
-			}
-			if owner != a.ID {
-				return err
-			}
-			if a.Scripted {
-				return &RefusedError{Reason: scriptedReason}
-			}
-		}
+	if err := s.ownerOnly(ctx, pageID, k, a, ops); err != nil {
+		return err
 	}
 	if err := s.guardTargets(ctx, k, a, ops); err != nil {
 		return err
@@ -47,6 +36,27 @@ func (s *Server) guard(ctx context.Context, pageID string, k Kind, a Author, ops
 }
 
 const scriptedReason = "trang này chạy mã riêng của người tạo nên không đổi được mục này tại đây"
+
+func (s *Server) ownerOnly(ctx context.Context, pageID string, k Kind, a Author, ops []Op) error {
+	if a.System() || k.OwnerOnly == nil {
+		return nil
+	}
+	err := k.OwnerOnly(ops)
+	if err == nil {
+		return nil
+	}
+	owner, _, oerr := s.pages.OwnerVersion(ctx, pageID)
+	if oerr != nil {
+		return oerr
+	}
+	if owner != a.ID {
+		return err
+	}
+	if a.Scripted {
+		return &RefusedError{Reason: scriptedReason}
+	}
+	return nil
+}
 
 func (s *Server) guardTargets(ctx context.Context, k Kind, a Author, ops []Op) error {
 	if k.Targets == nil {

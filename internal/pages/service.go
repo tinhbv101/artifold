@@ -62,6 +62,7 @@ type Page struct {
 	Position              int
 	InheritAccess         bool
 	Review                string
+	Outdated              bool // its review day has come; never set for a guest
 	// Set only in search results: plain snippet text and the first match's [start, end) byte offsets in it.
 	Snippet      string
 	SnippetMatch []int
@@ -88,6 +89,7 @@ type ListFilter struct {
 	From, To  time.Time
 	Review    string
 	Parent    string
+	Outdated  bool
 }
 
 type Service struct {
@@ -113,7 +115,15 @@ type Service struct {
 
 	onSubpageOpened func(pageID, parentID string, ownerID int64, actor auth.User)
 
+	live       LiveHandover
+	onHandover func(HandoverEvent)
+
+	onAccessRequest func(r AccessRequest, ownerID int64) error
+	onRead          func(ReadEvent) error
+	onReviewDay     func(pageID string, userID int64) error
+
 	onAttachmentComment func(pageID string, actor auth.User, c AttachmentComment, participants []int64)
+	onAttachmentAdded   func()
 
 	stmtsMu sync.Mutex
 	stmts   map[string]*sql.Stmt
@@ -263,7 +273,7 @@ func (s *Service) Get(ctx context.Context, u auth.User, id string) (Page, error)
 		return Page{}, err
 	}
 	ps := []Page{p}
-	if err := s.attachOrganize(ctx, ps); err != nil {
+	if err := s.attachOrganize(ctx, u, ps); err != nil {
 		return Page{}, err
 	}
 	return ps[0], nil
@@ -480,7 +490,7 @@ func (s *Service) NewVersion(ctx context.Context, u auth.User, id string, baseVe
 	version, now, kind := baseVersion+1, s.now().Unix(), LiveKind(files, s.markers)
 	err = s.storeVersion(ctx, id, version, files, func(tx *sql.Tx) error {
 		var cur int
-		err := tx.QueryRowContext(ctx, `SELECT current_version FROM pages WHERE id = ? AND deleted_at IS NULL`, id).Scan(&cur)
+		err := tx.QueryRowContext(ctx, `SELECT current_version, owner_id FROM pages WHERE id = ? AND deleted_at IS NULL`, id).Scan(&cur, &p.OwnerID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound // trashed or purged since authorize
 		}
@@ -626,19 +636,22 @@ func (s *Service) Delete(ctx context.Context, u auth.User, id string) error {
 	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
 		return err
 	}
-	if err := s.trash(ctx, id); err != nil {
+	if err := s.trash(ctx, id, u.ID); err != nil {
 		return err
 	}
 	s.audit(ctx, u.ID, "delete", id, nil)
 	return nil
 }
 
-func (s *Service) trash(ctx context.Context, id string) error {
+func (s *Service) trash(ctx context.Context, id string, ownerID int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := StillOwner(ctx, tx, id, ownerID); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE pages SET deleted_at = COALESCE(deleted_at, ?), attachments_public = 0 WHERE id = ?`, s.now().Unix(), id); err != nil {
 		return err
 	}
@@ -707,7 +720,10 @@ func (s *Service) queryList(ctx context.Context, u auth.User, f ListFilter, part
 	if !ok {
 		return nil, fmt.Errorf("%w: tab %q", ErrInvalid, f.Tab)
 	}
-	more, args, err := f.where()
+	if f.Outdated && u.External {
+		return nil, nil
+	}
+	more, args, err := f.where(s.today())
 	if err != nil {
 		return nil, err
 	}
@@ -746,7 +762,7 @@ func (s *Service) queryList(ctx context.Context, u auth.User, f ListFilter, part
 	}
 	// The pool has one connection: the search below needs it back.
 	rows.Close()
-	if err := s.attachOrganize(ctx, out); err != nil {
+	if err := s.attachOrganize(ctx, u, out); err != nil {
 		return nil, err
 	}
 	return out, nil

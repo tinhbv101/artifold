@@ -21,10 +21,12 @@ const (
 
 // Submitter is who sends a form response: a member, or a public-link visitor who stays anonymous. Shell is the live
 // token's claim that no page author's script holds it; without it the member may not have sent the response themselves.
+// Visit is the random secret of a visitor's open page: the files they uploaded belong to whoever knows it.
 type Submitter struct {
 	UserID int64
 	Public bool
 	Shell  bool
+	Visit  string
 }
 
 // FormSubmit answers one form response with a status and a JSON body.
@@ -34,58 +36,80 @@ type formState struct {
 	once           sync.Once
 	perIP, perUser *ratelimit.Limiter
 	submit         FormSubmit
+	files          formFiles
 }
 
 // OnFormSubmit sets the handler of /_live/form-submit; call it before serving.
 func (s *Server) OnFormSubmit(fn FormSubmit) { s.form.submit = fn }
 
-func (s *Server) formSubmit(w http.ResponseWriter, r *http.Request, rawTok string) {
+// formPost answers the preflight and refuses anything but a post by someone who may see the form.
+func (s *Server) formPost(w http.ResponseWriter, r *http.Request, rawTok string) (Submitter, string, bool) {
 	if r.Method == http.MethodOptions {
 		w.Header().Set("Access-Control-Allow-Methods", "POST")
 		w.WriteHeader(http.StatusNoContent)
-		return
+		return Submitter{}, "", false
 	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
-		return
+		return Submitter{}, "", false
 	}
 	by, pageID, linkGen, ok := s.formSubmitter(rawTok)
 	if !ok {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": statusText[http.StatusForbidden]})
-		return
+		return Submitter{}, "", false
 	}
 	kind, _, _, status := s.authorizeTitled(r.Context(), pageID, by.UserID, by.Public, linkGen)
 	switch {
 	case status == http.StatusForbidden:
 		writeJSON(w, status, map[string]string{"error": s.say(r, by.UserID, "liên kết đã hết hạn hoặc bạn không còn quyền xem biểu mẫu — hãy tải lại trang")})
-		return
 	case status != 0:
 		writeJSON(w, status, map[string]string{"error": statusText[status]})
-		return
 	case kind != formKind || s.form.submit == nil:
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": s.say(r, by.UserID, "trang này không phải biểu mẫu")})
+	default:
+		return by, pageID, true
+	}
+	return Submitter{}, "", false
+}
+
+func (s *Server) formSubmit(w http.ResponseWriter, r *http.Request, rawTok string) {
+	by, pageID, ok := s.formPost(w, r, rawTok)
+	if !ok {
 		return
 	}
 	s.form.once.Do(func() {
 		s.form.perIP = ratelimit.New(formPerIPMinute, time.Minute, s.now)
 		s.form.perUser = ratelimit.New(formPerUserMinute, time.Minute, s.now)
 	})
-	limiter, key := s.form.perUser, strconv.FormatInt(by.UserID, 10)+"|"+pageID
-	if by.Public {
-		limiter, key = s.form.perIP, ratelimit.ClientIP(r)+"|"+pageID
-	}
-	if !limiter.Allow(key) {
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": s.say(r, by.UserID, "bạn gửi quá nhanh, hãy đợi một phút rồi thử lại")})
+	if !s.formAllow(w, r, by, pageID, s.form.perUser, s.form.perIP) {
 		return
 	}
 	var body struct {
 		Answers map[string]json.RawMessage `json:"answers"`
+		Visit   string                     `json:"visit"`
 	}
 	if !decodeBody(w, r, maxFormBody, &body) {
 		return
 	}
+	by.Visit = body.Visit
 	code, out := s.form.submit(r.Context(), pageID, by, body.Answers)
+	s.formReply(w, r, by, code, out)
+}
+
+func (s *Server) formAllow(w http.ResponseWriter, r *http.Request, by Submitter, pageID string, perUser, perIP *ratelimit.Limiter) bool {
+	limiter, key := perUser, strconv.FormatInt(by.UserID, 10)+"|"+pageID
+	if by.Public {
+		limiter, key = perIP, ratelimit.ClientIP(r)+"|"+pageID
+	}
+	if limiter.Allow(key) {
+		return true
+	}
+	writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": s.say(r, by.UserID, "bạn gửi quá nhanh, hãy đợi một phút rồi thử lại")})
+	return false
+}
+
+func (s *Server) formReply(w http.ResponseWriter, r *http.Request, by Submitter, code int, out any) {
 	if reply, ok := out.(map[string]any); ok {
 		out = s.sayFields(r, by.UserID, reply)
 	}

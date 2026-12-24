@@ -222,10 +222,67 @@ func TestPutCapsBody(t *testing.T) {
 	}
 }
 
+func numbered(format string, n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, format, 10+i)
+	}
+	return b.String()
+}
+
 func TestMatchQueryCapsTerms(t *testing.T) {
-	got := MatchQuery(strings.Repeat("a ", 100) + "last")
+	got := MatchQuery(numbered("a%d ", 50) + "last")
 	if n := strings.Count(got, " AND ") + 1; n != maxTerms {
 		t.Errorf("terms = %d, want %d", n, maxTerms)
+	}
+}
+
+func TestMatchQueryCapsTokens(t *testing.T) {
+	long := "biên bản họp nghiệm thu công trình đường Nguyễn Huệ giai đoạn hai tháng mười một"
+	for name, c := range map[string]struct{ in, want string }{
+		"one term of many tokens": {strings.Repeat("a.", 5000), `"` + strings.Repeat("a.", maxTerms) + `"*`},
+		"tokens over terms":       {numbered("a-%d ", 30), strings.TrimSuffix(numbered(`"a-%d"* AND `, maxTerms/2), " AND ")},
+		"last term is cut":        {numbered("a%d ", maxTerms-1) + "b.c.d", numbered(`"a%d"* AND `, maxTerms-1) + `"b."*`},
+		"one very long word":      {strings.Repeat("ô", 5000), `"` + strings.Repeat("ô", maxQueryRunes) + `"*`},
+		"spaces are not counted":  {strings.Repeat(" ", 5000) + "a" + strings.Repeat("\n", 5000) + "b", `"a"* AND "b"*`},
+		"ordinary address":        {"https://example.com/a/b?c=d", `"https://example.com/a/b?c=d"*`},
+		"long Vietnamese":         {long, `"` + strings.Join(strings.Fields(long)[:maxTerms], `"* AND "`) + `"*`},
+		"separate accents":        {"bie\u0302n ba\u0309n", "\"bie\u0302n\"* AND \"ba\u0309n\"*"},
+	} {
+		if got := MatchQuery(c.in); got != c.want {
+			t.Errorf("%s: %.120q, want %.120q", name, got, c.want)
+		}
+	}
+	accents := strings.TrimSpace(numbered("e\u0302\u0301%d ", maxTerms))
+	if n := strings.Count(MatchQuery(accents), "*"); n != maxTerms {
+		t.Errorf("separate accents: %d terms, want %d", n, maxTerms)
+	}
+}
+
+func TestTokensAreCountedAsTheIndexSplitsThem(t *testing.T) {
+	ix := newIndex(t)
+	for r := rune(0x2f0); r < 0x370; r++ {
+		body := "a" + string(r) + "b"
+		put(t, ix, "p1", "T", body)
+		hits, err := ix.run(context.Background(), `"b"`, "", 1, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, n := firstTokens(body, maxTerms); (n == 2) != (len(hits) == 1) {
+			t.Errorf("%U: %d tokens counted, split by the index: %v", r, n, len(hits) == 1)
+		}
+	}
+}
+
+func TestLongQueriesStillFindTheirPage(t *testing.T) {
+	ix := newIndex(t)
+	body := "Biên bản họp nghiệm thu công trình đường Nguyễn Huệ giai đoạn hai tháng mười một năm nay, xem https://example.com/a/b?c=d để biết thêm"
+	put(t, ix, "p1", "T", body)
+	put(t, ix, "p2", "T", "biên bản khác")
+	for _, q := range []string{body, strings.Repeat(body+" ", 20), "https://example.com/a/b?c=d", "giai đoan hai thang muoi mot"} {
+		if got := ids(t, ix, q); len(got) != 1 || got[0] != "p1" {
+			t.Errorf("%.60q: %v", q, got)
+		}
 	}
 }
 
@@ -233,7 +290,7 @@ func TestSearchManyTermsFast(t *testing.T) {
 	ix := newIndex(t)
 	put(t, ix, "p1", "T", "a b c")
 	start := time.Now()
-	if _, err := ix.Search(context.Background(), strings.Repeat("a ", 100000), 10); err != nil {
+	if _, err := ix.Search(context.Background(), numbered("a%d ", 30000), 10); err != nil {
 		t.Fatal(err)
 	}
 	if d := time.Since(start); d > time.Second {
@@ -284,5 +341,57 @@ func TestExactWordsBeforePrefix(t *testing.T) {
 	// Prefix matches still fill the rest of the list.
 	if got := ids(t, ix, "thu go"); len(got) != 6 {
 		t.Fatalf("got %d hits, want 6", len(got))
+	}
+}
+
+func TestSearchRepeatedWordsFast(t *testing.T) {
+	for _, c := range []struct{ row, query string }{{"a ", "a"}, {"hà nội ", "ha noi"}, {"a b c d ", "a b c d"}} {
+		ix := newIndex(t)
+		for i := range 5 {
+			put(t, ix, fmt.Sprint("p", i), "T", strings.Repeat(c.row, MaxBody/len(c.row)))
+		}
+		start := time.Now()
+		hits, err := ix.Search(context.Background(), c.query, 10)
+		took := time.Since(start)
+		if err != nil || len(hits) != 5 || !strings.Contains(hits[0].Snippet, "\x02") {
+			t.Fatalf("%q: %d hits, err = %v", c.query, len(hits), err)
+		}
+		t.Logf("%q: %v", c.query, took)
+		if took > 2*time.Second {
+			t.Errorf("%q took %v", c.query, took)
+		}
+	}
+}
+
+func TestSnippetWithoutMarkForFoldingOnlyTheIndexKnows(t *testing.T) {
+	ix := newIndex(t)
+	put(t, ix, "p1", "T", "ein schöner Tag")
+	hits, err := ix.Search(context.Background(), "schoner", 10)
+	if err != nil || len(hits) != 1 || hits[0].Snippet != "ein schöner Tag" {
+		t.Fatalf("hits = %+v, err = %v", hits, err)
+	}
+}
+
+func TestSearchDropsRepeatedWords(t *testing.T) {
+	for q, want := range map[string]string{"a a. A": `"a"*`, "Khám kham buồng": `"Khám"* AND "buồng"*`, "đa da": `"đa"* AND "da"*`} {
+		if got := MatchQuery(q); got != want {
+			t.Errorf("MatchQuery(%q) = %s, want %s", q, got, want)
+		}
+	}
+}
+
+func TestSearchGivesUpInTime(t *testing.T) {
+	ix := newIndex(t)
+	ix.maxTime = 50 * time.Millisecond
+	for i := range 40 {
+		put(t, ix, fmt.Sprint("p", i), "T", strings.Repeat("a ", MaxBody/2))
+	}
+	start := time.Now()
+	_, err := ix.Search(context.Background(), strings.Repeat("a-", 16), 0)
+	if took := time.Since(start); err == nil || took > 400*time.Millisecond {
+		t.Errorf("err = %v after %v", err, took)
+	}
+	if hits, err := ix.Search(context.Background(), "nothing", 0); err != nil || len(hits) != 0 {
+		t.Errorf("next search: %v %v", hits, err)
 	}
 }

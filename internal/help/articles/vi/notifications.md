@@ -19,5 +19,5 @@ Thông báo chuyển xuống mục **Đã hoãn** và hiện lại đúng giờ.
 Mở trang, bấm **Thông báo** và chọn:
 
 - **Theo dõi mọi bình luận và phiên bản**: nhận mọi hoạt động.
-- **Tắt thông báo, trừ khi được nhắc tên**: chỉ nhận khi ai đó nhắc bạn.
+- **Tắt thông báo, trừ khi được nhắc tên**: chỉ nhận khi ai đó nhắc bạn. Yêu cầu xin quyền xem trang của bạn vẫn được báo.
 - **Mặc định**: nhận những gì liên quan tới bạn.

@@ -71,6 +71,9 @@ func listFilter(in ListIn, tab pages.Tab) (pages.ListFilter, error) {
 	if in.Workspace != 0 {
 		q.Set("workspace", strconv.FormatInt(in.Workspace, 10))
 	}
+	if in.Outdated {
+		q.Set("outdated", "1")
+	}
 	q.Set("parent", in.Parent)
 	return pages.ParseFilter(q)
 }

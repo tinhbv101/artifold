@@ -27,6 +27,7 @@
         <span class="text-sm text-muted">MB</span>
         <button class="btn btn-ghost btn-sm" aria-label="{{t "storage.save_quota_0" .Email}}">{{t "common.save"}}</button>
       </form>
+      <a class="btn btn-ghost btn-sm" href="/admin/handover?user={{.ID}}" aria-label="{{t "handover.hand_over_0" .Email}}">{{t "handover.short"}}</a>
     </li>
     {{end}}
   </ul>

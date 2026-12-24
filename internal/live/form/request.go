@@ -45,12 +45,15 @@ type ApprovalEvent struct {
 	Users                []int64
 }
 
-// Answer is one question as it was asked and what the submitter answered, kept with the request.
+// Answer is one question as it was asked and what the submitter answered, kept with the request. The value of a file
+// question is the names of its Files.
 type Answer struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
 	Type  string `json:"type"`
 	Value any    `json:"value,omitempty"`
+
+	Files []AnswerFile `json:"files,omitempty"`
 }
 
 func (a Answer) Text() string {
@@ -63,7 +66,10 @@ func (a Answer) Text() string {
 	return ""
 }
 
-func (a Answer) cell() any {
+func (s *Service) cell(a Answer) any {
+	if len(a.Files) > 0 {
+		return s.fileCell(a.Files)
+	}
 	if s, ok := a.Value.(string); ok {
 		return "'" + s
 	}
@@ -145,17 +151,20 @@ func (s *Service) inTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
 	return tx.Commit()
 }
 
-func snapshotAnswers(fields []Field, cells map[string]any) []Answer {
+func snapshotAnswers(fields []Field, cells map[string]any, files map[string][]pages.FormFile) []Answer {
 	out := []Answer{}
 	for _, f := range fields {
 		if f.Type == "heading" {
 			continue
 		}
 		v := cells[f.ID]
+		sent := answerFiles(files[f.ID])
 		if t, ok := v.(string); ok {
 			v = strings.TrimPrefix(t, "'")
+		} else if len(sent) > 0 {
+			v = strings.Join(fileNames(sent), ", ")
 		}
-		out = append(out, Answer{ID: f.ID, Label: f.Label, Type: f.Type, Value: v})
+		out = append(out, Answer{ID: f.ID, Label: f.Label, Type: f.Type, Value: v, Files: sent})
 	}
 	return out
 }
@@ -185,6 +194,13 @@ func (s *Service) startRequest(ctx context.Context, formID string, by int64, ans
 					continue
 				}
 				if _, err := tx.ExecContext(ctx, `INSERT INTO form_request_approvers(request_id, step, user_id) VALUES (?, ?, ?)`, id, i+1, uid); err != nil {
+					return err
+				}
+			}
+		}
+		for _, a := range answers {
+			for _, f := range a.Files {
+				if _, err := tx.ExecContext(ctx, `UPDATE form_files SET request_id = ? WHERE id = ?`, id, f.ID); err != nil {
 					return err
 				}
 			}
@@ -608,6 +624,9 @@ func (s *Service) Replace(ctx context.Context, u auth.User, id int64, step int, 
 		return Request{}, invalid("người thay phải là thành viên xem được biểu mẫu, không phải người gửi và chưa có trong bước này")
 	}
 	err = s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := pages.StillOwner(ctx, tx, r.FormID, u.ID); err != nil {
+			return err
+		}
 		res, err := tx.ExecContext(ctx, `UPDATE form_request_approvers SET user_id = ?1 WHERE request_id = ?2 AND step = ?3 AND user_id = ?4 AND decision = 'pending'
 			AND EXISTS (SELECT 1 FROM form_requests WHERE id = ?2 AND status = 'running' AND step <= ?3)`, to, id, step, from)
 		if err != nil {

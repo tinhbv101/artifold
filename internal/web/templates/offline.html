@@ -44,11 +44,13 @@
 
 {{define "offline-node"}}
 {{- if eq .Kind "heading"}}{{if ge .Level 3}}<h4 class="pt-4 font-medium">{{template "offline-runs" .Runs}}</h4>{{else if eq .Level 2}}<h3 class="pt-4 font-serif text-xl">{{template "offline-runs" .Runs}}</h3>{{else}}<h2 class="pt-4 font-serif text-3xl">{{template "offline-runs" .Runs}}</h2>{{end}}
+{{- else if eq .Kind "fold"}}<details{{if .Open}} open{{end}}><summary class="cursor-pointer pt-4 font-serif text-xl">{{if .Alt}}{{.Alt}}{{else}}{{t "offline.section"}}{{end}}</summary><div class="space-y-3">{{range .Nodes}}{{template "offline-node" .}}{{end}}</div></details>
 {{- else if eq .Kind "bullet"}}<ul class="list-disc space-y-1 pl-5">{{range .Items}}<li class="whitespace-pre-wrap">{{template "offline-runs" .Runs}}</li>{{end}}</ul>
 {{- else if eq .Kind "number"}}<ol class="list-decimal space-y-1 pl-5">{{range .Items}}<li class="whitespace-pre-wrap">{{template "offline-runs" .Runs}}</li>{{end}}</ol>
 {{- else if eq .Kind "check"}}<ul class="space-y-1">{{range .Items}}<li><label class="check"><input type="checkbox" disabled{{if .Checked}} checked{{end}}> <span class="whitespace-pre-wrap">{{template "offline-runs" .Runs}}</span></label></li>{{end}}</ul>
-{{- else if eq .Kind "quote"}}<blockquote class="rounded-xl bg-sunk px-3 py-2 text-sm whitespace-pre-wrap">{{template "offline-runs" .Runs}}</blockquote>
-{{- else if eq .Kind "code"}}<pre class="code overflow-x-auto">{{range .Runs}}{{.T}}{{end}}</pre>
+{{- else if eq .Kind "quote"}}<blockquote class="rounded-xl bg-sunk px-3 py-2 text-sm whitespace-pre-wrap">{{with .Tone}}<strong>{{tv .}}</strong>
+{{end}}{{template "offline-runs" .Runs}}</blockquote>
+{{- else if eq .Kind "code"}}{{if eq .Lang "mermaid"}}<p class="text-sm text-muted">{{t "offline.diagram_source"}}</p>{{else if eq .Lang "math"}}<p class="text-sm text-muted">{{t "offline.formula_source"}}</p>{{else if .Lang}}<p class="text-sm text-muted">{{.Lang}}</p>{{end}}<pre class="code overflow-x-auto">{{range .Runs}}{{.T}}{{end}}</pre>
 {{- else if eq .Kind "divider"}}<hr class="border-line">
 {{- else if eq .Kind "embed"}}<p class="rounded-xl bg-sunk px-3 py-2 text-sm text-muted">{{t "offline.embed"}}</p>
 {{- else if eq .Kind "image"}}{{if .Src}}<img src="{{.Src}}" alt="{{.Alt}}">{{end}}

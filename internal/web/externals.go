@@ -36,6 +36,7 @@ var guestRoutes = map[string]bool{
 	"POST /tours/restart":                true,
 
 	"GET /a/{id}/attachments": true, "GET /a/{id}/attachments/{aid}": true, "GET /a/{id}/attachments/{aid}/download": true,
+	"GET /a/{id}/form-files": true, "GET /form-files/{fid}": true,
 }
 
 func guestGate(next http.Handler) http.Handler {

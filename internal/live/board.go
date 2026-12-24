@@ -307,7 +307,7 @@ func (s *Server) commitSeed(ctx context.Context, pageID string, version int, ops
 		return err
 	}
 	// Record, byte and page limits still apply; only the per-batch op cap is lifted.
-	_, err = s.commit(ctx, pageID, a, ops, k, k.MaxRecords+1)
+	_, err = s.commitAllowed(ctx, pageID, a, ops, k, k.MaxRecords+1)
 	return err
 }
 

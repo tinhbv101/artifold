@@ -121,6 +121,41 @@ func TestBackupRestoresIntoFreshDataDir(t *testing.T) {
 	}
 }
 
+func TestBackupWhileFilesArrive(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "pages")
+	files := filepath.Join(dir, "p1", "form-files")
+	for _, p := range []string{"form-files/.upload-1", "form-files/sent", "attachments/.upload-2", "1/.upload-3", "1/attachments/.upload-4"} {
+		p = filepath.Join(dir, "p1", p)
+		must(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		must(t, os.WriteFile(p, []byte("x"), 0o600))
+	}
+	out := filepath.Join(t.TempDir(), "b.tar.gz")
+	f, err := os.Create(out)
+	must(t, err)
+	must(t, errors.Join(writeTarGz(f, filepath.Join(files, "sent"), dir), f.Close()))
+	fresh := t.TempDir()
+	untar(t, out, fresh)
+	for p, want := range map[string]bool{"form-files/.upload-1": false, "form-files/sent": true, "attachments/.upload-2": false, "1/.upload-3": true, "1/attachments/.upload-4": true} {
+		if _, err := os.Stat(filepath.Join(fresh, "pages", "p1", p)); (err == nil) != want {
+			t.Errorf("%s in the backup: %v, want %v", p, err == nil, want)
+		}
+	}
+}
+
+func TestBackupTakesAFileAsLongAsItWasWhenOpened(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "f")
+	must(t, os.WriteFile(p, []byte("0123"), 0o600))
+	st, err := os.Stat(p)
+	must(t, err)
+	for body, ok := range map[string]bool{"0123456789": true, "0123": true, "01": false} {
+		tw := tar.NewWriter(io.Discard)
+		err := errors.Join(writeEntry(tw, "f", st, strings.NewReader(body)), tw.Close())
+		if (err == nil) != ok {
+			t.Errorf("4 bytes when opened, %d when read: %v", len(body), err)
+		}
+	}
+}
+
 func TestRotateKeepsNewest(t *testing.T) {
 	dir := t.TempDir()
 	for i := 1; i <= Keep+3; i++ {

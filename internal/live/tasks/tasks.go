@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -36,6 +37,8 @@ const (
 	MaxCheckRunes  = 300
 	MaxLinks       = 20
 	MaxLinkRunes   = 200
+	MinEstimate    = 0.25
+	MaxEstimate    = 1000
 	DateLayout     = "2006-01-02"
 )
 
@@ -48,7 +51,7 @@ var (
 	gitlabRe = regexp.MustCompile(`^https://[a-z0-9.-]+(:[0-9]{1,5})?(/` + segment + `){2,}/-/merge_requests/[0-9]{1,9}$`)
 	allowed  = map[string][]string{
 		"columns": {"at", "title", "color", "done"},
-		"cards":   {"column", "at", "title", "desc", "assignees", "due", "labels", "checklist", "links", "start", "deps", "milestone", "recur", "from"},
+		"cards":   {"column", "at", "title", "desc", "assignees", "due", "labels", "checklist", "links", "start", "deps", "milestone", "recur", "from", "estimate"},
 		"labels":  {"name", "color"},
 	}
 )
@@ -97,6 +100,7 @@ type Card struct {
 	Milestone int       `json:"milestone,omitempty"`
 	Recur     *Recur    `json:"recur,omitempty"`
 	From      string    `json:"from,omitempty"`
+	Estimate  float64   `json:"estimate,omitempty"`
 }
 
 type Label struct {
@@ -181,11 +185,23 @@ func validCard(id string, d map[string]json.RawMessage) error {
 		func() error { return validChecklist(d["checklist"]) },
 		func() error { return validLinks(d["links"]) },
 		func() error { return validSchedule(id, d) },
+		func() error { return validEstimate(d["estimate"]) },
 	}
 	for _, c := range checks {
 		if err := c(); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func validEstimate(raw json.RawMessage) error {
+	if raw == nil {
+		return nil
+	}
+	var h float64
+	if json.Unmarshal(raw, &h) != nil || h < MinEstimate || h > MaxEstimate || h*4 != math.Trunc(h*4) {
+		return errors.New("ước lượng từ 0.25 đến 1000 giờ, theo bước 0.25")
 	}
 	return nil
 }

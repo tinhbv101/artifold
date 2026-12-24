@@ -60,6 +60,8 @@
   }
   const typeOf = (b) => (b.type === 'heading' ? 'h' + (b.level || 1) : b.type);
 
+  const TONE = { note: loc('Ghi chú'), tip: loc('Mẹo'), warning: loc('Cảnh báo'), danger: loc('Nguy hiểm') };
+
   function mount(host, o) {
     const wrap = h('div', 'db-body', host);
     const tools = h('div', 'db-btools', wrap);
@@ -99,6 +101,7 @@
         box.addEventListener('change', () => apply([{ op: 'patch', coll: 'blocks', id: b.id, fields: { checked: box.checked ? 1 : null } }]));
       }
       if (b.type === 'number') h('span', 'db-bnum', el, n + '.');
+      if (b.type === 'quote' && Object.hasOwn(TONE, b.tone || '')) h('strong', 'db-tone', el, TONE[b.tone]);
       if (D.isText(b.type)) {
         const t = h('div', 'db-btext', el);
         paintRuns(t, b.runs);

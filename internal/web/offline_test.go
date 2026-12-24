@@ -468,3 +468,22 @@ func TestNewActivitySaysNoMoreThanPush(t *testing.T) {
 		t.Errorf("bad mark: %d", w.Code)
 	}
 }
+
+func TestOfflineDocumentShowsCalloutsCodeAndFoldingSections(t *testing.T) {
+	e := newOfflineEnv(t, nil)
+	owner := e.login(t, "owner@x.com")
+	seed, _ := json.Marshal(map[string]string{"markdown": "# Mở <!-- fold:open -->\n\ntrong mở\n\n## Đóng <!-- fold:closed -->\n\ntrong đóng\n\n# Sau\n\n> [!WARNING]\n> Coi chừng\n\n```go\na := 1\n```\n\n```mermaid\nflowchart LR\nA-->B\n```\n\n```math\n\\frac{a}{b}\n```"})
+	p := owner.createKind("Plan", doc.Kind, string(seed))
+	body := owner.get("/offline/a/" + p.ID).Body.String()
+	at := -1
+	for _, want := range []string{"<details open>", "Mở", "trong mở", "<details>", "Đóng", "trong đóng", "</details>", "</details>", "Sau", "Cảnh báo", "Coi chừng", ">go<", "a := 1", "Sơ đồ", "A--&gt;B", "Công thức", `\frac{a}{b}`} {
+		i := strings.Index(body[at+1:], want)
+		if i < 0 {
+			t.Fatalf("no %q in order in %s", want, body)
+		}
+		at += 1 + i
+	}
+	if strings.Count(body, "<details") != 2 {
+		t.Errorf("folding sections: %s", body)
+	}
+}

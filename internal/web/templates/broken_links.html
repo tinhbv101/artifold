@@ -1,0 +1,27 @@
+{{define "content"}}
+{{with .BrokenLinks}}
+<div class="touch-area space-y-6">
+  <div>
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "broken.title"}}</h1>{{template "help-link" "broken-links"}}</div>
+    <p class="mt-1 text-sm text-muted">{{t "broken.text"}}</p>
+    <p class="mt-1 text-sm text-muted">{{t "broken.refreshed"}}</p>
+  </div>
+  {{if .Links}}
+  {{if .More}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="status">{{t "broken.more_0" (len .Links)}}</p>{{end}}
+  <ul class="sheet" aria-label="{{t "broken.title"}}">
+    {{range .Links}}
+    <li class="sheet-row flex-wrap">
+      <div class="min-w-0 flex-1">
+        <a href="/a/{{.PageID}}" class="block truncate font-serif text-sm hover:underline">{{.PageTitle}}</a>
+        <p class="truncate text-xs text-muted">{{if .TargetTitle}}<a href="/a/{{.TargetID}}" class="underline">{{.TargetTitle}}</a>{{else}}/a/{{.TargetID}}{{end}}</p>
+      </div>
+      <span class="badge badge-clay">{{if eq .State "trash"}}{{t "broken.in_trash"}}{{else if eq .State "block"}}{{t "broken.block"}}{{else}}{{t "broken.closed"}}{{end}}</span>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <div class="empty"><p class="font-serif text-xl">{{t "broken.none"}}</p></div>
+  {{end}}
+</div>
+{{end}}
+{{end}}

@@ -11,7 +11,13 @@
 
   const moves = (o) => o.op === 'split' || o.op === 'join';
   const madeBy = (o) => (o.op === 'split' ? o.to : o.id);
-  const expands = (o, log) => moves(o) || o.settles || (log?.moves.length > 0 && isObj(o.base));
+  const told = new WeakMap();
+  function toldOf(log, id) {
+    let t = told.get(log);
+    if (t?.moves !== log.moves || t.n !== log.moves.length) told.set(log, t = { moves: log.moves, n: log.moves.length, ids: new Set(log.moves.flatMap((m) => [m.id, m.to, m.named, ...(m.rest || [])])) });
+    return t.ids.has(id);
+  }
+  const expands = (o, log) => moves(o) || o.settles || (log?.moves.length > 0 && isObj(o.base) && toldOf(log, o.id));
   const expanded = (state, ops, expand, skipped, log) => ops.flatMap((o) => {
     const list = expands(o, log) ? expand?.(state[o.coll], o, log) : [o];
     if (!list) skipped.push(madeBy(o));
@@ -22,8 +28,10 @@
   function applyOps(state, ops, merge, expand = merge?.expand, log = null) {
     if (ops.length > 1 && ops.some((o) => expands(o, log))) {
       const skipped = [];
-      for (const o of ops) {
-        const r = applyOps(state, [o], merge, expand, log);
+      for (let i = 0, end; i < ops.length; i = end) {
+        end = i + 1;
+        if (!expands(ops[i], log)) while (end < ops.length && !expands(ops[end], log)) end++;
+        const r = applyOps(state, ops.slice(i, end), merge, expand, log);
         state = r.state;
         skipped.push(...r.skipped);
       }
@@ -273,7 +281,16 @@
         // Records the server has, counting acked batches the stream has not echoed yet.
         const known = applyOps(server, acked.flatMap((b) => b.ops), merge, expand, copied(log)).state, view = applyOps(known, opsOf(all), merge, expand, copied(log)).state;
         const gone = new Set();
-        let cur = all.map((e, i) => (i < batch.length && bad.has(madeBy(e.op)) ? null : e));
+        const chains = new Map(), writes = (o, key) => Object.keys(o.fields).every(key);
+        const follows = (o, prev) => Boolean(prev && o.undo && o.op === 'patch' && isObj(o.base) && isObj(prev.fields) && writes(o, (k) => Object.hasOwn(prev.fields, k)) && continues(prev, o));
+        let cur = all.map((e, i) => {
+          const o = e.op, key = recKey(o), chain = chains.get(key), next = follows(o, chain?.last);
+          if (!next && !(i < batch.length && bad.has(madeBy(o)))) return e;
+          const start = next ? chain.start : o.base;
+          if (next && isObj(start) && writes(o, (k) => JSON.stringify(o.fields[k]) === JSON.stringify(start[k]))) chains.delete(key);
+          else chains.set(key, { start, last: o });
+          return null;
+        });
         for (let grew = true; grew;) {
           grew = false;
           cur = cur.map((e) => e && cut(e, gone, view, known));

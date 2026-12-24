@@ -16,7 +16,7 @@ const (
 )
 
 func approvalNote(kind string) bool {
-	return kind == KindApproval || kind == KindApprovalResult || kind == KindApprovalStuck
+	return kind == KindApproval || kind == KindApprovalResult || kind == KindApprovalStuck || kind == KindAccessRequest || kind == KindReadRequest || kind == KindReadReminder || kind == KindReviewDay
 }
 
 // Approval stores one note for each of users who can view the form now. An approver is asked in the submitter's name.
@@ -41,11 +41,20 @@ func (s *Service) Approval(ctx context.Context, kind, pageID string, request int
 	}
 }
 
-// ApprovalText is the phrase for a note about an approval, with the actor as {0}; "" for any other note.
+// ApprovalText is the phrase for a note about an approval, a request for access, a request to confirm reading or a review
+// day, with the actor as {0}; "" for any other note.
 func ApprovalText(kind, ref string) string {
 	switch {
+	case kind == KindReviewDay:
+		return "Đến ngày xem lại trang bạn phụ trách"
+	case kind == KindReadRequest:
+		return "{0} nhờ bạn xác nhận đã đọc"
+	case kind == KindReadReminder:
+		return "Nhắc bạn xác nhận đã đọc"
 	case kind == KindApproval:
 		return "{0} gửi yêu cầu chờ bạn duyệt"
+	case kind == KindAccessRequest:
+		return "{0} xin quyền xem trang của bạn"
 	case kind == KindApprovalStuck:
 		return "Một yêu cầu không còn ai duyệt được, hãy chọn người thay"
 	case kind == KindApprovalResult && strings.HasSuffix(ref, ":approved"):
@@ -58,6 +67,9 @@ func ApprovalText(kind, ref string) string {
 
 // ApprovalPath is the app path of the request a note is about.
 func ApprovalPath(ref string) string {
+	if id, ok := strings.CutPrefix(ref, "x"); ok {
+		return "/activity#access-" + id
+	}
 	id, _, _ := strings.Cut(strings.TrimPrefix(ref, "q"), ":")
 	return "/approvals/" + id
 }

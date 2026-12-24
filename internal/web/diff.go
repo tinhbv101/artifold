@@ -100,7 +100,7 @@ func (h pageHandlers) diffVisual(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := h.d.Export.CompareVersions(r.Context(), u.ID, p.ID, a, b, func(v int) string {
-		return strings.Replace(h.frameURL(p.ID, v, u.ID), "/index.html", content.WithTheme("", "light")+"/index.html", 1)
+		return strings.Replace(h.frameURL(p.ID, v, u), "/index.html", content.WithTheme("", "light")+"/index.html", 1)
 	})
 	if err != nil {
 		status, msg := export.Message(err)

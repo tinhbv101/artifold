@@ -112,22 +112,26 @@ func (s *Server) draftFail(w http.ResponseWriter, r *http.Request, uid int64, pa
 	return true
 }
 
-// draftUser accepts a member's content token or a live token of a page without its author's own script; public, view-only, render and snapshot tokens never open a draft.
-func (s *Server) draftUser(rawTok string, now time.Time) (string, int64, bool) {
+// draftUser gives the live token of a draft stream and accepts a member's content token or a live token of a page without its author's own script; public, view-only, render and snapshot tokens never open a draft.
+func (s *Server) draftUser(rawTok string, now time.Time) (content.LiveToken, bool) {
 	if lt, err := content.VerifyLive(s.key, rawTok, now); err == nil {
-		return lt.PageID, lt.UserID, lt.Shell
+		if lt.Session != 0 {
+			lt.Exp = now.Add(LiveTokenTTL)
+		}
+		return lt, lt.Shell
 	}
 	ct, err := content.Verify(s.key, rawTok, now)
 	if err != nil || !ct.Shell || ct.Public || ct.View || ct.Render || ct.Snapshot > 0 || ct.UserID <= 0 {
-		return "", 0, false
+		return content.LiveToken{}, false
 	}
-	return ct.PageID, ct.UserID, true
+	return content.LiveToken{PageID: ct.PageID, UserID: ct.UserID, Session: ct.Session, Exp: now.Add(LiveTokenTTL), Shell: true}, true
 }
 
 // draftStream sends the caller's draft as a hello, then pings until access to it is lost; drafts get no batches.
 func (s *Server) draftStream(w http.ResponseWriter, r *http.Request, rawTok string) {
-	ctx, now := r.Context(), s.now()
-	pageID, uid, ok := s.draftUser(rawTok, now)
+	ctx := r.Context()
+	lt, ok := s.draftUser(rawTok, s.now())
+	pageID, uid := lt.PageID, lt.UserID
 	if !ok {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": statusText[http.StatusForbidden]})
 		return
@@ -152,7 +156,7 @@ func (s *Server) draftStream(w http.ResponseWriter, r *http.Request, rawTok stri
 	defer release()
 	c := NewClient(a, true, false)
 	h := hello{Seq: d.Seq, Snapshot: &d.Records, Now: s.now().UnixMilli(), Draft: true, Applied: applied, Merge: k.Merge != nil, Build: runtimes.Build,
-		LiveToken: content.SignLive(s.key, content.LiveToken{PageID: pageID, UserID: uid, Exp: now.Add(LiveTokenTTL), Shell: true}),
+		LiveToken: content.SignLive(s.key, lt),
 		Me:        self{ID: a.ID, Name: a.Name, Color: colorFor(a.ID), CanEdit: true, CanDraft: true, Client: c.ID}}
 	data, err := json.Marshal(h)
 	if s.draftFail(w, r, uid, pageID, err) {

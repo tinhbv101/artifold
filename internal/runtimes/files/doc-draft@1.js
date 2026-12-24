@@ -31,6 +31,14 @@
     return { ok: r.ok, status: r.status, body: body && typeof body === 'object' ? body : {} };
   }
 
+  const TONE = { note: loc('Ghi chú'), tip: loc('Mẹo'), warning: loc('Cảnh báo'), danger: loc('Nguy hiểm') };
+  const FOLD = { '': loc('Không thu gọn'), open: loc('Thu gọn được, lúc đầu mở'), closed: loc('Thu gọn được, lúc đầu đóng') };
+  function styleText(style) {
+    const { tone, lang, fold } = style || {};
+    return [tone === '' ? loc('Trích dẫn') : tone && loc('Khung: {0}', TONE[tone] || tone),
+      lang !== undefined && loc('Ngôn ngữ: {0}', lang || loc('Chữ thường')), FOLD[fold]].filter(Boolean).join(' · ');
+  }
+
   function mount(o) {
     const { h, button } = o;
     const startBtn = button('dc-tb', o.side, loc('Bản nháp riêng'), loc('Sửa trong bản nháp riêng: chỉ bạn thấy cho tới khi xuất bản'));
@@ -106,10 +114,11 @@
       (e.shiftKey ? items.at(-1) : items[0])?.focus();
     }
 
-    function side(parent, title, text) {
+    function side(parent, title, text, style) {
       const col = h('div', 'dc-cfside', parent);
       h('div', 'dc-by', col, title);
       h('div', 'dc-cftext', col, text || loc('(trống)'));
+      if (styleText(style)) h('div', 'dc-by', col, styleText(style));
     }
 
     function openDialog(conflicts) {
@@ -127,8 +136,8 @@
         const it = h('fieldset', 'dc-cfi', list);
         h('legend', '', it, `${o.label(c.type)} — ${KIND_TEXT[c.kind] || ''}`);
         const sides = h('div', 'dc-cfsides', it);
-        side(sides, loc('Bản nháp của bạn'), c.kind === 'deleted_in_draft' ? loc('(đã xoá)') : c.ours);
-        side(sides, loc('Bản chung hiện tại'), c.kind === 'deleted_in_doc' ? loc('(đã xoá)') : c.theirs);
+        side(sides, loc('Bản nháp của bạn'), c.kind === 'deleted_in_draft' ? loc('(đã xoá)') : c.ours, c.kind === 'edit' && c.ours_style);
+        side(sides, loc('Bản chung hiện tại'), c.kind === 'deleted_in_doc' ? loc('(đã xoá)') : c.theirs, c.kind === 'edit' && c.theirs_style);
         const area = h('textarea', 'dc-cfedit', null);
         area.value = state[i].text;
         area.setAttribute('aria-label', loc('Nội dung sửa tay'));
@@ -173,5 +182,5 @@
     };
   }
 
-  window.DocDraft = { mount, picks, choices, notice };
+  window.DocDraft = { mount, picks, choices, notice, styleText };
 })();

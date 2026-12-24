@@ -149,6 +149,9 @@ func (s *Service) changeAudience(ctx context.Context, u auth.User, id string, ac
 		return nil, err
 	}
 	defer tx.Rollback()
+	if err := StillOwner(ctx, tx, id, u.ID); err != nil {
+		return nil, err
+	}
 	if baseline != nil {
 		if err := baseline(tx); err != nil {
 			return nil, err

@@ -2,10 +2,11 @@
 // _rt/sheet-engine@1.js (formulas) and _rt/sheet-edit@1.js (edit ops).
 (() => {
   const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
-  const SELF = document.currentScript?.src || '';
+  const SELF = document.currentScript?.src || '', DIR = /^(.*\/)sheet@1\.js(?:[?#].*)?$/.exec(SELF)?.[1];
   const EMBEDDED = /^#embed(&|$)/.test(globalThis.location?.hash || '');
   const ROW_H = 24, COL_W = 100, HEAD_H = 24, ROWHEAD_W = 48, OVER = 4, MAX_SIZE = 2000, ADD_ROWS = 50, ADD_H = 52;
-  const PEER_TTL = 30000, TAG_MS = 3000, PAD = 12, UNDO_MAX = 100, HOLD_MS = 500;
+  const PEER_TTL = 30000, TAG_MS = 3000, PAD = 12, UNDO_MAX = 100, HOLD_MS = 500, ECHO_MS = 2000;
+  const FIND_FILES = ['text-marks@1.js', 'text-find@1.js', 'sheet-find@1.js'], FIND_AHEAD_MS = 10 * 60000;
   const HEX = /^#[0-9a-fA-F]{6}$/, ALIGNS = new Set(['left', 'center', 'right']), ID = /^[A-Za-z0-9_.~:@+-]{1,40}$/;
   const chartParam = (hash) => {
     try {
@@ -194,6 +195,16 @@
     return b;
   }
 
+  function loadScript(file) {
+    return new Promise((ok, fail) => {
+      const s = document.createElement('script');
+      s.src = DIR + file;
+      s.onload = ok;
+      s.onerror = () => { s.remove(); fail(new Error(file)); };
+      document.head.append(s);
+    });
+  }
+
   // ---- UI ----
   function init() {
     const root = document.getElementById('sheet');
@@ -220,6 +231,7 @@
     barEl.spellcheck = false;
     barEl.setAttribute('aria-label', loc('Nội dung ô'));
     const statusEl = h('div', 'sh-status', side), roEl = h('div', 'sh-status sh-ro', side), people = h('div', 'sh-people', side);
+    const findBtn = button(side, loc('Tìm'), loc('Tìm trong bảng tính (Ctrl+F)'));
     roEl.textContent = loc('Chỉ xem');
     roEl.hidden = statusEl.hidden = true;
     const scroller = h('div', 'sh-scroll', root);
@@ -256,7 +268,7 @@
 
     let state = {}, grid = E.loadGrid({}), data = grid, ext = null, liveTok = null, recalc = null, me = null, tab = null, sel = null, frame = 0, idN = 0, ready = false, thumb = false;
     let rowIds = [], colIds = [], rowOff = offsets([], null, ROW_H), colOff = offsets([], null, COL_W), frozenH = 0;
-    let edit = null, clip = null, drag = null;
+    let edit = null, clip = null, drag = null, findUI = null;
     // touchUI: the last pointer was touch or pen (handles, long-press menu, keyboard only on tap-to-edit).
     let touchUI = matchMedia('(pointer:coarse)').matches, skipClick = false, press = null;
     const undoSt = [], redoSt = [];
@@ -584,6 +596,7 @@
       paintPeers();
       placeEditor();
       ext?.paint();
+      findUI?.painted();
       perf.renders++;
       perf.last = performance.now() - t0;
       if (perf.samples.length < 5000) perf.samples.push(perf.last);
@@ -682,6 +695,7 @@
         schedule();
       }
       if (perf.apply.length < 5000) perf.apply.push(performance.now() - t0);
+      findUI?.changed();
     }
 
     function onHello(h0, st) {
@@ -694,6 +708,7 @@
       peers.clear();
       roEl.hidden = canEdit();
       rebuild();
+      findUI?.changed();
       paintPeople();
       sendPresence();
       if (!canEdit()) lostRights();
@@ -736,6 +751,13 @@
     }
     const ctx = () => ({ state, grid, id: newId });
 
+    const holds = (o) => Object.entries(o.fields).every(([k, v]) => X.same(live.state[o.coll]?.[o.id]?.[k] ?? null, v));
+    async function landedAfterAll(ops) {
+      const was = ops.map((o) => live.state[o.coll]?.[o.id]), until = Date.now() + ECHO_MS;
+      while (canEdit() && Date.now() < until && ops.some((o, i) => !holds(o) && live.state[o.coll]?.[o.id] === was[i])) await new Promise((ok) => setTimeout(ok, 50));
+      return new Set(ops.filter(holds).map((o) => o.id));
+    }
+
     // One user action: limits checked, undo recorded, every chunk queued at once, applied on screen once.
     async function act(ops, { undo = true, unit = loc('bản ghi'), lostOut } = {}) {
       if (!ops.length) return true;
@@ -771,7 +793,9 @@
       }));
       changed(live.state, refsOf(ops));
       const results = await Promise.all(sends);
-      const lost = results.flatMap((r) => [...r.refused, ...r.skipped]);
+      const refused = new Set(results.flatMap((r) => r.refused)), guarded = ops.filter((o) => o.if_seq != null && refused.has(o.id));
+      const landed = guarded.length ? await landedAfterAll(guarded) : new Set(), lost = results.flatMap((r) => [...r.refused, ...r.skipped]).filter((id) => !landed.has(id));
+      saved += landed.size;
       lostOut?.push(...lost);
       if (entry && lost.length) entry.changes = X.forget(entry, lost).changes;
       const err = results.find((r) => r.error)?.error;
@@ -1389,6 +1413,24 @@
       if (k === 'Home') return e.preventDefault(), select(mod ? 0 : s.r1, 0);
     }
     root.addEventListener('keydown', onKey);
+
+    let finding = null, findLost = !DIR;
+    const loadFind = () => (finding ??= FIND_FILES.reduce((p, f) => p.then(() => loadScript(f)), Promise.resolve())
+      .then(() => { findUI = window.SheetFind.create(window.SheetUI.sheet); }).catch(() => { finding = null; }));
+    async function openFind() {
+      await loadFind();
+      if (findUI) findUI.show();
+      else findLost = true, toast(loc('Không tải được phần tìm kiếm. Hãy tải lại trang.'));
+    }
+    findBtn.hidden = findLost;
+    if (!findLost) setTimeout(loadFind, FIND_AHEAD_MS);
+    findBtn.addEventListener('click', openFind);
+    if (!findLost) document.addEventListener('keydown', (e) => {
+      if (findLost || !ready || CHART_ONLY || e.defaultPrevented || e.altKey || e.shiftKey || !(e.ctrlKey || e.metaKey) || String(e.key).toLowerCase() !== 'f') return;
+      if (findUI?.open && findUI.el.contains(document.activeElement)) return;
+      e.preventDefault();
+      openFind();
+    });
     // A printable key (or an IME composition) lands in the hidden editor and starts an edit with it.
     ed.addEventListener('input', () => {
       if (edit) {
@@ -1446,6 +1488,8 @@
       get edit() { return edit && { ...edit, text: ed.value }; },
       get undo() { return undoSt.length; },
       get redo() { return redoSt.length; },
+      get lastUndo() { return undoSt.at(-1); },
+      cellNode: (k) => cellNodes.get(k) || frozenNodes.get(k),
       get data() { return data; },
       get rowOff() { return rowOff; },
       get colOff() { return colOff; },
@@ -1468,10 +1512,9 @@
   }
 
   window.SheetUI = { offsets, indexAt, span, anchor, restore, display, barText, rangeLabel, selOut, selIn, cellStyle, readable, cellOf, structural, recalcOps, fitRow, htmlRows, menuSpec, handleSel, vvBox };
-  const dir = /^(.*\/)sheet@1\.js(?:[?#].*)?$/.exec(SELF)?.[1];
-  if (dir && !window.SheetExtras) {
+  if (DIR && !window.SheetExtras) {
     const js = document.createElement('script');
-    js.src = dir + 'sheet-extras@1.js';
+    js.src = DIR + 'sheet-extras@1.js';
     document.head.append(js);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

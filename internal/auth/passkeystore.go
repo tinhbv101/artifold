@@ -235,5 +235,8 @@ func (s *Store) removePasskey(ctx context.Context, actor User, id int64, asAdmin
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNoPasskey
 	}
+	if err == nil {
+		s.sessionsEnded()
+	}
 	return owner, name, err
 }

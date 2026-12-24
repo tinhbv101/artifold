@@ -41,6 +41,8 @@
     });
     const prefix = Math.random().toString(36).slice(2, 8);
     let state = {}, me = null, final = false, liveTok = null, pageTitle = '', mode = 'edit', idN = 0;
+    let page = '', fill = null, visit = '', fileN = 0;
+    const drafts = {}, drawFiles = {};
     let values = {}, errors = {}, sent = null, sending = false, addType = 'text', approval = false;
     const canEdit = () => Boolean(me?.canEdit && !final);
     const isPublic = () => Boolean(me && !(me.id > 0));
@@ -76,6 +78,7 @@
       const a = document.activeElement, keep = a && root.contains(a) && a.dataset.k
         ? { k: a.dataset.k, value: a.value, s: a.selectionStart, e: a.selectionEnd, text: /^(INPUT|TEXTAREA)$/.test(a.tagName) && !/^(checkbox|radio)$/.test(a.type) } : null;
       renderBar();
+      fill = null;
       main.replaceChildren();
       if (canEdit() && mode === 'edit') renderEditor();
       else renderFill();
@@ -116,6 +119,14 @@
       pub.append(loc(' Nhận câu trả lời qua liên kết công khai'));
       if (box.disabled) h('span', '', pub, loc(' (tắt vì biểu mẫu có bước duyệt)'));
       const close = button('fm-btn' + (s.closed === 1 ? ' fm-main-btn' : ''), tools, s.closed === 1 ? loc('Mở lại biểu mẫu') : loc('Đóng biểu mẫu'));
+      if (fields().some((f) => f.type === 'file')) {
+        const lab = h('label', 'fm-check', tools), files = h('input', '', lab);
+        files.type = 'checkbox';
+        files.checked = s.files === 1;
+        files.dataset.k = 'set-files';
+        files.addEventListener('change', () => patchSettings({ files: files.checked ? 1 : null }));
+        lab.append(loc(' Nhận tệp từ khách qua liên kết công khai'));
+      }
       close.addEventListener('click', () => patchSettings({ closed: s.closed === 1 ? null : 1 }));
     }
 
@@ -163,7 +174,8 @@
       sel.setAttribute('aria-label', loc('Loại câu hỏi'));
       sel.dataset.k = f.id + ':type';
       for (const [v, t] of F.TYPES) Object.assign(h('option', '', sel, t), { value: v });
-      sel.value = f.type;
+      const kind = F.kindOf(f);
+      sel.value = kind;
       sel.addEventListener('change', () => send(F.typeOps(f, sel.value)));
       const acts = h('div', 'fm-acts', top);
       const up = button('fm-ibtn', acts, '↑', loc('Chuyển lên'));
@@ -175,14 +187,17 @@
       down.dataset.k = f.id + ':down';
       down.addEventListener('click', () => send(F.stepFieldOps(fields(), f.id, 'down', keys)));
       button('fm-ibtn', acts, '✕', loc('Xoá câu hỏi')).addEventListener('click', () => {
-        if (confirm(loc('Xoá câu hỏi này? Câu trả lời cũ vẫn còn trong bảng câu trả lời.'))) send([{ op: 'delete', coll: 'fields', id: f.id }]);
+        const used = F.dependents(list, f.id).length ? '\n' + loc('Có câu hỏi khác hiện theo câu này; chúng sẽ luôn hiện sau khi xoá.') : '';
+        if (confirm(loc('Xoá câu hỏi này? Câu trả lời cũ vẫn còn trong bảng câu trả lời.') + used)) send([{ op: 'delete', coll: 'fields', id: f.id }]);
       });
-      textInput(card, f.type === 'heading' ? loc('Tiêu đề phần') : loc('Câu hỏi'), str(f.label), f.id + ':label', (v) => {
+      textInput(card, kind === 'page' ? loc('Tiêu đề trang') : f.type === 'heading' ? loc('Tiêu đề phần') : loc('Câu hỏi'), str(f.label), f.id + ':label', (v) => {
         if (v.trim()) patchField(f.id, { label: v.trim() });
         else toast(loc('Câu hỏi không được để trống')), render();
       }, { max: F.LIMITS.label });
       textInput(card, loc('Gợi ý (không bắt buộc)'), str(f.help), f.id + ':help', (v) => patchField(f.id, { help: v.trim() ? v.trim() : null }), { max: F.LIMITS.help });
       if (F.hasOptions(f.type)) renderOptions(card, f);
+      if (f.type === 'file') renderKinds(card, f);
+      if (kind !== 'page') renderConditions(card, f, list.slice(0, i).filter((x) => F.OPS[x.type]));
       if (f.type !== 'heading') {
         const req = h('label', 'fm-check', card);
         const box = h('input', '', req);
@@ -192,6 +207,96 @@
         box.addEventListener('change', () => patchField(f.id, { required: box.checked ? 1 : null }));
         req.append(loc(' Bắt buộc'));
       }
+    }
+
+    function renderKinds(card, f) {
+      const box = h('fieldset', 'fm-opts', card);
+      h('legend', '', box, loc('Loại tệp được nhận'));
+      const all = F.KINDS.map(([k]) => k), on = Array.isArray(f.kinds) ? f.kinds : all;
+      for (const [k, name] of F.KINDS) {
+        const lab = h('label', 'fm-check', box), inp = h('input', '', lab);
+        inp.type = 'checkbox';
+        inp.checked = on.includes(k);
+        inp.dataset.k = `${f.id}:kind-${k}`;
+        inp.addEventListener('change', () => {
+          const next = all.filter((x) => (x === k ? inp.checked : on.includes(x)));
+          if (!next.length) return toast(loc('Cần ít nhất một loại tệp')), render();
+          patchField(f.id, { kinds: next.length === all.length ? null : next });
+        });
+        lab.append(' ' + name);
+      }
+      h('p', 'fm-note', box, loc(`Tối đa {0} tệp, mỗi tệp {1} MB.`, F.LIMITS.files, F.LIMITS.fileBytes >> 20));
+    }
+
+    function renderConditions(card, f, sources) {
+      const saved = f.show || {}, draft = drafts[f.id], rows = draft?.if || saved.if || [], any = (draft || saved).any === 1;
+      if (!rows.length && !sources.length) return;
+      const box = h('fieldset', 'fm-opts fm-conds', card);
+      h('legend', '', box, loc('Chỉ hiện khi'));
+      const src = (c) => sources.find((x) => x.id === c.q);
+      const save = (next, nextAny) => {
+        const show = { ...(nextAny && next.length > 1 ? { any: 1 } : {}), if: next };
+        if (next.every((c) => F.fits(c, src(c)))) {
+          delete drafts[f.id];
+          patchField(f.id, { show: next.length ? show : null });
+        } else {
+          drafts[f.id] = show;
+          render();
+        }
+      };
+      const fresh = (q) => {
+        const x = sources.find((y) => y.id === q), [op] = F.OPS[x.type][0];
+        return op === 'set' ? { q, op } : { q, op, ...(F.hasOptions(x.type) ? { v: x.options?.[0] } : {}) };
+      };
+      if (rows.length > 1) {
+        const sel = select(box, loc('Cách ghép điều kiện'), f.id + ':cond-any', [['all', loc('Mọi điều kiện đều đúng')], ['any', loc('Một điều kiện đúng là đủ')]], any ? 'any' : 'all');
+        sel.addEventListener('change', () => save(rows, sel.value === 'any'));
+      }
+      rows.forEach((c, j) => {
+        const row = h('div', 'fm-row fm-cond', box), k = `${f.id}:cond${j}`, from = src(c);
+        const put = (d) => save(rows.map((x, n) => (n === j ? d : x)), any);
+        const qSel = select(row, loc('Câu hỏi của điều kiện {0}', j + 1), k + ':q',
+          [...(from ? [] : [['', loc('Chọn câu hỏi')]]), ...sources.map((x) => [x.id, x.label])], from ? c.q : '');
+        qSel.addEventListener('change', () => { if (qSel.value) put(fresh(qSel.value)); });
+        if (from) renderComparison(row, c, from, k, j, put);
+        button('fm-ibtn', row, '✕', loc(`Xoá điều kiện {0}`, j + 1)).addEventListener('click', () => save(rows.filter((_, n) => n !== j), any));
+        row.lastChild.dataset.k = k + ':rm';
+      });
+      if (rows.some((c) => !F.fits(c, src(c)))) h('p', 'fm-error', box, loc('Điều kiện chưa đủ hoặc không còn khớp với câu hỏi phía trên nên chưa có tác dụng.'));
+      const add = button('fm-btn', box, loc('+ Thêm điều kiện'));
+      add.dataset.k = f.id + ':cond-add';
+      add.disabled = !sources.length || rows.length >= F.LIMITS.conditions;
+      add.addEventListener('click', () => save([...rows, fresh(sources.at(-1).id)], any));
+    }
+
+    function select(parent, label, k, choices, value) {
+      const sel = h('select', 'fm-sel', parent);
+      sel.setAttribute('aria-label', label);
+      sel.dataset.k = k;
+      for (const [v, t] of choices) Object.assign(h('option', '', sel, t), { value: v });
+      sel.value = value;
+      return sel;
+    }
+
+    function renderComparison(row, c, from, k, j, put) {
+      const op = select(row, loc('So sánh của điều kiện {0}', j + 1), k + ':op', F.OPS[from.type], c.op);
+      op.addEventListener('change', () => put(op.value === 'set' ? { q: c.q, op: 'set' } : { q: c.q, op: op.value, ...(c.v == null ? {} : { v: c.v }) }));
+      if (c.op === 'set') return;
+      const label = loc('Giá trị của điều kiện {0}', j + 1);
+      if (F.hasOptions(from.type)) {
+        const known = (from.options || []).includes(c.v);
+        const sel = select(row, label, k + ':v', [...(known ? [] : [['', loc('Chọn')]]), ...(from.options || []).map((o) => [o, o])], known ? c.v : '');
+        sel.addEventListener('change', () => put({ ...c, v: sel.value }));
+        return;
+      }
+      const number = from.type === 'number' || from.type === 'rating', el = h('input', 'fm-input', row);
+      el.type = number ? 'number' : from.type === 'date' ? 'date' : 'text';
+      if (number) el.step = 'any';
+      else el.maxLength = F.LIMITS.option;
+      el.value = c.v == null ? '' : String(c.v);
+      el.dataset.k = k + ':v';
+      el.setAttribute('aria-label', label);
+      el.addEventListener('change', () => put({ q: c.q, op: c.op, ...(el.value.trim() ? { v: number ? Number(el.value) : el.value.trim() } : {}) }));
     }
 
     function renderOptions(card, f) {
@@ -211,7 +316,11 @@
         el.maxLength = F.LIMITS.option;
         el.dataset.k = `${f.id}:opt${j}`;
         el.setAttribute('aria-label', loc(`Lựa chọn {0}`, j + 1));
-        el.addEventListener('change', () => save(opts.map((x, k) => (k === j ? el.value : x))));
+        el.addEventListener('change', () => {
+          const next = opts.map((x, k) => (k === j ? el.value : x)), to = el.value.trim();
+          if (to && !opts.includes(to)) send([{ op: 'patch', coll: 'fields', id: f.id, fields: { options: F.cleanOptions(next) } }, ...F.renameOptionOps(fields(), f.id, o, to)]);
+          else save(next);
+        });
         const rm = button('fm-ibtn', row, '✕', loc(`Xoá lựa chọn {0}`, j + 1));
         rm.disabled = opts.length <= 1;
         rm.addEventListener('click', () => save(opts.filter((_, k) => k !== j)));
@@ -222,7 +331,7 @@
     }
 
     function renderFill() {
-      const s = set(), list = fields();
+      const s = set(), all = fields(), list = final ? all : F.shown(all, values, takesFiles());
       const wrap = h('div', 'fm-fill', main);
       h('h1', 'fm-title', wrap, str(s.title) || pageTitle || loc('Biểu mẫu'));
       if (s.description) h('p', 'fm-desc', wrap, s.description);
@@ -236,34 +345,98 @@
         if (!final) {
           const again = button('fm-btn', done, loc('Gửi câu trả lời khác'));
           again.dataset.k = 'again';
-          again.addEventListener('click', () => { sent = null; values = {}; errors = {}; render(); });
+          again.addEventListener('click', () => { sent = null; values = {}; errors = {}; page = ''; render(); });
         }
         return;
       }
       if (s.closed === 1) return void h('p', 'fm-closed', wrap, loc('Biểu mẫu đã đóng, không nhận thêm câu trả lời.'));
       if (isPublic() && s.public !== 1) return void h('p', 'fm-closed', wrap, loc('Biểu mẫu này chỉ nhận câu trả lời của thành viên đã đăng nhập.'));
-      if (!list.length) return void h('p', 'fm-note', wrap, loc('Biểu mẫu chưa có câu hỏi.'));
+      if (!all.length) return void h('p', 'fm-note', wrap, loc('Biểu mẫu chưa có câu hỏi.'));
       const readOnly = final || (!isPublic() && !liveTok);
       if (readOnly && !final) h('p', 'fm-closed', wrap, loc('Mở trang biểu mẫu để trả lời.'));
       const form = h('form', 'fm-form', wrap);
       form.noValidate = true;
       if (list.some((f) => f.required === 1)) h('p', 'fm-note', form, loc('Câu có dấu * là bắt buộc.'));
       if (F.sys(state).steps > 0) h('p', 'fm-note', form, loc('Câu trả lời sẽ được gửi đi duyệt.'));
-      for (const f of list) renderQuestion(form, f);
+      const progress = h('p', 'fm-progress', form);
+      progress.id = 'fm-progress';
+      progress.tabIndex = -1;
+      const nodes = new Map(all.map((f) => [f.id, renderQuestion(form, f)]));
       if (errors['']) h('p', 'fm-error', form, errors['']).setAttribute('role', 'alert');
-      const submit = h('button', 'fm-btn fm-main-btn fm-submit', form, sending ? loc('Đang gửi…') : loc('Gửi'));
+      const nav = h('div', 'fm-nav', form);
+      const back = button('fm-btn', nav, loc('Quay lại')), next = button('fm-btn fm-main-btn', nav, loc('Tiếp tục'));
+      back.dataset.k = 'back';
+      next.dataset.k = 'next';
+      back.addEventListener('click', () => turn(-1));
+      next.addEventListener('click', () => turn(1));
+      const submit = h('button', 'fm-btn fm-main-btn fm-submit', nav, sending ? loc('Đang gửi…') : loc('Gửi'));
       submit.type = 'submit';
       submit.disabled = sending || readOnly;
-      form.addEventListener('submit', (e) => { e.preventDefault(); submitForm(); });
+      form.addEventListener('submit', (e) => { e.preventDefault(); if (next.hidden) submitForm(); else turn(1); });
+      fill = { nodes, progress, back, next, submit };
+      refresh();
     }
+
+    const takesFiles = () => !isPublic() || set().files === 1;
+    const isPage = (f) => F.kindOf(f) === 'page';
+
+    function book() {
+      const all = fields(), list = F.shown(all, values, takesFiles()), on = new Set(list.map((f) => f.id)), pages = F.pages(all);
+      const open = pages.filter((p) => {
+        const asks = p.fields.filter((f) => f.type !== 'heading');
+        return asks.length ? asks.some((f) => on.has(f.id)) : p.fields.some((f) => on.has(f.id));
+      });
+      const at = pages.findIndex((p) => p.id === page), before = open.filter((p) => pages.indexOf(p) <= at).length;
+      return { list, on, open: open.length ? open : pages.slice(0, 1), at: Math.max(0, before - 1) };
+    }
+
+    function refresh() {
+      if (!fill) return;
+      const { on, open, at } = book(), here = new Set(open[at].fields.map((f) => f.id));
+      for (const [id, el] of fill.nodes) el.hidden = !final && !(here.has(id) && on.has(id));
+      const last = at === open.length - 1;
+      fill.progress.hidden = final || open.length < 2;
+      fill.progress.textContent = loc('Trang {0} / {1}', at + 1, open.length);
+      fill.back.hidden = final || at === 0;
+      fill.next.hidden = final || last;
+      fill.submit.hidden = !final && !last;
+    }
+
+    function show(id) {
+      page = id;
+      render();
+      const title = fill && fields().some((f) => f.id === id && isPage(f)) ? fill.nodes.get(id).firstChild : fill?.progress;
+      title?.focus();
+    }
+
+    function turn(step) {
+      const { list, open, at } = book(), to = open[at + step];
+      if (!to) return;
+      if (step > 0) {
+        const here = new Set(open[at].fields.map((f) => f.id));
+        errors = F.validate(list.filter((f) => here.has(f.id)), values);
+        if (Object.keys(errors).length) return render(), focusFirstError();
+      } else errors = {};
+      try { globalThis.history?.pushState({ fmPage: to.id }, ''); } catch (_) {}
+      show(to.id);
+    }
+    addEventListener('popstate', (e) => {
+      if (!fill || final || sending) return;
+      errors = {};
+      show(str(e.state?.fmPage));
+    });
 
     function renderQuestion(form, f) {
       const fid = 'fm-' + f.id.replace(/[^A-Za-z0-9_-]/g, '_');
       if (f.type === 'heading') {
         const sec = h('div', 'fm-section', form);
-        h('h2', '', sec, f.label);
+        const title = h('h2', '', sec, f.label);
+        if (isPage(f)) {
+          title.tabIndex = -1;
+          title.setAttribute('aria-describedby', 'fm-progress');
+        }
         if (f.help) h('p', 'fm-help', sec, f.help);
-        return;
+        return sec;
       }
       const group = f.type === 'choice' || f.type === 'multi' || f.type === 'rating';
       const q = h(group ? 'fieldset' : 'div', 'fm-q' + (errors[f.id] ? ' fm-bad' : ''), form);
@@ -307,7 +480,12 @@
           h('span', '', l, o);
         });
         q.append(err);
-        return;
+        return q;
+      }
+      if (f.type === 'file') {
+        renderFiles(q, f, fid, mark, () => clearError(f.id, q, err));
+        q.append(err);
+        return q;
       }
       const el = h(f.type === 'longtext' ? 'textarea' : 'input', 'fm-input', q);
       el.id = fid;
@@ -324,6 +502,100 @@
         else values[f.id] = el.value;
         clearError(f.id, q, err);
       });
+      return q;
+    }
+
+    const filesOf = (f) => (Array.isArray(values[f.id]) ? values[f.id] : []);
+
+    function renderFiles(q, f, fid, mark, changed) {
+      const kinds = F.KINDS.filter(([k]) => !Array.isArray(f.kinds) || f.kinds.includes(k));
+      const pick = h('label', 'fm-btn fm-pick', q);
+      h('span', '', pick, loc('Chọn tệp'));
+      const inp = h('input', '', pick);
+      inp.type = 'file';
+      inp.multiple = true;
+      inp.id = fid;
+      inp.dataset.k = f.id;
+      inp.accept = kinds.map(([, , ext]) => ext).join(',');
+      mark(inp);
+      if (!final && !isPublic() && !liveTok) inp.disabled = true;
+      h('p', 'fm-help', q, loc(`{0}. Tối đa {1} tệp, mỗi tệp {2} MB.`, kinds.map(([, name]) => name).join(', '), F.LIMITS.files, F.LIMITS.fileBytes >> 20));
+      const list = h('ul', 'fm-files', q);
+      list.setAttribute('aria-live', 'polite');
+      drawFiles[f.id] = () => {
+        list.replaceChildren();
+        for (const x of filesOf(f)) {
+          const li = h('li', x.error ? 'fm-file-bad' : '', list);
+          h('span', 'fm-file-name', li, x.name);
+          h('span', 'fm-file-state', li, x.error || (x.id ? loc('Đã tải lên') : loc('Đang tải lên…')));
+          const rm = button('fm-ibtn', li, '✕', loc(`Bỏ tệp {0}`, x.name));
+          rm.dataset.k = `${f.id}:rm${x.n}`;
+          rm.addEventListener('click', () => {
+            values[f.id] = filesOf(f).filter((y) => y.n !== x.n);
+            x.ctl?.abort();
+            if (x.id) dropFile(x.id);
+            drawFiles[f.id]();
+            changed();
+            inp.focus();
+          });
+        }
+      };
+      drawFiles[f.id]();
+      inp.addEventListener('change', () => {
+        const room = F.LIMITS.files - filesOf(f).length, picked = [...inp.files];
+        if (picked.length > room) toast(loc(`Tối đa {0} tệp`, F.LIMITS.files));
+        const added = picked.slice(0, Math.max(0, room)).map((file) => ({ n: ++fileN, name: file.name, ...problem(file), ctl: new AbortController(), file }));
+        inp.value = '';
+        values[f.id] = [...filesOf(f), ...added.map(({ file, ...x }) => x)];
+        drawFiles[f.id]();
+        changed();
+        for (const x of added) if (!x.error) uploads = uploads.then(() => upload(f, x));
+      });
+    }
+
+    const problem = (file) => (file.size > F.LIMITS.fileBytes ? { error: loc(`mỗi tệp tối đa {0} MB`, F.LIMITS.fileBytes >> 20) }
+      : file.size === 0 ? { error: loc('tệp rỗng') } : {});
+
+    function secret() {
+      if (!visit) visit = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+      return visit;
+    }
+    const withVisit = (body) => (isPublic() ? { ...body, visit: secret() } : body);
+
+    async function post(route, make) {
+      const go = () => fetch((liveTok ? '/t/' + liveTok : base) + '/_live/' + route, { method: 'POST', ...make() });
+      const r = await go();
+      if (r.status !== 403 || !isPublic()) return r;
+      const fresh = await freshBase();
+      if (!fresh) return r;
+      base = fresh;
+      return go();
+    }
+
+    const dropFile = (id) => post('form-file-drop', () => ({ body: JSON.stringify(withVisit({ id })) })).catch(() => {});
+
+    let uploads = Promise.resolve();
+    async function upload(f, x) {
+      let got;
+      try {
+        const r = await post('form-file?field=' + encodeURIComponent(f.id), () => {
+          const body = new FormData();
+          if (isPublic()) body.append('visit', secret());
+          body.append('file', x.file, x.name);
+          return { body, signal: x.ctl.signal };
+        });
+        const body = await r.json().catch(() => ({}));
+        got = r.status === 201 ? { id: str(body.id), name: str(body.name) || x.name } : { error: str(body.error) || loc('Không gửi được tệp, hãy thử lại') };
+      } catch (_) {
+        got = { error: loc('Không gửi được tệp, hãy thử lại') };
+      }
+      if (!filesOf(f).some((y) => y.n === x.n)) {
+        if (got.id) dropFile(got.id);
+        return;
+      }
+      values[f.id] = filesOf(f).map((y) => (y.n === x.n ? { ...y, ...got } : y));
+      drawFiles[f.id]?.();
+      refresh();
     }
 
     let dirtySent = false;
@@ -335,6 +607,7 @@
     }
     function clearError(id, q, err) {
       reportDirty();
+      refresh();
       if (!errors[id]) return;
       delete errors[id];
       q.classList.remove('fm-bad');
@@ -350,29 +623,15 @@
 
     async function submitForm() {
       if (sending || final || (!isPublic() && !liveTok)) return;
-      const list = fields();
+      const { list } = book();
       errors = F.validate(list, values);
-      if (Object.keys(errors).length) {
-        render();
-        return focusFirstError();
-      }
+      if (Object.keys(errors).length) return showErrors();
       sending = true;
       render();
       let r = null, body = {};
-      const post = async () => {
-        const url = (liveTok ? '/t/' + liveTok : base) + '/_live/form-submit';
-        r = await fetch(url, { method: 'POST', body: JSON.stringify({ answers: F.answers(list, values) }), signal: AbortSignal.timeout(20000) });
-        body = await r.json().catch(() => ({}));
-      };
       try {
-        await post();
-        if (r.status === 403 && isPublic()) {
-          const fresh = await freshBase();
-          if (fresh) {
-            base = fresh;
-            await post();
-          }
-        }
+        r = await post('form-submit', () => ({ body: JSON.stringify(withVisit({ answers: F.answers(list, values) })), signal: AbortSignal.timeout(20000) }));
+        body = await r.json().catch(() => ({}));
       } catch (_) {
         r = null;
       }
@@ -389,9 +648,17 @@
       } else {
         errors = { '': (r ? str(body.error) : '') || loc('Không gửi được — kiểm tra kết nối rồi thử lại') };
       }
+      if (sent == null) return showErrors();
       render();
-      if (sent == null) focusFirstError();
-      else main.querySelector('.fm-done')?.focus?.();
+      main.querySelector('.fm-done')?.focus?.();
+    }
+
+    function showErrors() {
+      const { on, open } = book(), first = open.find((p) => p.fields.some((f) => on.has(f.id) && errors[f.id]));
+      if (first) page = first.id;
+      else if (!errors['']) errors = { '': loc('Biểu mẫu vừa thay đổi. Hãy tải lại trang rồi gửi lại.') };
+      render();
+      focusFirstError();
     }
 
     function onHello(h0, st) {

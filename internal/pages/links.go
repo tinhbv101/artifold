@@ -60,6 +60,9 @@ func (s *Service) EnablePublicLink(ctx context.Context, u auth.User, id string) 
 		return "", err
 	}
 	defer tx.Rollback()
+	if err := StillOwner(ctx, tx, id, u.ID); err != nil {
+		return "", err
+	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO page_links(page_id, token, created_at, gen, expires_at, password_hash, password_salt, password_iter, guest_comments)
 		SELECT ?, ?, ?, ?, CASE WHEN sv.expires_at > ? THEN sv.expires_at END, sv.password_hash, sv.password_salt, COALESCE(sv.password_iter, 0), COALESCE(sv.guest_comments, 0)
 		FROM (SELECT 1) LEFT JOIN page_link_saved sv ON sv.page_id = ? WHERE true
@@ -96,6 +99,9 @@ func (s *Service) DisablePublicLink(ctx context.Context, u auth.User, id string)
 		return err
 	}
 	defer tx.Rollback()
+	if err := StillOwner(ctx, tx, id, u.ID); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO page_link_saved(page_id, expires_at, password_hash, password_salt, password_iter, guest_comments)
 		SELECT page_id, expires_at, password_hash, password_salt, password_iter, guest_comments FROM page_links WHERE page_id = ?`, id); err != nil {
 		return err

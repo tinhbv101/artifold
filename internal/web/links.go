@@ -4,12 +4,13 @@ import (
 	"net/http"
 	"time"
 
+	"teampages/internal/auth"
 	"teampages/internal/content"
 	"teampages/internal/pages"
 )
 
 // embedFrameURL signs a view-only frame URL of p's current version for an embed in another page.
-func (h pageHandlers) embedFrameURL(w http.ResponseWriter, r *http.Request, p pages.Page, uid int64) {
+func (h pageHandlers) embedFrameURL(w http.ResponseWriter, r *http.Request, p pages.Page, u auth.User) {
 	if !fromAppShell(r, h.d.Cfg.AppOrigin) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
@@ -19,7 +20,7 @@ func (h pageHandlers) embedFrameURL(w http.ResponseWriter, r *http.Request, p pa
 		return
 	}
 	tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: p.ID, Version: p.CurrentVersion,
-		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), UserID: uid, View: true,
+		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), UserID: u.ID, Session: u.Session, View: true,
 		Shell: h.d.Pages.ShellVersion(p.ID, p.CurrentVersion)})
 	writeFrameURL(w, content.URL(h.d.Cfg.ContentOrigin, tok, "index.html"))
 }

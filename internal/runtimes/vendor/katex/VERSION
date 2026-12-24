@@ -1,0 +1,14 @@
+katex 0.19.1 (Khan Academy and other contributors), MIT, see LICENSE.
+Source: https://registry.npmjs.org/katex/-/katex-0.19.1.tgz
+Tarball sha1 ba2685811cdbffc54dfb7d55bd440c6cc6bb8795 (matches the registry's dist.shasum)
+Tarball integrity sha512-jG8uKntjSEcm2EpQOh0XturpPuuC9r3Sq5HLHdsFdWZT27E672SF19QEi+of0/YeOy15lDgRhKvr5614uRrEfA== (matches dist.integrity)
+Tarball sha256 24da5a599eb2fcede2e270b99a6ff48bca816beecc95feeb84e8cccbd1bb34fd
+
+Vendored file, unmodified, served from internal/runtimes/files:
+dist/katex.min.js -> katex@0.19.1.min.js  sha256 fa140498b8cfc8302cbe5e7cb1bdbc1f952bc38b3fa258ede09e73edbf9a74bc
+
+Only the parse tree is used: doc-math@1.js makes its own MathML nodes from an allowlist, so no KaTeX stylesheet or font is vendored.
+
+To upgrade: download the new tarball, check it against the registry's dist.integrity, copy the same file under a name
+carrying the new version, update DRAWERS in doc-code@1.js, the publish description in internal/mcpserver/server.go and this note,
+then run internal/runtimes/doc_blocks_test.mjs: it reads __renderToDomTree, which KaTeX does not promise to keep.

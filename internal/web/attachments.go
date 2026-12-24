@@ -205,8 +205,18 @@ func (h attachHandlers) viewer(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	v.Title, v.FrameURL = v.Attachment.Name, h.signed(v, true, "/view")
+	v.Title, v.FrameURL = v.Attachment.Name, h.signed(v, true, "/view")+viewerPlace(r)
 	renderAttachments(w, "layout", http.StatusOK, v)
+}
+
+// viewerPlace passes a match's PDF page or comment on to the viewer frame.
+func viewerPlace(r *http.Request) string {
+	for _, key := range []string{"page", "comment"} {
+		if n, err := strconv.ParseInt(r.URL.Query().Get(key), 10, 64); err == nil && n > 0 {
+			return "#" + key + "=" + strconv.FormatInt(n, 10)
+		}
+	}
+	return ""
 }
 
 func (h attachHandlers) publicList(w http.ResponseWriter, r *http.Request) {

@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -39,10 +38,16 @@ func stateText(r Request) string {
 }
 
 func (s *Service) sheetCells(r Request, answers []Answer) map[string]any {
-	cells := map[string]any{TimeKey: "'" + r.CreatedAt.In(zone).Format(sheetTime), WhoKey: "'" + r.Submitter, StateKey: "'" + stateText(r)}
+	cells := s.answerCells(answers)
+	cells[TimeKey], cells[WhoKey], cells[StateKey] = "'"+r.CreatedAt.In(zone).Format(sheetTime), "'"+r.Submitter, "'"+stateText(r)
+	return cells
+}
+
+func (s *Service) answerCells(answers []Answer) map[string]any {
+	cells := map[string]any{}
 	for _, a := range answers {
 		if a.Value != nil {
-			cells[a.ID] = a.cell()
+			cells[a.ID] = s.cell(a)
 		}
 	}
 	return cells
@@ -56,23 +61,26 @@ func (s *Service) mirror(ctx context.Context, formID string) {
 	}
 	if err != nil {
 		log.Printf("form %s: answer sheet: %v", formID, err)
-		if _, err := s.db.ExecContext(ctx, `UPDATE form_requests SET mirror_at = ? WHERE form_id = ? AND mirror_at IS NOT NULL`,
-			s.now().Add(mirrorRetry).Unix(), formID); err != nil {
-			log.Printf("form %s: %v", formID, err)
-		}
+		s.mirrorLater(ctx, `form_id = ? AND mirror_at IS NOT NULL`, formID)
+	}
+}
+
+func (s *Service) mirrorLater(ctx context.Context, where string, arg any) {
+	if _, err := s.db.ExecContext(ctx, `UPDATE form_requests SET mirror_at = ? WHERE `+where, s.now().Add(mirrorRetry).Unix(), arg); err != nil {
+		log.Printf("form request %v: %v", arg, err)
 	}
 }
 
 func (s *Service) mirrorDue(ctx context.Context, formID, sheetID string, f *Form) error {
-	due, err := s.list(ctx, `r.form_id = ? AND r.mirror_at IS NOT NULL ORDER BY r.id LIMIT ?`, formID, mirrorBatch)
+	due, err := s.list(ctx, `r.form_id = ? AND r.mirror_at <= ? ORDER BY r.mirror_at, r.id LIMIT ?`, formID, s.now().Unix(), mirrorBatch)
 	if err != nil {
 		return err
 	}
-	var failed error
 	for _, r := range due {
 		lay, err := s.mirrorOne(ctx, sheetID, f, r.ID)
 		if err != nil {
-			failed = errors.Join(failed, fmt.Errorf("request %d: %w", r.ID, err))
+			log.Printf("form %s: answer sheet: request %d: %v", formID, r.ID, err)
+			s.mirrorLater(ctx, `id = ?`, r.ID)
 			continue
 		}
 		if !sameLayout(f.Sys.Layout, lay) {
@@ -82,7 +90,7 @@ func (s *Service) mirrorDue(ctx context.Context, formID, sheetID string, f *Form
 			}
 		}
 	}
-	return failed
+	return nil
 }
 
 // mirrorOne writes a request's row, or only its state when the row is already there; a row someone deleted stays deleted.

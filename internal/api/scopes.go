@@ -24,6 +24,10 @@ func (a api) keyAuth(w http.ResponseWriter, r *http.Request, key string, next ht
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return true
 	}
+	if strings.HasPrefix(r.URL.Path, "/api/v1/"+accessRoot) || strings.HasPrefix(r.URL.Path, "/api/v1/"+readRoot) {
+		writeError(w, http.StatusNotFound, "not found")
+		return true
+	}
 	if !scopeAllows(scope, r) {
 		writeError(w, http.StatusForbidden, "this API key's scope does not allow this request")
 		return true
@@ -37,7 +41,7 @@ func (a api) keyAuth(w http.ResponseWriter, r *http.Request, key string, next ht
 func sessionOnly(r *http.Request) bool {
 	p := strings.TrimPrefix(r.URL.Path, "/api/v1/")
 	switch top, _, _ := strings.Cut(p, "/"); top {
-	case "keys", "admin":
+	case "keys", "admin", "sessions", accessRoot, readRoot:
 		return true
 	case "push":
 		return r.Method == http.MethodPost

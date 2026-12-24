@@ -95,7 +95,8 @@ func (s *Service) SetPublicLinkOptions(ctx context.Context, u auth.User, id stri
 			return err
 		}
 	}
-	q := `UPDATE page_links SET expires_at = ?, guest_comments = ?, gen = ? WHERE page_id = ?`
+	const owned = `page_id IN (SELECT id FROM pages WHERE owner_id = ?)`
+	q := `UPDATE page_links SET expires_at = ?, guest_comments = ?, gen = ? WHERE page_id = ? AND ` + owned
 	args := []any{exp, up.GuestComments, gen, id}
 	switch password {
 	case "set":
@@ -110,12 +111,12 @@ func (s *Service) SetPublicLinkOptions(ctx context.Context, u auth.User, id stri
 		if err != nil {
 			return err
 		}
-		q = `UPDATE page_links SET expires_at = ?, guest_comments = ?, gen = ?, password_hash = ?, password_salt = ?, password_iter = ? WHERE page_id = ?`
+		q = `UPDATE page_links SET expires_at = ?, guest_comments = ?, gen = ?, password_hash = ?, password_salt = ?, password_iter = ? WHERE page_id = ? AND ` + owned
 		args = []any{exp, up.GuestComments, gen, hash, salt, linkPasswordIter, id}
 	case "cleared":
-		q = `UPDATE page_links SET expires_at = ?, guest_comments = ?, gen = ?, password_hash = NULL, password_salt = NULL, password_iter = 0 WHERE page_id = ?`
+		q = `UPDATE page_links SET expires_at = ?, guest_comments = ?, gen = ?, password_hash = NULL, password_salt = NULL, password_iter = 0 WHERE page_id = ? AND ` + owned
 	}
-	res, err := s.db.ExecContext(ctx, q, args...)
+	res, err := s.db.ExecContext(ctx, q, append(args, u.ID)...)
 	if err != nil {
 		return err
 	}
