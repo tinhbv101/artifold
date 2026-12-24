@@ -24,7 +24,7 @@ func TestAdminStorage(t *testing.T) {
 	if !strings.Contains(body, "owner@x.com") || !strings.Contains(body, "Không giới hạn") {
 		t.Fatalf("storage page: %s", body)
 	}
-	if !strings.Contains(admin.get("/").Body.String(), `href="/admin/storage"`) {
+	if !strings.Contains(admin.get("/admin/whitelist").Body.String(), `href="/admin/storage"`) {
 		t.Error("admin menu has no storage link")
 	}
 	if w := admin.form("/admin/storage/trash", url.Values{"days": {"7"}}); w.Code != http.StatusSeeOther {

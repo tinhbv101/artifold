@@ -11,7 +11,7 @@ While you filter by a folder you manage, you can **Rename folder** or delete it.
 
 ## Tags
 
-At the bottom of a page, enter tags separated by commas and click **Save tags**. You need edit access.
+Open a page, click **Details and comments**, enter tags separated by commas and click **Save tags**. You need edit access.
 
 ## See more pages
 
@@ -19,7 +19,7 @@ The list shows 60 pages at a time. Click **Show more pages** at the bottom to go
 
 ## Filter and save a view
 
-1. On the page list, choose a page type, creator, tag, folder, review status or dates, then click **Filter**.
+1. On the page list, click **Filter**, choose a page type, creator, tag, folder, review status or dates, then click **Apply**. Each active filter shows as a label next to the button; click the label to remove it.
 2. Click **Save view**, name it and click **Save**.
 
 Views are yours alone. Click **Clear filters** to see every page again.

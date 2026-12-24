@@ -1,6 +1,5 @@
 {{define "content"}}
 <div class="mx-auto max-w-3xl space-y-10">
-  <a href="/keys" class="back-link">{{template "icon-arrow-left"}} {{t "common.settings"}}</a>
   <div>
     <div class="flex items-center gap-1"><h1 class="page-title">{{t "common.github_gitlab"}}</h1>{{template "help-link" "forges"}}</div>
     <p class="mt-2 text-sm text-muted">{{t "forges.paste_pr_or_mr_link"}}</p>
@@ -18,7 +17,7 @@
 
   <section class="space-y-4" aria-labelledby="tokens-title">
     <div>
-      <h2 id="tokens-title" class="font-serif text-xl">{{t "forges.personal_access_tokens"}}</h2>
+      <h2 id="tokens-title" class="text-base font-semibold">{{t "forges.personal_access_tokens"}}</h2>
       <p class="mt-1 text-sm text-muted">{{t "forges.read_access_enough_github_read"}}</p>
     </div>
     {{if .Tokens}}
@@ -57,7 +56,7 @@
 
   <section class="space-y-4" aria-labelledby="fhooks-title">
     <div>
-      <h2 id="fhooks-title" class="font-serif text-xl">{{t "forges.move_cards_when_pr_mr"}}</h2>
+      <h2 id="fhooks-title" class="text-base font-semibold">{{t "forges.move_cards_when_pr_mr"}}</h2>
       <p class="mt-1 text-sm text-muted">{{t "forges.webhook_receives_events_from_github"}}</p>
     </div>
     {{if .Boards}}

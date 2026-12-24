@@ -24,7 +24,7 @@ export default [
 
       const stranger = await t.open('an', `/a/${board}`, { session: lost });
       const an = await t.open('an', '/keys', { session: here });
-      await an.click('Xem thiết bị');
+      await an.click('Thiết bị đã đăng nhập');
       await an.at('/settings/devices');
       await an.see('Thiết bị này', { css: 'ul.sheet' });
       await an.see('không ảnh hưởng đến khoá API');

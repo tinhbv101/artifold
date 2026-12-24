@@ -176,7 +176,7 @@ func TestAdminGuestsPage(t *testing.T) {
 	if !strings.Contains(body, "guest@out.test") || !strings.Contains(body, "Trang khách") || !strings.Contains(body, "owner@x.com") {
 		t.Fatalf("admin guests page: %s", body)
 	}
-	if !strings.Contains(admin.get("/").Body.String(), `href="/admin/guests"`) {
+	if !strings.Contains(admin.get("/admin/whitelist").Body.String(), `href="/admin/guests"`) {
 		t.Error("admin menu has no guests link")
 	}
 	if w := admin.form("/admin/guests/delete", url.Values{"email": {"guest@out.test"}}); w.Code != http.StatusSeeOther {

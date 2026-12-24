@@ -33,9 +33,13 @@ textarea.tk-input{resize:vertical}
 .tk-coltitle{flex:1;min-width:0;margin:0;font-size:15px;font-weight:650;overflow-wrap:anywhere;cursor:text}
 .tk-ro .tk-coltitle{cursor:default}
 .tk-n{color:var(--tk-muted);font-size:12px}
-.tk-coltools{display:flex;align-items:center;gap:2px;width:100%;opacity:.75;transition:opacity .12s}
-.tk-col:hover .tk-coltools,.tk-coltools:focus-within{opacity:1}
-@media (hover:none){.tk-coltools{opacity:1}}
+.tk-coltools{position:fixed;inset:auto;margin:0;padding:4px;border:1px solid var(--tk-line);border-radius:10px;background:var(--tk-card);color:var(--tk-ink);box-shadow:var(--tp-shadow-1)}
+.tk-coltools:popover-open{display:grid}
+.tk-mi{min-height:36px;padding:0 10px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.tk-mi:hover{background:var(--tk-hl)}.tk-mi:disabled{opacity:.45;cursor:default}.tk-del{color:var(--tk-danger)}
+.tk-mi:focus-visible{outline:2px solid var(--tk-clay);outline-offset:-2px}
+.tk-coltools .tk-sel{margin:4px 10px}
+@media (pointer:coarse){.tk-mi{min-height:44px}}
 .tk-cards{display:flex;flex-direction:column;gap:8px;min-height:24px;padding:4px 8px 8px;overflow-y:auto}
 .tk-card{position:relative;padding:8px 10px;border:1px solid var(--tk-line);border-radius:12px;background:var(--tk-card);box-shadow:var(--tp-shadow-1);cursor:pointer;user-select:none;-webkit-user-select:none}
 .tk-card:hover{border-color:var(--tk-muted)}
@@ -123,7 +127,7 @@ input.tk-ptitle:hover,input.tk-ptitle:focus{border-color:var(--tk-line);backgrou
 .tk-day{min-height:64px}.tk-calcard{font-size:11px;padding:1px 4px}
 .tk-sel{max-width:130px}}
 @media print{
-.tk-bar,.tk-panel,.tk-toast,.tk-add,.tk-newcol,.tk-coltools,.tk-grip{display:none!important}
+.tk-bar,.tk-panel,.tk-toast,.tk-add,.tk-newcol,.tk-coltools,.tk-colhead .tk-ibtn,.tk-grip{display:none!important}
 #tasks.tk-on{min-height:0}
 .tk-main-area{overflow:visible}
 .tk-v-board{flex-wrap:wrap}

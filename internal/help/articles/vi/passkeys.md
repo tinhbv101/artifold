@@ -4,7 +4,7 @@ Passkey cho bạn đăng nhập bằng vân tay, khuôn mặt, mã khoá màn h�
 
 ## Thêm passkey
 
-1. Bấm **Cài đặt** trên thanh đầu trang, rồi bấm **Quản lý passkey**.
+1. Bấm **Cài đặt**, rồi bấm **Passkey**.
 2. Nhập **Tên passkey** để nhận ra thiết bị, rồi bấm **Thêm passkey**.
 3. Làm theo hướng dẫn của trình duyệt.
 

@@ -1,10 +1,16 @@
 package web
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
+	"maps"
 	"net/http"
+	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 	"teampages/internal/i18n"
 	"time"
 
@@ -15,11 +21,183 @@ import (
 )
 
 type auditView struct {
-	Entries                        []audit.Entry
+	Entries                        []auditRow
 	Actions                        []struct{ Action, Label string }
 	User, Action, PageID, From, To string
 	Owner                          bool
 	PageTitle                      string
+}
+
+type auditRow struct {
+	audit.Entry
+	PageTitle string
+	Facts     []string
+}
+
+// auditRows adds page titles, only of pages u can open, and reads the details of every entry.
+func (h pageHandlers) auditRows(r *http.Request, u auth.User, f audit.Filter) ([]auditRow, error) {
+	entries, err := h.d.Audit.List(r.Context(), f)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, e := range entries {
+		if e.PageID != "" {
+			ids = append(ids, e.PageID)
+		}
+	}
+	titles, err := h.d.Pages.VisibleTitles(r.Context(), u, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]auditRow, len(entries))
+	for i, e := range entries {
+		title, open := titles[e.PageID]
+		out[i] = auditRow{e, title, auditFacts(reqLang(r), e.Details)}
+		if e.PageID != "" && !open {
+			hidden := i18n.T(reqLang(r), "common.title") + ": "
+			out[i].Facts = slices.DeleteFunc(out[i].Facts, func(f string) bool { return strings.HasPrefix(f, hidden) })
+		}
+	}
+	return out, nil
+}
+
+var (
+	factKeys = map[string]string{
+		"email":          "common.email",
+		"title":          "common.title",
+		"role":           "audit.fact_role",
+		"name":           "audit.fact_name",
+		"version":        "audit.fact_version",
+		"round":          "audit.fact_round",
+		"days":           "audit.fact_days",
+		"from":           "audit.fact_from",
+		"to":             "audit.fact_to",
+		"people":         "audit.fact_people",
+		"due":            "audit.fact_due",
+		"group":          "audit.fact_group",
+		"user":           "audit.fact_user",
+		"workspace":      "audit.fact_workspace",
+		"decision":       "audit.fact_decision",
+		"step":           "audit.fact_step",
+		"expires_at":     "audit.fact_expires_at",
+		"reviewers":      "audit.fact_reviewers",
+		"person":         "audit.fact_person",
+		"months":         "audit.fact_months",
+		"day":            "audit.fact_day",
+		"on":             "audit.fact_on",
+		"left_out":       "audit.fact_left_out",
+		"keep":           "audit.fact_keep",
+		"kind":           "audit.fact_kind",
+		"channel":        "audit.fact_channel",
+		"ok":             "audit.fact_ok",
+		"bytes":          "audit.fact_bytes",
+		"attachment":     "audit.fact_attachment",
+		"snapshot":       "audit.fact_snapshot",
+		"request":        "audit.fact_request",
+		"steps":          "audit.fact_steps",
+		"allow_self":     "audit.fact_allow_self",
+		"added_users":    "audit.fact_added_users",
+		"added_pages":    "audit.fact_added_pages",
+		"grace_days":     "audit.fact_grace_days",
+		"site":           "audit.fact_site",
+		"stopped":        "audit.fact_stopped",
+		"password":       "audit.fact_password",
+		"guest_comments": "audit.fact_guest_comments",
+		"id":             "audit.fact_id",
+		"seq":            "audit.fact_seq",
+	}
+	factValues = map[string]string{
+		"role view":            "view.can_view",
+		"role edit":            "view.can_edit",
+		"role none":            "audit.no_access",
+		"keep view":            "view.can_view",
+		"keep edit":            "view.can_edit",
+		"keep none":            "audit.no_access",
+		"decision approved":    "audit.value_approved",
+		"decision changes":     "audit.value_changes",
+		"decision refused":     "audit.value_refused",
+		"password kept":        "audit.value_kept",
+		"password set":         "audit.value_set",
+		"password cleared":     "audit.value_cleared",
+		"stopped public_link":  "audit.value_public_link",
+		"stopped public_files": "audit.value_public_files",
+		"stopped site":         "audit.value_site",
+		"stopped public_data":  "audit.value_public_data",
+		"stopped data_sources": "audit.value_data_sources",
+	}
+	pageIDs = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f-]{27}$`)
+)
+
+func auditFacts(lang, details string) []string {
+	var m map[string]any
+	if err := json.Unmarshal([]byte(details), &m); err != nil {
+		return []string{details}
+	}
+	var out []string
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		value := factText(lang, k, m[k])
+		if value == "" {
+			continue
+		}
+		label := k
+		if key, ok := factKeys[k]; ok {
+			label = i18n.T(lang, key)
+		}
+		out = append(out, label+": "+value)
+	}
+	return out
+}
+
+func factText(lang, name string, v any) string {
+	switch v := v.(type) {
+	case nil:
+		return ""
+	case bool:
+		if v {
+			return i18n.T(lang, "audit.yes")
+		}
+		return i18n.T(lang, "audit.no")
+	case float64:
+		switch name {
+		case "bytes":
+			return pages.HumanBytes(int64(v))
+		case "expires_at":
+			return time.Unix(int64(v), 0).Format(dayLayouts[lang])
+		case "group", "user", "workspace":
+			if v == 0 {
+				return ""
+			}
+		}
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	case []any:
+		parts := make([]string, len(v))
+		for i, x := range v {
+			parts[i] = factText(lang, name, x)
+		}
+		return strings.Join(parts, ", ")
+	case map[string]any:
+		return strings.Join(slices.Collect(func(yield func(string) bool) {
+			for _, k := range slices.Sorted(maps.Keys(v)) {
+				if !yield(k + " " + factText(lang, k, v[k])) {
+					return
+				}
+			}
+		}), ", ")
+	case string:
+		if key, ok := factValues[name+" "+v]; ok {
+			return i18n.T(lang, key)
+		}
+		if at, err := time.Parse(time.RFC3339, v); err == nil {
+			return at.In(time.Local).Format(dayLayouts[lang])
+		}
+		if pageIDs.MatchString(v) {
+			return i18n.T(lang, "audit.page_0", v[:8])
+		}
+		return v
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func parseDay(s string) (time.Time, error) {
@@ -52,11 +230,11 @@ func (h pageHandlers) adminAudit(w http.ResponseWriter, r *http.Request) {
 	if !to.IsZero() {
 		f.To = to.AddDate(0, 0, 1)
 	}
-	if av.Entries, err = h.d.Audit.List(r.Context(), f); err != nil {
+	v := h.data(r, "common.audit_log")
+	if av.Entries, err = h.auditRows(r, v.User, f); err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	v := h.data(r, "common.audit_log")
 	v.Audit = av
 	render(w, "audit", "layout", http.StatusOK, v)
 }
@@ -73,7 +251,7 @@ func (h pageHandlers) pageAudit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	av := &auditView{PageID: p.ID, Owner: true, PageTitle: p.Title}
-	if av.Entries, err = h.d.Audit.List(r.Context(), audit.Filter{PageID: p.ID}); err != nil {
+	if av.Entries, err = h.auditRows(r, v.User, audit.Filter{PageID: p.ID}); err != nil {
 		h.fail(w, r, err)
 		return
 	}

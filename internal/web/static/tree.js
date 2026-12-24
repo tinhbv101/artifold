@@ -185,8 +185,14 @@
       body.hidden = !open;
       button.setAttribute("aria-expanded", String(open));
       try { localStorage.setItem(STORE_KEY, open ? "1" : "0"); } catch (err) { stored = null; }
-      if (open && !loaded) load();
+      if (open && !loaded) seen.observe(body);
     }
+
+    var seen = new IntersectionObserver(function (entries) {
+      if (loaded || !entries.some(function (e) { return e.isIntersecting; })) return;
+      seen.disconnect();
+      load();
+    });
 
     var panel = {
       move: function (item, where) {
@@ -203,7 +209,7 @@
     button.addEventListener("click", function () { setOpen(body.hidden); });
     var stored = null;
     try { stored = localStorage.getItem(STORE_KEY); } catch (err) { stored = null; }
-    if (stored === "1") setOpen(true);
+    if (stored !== "0") setOpen(true);
   }
 
   document.addEventListener("submit", function (e) {

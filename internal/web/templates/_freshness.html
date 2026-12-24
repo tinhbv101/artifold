@@ -42,7 +42,7 @@
 
 {{define "freshness-section"}}{{with .Freshness}}{{if .Planned}}
 <section id="freshness" class="mx-auto max-w-3xl pt-6" aria-labelledby="freshness-title">
-  <div class="flex items-center gap-1"><h2 id="freshness-title" class="font-serif text-xl">{{t "freshness.title"}}</h2>{{template "help-link" "review-day"}}</div>
+  <div class="flex items-center gap-1"><h2 id="freshness-title" class="text-base font-semibold">{{t "freshness.title"}}</h2>{{template "help-link" "review-day"}}</div>
   <div class="sheet mt-3 p-4 text-sm">
     {{if $.Page.Outdated}}<p class="mb-2 text-clay-ink">{{t "freshness.outdated_text"}}</p>{{end}}
     {{if .PersonID}}

@@ -47,7 +47,7 @@
 
 {{define "review-panel"}}{{with .Review}}
 <section id="review" class="mx-auto max-w-3xl pt-6" aria-labelledby="review-title">
-  <div class="flex items-center gap-1"><h2 id="review-title" class="font-serif text-xl">{{t "review.review"}} <span class="text-muted">· {{tv .Label}}</span></h2>{{template "help-link" "reviews"}}</div>
+  <div class="flex items-center gap-1"><h2 id="review-title" class="text-base font-semibold">{{t "review.review"}} <span class="text-muted">· {{tv .Label}}</span></h2>{{template "help-link" "reviews"}}</div>
   {{if .Rounds}}
   <ol class="mt-3 space-y-4">
     {{range .Rounds}}

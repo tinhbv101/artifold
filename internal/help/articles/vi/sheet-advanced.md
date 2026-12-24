@@ -3,17 +3,17 @@
 ## Bảng tổng hợp (pivot)
 
 1. Chọn vùng dữ liệu có dòng đầu là tiêu đề.
-2. Bấm **Tổng hợp**.
+2. Bấm **Chèn**, rồi **Tổng hợp**.
 3. Điền **Nhóm theo dòng (cột, ví dụ A)**, **Cột giá trị** và **Phép tính**.
 4. Bấm **Thêm bảng tổng hợp**. Bảng tự cập nhật khi dữ liệu đổi.
 
 ## Đặt tên cho vùng ô
 
-Chọn vùng, bấm **Đặt tên**, nhập tên rồi bấm **Thêm tên**. Sau đó viết `=SUM(DoanhThu)` thay cho địa chỉ ô.
+Chọn vùng, bấm **Dữ liệu**, rồi **Đặt tên**, nhập tên rồi bấm **Thêm tên**. Sau đó viết `=SUM(DoanhThu)` thay cho địa chỉ ô.
 
 ## Bảo vệ vùng ô
 
-Chủ trang chọn vùng, bấm **Bảo vệ** trên thanh công cụ, chọn ai được sửa rồi xác nhận. Người khác, kể cả người có quyền sửa trang, không đổi được các ô đó.
+Chủ trang chọn vùng, bấm **Dữ liệu**, rồi **Bảo vệ**, chọn ai được sửa rồi xác nhận. Người khác, kể cả người có quyền sửa trang, không đổi được các ô đó.
 
 ## Công thức trả về nhiều ô
 

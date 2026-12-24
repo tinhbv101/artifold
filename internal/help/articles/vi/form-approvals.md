@@ -14,7 +14,7 @@ Trang biểu mẫu có mã riêng thì không nhận câu trả lời cần duy�
 
 ## Duyệt hoặc từ chối
 
-1. Mở **Duyệt** trong menu tài khoản hoặc trong **Hoạt động**. Phần **Chờ tôi duyệt** liệt kê yêu cầu đang chờ bạn.
+1. Mở **Duyệt** trong thanh bên hoặc trong **Hoạt động**. Phần **Chờ tôi duyệt** liệt kê yêu cầu đang chờ bạn.
 2. Mở yêu cầu và đọc câu trả lời đúng như lúc gửi. Sửa bảng câu trả lời không làm thay đổi phần này.
 3. Ghi chú nếu cần, rồi bấm **Duyệt yêu cầu** hoặc **Từ chối**.
 

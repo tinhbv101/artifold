@@ -88,6 +88,62 @@ export default [
     },
   },
   {
+    name: 'Automations: only the fields an action uses are shown, and an edit keeps its target page',
+    people: { an: 'An' },
+    async run(t) {
+      const id = await t.page('an', 'bang-viec', 'Việc chung'), an = await t.open('an', '/automations');
+      await an.fill('Tên quy tắc', 'Báo việc');
+      t.equal(await an.count('input[name=a0_webhook]:not([hidden])'), 0);
+      await an.set({ css: 'select[name=trigger]' }, 'schedule');
+      await an.set({ css: 'input[name=at]' }, '09:00');
+      await an.set({ css: 'select[name=a0_type]' }, 'notify');
+      await an.hasNot({ css: 'input[name=a0_column]' });
+      await an.set({ css: 'select[name=a0_page]' }, id);
+      await an.fill({ css: 'input[name=a0_users]' }, t.email('an'));
+      await an.fill({ css: 'input[name=a0_text]' }, 'Xem bảng việc');
+      await an.click('Tạo quy tắc');
+      await an.see('Báo việc', { css: 'main' });
+      await an.goto(await an.eval(() => document.querySelector('main a[href^="/automations/"]').getAttribute('href')));
+      await an.fill('Tên quy tắc', 'Báo việc mỗi sáng');
+      await an.value({ css: 'select[name=a0_page]' }, id);
+      await an.eval(() => document.querySelector('[name=name]').form.requestSubmit());
+      await an.see('Báo việc mỗi sáng', { css: 'main' });
+      await an.goto(await an.eval(() => document.querySelector('main a[href^="/automations/"]').getAttribute('href')));
+      await an.value({ css: 'select[name=a0_page]' }, id);
+    },
+  },
+  {
+    name: 'Task board: a column menu stays open while a teammate edits, then shows the edit',
+    people: { an: 'An' },
+    async run(t) {
+      const id = await t.page('an', 'bang-viec', 'Việc chung'), an = await t.open('an', `/a/${id}`), board = an.frame('Việc chung');
+      const { columns } = await t.tool('an', 'tasks_read', { id });
+      await board.click(/^Tuỳ chọn cột Cần làm/);
+      await board.has('Chuyển cột sang phải');
+      await t.tool('an', 'tasks_write', { id, ops: [{ add_card: { column: columns[0].id ?? columns[0].title, title: 'Thẻ mới từ xa' } }] });
+      await new Promise((ok) => setTimeout(ok, 1500));
+      await board.has('Chuyển cột sang phải');
+      await board.gone('Thẻ mới từ xa');
+      await an.press('Escape');
+      await board.see('Thẻ mới từ xa');
+      await board.until('focus left the column', () => board.eval(() => document.activeElement.matches('.tk-colhead .tk-ibtn')));
+    },
+  },
+  {
+    name: 'A phone on its side reaches every entry of the menu',
+    people: { an: 'An' },
+    async run(t) {
+      const an = await t.open('an', '/', { phone: true, width: 700, height: 340 });
+      await an.click({ css: '.bottombar [data-side-open]' });
+      await an.until('focus is not in the menu', () => an.eval(() => document.activeElement.matches('.side-x')));
+      await an.click('Tài khoản');
+      await an.click('Trợ giúp');
+      await an.at('/help');
+      await an.goto('/broken-links');
+      t.equal(await an.eval(() => { const r = document.querySelector('.section-nav [aria-current=page]').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }), true);
+    },
+  },
+  {
     name: 'Phone: passkeys, approvals and saved copies are easy to tap and follow the dark mode',
     people: { an: 'An', binh: 'Bình' },
     async run(t) {

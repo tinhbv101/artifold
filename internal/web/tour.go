@@ -29,7 +29,7 @@ var tours = map[string][]tourStep{
 		{"Tạo trang đầu tiên", "Bấm “Trang mới”, rồi chọn một mẫu: bảng trắng, tài liệu, bảng tính, bảng việc… hoặc tải lên tệp HTML.", isMember},
 		{"Tìm nhanh", "Gõ vào ô “Tìm trang” để tìm theo tên và nội dung, không cần gõ dấu. Nhấn ⌘K hoặc Ctrl+K để mở nhanh một trang từ bất cứ đâu.", isMember},
 		{"Tìm trang", "Gõ vào ô “Tìm trang” để tìm trong các trang bạn được mời, không cần gõ dấu.", isGuest},
-		{"Sắp xếp trang", "Bấm “Cây trang” để xem trang cha và trang con. Dùng “Thư mục mới” và thẻ để gom các trang cùng chủ đề.", isMember},
+		{"Sắp xếp trang", "“Cây trang” ở thanh bên cho thấy trang cha và trang con. Dùng “Thư mục mới” và thẻ để gom các trang cùng chủ đề.", isMember},
 		{"Cần giúp?", "Mở “Trợ giúp” để tìm bài hướng dẫn. Nút “?” cạnh mỗi tính năng mở đúng bài về tính năng đó.", nil},
 	},
 	"board": {

@@ -70,6 +70,7 @@ export default [
       await t.share('an', id, 'binh', 'viewer');
       const an = await t.open('an', `/a/${id}`);
       await an.upload({ css: '#attachments input[type=file]' }, [t.file('hop-dong.pdf', pdf('Hop dong mau'))]);
+      await an.click({ css: '[data-details-toggle]' });
       await an.click('Tải lên');
       await an.click('Xem hop-dong.pdf');
       const viewer = an.frame('hop-dong.pdf');
@@ -171,6 +172,7 @@ export default [
       await an.goto(`/a/${table}`);
       const s = an.frame('Chi phí');
       await s.click('Thêm trang tính');
+      await s.click('Chèn');
       await s.click('Tạo công thức bằng AI từ mô tả');
       await s.fill('Mô tả công thức cần tính', 'Tổng cột B');
       await s.click('Tạo công thức');

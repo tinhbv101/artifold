@@ -1,44 +1,58 @@
 {{define "list-filters"}}{{with .Organize}}
-<form action="/" method="get" class="mb-3 flex flex-wrap items-end gap-2" aria-label="{{t "organize.filter_pages"}}">
-  <input type="hidden" name="tab" value="{{$.Tab}}">
-  {{with $.Query}}<input type="hidden" name="q" value="{{.}}">{{end}}
-  {{if .Workspaces}}
-  <select name="workspace" class="select h-9 max-w-56" aria-label="{{t "common.workspace"}}" data-autosubmit>
-    <option value="">{{t "organize.all_workspaces"}}</option>
-    {{range .Workspaces}}<option value="{{.ID}}"{{if eq .ID $.Organize.Filter.Workspace}} selected{{end}}>{{.Name}}</option>{{end}}
-  </select>
+{{$chips := .Chips lang}}
+<details class="relative">
+  <summary class="btn btn-ghost{{if $chips}} text-clay-ink{{end}}"{{if $chips}} aria-label="{{t "list.filters_0" (len $chips)}}"{{end}}>{{template "icon" "filter"}} {{t "common.filter"}}{{if $chips}} · {{len $chips}}{{end}}</summary>
+  <form action="/" method="get" class="menu menu-sheet filter-form" aria-label="{{t "organize.filter_pages"}}">
+    <input type="hidden" name="tab" value="{{$.Tab}}">
+    <input type="hidden" name="q" value="{{$.Query}}">
+    <div class="grid gap-3 sm:grid-cols-2">
+      {{if .Workspaces}}
+      <label class="field sm:col-span-2"><span>{{t "common.workspace"}}</span>
+        <select name="workspace" class="select">
+          <option value="">{{t "organize.all_workspaces"}}</option>
+          {{range .Workspaces}}<option value="{{.ID}}"{{if eq .ID $.Organize.Filter.Workspace}} selected{{end}}>{{.Name}}</option>{{end}}
+        </select></label>
+      {{end}}
+      <label class="field"><span>{{t "organize.page_type"}}</span>
+        <select name="kind" class="select">
+          <option value="">{{t "organize.any_type"}}</option>
+          {{range .Kinds}}<option value="{{.Key}}"{{if eq .Key $.Organize.Filter.Kind}} selected{{end}}>{{tv .Label}}</option>{{end}}
+        </select></label>
+      <label class="field"><span>{{t "organize.creator"}}</span>
+        <select name="owner" class="select">
+          <option value="">{{t "organize.any_creator"}}</option>
+          {{range .Owners}}<option value="{{.Email}}"{{if eq .Email $.Organize.Filter.Owner}} selected{{end}}>{{or .Name .Email}}</option>{{end}}
+        </select></label>
+      <label class="field"><span>{{t "organize.tags"}}</span>
+        <select name="tag" class="select">
+          <option value="">{{t "organize.any_tag"}}</option>
+          {{range .Tags}}<option value="{{.Name}}"{{if eq .Name $.Organize.Filter.Tag}} selected{{end}}>#{{.Name}} ({{.Count}})</option>{{end}}
+        </select></label>
+      <label class="field"><span>{{t "organize.folder"}}</span>
+        <select name="folder" class="select">
+          <option value="">{{t "organize.any_folder"}}</option>
+          {{range .Folders}}<option value="{{.ID}}"{{if eq .ID $.Organize.Filter.Folder}} selected{{end}}>{{if .ParentID}}— {{end}}{{.Name}}</option>{{end}}
+        </select></label>
+      <label class="field sm:col-span-2"><span>{{t "organize.review_status"}}</span>
+        <select name="review" class="select">
+          <option value="">{{t "organize.any_review_status"}}</option>
+          {{range .Reviews}}<option value="{{.Key}}"{{if eq .Key $.Organize.Filter.Review}} selected{{end}}>{{tv .Label}}</option>{{end}}
+        </select></label>
+      <label class="field"><span>{{t "organize.updated_from_utc"}}</span>
+        <input type="date" name="updated_from" class="input" value="{{if not .Filter.From.IsZero}}{{.Filter.From.Format "2006-01-02"}}{{end}}"></label>
+      <label class="field"><span>{{t "organize.updated_until_utc"}}</span>
+        <input type="date" name="updated_to" class="input" value="{{if not .Filter.To.IsZero}}{{.Filter.To.Format "2006-01-02"}}{{end}}"></label>
+      {{if not $.User.External}}<label class="check sm:col-span-2"><input type="checkbox" name="outdated" value="1"{{if .Filter.Outdated}} checked{{end}}> {{t "freshness.outdated"}}</label>{{end}}
+    </div>
+    <div class="mt-4 flex justify-end gap-2">
+      {{if .Filter.Narrowed}}<a href="/?tab={{$.Tab}}" class="btn btn-ghost">{{t "organize.clear_filters"}}</a>{{end}}
+      <button class="btn btn-primary">{{t "common.apply"}}</button>
+    </div>
+  </form>
+</details>
+<div class="flex flex-wrap items-center gap-2" role="group" aria-label="{{t "organize.views_folders"}}">
+  {{range $chips}}<a href="{{.URL}}" data-chip class="badge badge-clay gap-1 py-1" aria-label="{{t "list.drop_filter_0" .Label}}">{{.Label}} {{template "icon-x"}}</a>
   {{end}}
-  <select name="kind" class="select h-9" aria-label="{{t "organize.page_type"}}" data-autosubmit>
-    <option value="">{{t "organize.any_type"}}</option>
-    {{range .Kinds}}<option value="{{.Key}}"{{if eq .Key $.Organize.Filter.Kind}} selected{{end}}>{{tv .Label}}</option>{{end}}
-  </select>
-  <select name="owner" class="select h-9 max-w-48" aria-label="{{t "organize.creator"}}" data-autosubmit>
-    <option value="">{{t "organize.any_creator"}}</option>
-    {{range .Owners}}<option value="{{.Email}}"{{if eq .Email $.Organize.Filter.Owner}} selected{{end}}>{{or .Name .Email}}</option>{{end}}
-  </select>
-  <select name="tag" class="select h-9 max-w-48" aria-label="{{t "organize.tags"}}" data-autosubmit>
-    <option value="">{{t "organize.any_tag"}}</option>
-    {{range .Tags}}<option value="{{.Name}}"{{if eq .Name $.Organize.Filter.Tag}} selected{{end}}>#{{.Name}} ({{.Count}})</option>{{end}}
-  </select>
-  <select name="folder" class="select h-9 max-w-56" aria-label="{{t "organize.folder"}}" data-autosubmit>
-    <option value="">{{t "organize.any_folder"}}</option>
-    {{range .Folders}}<option value="{{.ID}}"{{if eq .ID $.Organize.Filter.Folder}} selected{{end}}>{{if .ParentID}}— {{end}}{{.Name}}</option>{{end}}
-  </select>
-  <select name="review" class="select h-9" aria-label="{{t "organize.review_status"}}" data-autosubmit>
-    <option value="">{{t "organize.any_review_status"}}</option>
-    {{range .Reviews}}<option value="{{.Key}}"{{if eq .Key $.Organize.Filter.Review}} selected{{end}}>{{tv .Label}}</option>{{end}}
-  </select>
-  <label class="flex items-center gap-1 text-xs text-muted">{{t "common.from"}}
-    <input type="date" name="updated_from" class="input h-9 w-auto" value="{{if not .Filter.From.IsZero}}{{day .Filter.From}}{{end}}" aria-label="{{t "organize.updated_from_utc"}}">
-  </label>
-  <label class="flex items-center gap-1 text-xs text-muted">{{t "common.to_2"}}
-    <input type="date" name="updated_to" class="input h-9 w-auto" value="{{if not .Filter.To.IsZero}}{{day .Filter.To}}{{end}}" aria-label="{{t "organize.updated_until_utc"}}">
-  </label>
-  {{if not $.User.External}}<label class="check h-9 text-xs"><input type="checkbox" name="outdated" value="1"{{if .Filter.Outdated}} checked{{end}} data-autosubmit> {{t "freshness.outdated"}}</label>{{end}}
-  <button class="btn btn-ghost btn-sm">{{t "common.filter"}}</button>
-  {{if .Filter.Narrowed}}<a href="/?tab={{$.Tab}}" class="btn btn-ghost btn-sm">{{t "organize.clear_filters"}}</a>{{end}}
-</form>
-<div class="mb-6 flex flex-wrap items-center gap-2" role="group" aria-label="{{t "organize.views_folders"}}">
   {{if .Views}}<span class="text-xs text-muted">{{t "organize.views"}}</span>{{end}}
   {{range .Views}}
   <span class="badge gap-0.5 pr-1">
@@ -136,7 +150,7 @@
 </dialog>
 <dialog id="ask" class="dialog max-w-2xl p-0" aria-labelledby="ask-title">
   <form id="ask-form" class="space-y-3 p-4">
-    <div class="flex items-center gap-1"><h2 id="ask-title" class="font-serif text-lg">{{t "organize.ask_pages"}}</h2>{{template "help-link" "ask"}}</div>
+    <div class="flex items-center gap-1"><h2 id="ask-title" class="text-base font-semibold">{{t "organize.ask_pages"}}</h2>{{template "help-link" "ask"}}</div>
     <label class="block">
       <span class="sr-only">{{t "organize.question"}}</span>
       <textarea id="ask-q" class="input min-h-20" maxlength="2000" required placeholder="{{t "organize.example_what_next_quarter_s"}}"></textarea>
@@ -153,6 +167,7 @@
 {{end}}
 
 {{define "filter-hidden"}}{{with .Organize}}{{with .Filter}}
+{{with .Workspace}}<input type="hidden" name="workspace" value="{{.}}">{{end}}
 {{with .Kind}}<input type="hidden" name="kind" value="{{.}}">{{end}}
 {{with .Owner}}<input type="hidden" name="owner" value="{{.}}">{{end}}
 {{with .Tag}}<input type="hidden" name="tag" value="{{.}}">{{end}}

@@ -510,7 +510,7 @@ test('sheet@1.js with every script present builds the UI and reports nothing mis
     window, EventSource: make(), location: { pathname: '/v/p1/' }, addEventListener() {}, removeEventListener() {},
     setInterval: () => 0, setTimeout: () => 0, clearTimeout() {}, requestAnimationFrame: () => 0, getComputedStyle: make(), matchMedia: make(),
     AbortSignal: { timeout: () => undefined }, performance,
-    document: { readyState: 'complete', getElementById: (id) => (id === 'sheet' ? root : null), createElement: make(), querySelector: make(), activeElement: null },
+    document: { readyState: 'complete', getElementById: (id) => (id === 'sheet' ? root : null), createElement: make(), createElementNS: make(), querySelector: make(), activeElement: null },
   };
   vm.createContext(ctx);
   for (const src of [LIVE, SRC, EDIT, GLUE]) vm.runInContext(src, ctx);

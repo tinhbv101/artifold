@@ -4,7 +4,7 @@ After each backup, the server restores the newest one to a temporary folder as a
 
 ## See the result
 
-Choose **Status** in the top bar and find **Backup check**. It shows the result, when it ran, the size and how long the check took.
+Open **Administration**, click **Status** and find **Backup check**. It shows the result, when it ran, the size and how long the check took.
 
 - **Good**: the whole backup can be read, the database is sound, the current server version can open it, and every version and attachment has its files.
 - **Broken**: a full restore from this backup is not possible. The text beside it gives the reason.

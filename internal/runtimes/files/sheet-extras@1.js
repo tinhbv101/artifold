@@ -807,15 +807,18 @@
       picker.value = '';
       if (f) importFile(f);
     });
-    btn(grp, loc('Biểu đồ'), loc('Thêm biểu đồ từ vùng chọn')).addEventListener('click', chartPanel);
-    btn(grp, loc('Danh sách'), loc('Danh sách thả xuống')).addEventListener('click', listPanel);
-    btn(grp, loc('Tô màu'), loc('Tô màu theo điều kiện')).addEventListener('click', cfPanel);
-    btn(grp, loc('Tổng hợp'), loc('Thêm bảng tổng hợp (pivot)')).addEventListener('click', pivotPanel);
-    btn(grp, loc('Đặt tên'), loc('Đặt tên cho vùng ô để dùng trong công thức')).addEventListener('click', namePanel);
-    btn(grp, loc('Bảo vệ'), loc('Bảo vệ vùng ô (chủ trang)')).addEventListener('click', protectPanel);
-    btn(grp, loc('Sắp xếp'), loc('Sắp xếp dữ liệu cho mọi người')).addEventListener('click', (e) => sortData(e.clientX, e.clientY));
-    btn(grp, loc('Nhập tệp'), loc('Nhập CSV hoặc XLSX thành trang tính mới')).addEventListener('click', () => picker.click());
-    btn(grp, loc('Công thức AI'), loc('Tạo công thức bằng AI từ mô tả')).addEventListener('click', formulaPanel);
+    const insert = S.more(grp, loc('Chèn')), data = S.more(grp, loc('Dữ liệu'));
+    for (const [box, name, label, fn] of [
+      [insert, loc('Biểu đồ'), loc('Thêm biểu đồ từ vùng chọn'), chartPanel],
+      [insert, loc('Danh sách'), loc('Danh sách thả xuống'), listPanel],
+      [insert, loc('Tổng hợp'), loc('Thêm bảng tổng hợp (pivot)'), pivotPanel],
+      [insert, loc('Nhập tệp'), loc('Nhập CSV hoặc XLSX thành trang tính mới'), () => picker.click()],
+      [insert, loc('Công thức AI'), loc('Tạo công thức bằng AI từ mô tả'), formulaPanel],
+      [data, loc('Sắp xếp dữ liệu'), loc('Sắp xếp dữ liệu cho mọi người'), (e) => sortData(e.clientX, e.clientY)],
+      [data, loc('Tô màu'), loc('Tô màu theo điều kiện'), cfPanel],
+      [data, loc('Đặt tên'), loc('Đặt tên cho vùng ô để dùng trong công thức'), namePanel],
+      [data, loc('Bảo vệ'), loc('Bảo vệ vùng ô (chủ trang)'), protectPanel],
+    ]) btn(box, name, label, 'sh-mi').addEventListener('click', fn);
     function formulaPanel() {
       const B = window.AIBridge;
       if (!B?.on) return S.toast(B?.NO_KEY || loc('Bạn chưa thêm khoá AI. Vào Cài đặt › Trợ lý AI để thêm khoá của bạn.'), 6000);

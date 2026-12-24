@@ -42,6 +42,7 @@ export default [
       await sheet.see(/\b42\b/);
       await cell('A1');
       await cell('B3', { shift: true });
+      await sheet.click('Chèn');
       await sheet.click('Thêm biểu đồ từ vùng chọn');
       await sheet.click('Thêm biểu đồ');
       await sheet.has({ css: 'svg .sx-bar' });

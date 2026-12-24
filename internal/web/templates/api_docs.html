@@ -8,7 +8,7 @@
   </header>
 
   <section class="card space-y-3" aria-labelledby="auth-title">
-    <h2 id="auth-title" class="font-serif text-xl">{{t "api-docs.authentication_key_scopes"}}</h2>
+    <h2 id="auth-title" class="text-base font-semibold">{{t "api-docs.authentication_key_scopes"}}</h2>
     <p class="text-sm">{{t "common.send"}} <code class="font-mono">Authorization: Bearer &lt;token&gt;</code>{{t "api-docs.token_mobile_app_session_or"}} <a class="underline" href="/keys">{{t "common.settings"}}</a>.</p>
     <ul class="list-disc space-y-1 pl-5 text-sm">
       <li><strong class="font-medium">{{t "api-docs.full_access"}}</strong>{{t "api-docs.every_path_every_mcp_tool"}}</li>
@@ -25,7 +25,7 @@
 
   {{range .Tags}}
   <section id="tag-{{.Name}}" class="space-y-4" aria-labelledby="tag-{{.Name}}-title">
-    <h2 id="tag-{{.Name}}-title" class="font-serif text-2xl">{{.Name}}</h2>
+    <h2 id="tag-{{.Name}}-title" class="text-xl font-semibold tracking-tight">{{.Name}}</h2>
     {{range .Ops}}
     <article class="card space-y-3" aria-label="{{.Method}} {{.Path}}">
       <h3 class="flex flex-wrap items-center gap-2"><span class="badge font-mono">{{.Method}}</span><code class="font-mono text-sm break-all">{{.Path}}</code></h3>
@@ -62,7 +62,7 @@
   {{end}}
 
   <section id="schemas" class="space-y-4" aria-labelledby="schemas-title">
-    <h2 id="schemas-title" class="font-serif text-2xl">{{t "common.schemas"}}</h2>
+    <h2 id="schemas-title" class="text-xl font-semibold tracking-tight">{{t "common.schemas"}}</h2>
     {{range .Schemas}}
     <article id="schema-{{.Name}}" class="card space-y-2" aria-label="{{.Name}}">
       <h3 class="font-mono font-medium">{{.Name}}</h3>

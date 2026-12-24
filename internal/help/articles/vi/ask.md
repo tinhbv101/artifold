@@ -4,7 +4,7 @@ Tìm trang theo ý thay vì đúng chữ, và đặt câu hỏi để nhận câ
 
 ## Bật chỉ mục
 
-1. Mở **Cài đặt**, bấm **Quản lý khoá AI** và thêm khoá OpenAI, Gemini, OpenRouter hoặc máy chủ tương thích OpenAI. Khoá Anthropic chưa dùng được cho việc này.
+1. Mở **Cài đặt**, bấm **Trợ lý AI** và thêm khoá OpenAI, Gemini, OpenRouter hoặc máy chủ tương thích OpenAI. Khoá Anthropic chưa dùng được cho việc này.
 2. Ở **Tìm theo ý nghĩa**, chọn khoá rồi bấm **Bật và lập chỉ mục**.
 
 > Khi bật, chữ của mọi trang bạn xem được sẽ gửi tới nhà cung cấp AI bạn chọn, bằng khoá và chi phí của bạn.

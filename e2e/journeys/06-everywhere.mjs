@@ -5,7 +5,7 @@ async function vietnamese(scope, where) {
   const words = await scope.until(`${where} is empty`, () => scope.eval(() => {
     const out = new Set([document.title]);
     for (const el of document.querySelectorAll('body *')) {
-      if (el.closest('script,style,[data-user-text]')) continue;
+      if (el.closest('script,style,[data-user-text],.tree-link')) continue;
       for (const a of ['aria-label', 'title', 'placeholder', 'alt', 'data-label']) if (el.getAttribute(a)) out.add(el.getAttribute(a));
       for (const n of el.childNodes) if (n.nodeType === 3 && n.data.trim()) out.add(n.data.trim());
     }
@@ -63,6 +63,7 @@ export default [
         return r + g + b < 200 ? 'dark' : 'light';
       });
       t.equal([await shade(an), await shade(doc)], ['light', 'light']);
+      await an.click('Tài khoản');
       await an.click('Đổi giao diện sáng hoặc tối');
       await an.until('the app stays light', async () => await shade(an) === 'dark');
       await doc.until('the document stays light', async () => await shade(doc) === 'dark');
@@ -136,8 +137,9 @@ export default [
       await k.click({ within: '.tk-row:has([aria-label="Liên kết trang"])', name: 'Thêm' });
       await k.click(/^Mở trang /);
       await an.at(`/a/${target}`);
-      await an.seeAfterReload('Tổng hợp');
-      await an.see('Được nhắc đến ở');
+      await an.click({ css: '[data-details-toggle]' });
+      await an.seeAfterReload('Được nhắc đến ở');
+      await an.see('Tổng hợp', { css: '#details' });
     },
   },
   {

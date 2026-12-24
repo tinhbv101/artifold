@@ -57,7 +57,7 @@
     root.classList.add('tk-on');
     const keys = { keyBetween: E.keyBetween, rekey: E.rekey };
     let state = {}, me = null, ready = false, final = false, people = [], view = 'board', idN = 0;
-    let filter = { assignee: '', label: '', due: '' }, openId = null, panelDirty = false, pressing = false, pressEnd = 0, drag = null, pendingRender = false;
+    let filter = { assignee: '', label: '', due: '' }, openId = null, panelDirty = false, pressing = false, pressEnd = 0, drag = null, pendingRender = false, menuOpen = false;
     let wantCard = location.hash.startsWith('#card=') ? decodeURIComponent(location.hash.slice(6)) : null, wantThread = null;
     let forge = {}, forgeAsked = false;
     const base = location.pathname.split('/').slice(0, 3).join('/');
@@ -141,12 +141,12 @@
 
     function render() {
       if (!ready) return;
-      if (drag) { pendingRender = true; return; }
+      if (drag || menuOpen) { pendingRender = true; return; }
       paintFilters();
       viewBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
       roEl.hidden = canEdit() || !me;
       addColBtn.hidden = !canEdit() || view !== 'board';
-      const sx = main.scrollLeft, focused = document.activeElement?.closest?.('[data-card]')?.dataset.card;
+      const sx = main.scrollLeft, focused = document.activeElement?.closest?.('[data-card]')?.dataset.card, menu = document.activeElement?.closest?.('.tk-colhead')?.parentElement.dataset.col;
       if (view !== 'time' || !main.contains(timeline?.root)) main.replaceChildren();
       main.className = 'tk-main-area tk-v-' + view;
       if (view === 'board') paintBoard();
@@ -155,6 +155,7 @@
       else paintCal();
       main.scrollLeft = sx;
       if (focused) main.querySelector(`[data-card="${CSS.escape(focused)}"]`)?.focus();
+      if (menu) main.querySelector(`[data-col="${CSS.escape(menu)}"] .tk-colhead .tk-ibtn`)?.focus();
       paintPanel(false);
     }
 
@@ -234,19 +235,20 @@
     }
 
     function columnTools(head, title, col, ci, n) {
-      const tools = h('div', 'tk-coltools', head);
-      const left = button('tk-ibtn', tools, '←', loc('Chuyển cột sang trái')), right = button('tk-ibtn', tools, '→', loc('Chuyển cột sang phải'));
+      const opener = window.Live.icon(button('tk-ibtn', head, '', loc('Tuỳ chọn cột {0}', col.title)), 'more');
+      const tools = window.Live.flyout(opener, head, 'tk-coltools');
+      tools.addEventListener('beforetoggle', (e) => { menuOpen = e.newState === 'open'; });
+      tools.addEventListener('toggle', (e) => { if (e.newState === 'closed' && pendingRender) pendingRender = false, render(); });
+      const left = button('tk-mi', tools, loc('Chuyển cột sang trái')), right = button('tk-mi', tools, loc('Chuyển cột sang phải'));
       left.disabled = ci === 0;
       right.disabled = ci === n - 1;
       left.addEventListener('click', () => send(T.moveColumnOps(cols(), col.id, ci - 1, keys)));
       right.addEventListener('click', () => send(T.moveColumnOps(cols(), col.id, ci + 2, keys)));
       const colour = select('tk-sel tk-small', tools, loc('Màu cột'), [['', loc('Không màu')], ...Object.entries(COLORS)], col.color || '');
-      colour.addEventListener('change', () => send([{ op: 'patch', coll: 'columns', id: col.id, fields: { color: colour.value || null } }]));
-      const fin = button('tk-ibtn', tools, '✓', T.isDone(col) ? loc('Bỏ đánh dấu cột hoàn thành') : loc('Đánh dấu cột hoàn thành (không nhắc hạn)'));
-      fin.setAttribute('aria-pressed', String(T.isDone(col)));
-      fin.addEventListener('click', () => send(T.doneOps(col)));
-      const del = button('tk-ibtn', tools, '×', loc('Xoá cột'));
-      del.addEventListener('click', () => {
+      colour.addEventListener('change', () => { tools.hidePopover(); send([{ op: 'patch', coll: 'columns', id: col.id, fields: { color: colour.value || null } }]); });
+      button('tk-mi', tools, T.isDone(col) ? loc('Bỏ đánh dấu cột hoàn thành') : loc('Đánh dấu cột hoàn thành (không nhắc hạn)'))
+        .addEventListener('click', () => send(T.doneOps(col)));
+      button('tk-mi tk-del', tools, loc('Xoá cột')).addEventListener('click', () => {
         if (col.cards.length) return toast(loc('Cột còn thẻ — hãy chuyển hoặc xoá thẻ trước'));
         if (confirm(loc(`Xoá cột “{0}”?`, col.title))) send([{ op: 'delete', coll: 'columns', id: col.id }]);
       });

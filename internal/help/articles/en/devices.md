@@ -4,8 +4,8 @@ See which browsers and apps are signed in to your account, and sign out from afa
 
 ## See the list
 
-1. Click **Settings** in the top bar.
-2. Under **Signed-in devices**, click **See devices**.
+1. Click **Settings**.
+2. Click **Signed-in devices**.
 
 Each row shows the browser or app, the system, the day and method of sign-in, the network at sign-in (shortened) and the last use. **This device** marks the session you are using. Sessions from before this list existed show **unknown**. The last use can be up to 10 minutes behind.
 

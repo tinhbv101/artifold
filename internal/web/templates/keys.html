@@ -1,14 +1,38 @@
 {{define "content"}}
 <div class="mx-auto max-w-3xl space-y-10">
   <div class="flex items-center gap-1"><h1 class="page-title">{{t "common.settings"}}</h1>{{template "help-link" "settings"}}</div>
-  <section class="space-y-2" aria-labelledby="usage-title">
-    <h2 id="usage-title" class="font-serif text-xl">{{t "common.storage"}}</h2>
-    <p class="text-sm">{{t "keys.used"}} <strong class="font-medium">{{bytes .Used}}</strong>{{if .Quota}} {{t "keys.of"}} <strong class="font-medium">{{bytes .Quota}}</strong> {{t "keys.allowed"}}{{else}}{{t "keys.unlimited"}}{{end}}.</p>
-    <p class="text-xs text-muted">{{t "keys.counts_pages_not_trash_every"}}</p>
+  <section class="space-y-4" aria-labelledby="lang-title">
+    <h2 id="lang-title" class="text-base font-semibold">{{t "settings.language"}}</h2>
+    <form method="post" action="/settings/lang" class="card flex flex-col gap-3 sm:flex-row sm:items-end">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label class="block flex-1">
+        <span class="text-sm font-medium">{{t "settings.interface_language"}}</span>
+        <select name="lang" class="input mt-1">
+          <option value="vi"{{if eq .Lang "vi"}} selected{{end}}>Tiếng Việt</option>
+          <option value="en"{{if eq .Lang "en"}} selected{{end}}>English</option>
+        </select>
+      </label>
+      <button class="btn btn-primary">{{t "common.save"}}</button>
+    </form>
+  </section>
+  <section class="space-y-4" aria-labelledby="theme-title">
+    <h2 id="theme-title" class="text-base font-semibold">{{t "settings.appearance"}}</h2>
+    <form method="post" action="/settings/theme" class="card space-y-4">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <fieldset>
+        <legend class="text-sm text-muted">{{t "settings.theme_hint"}}</legend>
+        <div class="mt-3 flex flex-wrap gap-x-6 gap-y-2">
+          <label class="check"><input type="radio" name="theme" value="system"{{if eq .User.Theme "system"}} checked{{end}}> {{t "settings.theme_system"}}</label>
+          <label class="check"><input type="radio" name="theme" value="light"{{if eq .User.Theme "light"}} checked{{end}}> {{t "settings.theme_light"}}</label>
+          <label class="check"><input type="radio" name="theme" value="dark"{{if eq .User.Theme "dark"}} checked{{end}}> {{t "settings.theme_dark"}}</label>
+        </div>
+      </fieldset>
+      <button class="btn btn-primary">{{t "common.save"}}</button>
+    </form>
   </section>
   <section class="space-y-4" aria-labelledby="keys-title">
   <div>
-    <div class="flex items-center gap-1"><h2 id="keys-title" class="font-serif text-xl">{{t "common.api_keys"}}</h2>{{template "help-link" "mcp"}}</div>
+    <div class="flex items-center gap-1"><h2 id="keys-title" class="text-base font-semibold">{{t "common.api_keys"}}</h2>{{template "help-link" "mcp"}}</div>
     <p class="mt-1 text-sm text-muted">{{t "keys.a_key_lets_claude_code"}}</p>
     <p class="mt-1 text-sm text-muted">{{t "keys.keys_also_work"}} <a class="underline" href="/docs/api">{{t "common.public_api"}}</a>.</p>
   </div>
@@ -30,84 +54,17 @@
   <div id="key-created"></div>
   <div id="key-list">{{template "key-list" .}}</div>
   </section>
-  {{if .PasskeysOn}}
-  <section class="touch-area space-y-4" aria-labelledby="passkeys-title">
-    <div>
-      <div class="flex items-center gap-1"><h2 id="passkeys-title" class="font-serif text-xl">{{t "passkeys.title"}}</h2>{{template "help-link" "passkeys"}}</div>
-      <p class="mt-1 text-sm text-muted">{{t "passkeys.intro"}}</p>
-    </div>
-    <a href="/settings/passkeys" class="btn btn-ghost">{{t "passkeys.manage"}}</a>
-  </section>
-  {{end}}
-  <section class="touch-area space-y-4" aria-labelledby="devices-title">
-    <div>
-      <div class="flex items-center gap-1"><h2 id="devices-title" class="font-serif text-xl">{{t "devices.title"}}</h2>{{template "help-link" "devices"}}</div>
-      <p class="mt-1 text-sm text-muted">{{t "devices.intro"}}</p>
-    </div>
-    <a href="/settings/devices" class="btn btn-ghost">{{t "devices.manage"}}</a>
-  </section>
   <section class="space-y-4" aria-labelledby="notion-title">
     <div>
-      <div class="flex items-center gap-1"><h2 id="notion-title" class="font-serif text-xl">Notion</h2>{{template "help-link" "notion"}}</div>
+      <div class="flex items-center gap-1"><h2 id="notion-title" class="text-base font-semibold">Notion</h2>{{template "help-link" "notion"}}</div>
       <p class="mt-1 text-sm text-muted">{{t "keys.connect_a_notion_integration_so"}}</p>
     </div>
     <div id="notion-section">{{template "notion-section" .}}</div>
   </section>
-  <section class="space-y-4" aria-labelledby="ai-title">
-    <div>
-      <h2 id="ai-title" class="font-serif text-xl">{{t "common.ai_assistant"}}</h2>
-      <p class="mt-1 text-sm text-muted">{{t "keys.use_claude_gpt_gemini_openrouter"}}</p>
-    </div>
-    <a href="/settings/ai" class="btn btn-ghost">{{t "keys.manage_ai_keys"}}</a>
-  </section>
-  <section class="space-y-4" aria-labelledby="hooks-title">
-    <div>
-      <h2 id="hooks-title" class="font-serif text-xl">{{t "common.webhooks_calendar"}}</h2>
-      <p class="mt-1 text-sm text-muted">{{t "keys.receive_data_from_other_systems"}}</p>
-    </div>
-    <a href="/settings/webhooks" class="btn btn-ghost">{{t "keys.manage_webhooks_calendar"}}</a>
-  </section>
-  <section class="space-y-4" aria-labelledby="autos-title">
-    <div>
-      <h2 id="autos-title" class="font-serif text-xl">{{t "keys.automations_github_gitlab"}}</h2>
-      <p class="mt-1 text-sm text-muted">{{t "common.rules"}} "{{t "common.when_then"}}" {{t "keys.pages_or_workspaces_access_tokens"}}</p>
-    </div>
-    <a href="/automations" class="btn btn-ghost">{{t "common.automations"}}</a>
-    <a href="/settings/forges" class="btn btn-ghost">{{t "common.github_gitlab"}}</a>
-  </section>
-  <section class="space-y-4" aria-labelledby="lang-title">
-    <h2 id="lang-title" class="font-serif text-xl">{{t "settings.language"}}</h2>
-    <form method="post" action="/settings/lang" class="card flex flex-col gap-3 sm:flex-row sm:items-end">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label class="block flex-1">
-        <span class="text-sm font-medium">{{t "settings.interface_language"}}</span>
-        <select name="lang" class="input mt-1">
-          <option value="vi"{{if eq .Lang "vi"}} selected{{end}}>Tiếng Việt</option>
-          <option value="en"{{if eq .Lang "en"}} selected{{end}}>English</option>
-        </select>
-      </label>
-      <button class="btn btn-primary">{{t "common.save"}}</button>
-    </form>
-  </section>
-  <section class="space-y-4" aria-labelledby="theme-title">
-    <h2 id="theme-title" class="font-serif text-xl">{{t "settings.appearance"}}</h2>
-    <form method="post" action="/settings/theme" class="card space-y-4">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <fieldset>
-        <legend class="text-sm text-muted">{{t "settings.theme_hint"}}</legend>
-        <div class="mt-3 flex flex-wrap gap-x-6 gap-y-2">
-          <label class="check"><input type="radio" name="theme" value="system"{{if eq .User.Theme "system"}} checked{{end}}> {{t "settings.theme_system"}}</label>
-          <label class="check"><input type="radio" name="theme" value="light"{{if eq .User.Theme "light"}} checked{{end}}> {{t "settings.theme_light"}}</label>
-          <label class="check"><input type="radio" name="theme" value="dark"{{if eq .User.Theme "dark"}} checked{{end}}> {{t "settings.theme_dark"}}</label>
-        </div>
-      </fieldset>
-      <button class="btn btn-primary">{{t "common.save"}}</button>
-    </form>
-  </section>
   {{if and .Worker .Worker.User}}
   <section class="touch-area space-y-4" aria-labelledby="offline-title" data-offline-settings hidden>
     <div>
-      <div class="flex items-center gap-1"><h2 id="offline-title" class="font-serif text-xl">{{t "offline.settings"}}</h2>{{template "help-link" "offline"}}</div>
+      <div class="flex items-center gap-1"><h2 id="offline-title" class="text-base font-semibold">{{t "offline.settings"}}</h2>{{template "help-link" "offline"}}</div>
       <p class="mt-1 text-sm text-muted">{{t "offline.settings_intro"}}</p>
     </div>
     <div class="card space-y-4">
@@ -125,7 +82,7 @@
   {{with .Digest}}
   <section class="space-y-4" aria-labelledby="digest-title">
     <div>
-      <h2 id="digest-title" class="font-serif text-xl">{{t "keys.digest_email"}}</h2>
+      <h2 id="digest-title" class="text-base font-semibold">{{t "keys.digest_email"}}</h2>
       <p class="mt-1 text-sm text-muted">{{t "keys.get_email_at_8_m"}}</p>
     </div>
     {{if .Enabled}}
@@ -146,6 +103,11 @@
     {{end}}
   </section>
   {{end}}
+  <section class="space-y-2" aria-labelledby="usage-title">
+    <h2 id="usage-title" class="text-base font-semibold">{{t "common.storage"}}</h2>
+    <p class="text-sm">{{t "keys.used"}} <strong class="font-medium">{{bytes .Used}}</strong>{{if .Quota}} {{t "keys.of"}} <strong class="font-medium">{{bytes .Quota}}</strong> {{t "keys.allowed"}}{{else}}{{t "keys.unlimited"}}{{end}}.</p>
+    <p class="text-xs text-muted">{{t "keys.counts_pages_not_trash_every"}}</p>
+  </section>
 </div>
 {{end}}
 
@@ -194,7 +156,7 @@
       <p class="truncate text-[15px] font-medium" title="{{.Name}}">{{.Name}}{{if eq .Scope "clips"}} <span class="badge">{{t "common.clipper_only"}}</span>{{else if eq .Scope "read"}} <span class="badge">{{t "common.read_only"}}</span>{{end}}</p>
       <p class="mt-0.5 text-xs text-muted">
         <code class="font-mono text-[12px]">tp_{{.Prefix}}_…</code> · {{t "keys.created_0" (day .CreatedAt)}} ·
-        {{with .LastUsedAt}}{{t "keys.last_used_0_utc" (when .)}}{{else}}{{t "common.never_used"}}{{end}}
+        {{with .LastUsedAt}}{{t "keys.last_used"}} {{template "clock" .}}{{else}}{{t "common.never_used"}}{{end}}
       </p>
     </div>
     {{if .RevokedAt}}
@@ -220,7 +182,7 @@
 </ul>
 {{else}}
 <div class="empty py-12">
-  <p class="font-serif text-xl">{{t "common.no_api_keys_yet"}}</p>
+  <p class="text-base font-semibold">{{t "common.no_api_keys_yet"}}</p>
   <p class="mt-1 text-sm text-muted">{{t "keys.create_one_to_connect_claude"}}</p>
 </div>
 {{end}}

@@ -5,7 +5,7 @@ Start from a ready-made template, a team template, or your own HTML files.
 ## Create from a template
 
 1. Click **New page**.
-2. Under **Templates** or **Team templates**, click a template's name.
+2. Click a page type in the top row to see only its templates, or click **Team templates**. Then click a template's name.
 3. If the template has blanks to fill in, enter the **Page title** and the other fields, then click **Create page**.
 
 ## Upload an HTML page

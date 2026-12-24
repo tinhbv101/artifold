@@ -20,7 +20,7 @@ Chỉ bạn tự xác nhận được, trên web hoặc trong ứng dụng. Kho�
 
 ## Xem ai đã đọc
 
-Người gửi yêu cầu và người sửa được trang thấy mục **Xác nhận đã đọc** ở cuối trang. Người đọc chỉ thấy phần của mình.
+Người gửi yêu cầu và người sửa được trang thấy mục **Xác nhận đã đọc** trong khung **Chi tiết và bình luận**. Người đọc chỉ thấy phần của mình.
 
 - Bấm **Nhắc người chưa đọc** để gửi lời nhắc, mỗi ngày một lần. Ngày gửi yêu cầu đã tính là một lần.
 - Đến ngày hạn, sau 08:00, người chưa xác nhận tự nhận một lời nhắc.
@@ -31,6 +31,6 @@ Người gửi yêu cầu và người sửa được trang thấy mục **Xác 
 
 Yêu cầu gắn với nội dung lúc gửi. Nếu trang đổi sau đó, thanh ghi **Trang đã thay đổi sau khi gửi yêu cầu**. Bình luận, bỏ phiếu và đổi tên trang không tính.
 
-Gửi yêu cầu lần nữa để mở một lượt mới. Mọi người xác nhận lại từ đầu, và các lượt cũ vẫn xem được ở cuối trang.
+Gửi yêu cầu lần nữa để mở một lượt mới. Mọi người xác nhận lại từ đầu, và các lượt cũ vẫn xem được trong khung **Chi tiết và bình luận**.
 
 Mỗi ngày gửi được một yêu cầu cho một trang. Nếu trang thay đổi sau yêu cầu gần nhất, bạn gửi lại được ngay, tối đa ba yêu cầu trong ngày.

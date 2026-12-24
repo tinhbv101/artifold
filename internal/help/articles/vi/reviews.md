@@ -20,4 +20,4 @@ Chỉ cần một người chọn **Cần sửa**, trang mang nhãn đó. Khi m�
 
 ## Tìm trang chờ duyệt
 
-Ở danh sách trang, lọc theo trạng thái duyệt. Các lượt duyệt cũ nằm ở cuối trang.
+Ở danh sách trang, lọc theo trạng thái duyệt. Các lượt duyệt cũ nằm trong khung **Chi tiết và bình luận**.

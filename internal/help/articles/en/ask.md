@@ -4,7 +4,7 @@ Find pages by what they mean, not only by their exact words, and ask questions t
 
 ## Turn on the index
 
-1. Open **Settings**, click **Manage AI keys** and add a key for OpenAI, Gemini, OpenRouter or an OpenAI-compatible server. Anthropic keys do not work for this yet.
+1. Open **Settings**, click **AI assistant** and add a key for OpenAI, Gemini, OpenRouter or an OpenAI-compatible server. Anthropic keys do not work for this yet.
 2. Under **Search by meaning**, choose the key and click **Turn on and index**.
 
 > Once this is on, the text of every page you can view is sent to the AI provider you chose, with your key and at your cost.

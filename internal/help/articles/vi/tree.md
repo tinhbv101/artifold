@@ -4,7 +4,7 @@ Xếp trang thành trang cha và trang con, như mục lục của một cuốn 
 
 ## Mở cây trang
 
-Bấm **Cây trang** ở danh sách trang hoặc ở đầu một trang. Dùng phím mũi tên để di chuyển, Enter để mở.
+**Cây trang** nằm ở thanh bên; bấm tên mục để thu gọn hoặc mở ra. Trên điện thoại, bấm **Menu** trước. Dùng phím mũi tên để di chuyển, Enter để mở.
 
 ## Đặt trang vào dưới trang khác
 

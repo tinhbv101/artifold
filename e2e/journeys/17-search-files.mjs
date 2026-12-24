@@ -2,6 +2,7 @@ import { pdf } from '../pdf.mjs';
 
 const attach = async (page, t, name, body) => {
   await page.upload({ css: '#attachments input[type=file]' }, [t.file(name, body)]);
+  if (await page.eval(() => document.documentElement.dataset.details !== 'open')) await page.click({ css: '[data-details-toggle]' });
   await page.click('Tải lên');
   await page.see(name, { css: '#attachments' });
 };

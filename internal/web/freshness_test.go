@@ -128,7 +128,7 @@ func TestBrokenLinksScreen(t *testing.T) {
 			t.Errorf("the screen lacks %q", want)
 		}
 	}
-	if !strings.Contains(owner.get("/").Body.String(), `href="/broken-links"`) {
+	if !strings.Contains(owner.get("/keys").Body.String(), `href="/broken-links"`) {
 		t.Error("no way to the screen")
 	}
 }

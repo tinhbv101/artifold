@@ -4,7 +4,7 @@ Gửi bình luận, nhắc tên và chia sẻ của trang cả nhóm vào một 
 
 ## Thêm kênh
 
-1. Bấm **Kênh thông báo** trên thanh đầu trang.
+1. Mở **Quản trị** và bấm **Kênh thông báo**.
 2. Với Slack, nhập **Tên kênh** và **Địa chỉ webhook nhận**.
 3. Với Telegram, nhập **Mã bot** và **Mã cuộc trò chuyện**.
 4. Ở **Nhận hoạt động của**, chọn trang của cả nhóm hoặc một không gian, rồi bấm **Thêm**.

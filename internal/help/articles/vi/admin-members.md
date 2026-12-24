@@ -4,7 +4,7 @@ Chỉ những email trong danh sách mới đăng nhập được.
 
 ## Thêm và xoá thành viên
 
-1. Bấm **Thành viên** trên thanh đầu trang.
+1. Mở **Quản trị** và bấm **Thành viên**.
 2. Nhập email rồi bấm **Thêm**.
 3. Để xoá, bấm **Gỡ** cạnh email và xác nhận.
 

@@ -1,14 +1,14 @@
 {{define "content"}}
 {{if .Link.Expired}}
 <div class="mx-auto mt-16 max-w-md text-center">
-  <p class="flex items-center justify-center gap-1.5 font-serif text-sm text-muted">{{template "logo-mark"}}Artifold</p>
-  <h1 class="mt-2 font-serif text-3xl">{{t "public.link_expired"}}</h1>
+  <p class="flex items-center justify-center gap-1.5 text-sm font-medium text-muted">{{template "logo-mark"}}Artifold</p>
+  <h1 class="mt-2 text-2xl font-semibold tracking-tight">{{t "public.link_expired"}}</h1>
   <p class="mt-2 text-sm text-muted">{{t "public.ask_whoever_shared_new_link"}}</p>
 </div>
 {{else if .Link.Locked}}
 <div class="mx-auto mt-16 max-w-sm">
-  <p class="flex items-center gap-1.5 font-serif text-sm text-muted">{{template "logo-mark"}}Artifold</p>
-  <h1 class="mt-2 font-serif text-2xl">{{t "public.this_page_needs_password"}}</h1>
+  <p class="flex items-center gap-1.5 text-sm font-medium text-muted">{{template "logo-mark"}}Artifold</p>
+  <h1 class="mt-2 text-xl font-semibold tracking-tight">{{t "public.this_page_needs_password"}}</h1>
   <form method="post" action="/p/{{.PublicToken}}/unlock" class="mt-5 space-y-3">
     {{if .Link.Embed}}<input type="hidden" name="embed" value="1">{{end}}
     <input name="password" type="password" required autocomplete="current-password" autofocus aria-label="{{t "public.password"}}" placeholder="{{t "public.password"}}" class="input w-full"{{with .Link.Error}} aria-invalid="true" aria-describedby="unlock-error"{{end}}>
@@ -21,7 +21,7 @@
   {{if not .Link.Embed}}
   <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
     <div class="min-w-0">
-      <p class="flex items-center gap-1.5 font-serif text-sm text-muted">{{template "logo-mark"}}Artifold</p>
+      <p class="flex items-center gap-1.5 text-sm font-medium text-muted">{{template "logo-mark"}}Artifold</p>
       <h1 class="page-title mt-1 truncate" title="{{.Page.Title}}">{{.Page.Title}}</h1>
     </div>
     <div class="flex items-center gap-2">
@@ -33,12 +33,12 @@
   </div>
   {{end}}
   <div class="sheet p-1.5 sm:p-2{{if .Live}} board-frame{{end}}">
-    {{if .Live}}<div class="board-bar"><span class="flex items-center gap-1.5 font-serif text-sm text-muted">{{template "logo-mark"}}Artifold</span><span class="truncate text-sm font-medium">{{.Page.Title}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="false" aria-label="{{t "common.show_full_page"}}" title="{{t "common.show_full_page"}}">{{template "icon-dots"}}</button></div>{{end}}
+    {{if .Live}}<div class="board-bar"><span class="flex items-center gap-1.5 text-sm font-medium text-muted">{{template "logo-mark"}}Artifold</span><span class="truncate text-sm font-medium">{{.Page.Title}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="false" aria-label="{{t "common.show_full_page"}}" title="{{t "common.show_full_page"}}">{{template "icon-dots"}}</button></div>{{end}}
     <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="block {{if .Link.Embed}}h-[92vh]{{else}}h-[80vh]{{end}} w-full rounded-xl {{if .Live}}bg-paper{{else}}bg-white{{end}}"></iframe>
   </div>
   {{if .Link.Guests}}
   <section id="comments" class="mx-auto max-w-3xl pt-2" aria-labelledby="comments-title">
-    <h2 id="comments-title" class="font-serif text-xl">{{t "public.comments"}}{{with .Comments}} <span class="text-muted">· {{len .}}</span>{{end}}</h2>
+    <h2 id="comments-title" class="text-base font-semibold">{{t "public.comments"}}{{with .Comments}} <span class="text-muted">· {{len .}}</span>{{end}}</h2>
     {{if .Comments}}
     <ul class="mt-4 space-y-4">
       {{range .Comments}}

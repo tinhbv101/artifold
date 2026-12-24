@@ -2,7 +2,7 @@
 
 ## Xem tình trạng máy chủ
 
-Bấm **Tình trạng** trên thanh đầu trang. Ở đây có dung lượng cơ sở dữ liệu, ổ đĩa còn trống, **Tác vụ nền**, **Sao lưu**, **Trang được xem nhiều** và **Lỗi máy chủ gần đây**.
+Mở **Quản trị** và bấm **Tình trạng**. Ở đây có dung lượng cơ sở dữ liệu, ổ đĩa còn trống, **Tác vụ nền**, **Sao lưu**, **Trang được xem nhiều** và **Lỗi máy chủ gần đây**.
 
 Hãy xử lý sớm khi ổ đĩa sắp đầy hoặc khi một tác vụ báo lỗi liên tục.
 

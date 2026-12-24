@@ -15,4 +15,4 @@ Click **Download** on the page. Depending on its type you get a PDF or PNG. Spre
 
 ## Download all your pages
 
-Click your avatar in the top corner, then **Download all pages**. The ZIP holds the files and data of every page you own.
+Click your name at the bottom of the sidebar, then **Download all pages**. The ZIP holds the files and data of every page you own.

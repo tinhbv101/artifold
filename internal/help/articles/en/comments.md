@@ -1,8 +1,8 @@
 # Comments and mentions
 
-## Comment under a page
+## Comment on the whole page
 
-1. Scroll to **Comments** on the page.
+1. Click **Details and comments** at the top of the page.
 2. Write in **Add a comment** and click **Comment**.
 
 Anyone who can view the page can comment, except guests with view-only access.

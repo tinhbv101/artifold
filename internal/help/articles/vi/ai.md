@@ -4,7 +4,7 @@ AI trong Artifold chạy bằng khoá của chính bạn: Claude, GPT, Gemini, O
 
 ## Thêm khoá
 
-1. Mở **Cài đặt** và bấm **Quản lý khoá AI**.
+1. Mở **Cài đặt** và bấm **Trợ lý AI**.
 2. Dán khoá vào **Khoá API** của nhà cung cấp, chọn **Mô hình mặc định** nếu muốn.
 3. Bấm **Lưu**, rồi **Kiểm tra**.
 4. Nếu có nhiều khoá, bấm **Đặt mặc định** ở khoá muốn dùng.

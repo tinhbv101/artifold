@@ -4,7 +4,7 @@ Show a block, or a heading with its whole section, from another document. It alw
 
 ## Insert a shared block
 
-1. Put the cursor where it should go and click **Embed page**.
+1. Put the cursor where it should go and click **Embed another page**.
 2. Search for the source document and choose it. You need to be able to view it.
 3. Choose a section or a block. Choose **Whole page** to embed all of it.
 

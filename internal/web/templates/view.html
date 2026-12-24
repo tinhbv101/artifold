@@ -1,38 +1,10 @@
 {{define "content"}}
-<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{if not (or .Version .Page.DeletedAt)}} data-ai="/a/{{.Page.ID}}/ai"{{end}}{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live{{end}}{{if and .Live (or (eq .Page.LiveKind "design") (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc") (eq .Page.LiveKind "tasks") (eq .Page.LiveKind "db") (eq .Page.LiveKind "sheet"))}} data-people="/a/{{.Page.ID}}/people"{{end}}{{if and .Live (eq .Page.LiveKind "form")}} data-form data-frame-version="{{.Page.CurrentVersion}}"{{end}}{{if .TrustedRuntime}} data-ai-frame{{if .CanEdit}} data-page-search{{end}}{{if or (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc")}} data-embeds{{end}}{{end}} class="space-y-5{{if and .Live (not .ReadPending)}} board-full{{end}}">
-  {{if .Page.DeletedAt}}
-  <div class="flex items-center justify-between gap-4 rounded-2xl border border-line bg-clay-soft px-5 py-3 text-sm text-clay-ink">
-    <span>{{t "view.this_page_is_in_the"}}</span>
-    <form method="post" action="/a/{{.Page.ID}}/restore">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button class="btn btn-ghost btn-sm">{{t "history-dialog.restore"}}</button>
-    </form>
-  </div>
-  {{end}}
-  {{with .Version}}
-  <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-sunk px-5 py-3 text-sm">
-    <span>{{t "view.you_are_viewing_version_0" . $.Page.CurrentVersion}}</span>
-    <div class="flex items-center gap-2">
-      <a href="/a/{{$.Page.ID}}" class="btn btn-ghost btn-sm">{{t "common.back_to_current"}}</a>
-      {{if $.CanEdit}}
-      <form method="post" action="/a/{{$.Page.ID}}/versions/{{.}}/restore">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <button class="btn btn-primary btn-sm"{{if $.Page.Public}} title="{{t "view.shown_at_once_to_anyone"}}"{{end}}>{{t "view.restore_this_version"}}</button>
-      </form>
-      {{end}}
-    </div>
-  </div>
-  {{end}}
-  {{template "read-bar" .}}
-  <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-    <a href="/" class="back-link">{{template "icon-arrow-left"}} {{t "organize.pages"}}</a>
-    {{template "tree-panel" .}}
-    {{template "breadcrumb" .}}
-  </div>
-  <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{if not (or .Version .Page.DeletedAt)}} data-ai="/a/{{.Page.ID}}/ai"{{end}}{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live{{end}}{{if and .Live (or (eq .Page.LiveKind "design") (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc") (eq .Page.LiveKind "tasks") (eq .Page.LiveKind "db") (eq .Page.LiveKind "sheet"))}} data-people="/a/{{.Page.ID}}/people"{{end}}{{if and .Live (eq .Page.LiveKind "form")}} data-form data-frame-version="{{.Page.CurrentVersion}}"{{end}}{{if .TrustedRuntime}} data-ai-frame{{if .CanEdit}} data-page-search{{end}}{{if or (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc")}} data-embeds{{end}}{{end}} class="view{{if and .Live (not .ReadPending)}} board-full{{end}}">
+  <header class="view-head">
     <div class="min-w-0">
-      <h1 class="page-title truncate" title="{{.Page.Title}}">{{.Page.Title}}</h1>
-      <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
+      {{template "breadcrumb" .}}
+      <h1 class="view-title" title="{{.Page.Title}}">{{.Page.Title}}</h1>
+      <div class="view-meta">
         {{if .User.External}}<span class="badge">v{{.Page.CurrentVersion}}</span>{{else}}
         <span x-data="modal">
           <button type="button" class="badge badge-button" x-on:click="open" hx-get="/a/{{.Page.ID}}/versions" hx-target="#versions-body" title="{{t "common.version_history"}}">{{template "icon-history"}} v{{.Page.CurrentVersion}}</button>
@@ -56,24 +28,24 @@
         {{if .Page.Public}}<span class="badge badge-clay" title="{{t "view.anyone_with_the_link_can"}}">{{template "icon-globe"}} {{t "common.public_link_on"}}</span>{{end}}
         {{if .IsOwner}}<span>{{t "common.owned_by_you"}}</span>{{else}}{{with .Page.OwnerEmail}}<span>{{.}}</span><span aria-hidden="true">·</span>{{end}}<span>{{if eq .Page.MyRole.String "edit"}}{{t "view.can_edit"}}{{else}}{{t "view.can_view"}}{{end}}</span>{{end}}
         <span aria-hidden="true">·</span>
-        <span>{{t "view.updated_0_utc" (when .Page.UpdatedAt)}}</span>
+        <span>{{t "view.updated"}} <time datetime="{{.Page.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .Page.UpdatedAt}} UTC">{{ago .Page.UpdatedAt}}</time></span>
       </div>
     </div>
-    <div class="flex flex-wrap items-center gap-2">
+    <div class="view-tools">
       {{with .Online}}
       <span class="mr-1 flex items-center gap-2" title="{{t "view.viewing"}} {{range $i, $a := .}}{{if $i}}, {{end}}{{$a.Name}}{{end}}">
         <span class="flex -space-x-2" aria-hidden="true">{{range $i, $a := .}}{{if lt $i 4}}<span class="avatar avatar-on size-7 ring-2 ring-paper">{{printf "%.1s" $a.Name}}</span>{{end}}{{end}}</span>
-        <span class="text-[13px] text-muted">{{len .}} {{t "view.viewing_2"}}<span class="sr-only">: {{range $i, $a := .}}{{if $i}}, {{end}}{{$a.Name}}{{end}}</span></span>
+        <span class="text-xs whitespace-nowrap text-muted">{{len .}} {{t "view.viewing_2"}}<span class="sr-only">: {{range $i, $a := .}}{{if $i}}, {{end}}{{$a.Name}}{{end}}</span></span>
       </span>
       {{end}}
       {{if not .Page.DeletedAt}}
       <form method="post" action="/a/{{.Page.ID}}/pin">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <input type="hidden" name="on" value="{{if .Page.Pinned}}0{{else}}1{{end}}">
-        <button class="btn btn-ghost btn-sm{{if .Page.Pinned}} text-clay-ink{{end}}">{{template "icon-pin"}} {{if .Page.Pinned}}{{t "common.unpin"}}{{else}}{{t "common.pin"}}{{end}}</button>
+        {{$pin := t "common.pin"}}{{if .Page.Pinned}}{{$pin = t "common.unpin"}}{{end}}<button class="btn-icon{{if .Page.Pinned}} is-on{{end}}" aria-label="{{$pin}}" title="{{$pin}}">{{template "icon-pin"}}</button>
       </form>
       <details class="relative">
-        <summary class="btn btn-ghost btn-sm">{{template "icon-bell"}} {{if eq .Watch "watch"}}{{t "view.following"}}{{else if eq .Watch "mute"}}{{t "view.muted"}}{{else}}{{t "view.notifications"}}{{end}}</summary>
+        {{$bell := t "view.notifications"}}{{if eq .Watch "watch"}}{{$bell = t "view.following"}}{{else if eq .Watch "mute"}}{{$bell = t "view.muted"}}{{end}}<summary class="btn-icon{{if eq .Watch "watch"}} is-on{{end}}" aria-label="{{$bell}}" title="{{$bell}}">{{template "icon-bell"}}</summary>
         <form method="post" action="/a/{{.Page.ID}}/watch" class="menu menu-sheet">
           <input type="hidden" name="csrf" value="{{.CSRF}}">
           <button class="menu-item" name="mode" value="default" aria-pressed="{{eq .Watch "default"}}">{{t "common.default"}}</button>
@@ -82,10 +54,10 @@
         </form>
       </details>
       {{end}}
-      {{if not (or .Version .Page.DeletedAt .User.External)}}<button type="button" class="btn btn-ghost btn-sm" data-ai-summary aria-controls="ai-panel" aria-expanded="false">{{t "view.ai_summary"}}</button>{{end}}
+      {{if not (or .Version .Page.DeletedAt .User.External)}}<button type="button" class="btn-icon" data-ai-summary aria-controls="ai-panel" aria-expanded="false" aria-label="{{t "view.ai_summary"}}" title="{{t "view.ai_summary"}}">{{template "icon" "spark"}}</button>{{end}}
       {{if or .ExportURL .ExportCSV .Exports}}
       <details class="relative">
-        <summary class="btn btn-ghost btn-sm">{{t "view.download"}}</summary>
+        <summary class="btn-icon" aria-label="{{t "view.download"}}" title="{{t "view.download"}}">{{template "icon" "download"}}</summary>
         <div class="menu menu-sheet">
           {{with .ExportURL}}<a href="{{.}}" class="menu-item" download>{{t "view.download_xlsx"}}</a>{{end}}
           {{with .ExportCSV}}<a href="{{.}}" class="menu-item" download>{{t "view.download_csv"}}</a>{{end}}
@@ -93,6 +65,7 @@
         </div>
       </details>
       {{end}}
+      <button type="button" class="btn-icon relative" data-details-toggle x-on:click="toggleDetails" aria-controls="details" aria-expanded="false" aria-label="{{t "view.details"}}{{with .Comments}}, {{t "view.0_comments" (len .)}}{{end}}" title="{{t "view.details"}}">{{template "icon" "comment"}}{{with .Comments}}<span class="tool-count" aria-hidden="true">{{len .}}</span>{{end}}</button>
       {{if .IsOwner}}
       <div x-data="modal">
         <button type="button" class="btn btn-primary btn-sm" x-on:click="open" hx-get="/a/{{.Page.ID}}/share" hx-target="#share-body">{{template "icon-team"}} {{t "common.share"}}</button>
@@ -198,17 +171,61 @@
         </div>
       </details>
     </div>
+  </header>
+  {{if .Page.DeletedAt}}
+  <div class="view-notice flex items-center justify-between gap-4 rounded-xl border border-line bg-clay-soft px-4 py-2.5 text-sm text-clay-ink">
+    <span>{{t "view.this_page_is_in_the"}}</span>
+    <form method="post" action="/a/{{.Page.ID}}/restore">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button class="btn btn-ghost btn-sm">{{t "history-dialog.restore"}}</button>
+    </form>
   </div>
-  <div class="sheet mt-2 p-1.5 sm:p-2{{if .Live}} board-frame{{end}}">
+  {{end}}
+  {{with .Version}}
+  <div class="view-notice flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-sunk px-4 py-2.5 text-sm">
+    <span>{{t "view.you_are_viewing_version_0" . $.Page.CurrentVersion}}</span>
+    <div class="flex items-center gap-2">
+      <a href="/a/{{$.Page.ID}}" class="btn btn-ghost btn-sm">{{t "common.back_to_current"}}</a>
+      {{if $.CanEdit}}
+      <form method="post" action="/a/{{$.Page.ID}}/versions/{{.}}/restore">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button class="btn btn-primary btn-sm"{{if $.Page.Public}} title="{{t "view.shown_at_once_to_anyone"}}"{{end}}>{{t "view.restore_this_version"}}</button>
+      </form>
+      {{end}}
+    </div>
+  </div>
+  {{end}}
+  {{template "read-bar" .}}
+  <div class="view-body">
+  <div class="view-frame{{if .Live}} board-frame{{end}}">
     {{if .Live}}<div class="board-bar"><a href="/" class="btn-icon size-11" aria-label="{{t "view.back_page_list"}}">{{template "icon-arrow-left"}}</a><span class="truncate text-sm font-medium">{{.Page.Title}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="{{.ReadPending}}" aria-label="{{t "common.show_full_page"}}" title="{{t "common.show_full_page"}}">{{template "icon-dots"}}</button></div>{{end}}
     {{template "tour" .}}
     {{if .AnswersBlocked}}<p class="mb-2 rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{t "approvals.own_script"}} <a href="/a/{{.Page.ID}}/approvals" class="font-medium underline">{{t "approvals.steps"}}</a></p>{{end}}
-    <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="block h-[78vh] w-full rounded-xl {{if .TrustedRuntime}}bg-paper{{else}}bg-white{{end}}"></iframe>
+    <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="{{if .TrustedRuntime}}bg-paper{{else}}bg-white{{end}}"></iframe>
+  </div>
+  <aside id="details" class="view-side" aria-label="{{t "view.details"}}">
+  <section id="comments" class="mx-auto max-w-3xl pt-6" aria-labelledby="comments-title">
+    {{template "comments" .}}
+  </section>
+  {{template "review-panel" .}}
+  {{template "read-section" .}}
+  {{template "freshness-section" .}}
+  <section id="attachments" class="mx-auto max-w-3xl pt-6" aria-labelledby="attachments-title" hx-get="/a/{{.Page.ID}}/attachments" hx-trigger="load" hx-swap="innerHTML"></section>
+  {{template "page-organize" .}}
+  {{with .Backlinks}}
+  <section class="mx-auto max-w-3xl pt-6" aria-labelledby="backlinks-title">
+    <h2 id="backlinks-title" class="text-base font-semibold">{{t "view.mentioned"}} <span class="text-muted">· {{len .}}</span></h2>
+    <ul class="mt-3 space-y-1">
+      {{range .}}<li><a href="/a/{{.ID}}" class="underline-offset-2 hover:underline">{{.Title}}</a></li>{{end}}
+    </ul>
+  </section>
+  {{end}}
+  </aside>
   </div>
   {{if not (or .Version .Page.DeletedAt)}}
   <aside id="ai-panel" class="ai-panel" aria-label="{{t "view.ai_summary"}}" hidden>
     <div class="flex items-center justify-between gap-2">
-      <h2 class="font-serif text-lg">{{t "view.ai_summary"}}</h2>
+      <h2 class="text-base font-semibold">{{t "view.ai_summary"}}</h2>
       <button type="button" class="btn-icon" data-ai-close aria-label="{{t "view.close_ai_summary"}}">{{template "icon-x"}}</button>
     </div>
     <div class="ai-panel-out" data-ai-out aria-live="polite"></div>
@@ -229,27 +246,11 @@
   </dialog>
   {{end}}
   {{end}}
-  {{template "page-organize" .}}
-  {{with .Backlinks}}
-  <section class="mx-auto max-w-3xl pt-6" aria-labelledby="backlinks-title">
-    <h2 id="backlinks-title" class="font-serif text-xl">{{t "view.mentioned"}} <span class="text-muted">· {{len .}}</span></h2>
-    <ul class="mt-3 space-y-1">
-      {{range .}}<li><a href="/a/{{.ID}}" class="underline-offset-2 hover:underline">{{.Title}}</a></li>{{end}}
-    </ul>
-  </section>
-  {{end}}
-  {{template "review-panel" .}}
-  {{template "read-section" .}}
-  {{template "freshness-section" .}}
-  <section id="attachments" class="mx-auto max-w-3xl pt-6" aria-labelledby="attachments-title" hx-get="/a/{{.Page.ID}}/attachments" hx-trigger="load" hx-swap="innerHTML"></section>
-  <section id="comments" class="mx-auto max-w-3xl pt-6" aria-labelledby="comments-title">
-    {{template "comments" .}}
-  </section>
 </div>
 {{end}}
 
 {{define "comments"}}
-<div class="flex items-center gap-1"><h2 id="comments-title" class="font-serif text-xl">{{t "public.comments"}}{{with .Comments}} <span class="text-muted">· {{len .}}</span>{{end}}</h2>{{template "help-link" "comments"}}</div>
+<div class="flex items-center gap-1"><h2 id="comments-title" class="text-base font-semibold">{{t "public.comments"}}{{with .Comments}} <span class="text-muted">· {{len .}}</span>{{end}}</h2>{{template "help-link" "comments"}}</div>
 {{if .Comments}}
 <ul class="mt-4 space-y-4">
   {{range .Comments}}

@@ -1,6 +1,6 @@
 # Broken links
 
-This screen collects the links that do not open in pages you can edit. Click **Account** and choose **Broken links**.
+This screen collects the links that do not open in pages you can edit. Click **Settings** and choose **Broken links**.
 
 ## Kinds
 

@@ -1,9 +1,20 @@
 {{define "content"}}
-<div class="flex items-center gap-1"><h1 class="page-title">{{if .ParentID}}{{t "common.new_subpage"}}{{else}}{{t "common.new_page"}}{{end}}</h1>{{template "help-link" "create-page"}}</div>
+<div class="flex flex-wrap items-center justify-between gap-3">
+  <div class="flex items-center gap-1"><h1 class="page-title">{{if .ParentID}}{{t "common.new_subpage"}}{{else}}{{t "common.new_page"}}{{end}}</h1>{{template "help-link" "create-page"}}</div>
+  <a href="#upload" class="btn btn-ghost">{{template "icon" "upload"}} {{t "new.upload_html"}}</a>
+</div>
 <p class="mt-1 text-sm text-muted">{{t "new.start_from_template_ready_made"}}</p>
-<h2 class="mt-8 text-sm font-medium">{{t "new.templates"}}</h2>
-<ul class="cards mt-2" role="list">
-  {{range .Templates}}
+<div class="mt-5 flex flex-wrap gap-2" role="group" aria-label="{{t "new.filter_kind"}}" data-kind-picks>
+  <button type="button" class="pick" data-kind-pick="" aria-pressed="true">{{t "new.all_kinds"}}</button>
+  {{range .Templates}}<button type="button" class="pick" data-kind-pick="{{.Kind}}" aria-pressed="false">{{template "icon" .Kind}}<span class="first-letter:uppercase">{{tv .Label}}</span></button>
+  {{end}}
+  {{if .TeamTemplates}}<button type="button" class="pick" data-kind-pick="team" aria-pressed="false">{{template "icon" "users"}}{{t "new.team_templates"}}</button>{{end}}
+</div>
+{{range .Templates}}
+<section data-kind-group="{{.Kind}}">
+<h2 class="group-title"><span class="inline-block first-letter:uppercase">{{tv .Label}}</span></h2>
+<ul class="cards cards-small" role="list">
+    {{range .Templates}}
   <li class="card-item group">
     <div class="peek" aria-hidden="true">
       <div class="peek-sheet">
@@ -13,16 +24,17 @@
     <form method="post" action="/pages/template" class="card-body">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
       <input type="hidden" name="template" value="{{.Name}}">{{with $.ParentID}}<input type="hidden" name="parent" value="{{.}}">{{end}}
-      <p class="card-meta">{{index $.LiveLabels .Kind}}</p>
       <button class="card-title after:absolute after:inset-0" aria-label="{{t "new.create_page_from_template_0" (tv .Title)}}">{{tv .Title}}</button>
       <p class="card-snippet">{{tv .Description}}</p>
     </form>
   </li>
-  {{end}}
+    {{end}}
 </ul>
+</section>
+{{end}}
 {{with .TeamTemplates}}
-<h2 class="mt-8 text-sm font-medium" id="team-templates">{{t "new.team_templates"}}</h2>
-<ul class="cards mt-2" role="list">
+<section data-kind-group="team"><h2 class="group-title" id="team-templates">{{t "new.team_templates"}}</h2>
+<ul class="cards cards-small" role="list">
   {{range .}}
   <li class="card-item group">
     {{if .Placeholders}}
@@ -74,9 +86,10 @@
   </li>
   {{end}}
 </ul>
+</section>
 {{end}}
-<div class="mt-8 max-w-xl">
-  <h2 class="text-sm font-medium">{{t "new.blank_page"}}</h2>
+<div id="upload" class="mt-10 max-w-xl scroll-mt-6">
+  <h2 class="text-base font-semibold">{{t "new.blank_page"}}</h2>
   <p class="mt-1 text-sm text-muted">{{t "new.upload_one_html_file_several"}} <code>index.html</code> {{t "new.at_root"}}</p>
   <form method="post" action="/pages" enctype="multipart/form-data" class="card mt-4 space-y-5" x-data="upload" {{template "limits" .}} x-on:submit.prevent="submit">
     <input type="hidden" name="csrf" value="{{.CSRF}}">{{with .ParentID}}<input type="hidden" name="parent" value="{{.}}">{{end}}

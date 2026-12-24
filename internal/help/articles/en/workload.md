@@ -10,7 +10,7 @@ See how many hours of work each person has in each week, added up from the task 
 
 ## See the workload
 
-1. Open the account menu in the top right corner and choose **Workload**.
+1. Click **Workload** in the sidebar.
 2. The table shows six weeks, each starting on Monday. Click **Earlier weeks** or **Later weeks** to move.
 3. Filter by person or by task board.
 4. Click the hours in a cell to see the cards behind them.

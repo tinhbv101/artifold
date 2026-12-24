@@ -2,7 +2,7 @@
 {{if .Audience}}<div class="mx-auto mt-16 max-w-md">{{template "audience-confirm" .}}</div>{{else}}
 <div class="mx-auto mt-16 max-w-md text-center">
   <p class="font-mono text-sm text-clay">{{.Status}}</p>
-  <h1 class="mt-2 font-serif text-3xl first-letter:uppercase">{{.Msg}}</h1>
+  <h1 class="mt-2 text-2xl font-semibold tracking-tight first-letter:uppercase">{{.Msg}}</h1>
   {{with .AskAccess}}
   {{if .Sent}}<p class="mt-4 text-sm" role="status">{{t "access.sent"}}</p>{{else}}
   <p class="mt-4 text-sm text-muted">{{t "access.ask_text"}}</p>

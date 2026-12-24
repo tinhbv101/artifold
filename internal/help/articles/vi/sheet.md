@@ -16,14 +16,14 @@ Bấm dấu + cạnh các thẻ trang tính (**Thêm trang tính**) để có tr
 
 ## Biểu đồ, danh sách và tô màu
 
-- Chọn vùng dữ liệu rồi bấm **Biểu đồ**: cột, đường hoặc tròn.
-- **Danh sách** tạo danh sách thả xuống, giới hạn giá trị nhập vào một vùng.
-- **Tô màu** đổi màu ô theo giá trị hoặc theo thang màu.
+- Chọn vùng dữ liệu rồi bấm **Chèn**, rồi **Biểu đồ**: cột, đường hoặc tròn.
+- **Chèn**, rồi **Danh sách** tạo danh sách thả xuống, giới hạn giá trị nhập vào một vùng.
+- **Dữ liệu**, rồi **Tô màu** đổi màu ô theo giá trị hoặc theo thang màu.
 
 ## Lọc và sắp xếp
 
-Nút **Lọc** chỉ đổi cách bạn nhìn, không đổi dữ liệu. Khi đang bật, bảng chỉ đọc; bấm **Tắt chế độ xem** để sửa tiếp. Muốn sắp xếp dữ liệu cho mọi người, dùng nút sắp xếp A → Z hoặc Z → A.
+Nút **Lọc** chỉ đổi cách bạn nhìn, không đổi dữ liệu. Khi đang bật, bảng chỉ đọc; bấm **Tắt chế độ xem** để sửa tiếp. Muốn sắp xếp dữ liệu cho mọi người, bấm **Dữ liệu**, rồi **Sắp xếp dữ liệu**.
 
 ## Nhập và tải về
 
-Bấm **Nhập tệp** để đưa CSV hoặc XLSX vào một trang tính mới. Để tải về, bấm **Tải về** phía trên bảng rồi chọn **Tải .xlsx**.
+Bấm **Chèn**, rồi **Nhập tệp** để đưa CSV hoặc XLSX vào một trang tính mới. Để tải về, bấm **Tải về** phía trên bảng rồi chọn **Tải .xlsx**.

@@ -1,5 +1,5 @@
 {{define "read-bar"}}{{with .Reads}}{{with .Mine}}
-<section id="reads" class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line px-5 py-3 text-sm {{if .ConfirmedAt.IsZero}}bg-clay-soft text-clay-ink{{else}}bg-sunk{{end}}" aria-label="{{t "reads.title"}}">
+<section id="reads" class="view-notice flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line px-4 py-2.5 text-sm {{if .ConfirmedAt.IsZero}}bg-clay-soft text-clay-ink{{else}}bg-sunk{{end}}" aria-label="{{t "reads.title"}}">
   <div class="min-w-0">
     {{if .ConfirmedAt.IsZero}}
     <p>{{t "reads.asks_0" .Asker}}{{with .Due}} {{t "reads.due_0" (longDate .)}}{{end}}{{if .Overdue}} <strong>{{t "reads.overdue"}}</strong>{{end}}</p>
@@ -68,7 +68,7 @@
 {{end}}{{end}}{{end}}
 
 {{define "read-panel"}}{{with .ReadReport}}
-<div class="flex items-center gap-1"><h2 id="reads-title" class="font-serif text-xl">{{t "reads.title"}} <span class="text-muted">· {{.Done}}/{{.Total}}</span></h2>{{template "help-link" "read-confirm"}}</div>
+<div class="flex items-center gap-1"><h2 id="reads-title" class="text-base font-semibold">{{t "reads.title"}} <span class="text-muted">· {{.Done}}/{{.Total}}</span></h2>{{template "help-link" "read-confirm"}}</div>
 {{if or .Newer (gt (len .Rounds) 1)}}{{$shown := .Number}}
 <div class="mt-2 flex flex-wrap gap-2" role="group" aria-label="{{t "reads.rounds"}}">
   {{if .Newer}}<button type="button" class="badge badge-button" hx-get="/a/{{.PageID}}/reads" hx-target="#reads-panel">{{t "reads.newest"}}</button>{{end}}
@@ -115,7 +115,7 @@
     <li class="sheet-row hover:bg-sunk">
       <a href="/a/{{.PageID}}#reads" class="flex min-w-0 flex-1 flex-wrap items-center gap-3">
         <span class="min-w-0 flex-1">
-          <span class="block truncate font-serif text-sm">{{.PageTitle}}</span>
+          <span class="block truncate text-sm font-medium">{{.PageTitle}}</span>
           <span class="text-xs text-muted">{{.Asker}} {{t "review.requested"}} · <time datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .CreatedAt}} UTC">{{ago .CreatedAt}}</time></span>
         </span>
         {{if .Overdue}}<span class="badge badge-clay">{{t "reads.overdue"}}</span>{{end}}

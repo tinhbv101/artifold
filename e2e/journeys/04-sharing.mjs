@@ -58,6 +58,7 @@ export default [
       await visitor.click('Gửi bình luận');
       await visitor.see('Cho mình hỏi giờ họp?', { css: '#comments ul' });
       await an.reload();
+      await an.click({ css: '[data-details-toggle]' });
       await an.see('Khách Lan', { css: '#comments' });
     },
   },
@@ -95,6 +96,7 @@ export default [
       await guest.hasNot('Trang mới');
       await guest.click('Hồ sơ dự án');
       await guest.frame('Hồ sơ dự án').see('Biên bản');
+      await guest.click({ css: '[data-details-toggle]' });
       await guest.fill({ css: 'textarea[name=body]' }, 'Khách đã đọc');
       await guest.click({ css: '#comments button', name: 'Bình luận' });
       await guest.see('Khách đã đọc', { css: '#comments ul' });
@@ -114,7 +116,6 @@ export default [
       await t.api('an', 'PUT', `/pages/${child}/parent`, { parent_id: first });
       await t.api('an', 'PUT', `/pages/${child}/inherit`, { inherit: true });
       const an = await t.open('an', '/');
-      await an.click('Cây trang');
       await an.click({ css: '[data-tree-toggle]' });
       const tree = (name) => ({ css: '.tree-link', name });
       const drop = async () => an.drag(await an.point(tree('Lương thưởng')), await an.point(tree('Dự án chung')));

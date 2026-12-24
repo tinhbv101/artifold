@@ -1,6 +1,6 @@
 # Webhooks
 
-Connect Artifold to other systems. Open **Settings** and click **Manage webhooks and calendar**.
+Connect Artifold to other systems. Open **Settings** and click **Webhooks and calendar**.
 
 ## Receive data from outside
 

@@ -19,6 +19,7 @@ import (
 
 var autosTmpl = perLang(func(lang string) *template.Template {
 	return template.Must(template.Must(tmpl[lang]["error"].Clone()).Funcs(template.FuncMap{
+		"inc": func(i int) int { return i + 1 },
 		"slots": func(n int) []int {
 			s := make([]int, n)
 			for i := range s {

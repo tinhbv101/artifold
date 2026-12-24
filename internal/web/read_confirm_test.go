@@ -105,7 +105,7 @@ func TestReadBarLeavesFullScreenOnPhonesUntilConfirmed(t *testing.T) {
 	if err := e.ps.SetShare(context.Background(), owner.user, p.ID, "an@x.com", pages.RoleView); err != nil {
 		t.Fatal(err)
 	}
-	full := func() bool { return strings.Contains(an.get("/a/"+p.ID).Body.String(), "space-y-5 board-full") }
+	full := func() bool { return strings.Contains(an.get("/a/"+p.ID).Body.String(), "view board-full") }
 	if !full() {
 		t.Fatal("a live page is not full screen on phones")
 	}

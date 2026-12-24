@@ -4,7 +4,7 @@ Sau mỗi lần sao lưu, máy chủ khôi phục thử bản mới nhất vào 
 
 ## Xem kết quả
 
-Bấm **Tình trạng** trên thanh đầu trang rồi tìm mục **Kiểm tra bản sao lưu**. Ở đây có kết quả, thời điểm, dung lượng và thời gian kiểm tra.
+Mở **Quản trị**, bấm **Tình trạng** rồi tìm mục **Kiểm tra bản sao lưu**. Ở đây có kết quả, thời điểm, dung lượng và thời gian kiểm tra.
 
 - **Tốt**: đọc được hết bản sao lưu, cơ sở dữ liệu không hỏng, phiên bản máy chủ hiện tại mở được, và mọi phiên bản cùng tệp đính kèm có đủ tệp.
 - **Hỏng**: không khôi phục đủ được từ bản này. Dòng bên cạnh cho biết lý do.

@@ -4,8 +4,8 @@ Xem những trình duyệt và ứng dụng đang đăng nhập bằng tài kho�
 
 ## Xem danh sách
 
-1. Bấm **Cài đặt** trên thanh đầu trang.
-2. Ở mục **Thiết bị đã đăng nhập**, bấm **Xem thiết bị**.
+1. Bấm **Cài đặt**.
+2. Bấm **Thiết bị đã đăng nhập**.
 
 Mỗi dòng cho biết trình duyệt hoặc ứng dụng, hệ điều hành, ngày và cách đăng nhập, mạng lúc đăng nhập (đã rút gọn) và lần dùng cuối. Dòng **Thiết bị này** là phiên bạn đang dùng. Phiên có từ trước khi có danh sách này ghi **không rõ**. Lần dùng cuối có thể chậm tới 10 phút.
 

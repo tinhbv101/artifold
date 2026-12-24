@@ -15,4 +15,4 @@ Bấm **Tải về** trên trang. Tuỳ loại trang mà có PDF hoặc PNG. B�
 
 ## Tải mọi trang của bạn
 
-Bấm ảnh đại diện ở góc trên rồi chọn **Tải tất cả trang**. Tệp ZIP gồm các tệp và dữ liệu của mọi trang bạn sở hữu.
+Bấm tên bạn ở cuối thanh bên rồi chọn **Tải tất cả trang**. Tệp ZIP gồm các tệp và dữ liệu của mọi trang bạn sở hữu.

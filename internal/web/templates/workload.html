@@ -26,7 +26,7 @@
   {{if .Partial}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="status">{{t "workload.partial"}}</p>{{end}}
   <section class="space-y-3" aria-labelledby="table-title">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 id="table-title" class="font-serif text-xl">{{t "workload.hours_by_week"}}</h2>
+      <h2 id="table-title" class="text-base font-semibold">{{t "workload.hours_by_week"}}</h2>
       <nav class="flex flex-wrap gap-2" aria-label="{{t "workload.weeks"}}">
         <a href="{{.Prev}}" class="btn btn-ghost btn-sm">{{t "workload.earlier"}}</a>
         <a href="{{.Reset}}" class="btn btn-ghost btn-sm">{{t "workload.this_week"}}</a>
@@ -67,7 +67,7 @@
   </section>
   {{with .Picked}}
   <section id="cards" class="scroll-mt-20 space-y-3" aria-labelledby="cards-title">
-    <h2 id="cards-title" class="font-serif text-xl">{{personText .}}, {{t "workload.week_0" (shortDate $w.Query.Week)}}</h2>
+    <h2 id="cards-title" class="text-base font-semibold">{{personText .}}, {{t "workload.week_0" (shortDate $w.Query.Week)}}</h2>
     {{if $w.Items}}
     <ul class="sheet" aria-labelledby="cards-title">
       {{range $w.Items}}
@@ -87,7 +87,7 @@
   {{if .Unplanned}}
   <section class="space-y-3" aria-labelledby="unplanned-title">
     <div>
-      <h2 id="unplanned-title" class="font-serif text-xl">{{t "workload.unplanned"}}</h2>
+      <h2 id="unplanned-title" class="text-base font-semibold">{{t "workload.unplanned"}}</h2>
       <p class="mt-1 text-sm text-muted">{{t "workload.unplanned_text"}}</p>
     </div>
     <ul class="sheet" aria-labelledby="unplanned-title">
@@ -105,7 +105,7 @@
   {{end}}
   <section class="space-y-3" aria-labelledby="hours-title">
     <div>
-      <h2 id="hours-title" class="font-serif text-xl">{{t "workload.weekly_hours"}}</h2>
+      <h2 id="hours-title" class="text-base font-semibold">{{t "workload.weekly_hours"}}</h2>
       <p class="mt-1 text-sm text-muted">{{t "workload.weekly_hours_text"}}</p>
     </div>
     <form method="post" action="/workload/hours" class="card flex flex-col gap-3 sm:flex-row sm:items-end">

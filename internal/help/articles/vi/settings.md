@@ -1,6 +1,6 @@
 # Cài đặt cá nhân
 
-Bấm **Cài đặt** trên thanh đầu trang.
+Bấm **Cài đặt** ở cuối thanh bên. Trên điện thoại, bấm **Menu** trước.
 
 ## Đổi ngôn ngữ
 

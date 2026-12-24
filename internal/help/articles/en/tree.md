@@ -4,7 +4,7 @@ Arrange pages into parents and subpages, like the contents of a shared handbook.
 
 ## Open the tree
 
-Click **Page tree** on the page list or at the top of a page. Use the arrow keys to move and Enter to open.
+**Page tree** is in the sidebar; click its name to fold or open it. On a phone, open **Menu** first. Use the arrow keys to move and Enter to open.
 
 ## Put a page under another
 

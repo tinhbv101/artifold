@@ -11,7 +11,7 @@ Artifold là nơi cả nhóm đăng, xem và cùng sửa các trang: báo cáo H
 
 ## Tạo trang đầu tiên
 
-1. Bấm **Trang mới** ở góc trên.
+1. Bấm **Trang mới** ở thanh bên, hoặc ở thanh dưới trên điện thoại.
 2. Chọn một mẫu, ví dụ **Tài liệu trống** hoặc **Bảng việc**.
 3. Trang mở ra ngay và chỉ mình bạn thấy, cho đến khi bạn bấm **Chia sẻ**.
 

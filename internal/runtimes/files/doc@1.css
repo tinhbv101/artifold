@@ -10,7 +10,7 @@ border-bottom:1px solid var(--dc-line);background:var(--dc-paper)}
 .dc-side{display:flex;align-items:center;gap:6px;margin-left:auto}
 .dc-tb{min-width:32px;height:32px;padding:0 8px;border:0;border-radius:6px;background:none;color:var(--dc-ink);font:inherit;font-size:14px;cursor:pointer;white-space:nowrap}
 .dc-tb:hover{background:var(--dc-hl)}
-.dc-b{font-weight:700}.dc-i{font-style:italic;font-family:Georgia,serif}.dc-c{font-family:var(--dc-mono);font-size:13px}
+.dc-b{font-weight:700}.dc-i{font-style:italic}.dc-c{font-family:var(--dc-mono);font-size:13px}
 .dc-type{height:32px;border:1px solid var(--dc-control);border-radius:6px;background:var(--dc-card);color:var(--dc-ink);font:inherit;font-size:14px}
 .dc-status{padding:1px 9px;border:1px solid var(--dc-line);border-radius:999px;color:var(--dc-muted);font-size:12px;white-space:nowrap}
 .dc-tb:focus-visible,.dc-type:focus-visible,.dc-cbtn:focus-visible,.dc-del:focus-visible{outline:2px solid var(--dc-clay);outline-offset:-2px}

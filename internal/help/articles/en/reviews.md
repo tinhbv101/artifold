@@ -20,4 +20,4 @@ If one person chooses **Changes needed**, the page gets that label. When everyon
 
 ## Find pages waiting for review
 
-On the page list, filter by review status. Earlier reviews are at the bottom of the page.
+On the page list, filter by review status. Earlier reviews are in the **Details and comments** panel.

@@ -10,7 +10,7 @@ Xem mỗi người có bao nhiêu giờ việc trong từng tuần, gộp từ c
 
 ## Xem khối lượng
 
-1. Mở trình đơn tài khoản ở góc phải, chọn **Khối lượng**.
+1. Bấm **Khối lượng** ở thanh bên.
 2. Bảng hiện sáu tuần, mỗi tuần bắt đầu từ Thứ Hai. Bấm **Các tuần trước** hoặc **Các tuần sau** để chuyển.
 3. Lọc theo người hoặc theo bảng việc.
 4. Bấm vào số giờ trong một ô để xem các thẻ tạo nên số đó.

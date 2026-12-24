@@ -19,7 +19,7 @@ Click **Remove the review day** in the same dialog when the page no longer needs
 
 ## Confirm
 
-Go to **Review day** at the end of the page and click **Content is still right**. The person in charge and anyone who can edit the page can do this.
+Go to **Review day** in the **Details and comments** panel and click **Content is still right**. The person in charge and anyone who can edit the page can do this.
 
 - With an interval, the next review counts from the day you click. From the 31st, a shorter month uses its last day.
 - With one day, there is no next review until you set a new day.

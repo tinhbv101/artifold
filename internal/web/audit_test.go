@@ -4,10 +4,15 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"io/fs"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"teampages/internal/pages"
 )
@@ -31,11 +36,68 @@ func TestAdminAuditLog(t *testing.T) {
 		}
 	}
 	filtered := admin.get("/admin/audit?action=rename&user=user@x.com&page=" + p.ID + "&from=2000-01-01&to=2999-01-01").Body.String()
-	if !strings.Contains(filtered, "Đổi tên") || strings.Contains(filtered, ">Tạo trang</td>") || strings.Contains(filtered, "new@x.com") {
+	if !strings.Contains(filtered, "Đổi tên") || strings.Contains(filtered, `data-action="create"`) || strings.Contains(filtered, "new@x.com") {
 		t.Fatalf("filtered log:\n%s", filtered)
 	}
 	if w := admin.get("/admin/audit?from=bad"); w.Code != http.StatusBadRequest {
 		t.Fatalf("bad date = %d", w.Code)
+	}
+}
+
+func TestAuditReadsAsSentences(t *testing.T) {
+	e := newTestEnv(t)
+	admin, user := e.login(t, "admin@example.com"), e.login(t, "user@x.com")
+	e.login(t, "ann@x.com")
+	seen, hidden := user.create("Trang chung"), user.create("Trang kín")
+	ctx := context.Background()
+	if err := e.ps.SetShare(ctx, user.user, seen.ID, "admin@example.com", pages.RoleView); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.ps.SetShare(ctx, user.user, hidden.ID, "ann@x.com", pages.RoleEdit); err != nil {
+		t.Fatal(err)
+	}
+	body := admin.get("/admin/audit?action=share").Body.String()
+	for _, want := range []string{">Trang chung</a>", "trang " + hidden.ID[:8], "Email: ann@x.com", "Quyền: Được sửa", "Quyền: Được xem"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("log lacks %q", want)
+		}
+	}
+	for _, bad := range []string{"Trang kín", "{&#34;", `"role"`} {
+		if strings.Contains(body, bad) {
+			t.Errorf("log shows %q", bad)
+		}
+	}
+	if all := admin.get("/admin/audit").Body.String(); strings.Contains(all, "Trang kín") {
+		t.Error("the log shows the title of a page the administrator cannot open")
+	}
+	if got := auditFacts("vi", `{"b":"x","a":[1,2],"on":true}`); strings.Join(got, "|") != "a: 1, 2|b: x|Bật: có" {
+		t.Errorf("facts = %v", got)
+	}
+}
+
+func TestEveryRecordedAuditFactHasALabel(t *testing.T) {
+	call, key := regexp.MustCompile(`(?i)\baudit\w*\(.*map\[string\]any\{.*`), regexp.MustCompile(`"([a-z_]+)":`)
+	seen := 0
+	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		src, err := os.ReadFile(path)
+		for _, line := range call.FindAllString(string(src), -1) {
+			for _, m := range key.FindAllStringSubmatch(line, -1) {
+				seen++
+				if factKeys[m[1]] == "" {
+					t.Errorf("%s records %q, which has no label", path, m[1])
+				}
+			}
+		}
+		return err
+	})
+	if err != nil || seen < 50 {
+		t.Fatalf("found %d recorded facts, %v", seen, err)
+	}
+	if got := strings.Join(auditFacts("vi", `{"decision":"changes","expires_at":1766534400,"group":0,"to":"0190c1de-aaaa-4bbb-8ccc-0123456789ab"}`), "|"); got != "Kết quả: cần sửa|Hết hạn: "+time.Unix(1766534400, 0).Format(dayLayouts["vi"])+"|Đến: trang 0190c1de" {
+		t.Error(got)
 	}
 }
 
@@ -128,7 +190,7 @@ func TestStatusShowsStorageAndBackup(t *testing.T) {
 	if err := e.store.SetLang(context.Background(), admin.user.ID, "en"); err != nil {
 		t.Fatal(err)
 	}
-	if body := admin.get("/admin/status").Body.String(); !strings.Contains(body, `Chrome</dt><dd class="font-serif">Working<`) {
+	if body := admin.get("/admin/status").Body.String(); !strings.Contains(body, `Chrome</dt><dd class="font-medium">Working<`) {
 		t.Error("the English page does not say that Chrome is working")
 	}
 }

@@ -21,68 +21,81 @@
 </head>
 <body class="min-h-screen bg-paper font-sans text-ink antialiased"{{with .CSRF}} hx-headers='{"X-CSRF-Token": "{{.}}"}'{{end}}>
 {{if .User.Email}}
-<header class="sticky top-0 z-30 border-b border-line bg-paper/85 backdrop-blur">
-  <div class="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:gap-8 sm:px-5">
-    <a href="/" class="flex min-h-8 items-center gap-2 font-serif text-[1.35rem] leading-none tracking-tight">{{template "logo-mark"}}Artifold</a>
-    <nav class="hidden items-center gap-6 sm:flex" aria-label="{{t "common.main"}}">
-      <a href="/" class="nav-link{{if eq .Nav "nav.pages"}} nav-link-active{{end}}"{{if eq .Nav "nav.pages"}} aria-current="page"{{end}}>{{t "organize.pages"}}</a>
-      {{if not .User.External}}<a href="/keys" class="nav-link{{if eq .Nav "nav.settings"}} nav-link-active{{end}}"{{if eq .Nav "nav.settings"}} aria-current="page"{{end}}>{{t "common.settings"}}</a>
-      <a href="/sites" class="nav-link{{if eq .Nav "nav.sites"}} nav-link-active{{end}}"{{if eq .Nav "nav.sites"}} aria-current="page"{{end}}>{{t "nav.sites"}}</a>{{end}}
-      {{if .User.IsAdmin}}<a href="/admin/whitelist" class="nav-link{{if eq .Nav "nav.members"}} nav-link-active{{end}}"{{if eq .Nav "nav.members"}} aria-current="page"{{end}}>{{t "stats.members"}}</a>
-      <a href="/admin/status" class="nav-link{{if eq .Nav "common.status"}} nav-link-active{{end}}"{{if eq .Nav "common.status"}} aria-current="page"{{end}}>{{t "common.status"}}</a>
-      <a href="/admin/channels" class="nav-link{{if eq .Nav "common.notification_channels"}} nav-link-active{{end}}"{{if eq .Nav "common.notification_channels"}} aria-current="page"{{end}}>{{t "common.notification_channels"}}</a>{{end}}
-    </nav>
-    <div class="ml-auto flex items-center gap-1 sm:gap-2">
-      {{if not .User.External}}<a href="/new" class="btn btn-primary btn-sm" aria-label="{{t "common.new_page"}}">{{template "icon-plus"}}<span class="max-sm:hidden">{{t "common.new_page"}}</span></a>{{end}}
-      {{$waiting := 0}}{{with .Approvals}}{{$waiting = call .}}{{end}}
-      {{if $waiting}}<a href="/approvals" class="btn btn-ghost btn-sm max-sm:hidden" aria-label="{{t "approvals.waiting_0" $waiting}}"{{if eq .Nav "approvals.title"}} aria-current="page"{{end}}>{{t "approvals.title"}} <span class="badge badge-clay" aria-hidden="true">{{$waiting}}</span></a>{{end}}
-      {{$unread := 0}}{{with .Unread}}{{$unread = call .}}{{end}}
-      <a href="/activity" class="btn-icon relative{{if eq .Nav "common.activity"}} text-ink{{end}}" aria-label="{{t "common.activity"}}{{if $unread}} {{t "layout.0_unread" $unread}}{{end}}" title="{{t "common.activity"}}"{{if eq .Nav "common.activity"}} aria-current="page"{{end}}>
-        {{template "icon-bell"}}{{if $unread}}<span class="bell-badge" data-unread-badge aria-hidden="true">{{if gt $unread 99}}99+{{else}}{{$unread}}{{end}}</span>{{end}}
-      </a>
-      <span class="hidden sm:flex"><a href="/help" class="btn-icon text-sm" aria-label="{{t "help.title"}}" title="{{t "help.title"}}"{{if eq .Nav "help.title"}} aria-current="page"{{end}}><span aria-hidden="true">?</span></a></span>
-      <button type="button" class="btn-icon" x-data="theme" x-on:click="toggle" aria-label="{{t "nav.toggle_dark_mode"}}" title="{{t "nav.toggle_dark_mode"}}">
-        <span class="dark:hidden">{{template "icon-moon"}}</span><span class="hidden dark:inline">{{template "icon-sun"}}</span>
-      </button>
-      <details class="relative">
-        <summary class="cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-clay" aria-label="{{t "common.account"}}" title="{{.User.Email}}"><span class="avatar">{{printf "%.1s" .User.Email}}</span></summary>
-        <div class="menu w-60">
-          <p class="truncate px-3 pt-2 pb-1 text-xs text-muted" title="{{.User.Email}}">{{.User.Email}}</p>
-          {{if not .User.External}}<a href="/approvals" class="menu-item">{{t "approvals.title"}}{{if $waiting}} ({{$waiting}}){{end}}</a>
-          <a href="/workload" class="menu-item">{{t "workload.title"}}</a>
-          <a href="/broken-links" class="menu-item">{{t "broken.title"}}</a>
-          <a href="/keys" class="menu-item sm:hidden">{{t "common.settings"}}</a>
-          <a href="/sites" class="menu-item sm:hidden">{{t "nav.sites"}}</a>
-          <a href="/export/pages.zip" class="menu-item" data-export data-method="post" download>{{t "layout.download_all_pages"}}</a>{{end}}
-          {{if .User.IsAdmin}}<a href="/admin/audit" class="menu-item">{{t "common.audit_log"}}</a>{{end}}
-          {{if .User.IsAdmin}}<a href="/admin/groups" class="menu-item">{{t "title.groups"}}</a>
-          <a href="/admin/workspaces" class="menu-item">{{t "title.workspaces"}}</a>
-          <a href="/admin/guests" class="menu-item">{{t "common.guests"}}</a>
-          <a href="/admin/storage" class="menu-item">{{t "common.storage"}}</a>{{end}}
-          {{if .User.IsAdmin}}<a href="/admin/whitelist" class="menu-item sm:hidden">{{t "stats.members"}}</a>
-          <a href="/admin/status" class="menu-item sm:hidden">{{t "common.status"}}</a>
-          <a href="/admin/channels" class="menu-item sm:hidden">{{t "common.notification_channels"}}</a>{{end}}
-          <a href="/help" class="menu-item">{{t "help.title"}}</a>
-          <form method="post" action="/logout">
-            <input type="hidden" name="csrf" value="{{.CSRF}}">
-            <button class="menu-item">{{t "common.sign_out"}}</button>
-          </form>
-        </div>
-      </details>
-    </div>
-  </div>
+{{$waiting := 0}}{{with .Approvals}}{{$waiting = call .}}{{end}}
+{{$unread := 0}}{{with .Unread}}{{$unread = call .}}{{end}}
+<a href="#main" class="skip-link">{{t "nav.skip"}}</a>
+<header class="topbar">
+  <button type="button" class="btn-icon" data-side-open aria-controls="sidebar" aria-expanded="false" aria-label="{{t "nav.open_menu"}}">{{template "icon" "menu"}}</button>
+  <a href="/" class="brand">{{template "logo-mark"}}Artifold</a>
+  {{if not .User.External}}<button type="button" class="btn-icon ml-auto" data-quick-open aria-label="{{t "nav.search"}}">{{template "icon-search"}}</button>{{end}}
 </header>
+<div class="side-shade" data-side-close></div>
+<aside id="sidebar" class="sidebar" aria-label="{{t "nav.menu"}}">
+  <div class="side-head">
+    <a href="/" class="brand">{{template "logo-mark"}}<span class="side-text">Artifold</span></a>
+    <button type="button" class="btn-icon side-fold" data-side-fold aria-label="{{t "nav.collapse"}}" title="{{t "nav.collapse"}}" data-expand="{{t "nav.expand"}}">{{template "icon" "panel"}}</button>
+    <button type="button" class="btn-icon side-x" data-side-close aria-label="{{t "nav.close_menu"}}">{{template "icon-x"}}</button>
+  </div>
+  {{if not .User.External}}
+  <a href="/new" class="btn btn-primary side-new" aria-label="{{t "common.new_page"}}" title="{{t "common.new_page"}}">{{template "icon-plus"}}<span class="side-text">{{t "common.new_page"}}</span></a>
+  <button type="button" class="side-link" data-quick-open title="{{t "nav.search"}}">{{template "icon-search"}}<span class="side-text">{{t "nav.search"}}</span><kbd class="side-text" aria-hidden="true">⌘K</kbd></button>
+  {{end}}
+  <nav aria-label="{{t "common.main"}}">
+    {{range .MainNav}}
+    {{$n := 0}}{{if eq .URL "/activity"}}{{$n = $unread}}{{else if eq .URL "/approvals"}}{{$n = $waiting}}{{end}}
+    <a href="{{.URL}}" class="side-link"{{if .Active}} aria-current="page"{{end}} title="{{t .Label}}"{{if $n}} aria-label="{{if eq .URL "/activity"}}{{t .Label}} {{t "layout.0_unread" $n}}{{else}}{{t "approvals.waiting_0" $n}}{{end}}"{{end}}>{{template "icon" .Icon}}<span class="side-text">{{t .Label}}</span>{{if $n}}<span class="side-count"{{if eq .URL "/activity"}} data-unread-badge{{end}} aria-hidden="true">{{if gt $n 99}}99+{{else}}{{$n}}{{end}}</span>{{end}}</a>
+    {{end}}
+  </nav>
+  {{template "tree-panel" .}}
+  <div class="side-foot">
+    {{if not .User.External}}
+    <a href="/keys" class="side-link" title="{{t "common.settings"}}">{{template "icon" "gear"}}<span class="side-text">{{t "common.settings"}}</span></a>
+    {{if .User.IsAdmin}}<a href="/admin/whitelist" class="side-link" title="{{t "nav.administration"}}">{{template "icon" "shield"}}<span class="side-text">{{t "nav.administration"}}</span></a>{{end}}
+    {{end}}
+    <details class="relative">
+      <summary class="side-link" aria-label="{{t "common.account"}}" title="{{.User.Email}}"><span class="avatar size-6 text-xs">{{printf "%.1s" .User.Email}}</span><span class="side-text truncate">{{or .User.Name .User.Email}}</span></summary>
+      <div class="menu side-menu">
+        <p class="truncate px-3 pt-2 pb-1 text-xs text-muted" title="{{.User.Email}}">{{.User.Email}}</p>
+        <button type="button" class="menu-item" x-data="theme" x-on:click="toggle"><span class="dark:hidden">{{template "icon-moon"}}</span><span class="hidden dark:inline">{{template "icon-sun"}}</span>{{t "nav.toggle_dark_mode"}}</button>
+        <a href="/help" class="menu-item">{{t "help.title"}}</a>
+        {{if not .User.External}}<a href="/export/pages.zip" class="menu-item" data-export data-method="post" download>{{t "layout.download_all_pages"}}</a>{{end}}
+        <form method="post" action="/logout">
+          <input type="hidden" name="csrf" value="{{.CSRF}}">
+          <button class="menu-item">{{t "common.sign_out"}}</button>
+        </form>
+      </div>
+    </details>
+  </div>
+</aside>
+<nav class="bottombar" aria-label="{{t "nav.quick_bar"}}">
+  <a href="/"{{if eq .Path "/"}} aria-current="page"{{end}}>{{template "icon" "home"}}<span>{{t "nav.home"}}</span></a>
+  <a href="/activity"{{if eq .Path "/activity"}} aria-current="page"{{end}}{{if $unread}} aria-label="{{t "common.activity"}} {{t "layout.0_unread" $unread}}"{{end}}><span class="relative">{{template "icon" "bell"}}{{if $unread}}<span class="bell-badge" aria-hidden="true">{{if gt $unread 99}}99+{{else}}{{$unread}}{{end}}</span>{{end}}</span><span>{{t "common.activity"}}</span></a>
+  {{if not .User.External}}
+  <a href="/new"{{if eq .Path "/new"}} aria-current="page"{{end}}><span class="bottom-new">{{template "icon-plus"}}</span><span>{{t "common.new_page"}}</span></a>
+  <a href="/approvals"{{if eq .Path "/approvals"}} aria-current="page"{{end}}{{if $waiting}} aria-label="{{t "approvals.waiting_0" $waiting}}"{{end}}><span class="relative">{{template "icon" "check"}}{{if $waiting}}<span class="bell-badge" aria-hidden="true">{{$waiting}}</span>{{end}}</span><span>{{t "approvals.title"}}</span></a>
+  {{end}}
+  <button type="button" data-side-open aria-controls="sidebar" aria-expanded="false">{{template "icon" "menu"}}<span>{{t "nav.menu"}}</span></button>
+</nav>
 {{end}}
-<main class="mx-auto max-w-6xl px-5 py-10">
+<main id="main" tabindex="-1" class="main-page{{if .User.Email}} with-side{{end}}">
 {{if and .BackupAlert (not .Live)}}{{with call .BackupAlert}}
 <div class="touch-area mb-6 rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">
   {{range .}}<p>{{t (printf "status.check_%s" .)}}</p>{{end}}
   <a href="/admin/status#backup-title" class="inline-link">{{t "status.check_see_status"}}</a>
 </div>
-{{end}}{{end}}{{template "content" .}}
+{{end}}{{end}}{{with .Section}}
+<div class="section-page">
+  <nav class="section-nav" aria-label="{{t .Title}}">
+    <p class="section-title">{{t .Title}}</p>
+    {{range .Items}}<a href="{{.URL}}" class="side-link"{{if .Active}} aria-current="page"{{end}}>{{template "icon" .Icon}}<span>{{t .Label}}</span></a>
+    {{end}}
+  </nav>
+  <div class="min-w-0">{{template "content" $}}</div>
+</div>
+{{else}}{{template "content" .}}{{end}}
 </main>
 {{if and .User.Email (not .User.External)}}{{template "quick-switcher" .}}{{end}}
-<div x-data="toasts" class="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4" aria-live="polite">
+<div x-data="toasts" class="toasts" aria-live="polite">
   <template x-for="t in items" x-bind:key="t.id">
     <div class="toast" x-text="t.text"></div>
   </template>
@@ -112,15 +125,15 @@
 
 
 {{define "logo-mark"}}<svg class="h-[1em] w-auto shrink-0" viewBox="59 80 395 352" aria-hidden="true"><rect x="183" y="322" width="146" height="29" fill="#e07a52"/><path d="M256 80 59 432h88l109-205z" fill="#b94e28"/><path d="M256 80v147l110 205h88z" fill="#8a3a1b"/></svg>{{end}}
-{{define "icon-history"}}<svg class="size-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm.75-13a.75.75 0 0 0-1.5 0v5c0 .2.08.39.22.53l3 3a.75.75 0 1 0 1.06-1.06l-2.78-2.78V5Z" clip-rule="evenodd"/></svg>{{end}}
-{{define "icon-globe"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM4.07 9.25h2.45c.07-1.6.36-3.06.81-4.2a6.51 6.51 0 0 0-3.26 4.2Zm4 0c.08-1.53.4-2.83.83-3.74.47-1 .9-1.26 1.1-1.26.2 0 .63.26 1.1 1.26.43.91.75 2.21.83 3.74H8.07Zm5.41 0c-.07-1.6-.36-3.06-.81-4.2a6.51 6.51 0 0 1 3.26 4.2h-2.45Zm0 1.5h2.45a6.51 6.51 0 0 1-3.26 4.2c.45-1.14.74-2.6.81-4.2Zm-1.55 0c-.08 1.53-.4 2.83-.83 3.74-.47 1-.9 1.26-1.1 1.26-.2 0-.63-.26-1.1-1.26-.43-.91-.75-2.21-.83-3.74h3.86Zm-5.41 0H4.07a6.51 6.51 0 0 0 3.26 4.2c-.45-1.14-.74-2.6-.81-4.2Z" clip-rule="evenodd"/></svg>{{end}}
+{{define "icon-history"}}{{template "icon" "history"}}{{end}}
+{{define "icon-globe"}}{{template "icon" "globe"}}{{end}}
 {{define "icon-pin"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10.868 2.884c-.321-.772-1.415-.772-1.736 0l-1.83 4.401-4.753.381c-.833.067-1.171 1.107-.536 1.651l3.62 3.102-1.106 4.637c-.194.813.691 1.456 1.405 1.02L10 15.591l4.069 2.485c.713.436 1.598-.207 1.404-1.02l-1.106-4.637 3.62-3.102c.635-.544.297-1.584-.536-1.65l-4.752-.382-1.831-4.401Z"/></svg>{{end}}
 {{define "icon-x"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>{{end}}
 {{define "icon-link"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M12.23 3.47a3.5 3.5 0 0 1 4.95 4.95l-2.5 2.5a3.5 3.5 0 0 1-4.95 0 .75.75 0 0 1 1.06-1.06 2 2 0 0 0 2.83 0l2.5-2.5a2 2 0 0 0-2.83-2.83l-1.25 1.25a.75.75 0 0 1-1.06-1.06l1.25-1.25Zm-4.5 4.5a3.5 3.5 0 0 1 4.95 0 .75.75 0 0 1-1.06 1.06 2 2 0 0 0-2.83 0l-2.5 2.5a2 2 0 0 0 2.83 2.83l1.25-1.25a.75.75 0 0 1 1.06 1.06l-1.25 1.25a3.5 3.5 0 0 1-4.95-4.95l2.5-2.5Z"/></svg>{{end}}
-{{define "icon-team"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M7 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.5 1a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM1.6 15.3A5.5 5.5 0 0 1 12.4 15.3a.9.9 0 0 1-.6 1.2 17 17 0 0 1-9.6 0 .9.9 0 0 1-.6-1.2Zm12.4 1.4a6.9 6.9 0 0 0-1.2-4.6 4 4 0 0 1 5.6 3.5.8.8 0 0 1-.6.8 13 13 0 0 1-3.8.3Z"/></svg>{{end}}
+{{define "icon-team"}}{{template "icon" "users"}}{{end}}
 {{define "limits"}}data-max-files="{{.MaxFiles}}" data-max-file-bytes="{{.MaxFileBytes}}" data-max-version-bytes="{{.MaxVersionBytes}}"{{end}}
 {{define "icon-plus"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/></svg>{{end}}
-{{define "icon-bell"}}<svg class="size-[18px]" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 2a6 6 0 0 0-6 6c0 1.89-.46 3.68-1.27 5.25a.75.75 0 0 0 .55 1.08c1.59.27 3.2.46 4.85.55a1.9 1.9 0 0 0 3.74 0c1.64-.09 3.26-.28 4.85-.55a.75.75 0 0 0 .55-1.08A11.41 11.41 0 0 1 16 8a6 6 0 0 0-6-6Zm-.55 12.95a.4.4 0 0 0 1.1 0 51 51 0 0 1-1.1 0Z" clip-rule="evenodd"/></svg>{{end}}
+{{define "icon-bell"}}{{template "icon" "bell"}}{{end}}
 {{define "icon-moon"}}<svg class="size-[18px]" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M7.46 2.24a.75.75 0 0 1 .17.81 6.5 6.5 0 0 0 8.32 8.32.75.75 0 0 1 .98.98A8 8 0 1 1 6.65 2.07a.75.75 0 0 1 .81.17Z" clip-rule="evenodd"/></svg>{{end}}
 {{define "icon-sun"}}<svg class="size-[18px]" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10 2a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5A.75.75 0 0 1 10 2Zm0 13a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5A.75.75 0 0 1 10 15Zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm5.66-1.66a.75.75 0 0 1 0 1.06l-1.06 1.06a.75.75 0 0 1-1.06-1.06l1.06-1.06a.75.75 0 0 1 1.06 0Zm-9.2 9.2a.75.75 0 0 1 0 1.06l-1.06 1.06a.75.75 0 0 1-1.06-1.06l1.06-1.06a.75.75 0 0 1 1.06 0ZM18 10a.75.75 0 0 1-.75.75h-1.5a.75.75 0 0 1 0-1.5h1.5A.75.75 0 0 1 18 10ZM5 10a.75.75 0 0 1-.75.75h-1.5a.75.75 0 0 1 0-1.5h1.5A.75.75 0 0 1 5 10Zm10.66 5.66a.75.75 0 0 1-1.06 0l-1.06-1.06a.75.75 0 0 1 1.06-1.06l1.06 1.06a.75.75 0 0 1 0 1.06Zm-9.2-9.2a.75.75 0 0 1-1.06 0L4.34 5.4a.75.75 0 0 1 1.06-1.06l1.06 1.06a.75.75 0 0 1 0 1.06Z"/></svg>{{end}}
 {{define "icon-search"}}<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.45 4.39l3.08 3.08a.75.75 0 1 1-1.06 1.06l-3.08-3.08A7 7 0 0 1 2 9Z" clip-rule="evenodd"/></svg>{{end}}

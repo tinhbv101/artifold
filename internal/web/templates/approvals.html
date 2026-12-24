@@ -4,7 +4,7 @@
 <li class="border-b border-line last:border-b-0">
   <a href="/approvals/{{.ID}}" class="sheet-row hover:bg-sunk">
     <span class="min-w-0 flex-1">
-      <span class="block truncate font-serif text-sm" title="{{.Title}}">{{.Title}}</span>
+      <span class="block truncate text-sm font-medium" title="{{.Title}}">{{.Title}}</span>
       <span class="block text-xs break-words text-muted">{{.Submitter}} · {{t "approvals.step_0_of_1" .Step .StepCount}}{{with .StepName}}: {{.}}{{end}}</span>
       <time class="text-xs text-muted" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .CreatedAt}} UTC">{{ago .CreatedAt}}</time>
     </span>
@@ -28,12 +28,12 @@
   <a href="/activity" class="btn btn-ghost btn-sm">{{t "common.activity"}}</a>
 </div>
 <section class="space-y-3" aria-labelledby="approvals-waiting">
-  <h2 id="approvals-waiting" class="font-serif text-xl">{{t "approvals.waiting"}} <span class="text-muted">({{len .Waiting}})</span></h2>
+  <h2 id="approvals-waiting" class="text-base font-semibold">{{t "approvals.waiting"}} <span class="text-muted">({{len .Waiting}})</span></h2>
   {{if .Waiting}}<ul class="sheet" aria-labelledby="approvals-waiting">{{range .Waiting}}{{template "approval-row" .}}{{end}}</ul>
   {{else}}<p class="text-sm text-muted">{{t "approvals.none_waiting"}}</p>{{end}}
 </section>
 <section class="space-y-3" aria-labelledby="approvals-mine">
-  <h2 id="approvals-mine" class="font-serif text-xl">{{t "approvals.mine"}} <span class="text-muted">({{len .Mine}})</span></h2>
+  <h2 id="approvals-mine" class="text-base font-semibold">{{t "approvals.mine"}} <span class="text-muted">({{len .Mine}})</span></h2>
   {{if .Mine}}<ul class="sheet" aria-labelledby="approvals-mine">{{range .Mine}}{{template "approval-row" .}}{{end}}</ul>
   {{else}}<p class="text-sm text-muted">{{t "approvals.none_mine"}}</p>{{end}}
 </section>
@@ -48,7 +48,7 @@
 {{template "approval-problem" .}}
 {{if $r.Trashed}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink">{{t "approvals.trashed_text"}}</p>{{end}}
 <section class="space-y-3" aria-labelledby="request-answers">
-  <h2 id="request-answers" class="font-serif text-xl">{{t "approvals.answers"}}</h2>
+  <h2 id="request-answers" class="text-base font-semibold">{{t "approvals.answers"}}</h2>
   <dl class="card space-y-4">
     {{range $r.Answers}}
     <div>
@@ -60,7 +60,7 @@
 </section>
 {{if $r.CanDecide}}
 <form method="post" action="/approvals/{{$r.ID}}/decide" class="card space-y-4" aria-labelledby="request-decide">
-  <h2 id="request-decide" class="font-serif text-xl">{{t "approvals.your_decision"}}</h2>
+  <h2 id="request-decide" class="text-base font-semibold">{{t "approvals.your_decision"}}</h2>
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <input type="hidden" name="step" value="{{$r.Step}}">
   <textarea name="note" rows="3" maxlength="2000" class="input h-auto py-2.5" placeholder="{{t "approvals.note"}}" aria-label="{{t "approvals.note"}}"></textarea>
@@ -71,7 +71,7 @@
 </form>
 {{end}}
 <section class="space-y-3" aria-labelledby="request-steps">
-  <h2 id="request-steps" class="font-serif text-xl">{{t "approvals.steps"}}</h2>
+  <h2 id="request-steps" class="text-base font-semibold">{{t "approvals.steps"}}</h2>
   <ol class="space-y-3">
     {{range $s := $r.Steps}}
     <li class="sheet p-4"{{if and (eq $r.Status "running") (eq .N $r.Step)}} aria-current="step"{{end}}>
@@ -134,7 +134,7 @@
 {{template "approval-problem" .}}
 {{if .Running}}
 <section class="space-y-3" aria-labelledby="form-running">
-  <h2 id="form-running" class="font-serif text-xl">{{t "approvals.running"}} <span class="text-muted">({{len .Running}})</span></h2>
+  <h2 id="form-running" class="text-base font-semibold">{{t "approvals.running"}} <span class="text-muted">({{len .Running}})</span></h2>
   <ul class="sheet" aria-labelledby="form-running">{{range .Running}}{{template "approval-row" .}}{{end}}</ul>
 </section>
 {{end}}

@@ -11,7 +11,7 @@ Artifold is where your team publishes, views and edits pages together: HTML repo
 
 ## Create your first page
 
-1. Click **New page** at the top.
+1. Click **New page** in the sidebar, or in the bottom bar on a phone.
 2. Pick a template, such as **Blank document** or **Task board**.
 3. The page opens right away. Only you can see it until you click **Share**.
 

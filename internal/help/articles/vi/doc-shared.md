@@ -4,7 +4,7 @@ Hiện một khối, hoặc một tiêu đề cùng cả mục của nó, từ t
 
 ## Chèn khối dùng chung
 
-1. Đặt con trỏ ở chỗ cần chèn và bấm **Nhúng trang**.
+1. Đặt con trỏ ở chỗ cần chèn và bấm nút **Nhúng một trang khác**.
 2. Tìm và chọn tài liệu nguồn. Bạn cần xem được tài liệu đó.
 3. Chọn một mục hoặc một khối. Chọn **Cả trang** nếu muốn nhúng toàn bộ.
 

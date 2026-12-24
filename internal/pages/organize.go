@@ -288,6 +288,28 @@ func (s *Service) TeamTags(ctx context.Context, u auth.User) ([]TagCount, error)
 
 type Person struct{ Email, Name string }
 
+// VisibleTitles maps the pages u can open among ids to their titles.
+func (s *Service) VisibleTitles(ctx context.Context, u auth.User, ids []string) (map[string]string, error) {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.title `+visibleFrom+` AND p.id IN (SELECT value FROM json_each(?))`, u.ID, string(list))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, title string
+		if err := rows.Scan(&id, &title); err != nil {
+			return nil, err
+		}
+		out[id] = title
+	}
+	return out, rows.Err()
+}
+
 func (s *Service) Owners(ctx context.Context, u auth.User) ([]Person, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT u.email, u.name FROM users u
 		WHERE u.id IN (SELECT p.owner_id `+visibleFrom+`) ORDER BY u.name, u.email`, u.ID)

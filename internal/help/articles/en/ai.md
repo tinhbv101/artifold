@@ -4,7 +4,7 @@ AI in Artifold runs on your own key: Claude, GPT, Gemini, OpenRouter or an OpenA
 
 ## Add a key
 
-1. Open **Settings** and click **Manage AI keys**.
+1. Open **Settings** and click **AI assistant**.
 2. Paste the key into your provider's **API key** box, and choose a **Default model** if you like.
 3. Click **Save**, then **Test**.
 4. With several keys, click **Make default** on the one to use.

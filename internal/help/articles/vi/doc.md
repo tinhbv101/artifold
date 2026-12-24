@@ -5,15 +5,15 @@ Viết cùng nhau: tiêu đề, danh sách, bảng, ảnh và mục lục.
 ## Viết nhanh
 
 - Gõ `#` rồi dấu cách để tạo tiêu đề, `-` để tạo danh sách, `1.` để tạo danh sách số, `>` để trích dẫn.
-- Chọn chữ rồi nhấn Ctrl+B để in đậm, Ctrl+I để in nghiêng, hoặc bấm **Liên kết**.
+- Chọn chữ rồi nhấn Ctrl+B để in đậm, Ctrl+I để in nghiêng, hoặc bấm nút **Liên kết (Ctrl+K)**.
 - Dùng **Loại khối** để đổi kiểu một đoạn.
 
 ## Chèn nội dung
 
-- **Bảng**, **Ảnh** và **Đường kẻ** có trên thanh công cụ.
-- **Mục lục** tự lấy từ các tiêu đề.
+- **Chèn bảng**, **Chèn ảnh** và **Chèn đường kẻ** là các nút biểu tượng trên thanh công cụ. Để chuột lên nút để xem tên.
+- **Chèn mục lục tự động từ các tiêu đề**: mục lục tự lấy từ các tiêu đề.
 - Khung ghi chú, mục thu gọn được, mã có màu, sơ đồ và công thức: xem bài Khung ghi chú, mục thu gọn, mã, sơ đồ và công thức.
-- **Nhúng trang** đặt một trang khác, hoặc một biểu đồ của bảng tính, vào giữa tài liệu. Người xem chỉ thấy nếu họ có quyền xem trang đó. Với tài liệu khác, bạn có thể chỉ chọn một mục hoặc một khối: xem bài Dùng chung một khối giữa các tài liệu.
+- **Nhúng một trang khác** đặt một trang khác, hoặc một biểu đồ của bảng tính, vào giữa tài liệu. Người xem chỉ thấy nếu họ có quyền xem trang đó. Với tài liệu khác, bạn có thể chỉ chọn một mục hoặc một khối: xem bài Dùng chung một khối giữa các tài liệu.
 - Gõ `[[` để chèn liên kết tới một trang. Trang được nhắc sẽ hiện mục **Được nhắc đến ở**.
 
 ## Khi nhiều người cùng viết
@@ -30,4 +30,4 @@ Viết cùng nhau: tiêu đề, danh sách, bảng, ảnh và mục lục.
 
 ## Tải về
 
-Bấm **Tải Markdown** trong tài liệu, hoặc **Tải về** phía trên trang để lấy PDF.
+Bấm nút **Tải về dạng Markdown** trong tài liệu, hoặc **Tải về** phía trên trang để lấy PDF.

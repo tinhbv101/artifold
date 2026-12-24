@@ -24,15 +24,15 @@
 
 {{define "tree-panel"}}
 {{if not .User.External}}
-<aside class="tree-panel" data-tree-panel data-src="/tree?{{with .Page.ID}}current={{.}}{{end}}{{with .Page.WorkspaceID}}&amp;workspace={{.}}{{else}}{{with .Organize}}{{with .Filter.Workspace}}&amp;workspace={{.}}{{end}}{{end}}{{end}}" data-csrf="{{.CSRF}}">
-  <button type="button" class="btn btn-ghost btn-sm" data-tree-open aria-expanded="false" aria-controls="tree-body">{{t "tree.page_tree"}}</button>
+<div class="tree-panel" data-tree-panel data-src="/tree?{{with .Page.ID}}current={{.}}{{end}}{{with .Page.WorkspaceID}}&amp;workspace={{.}}{{else}}{{with .Organize}}{{with .Filter.Workspace}}&amp;workspace={{.}}{{end}}{{end}}{{end}}" data-csrf="{{.CSRF}}">
+  <button type="button" class="tree-head" data-tree-open aria-expanded="false" aria-controls="tree-body">{{t "tree.page_tree"}}</button>
   <div id="tree-body" class="tree-body" hidden>
     <p class="sr-only" id="tree-help">{{t "tree.use_arrow_keys_move_enter"}}</p>
     <div data-tree-content aria-describedby="tree-help" aria-busy="true"></div>
     <p class="tree-status text-sm" role="status" aria-live="polite" data-tree-status></p>
   </div>
   {{template "tree-confirm" "tree-panel"}}
-</aside>
+</div>
 <script src="/static/tree.js?v={{.AssetVersion}}" defer></script>
 {{end}}
 {{end}}

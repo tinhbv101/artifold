@@ -12,7 +12,7 @@
     {{range .Links}}
     <li class="sheet-row flex-wrap">
       <div class="min-w-0 flex-1">
-        <a href="/a/{{.PageID}}" class="block truncate font-serif text-sm hover:underline">{{.PageTitle}}</a>
+        <a href="/a/{{.PageID}}" class="block truncate text-sm font-medium hover:underline">{{.PageTitle}}</a>
         <p class="truncate text-xs text-muted">{{if .TargetTitle}}<a href="/a/{{.TargetID}}" class="underline">{{.TargetTitle}}</a>{{else}}/a/{{.TargetID}}{{end}}</p>
       </div>
       <span class="badge badge-clay">{{if eq .State "trash"}}{{t "broken.in_trash"}}{{else if eq .State "block"}}{{t "broken.block"}}{{else}}{{t "broken.closed"}}{{end}}</span>
@@ -20,7 +20,7 @@
     {{end}}
   </ul>
   {{else}}
-  <div class="empty"><p class="font-serif text-xl">{{t "broken.none"}}</p></div>
+  <div class="empty"><p class="text-base font-semibold">{{t "broken.none"}}</p></div>
   {{end}}
 </div>
 {{end}}

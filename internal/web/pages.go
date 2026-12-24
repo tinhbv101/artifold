@@ -83,10 +83,10 @@ func pageSets(lang string) map[string]*template.Template {
 		"helpRef": helpRefFunc(lang),
 		"hours":   hoursText(lang), "personText": personText(lang), "shortDate": dateText(lang, shortDayLayouts), "longDate": dateText(lang, dayLayouts),
 		"lang": func() string { return lang }}
-	base := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/_page_rows.html", "templates/_organize.html", "templates/_help.html"))
+	base := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/_page_rows.html", "templates/_organize.html", "templates/_help.html", "templates/_icons.html", "templates/_tree.html"))
 	out := map[string]*template.Template{}
 	sets := map[string][]string{
-		"login": {"login.html"}, "list": {"list.html", "_tree.html"}, "view": {"view.html", "_review.html", "_tree.html", "_reads.html", "_freshness.html"}, "reads": {"_reads.html"},
+		"login": {"login.html"}, "list": {"list.html"}, "view": {"view.html", "_review.html", "_reads.html", "_freshness.html"}, "reads": {"_reads.html"},
 		"freshness": {"_freshness.html"}, "broken-links": {"broken_links.html"}, "new": {"new.html"},
 		"error": {"error.html"}, "tree": {"_tree.html"}, "admin": {"admin.html", "_passkey_dates.html"}, "keys": {"keys.html", "_key_created.html"},
 		"share": {"_share_dialog.html", "_access_requests.html"}, "versions": {"_versions_dialog.html"},
@@ -131,7 +131,7 @@ type viewData struct {
 	User             auth.User
 	Lang             string
 	CSRF, Title, Msg string
-	Nav              string
+	Nav, Path        string
 	Status           int
 	Tabs             []tab
 	Tab, Query       string
@@ -193,7 +193,9 @@ type viewData struct {
 	Health                        *statusView
 	Audit                         *auditView
 	Channels                      []channels.Channel
-	Templates                     []templates.Template
+	Templates                     []templateGroup
+	Shelf                         []pages.Page
+	Narrowed                      bool
 	TeamTemplates                 []templates.TeamTemplate
 	Organize                      *organizeView
 	Review                        *pages.Review
@@ -241,7 +243,7 @@ func (h pageHandlers) data(r *http.Request, title string) viewData {
 	tok, _ := auth.SessionTokenFrom(r.Context())
 	c := h.d.Cfg
 	lang := i18n.ForRequest(r, u.Lang)
-	return viewData{Worker: h.workerFor(u), User: u, Lang: lang, CSRF: auth.CSRFToken(c.SigningKey, tok), Title: i18n.T(lang, title), Nav: title, AppOrigin: c.AppOrigin,
+	return viewData{Worker: h.workerFor(u), User: u, Lang: lang, CSRF: auth.CSRFToken(c.SigningKey, tok), Title: i18n.T(lang, title), Nav: title, Path: r.URL.Path, AppOrigin: c.AppOrigin,
 		MaxFiles: c.MaxVersionFiles, MaxFileBytes: c.MaxFileBytes, MaxVersionBytes: c.MaxVersionBytes, LiveLabels: phraseMap(lang, h.d.LiveLabels),
 		Unread: h.unreadFunc(r, u.ID), Approvals: h.waitingFunc(r, u), BackupAlert: h.backupAlertFunc(u), PasskeysOn: h.d.Passkeys != nil}
 }
@@ -322,7 +324,7 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 	if v.User.External {
 		f, v.Tabs = pages.ListFilter{Tab: pages.TabShared, Query: f.Query}, tabs[1:2]
 	}
-	v.Tab, v.Query = string(f.Tab), f.Query
+	v.Tab, v.Query, v.Narrowed = string(f.Tab), f.Query, f.Narrowed()
 	query := r.URL.Query()
 	part := pages.Part{Limit: listPartSize, After: query.Get("after")}
 	v.PartOnly = r.Header.Get("HX-Target") == "rows-more"
@@ -379,13 +381,17 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 		render(w, "list", block, http.StatusOK, v)
 		return
 	}
+	if v.Shelf, err = h.shelf(r, v.User, f, list); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	v.Tour = h.tour(r, v, "list")
 	render(w, "list", "layout", http.StatusOK, v)
 }
 
 func (h pageHandlers) newPage(w http.ResponseWriter, r *http.Request) {
 	v := h.data(r, "common.new_page")
-	v.Templates, v.ParentID = templates.List(), r.URL.Query().Get("parent")
+	v.Templates, v.ParentID = templateGroups(), r.URL.Query().Get("parent")
 	if h.d.TeamTemplates != nil {
 		var err error
 		if v.TeamTemplates, err = h.d.TeamTemplates.List(r.Context(), v.User); err != nil {

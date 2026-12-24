@@ -36,7 +36,7 @@ self.addEventListener("activate", function (event) {
 });
 `
 
-const manifest = `{"name":"Artifold","short_name":"Artifold","id":"/","start_url":"/","scope":"/","display":"standalone","background_color":"#f7f3ec","theme_color":"#f7f3ec",` +
+const manifest = `{"name":"Artifold","short_name":"Artifold","id":"/","start_url":"/","scope":"/","display":"standalone","background_color":"#f7f7f8","theme_color":"#f7f7f8",` +
 	`"icons":[{"src":"/static/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},` +
 	`{"src":"/static/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},` +
 	`{"src":"/static/icon-maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}`

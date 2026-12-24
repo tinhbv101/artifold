@@ -14,7 +14,7 @@ export default [
 
       const an = await t.open('an', `/a/${host}`), hers = an.frame('Báo cáo tuần');
       await hers.click({ css: '.dc-text' });
-      await hers.click('Nhúng trang');
+      await hers.click('Nhúng một trang khác');
       await hers.fill({ css: '.pe-pick input' }, 'Bảng giá');
       await hers.see('Bảng giá gốc', { css: '.pe-pick' });
       await an.press('Enter');

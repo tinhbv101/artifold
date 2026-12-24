@@ -2,7 +2,7 @@
 <div class="mx-auto mt-[12vh] max-w-sm">
   <div class="card px-8 py-10 text-center">
     <div class="flex justify-center text-5xl">{{template "logo-mark"}}</div>
-    <p class="mt-4 font-serif text-4xl tracking-tight">Artifold</p>
+    <p class="mt-4 text-3xl font-semibold tracking-tight">Artifold</p>
     <p class="mx-auto mt-3 max-w-[16rem] text-sm text-muted">{{t "login.publish_html_pages_from_claude"}}</p>
     {{with .Msg}}<p class="mt-5 rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{.}}</p>{{end}}
     <a href="{{if .MobileChallenge}}/auth/mobile/start?provider=google&code_challenge={{.MobileChallenge}}{{else}}/auth/google{{with .Next}}?next={{.}}{{end}}{{end}}" class="btn btn-ghost mt-8 h-11 w-full">

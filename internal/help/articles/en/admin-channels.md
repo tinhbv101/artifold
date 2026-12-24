@@ -4,7 +4,7 @@ Send comments, mentions and shares on team pages to a chat channel.
 
 ## Add a channel
 
-1. Click **Notification channels** in the top bar.
+1. Open **Administration** and click **Notification channels**.
 2. For Slack, enter a **Channel name** and the **Incoming webhook URL**.
 3. For Telegram, enter the **Bot token** and the **Chat id**.
 4. Under **Receive activity from**, choose the whole team's pages or one workspace, then click **Add**.

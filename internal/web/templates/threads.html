@@ -11,7 +11,7 @@
     <li>
       <a href="{{.Href}}" class="sheet-row hover:bg-sunk">
         <span class="min-w-0 flex-1">
-          <span class="block truncate text-sm{{if .Unread}} font-medium{{end}}"><span class="font-serif">{{.PageTitle}}</span>{{with index $.LiveLabels .Kind}} <span class="badge">{{.}}</span>{{end}}</span>
+          <span class="block truncate text-sm{{if .Unread}} font-medium{{end}}"><span class="font-medium">{{.PageTitle}}</span>{{with index $.LiveLabels .Kind}} <span class="badge">{{.}}</span>{{end}}</span>
           <span class="block truncate text-sm text-muted">{{.Snippet}}</span>
           <time class="text-xs text-muted" datetime="{{.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{ago .UpdatedAt}}</time>
         </span>

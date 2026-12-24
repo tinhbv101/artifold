@@ -37,24 +37,17 @@
   </form>
   {{end}}
   {{if .Entries}}
-  <div class="card overflow-x-auto p-0">
-    <table class="w-full text-left text-sm">
-      <thead class="text-xs text-muted">
-        <tr><th scope="col" class="p-3">{{t "audit.time"}}</th><th scope="col" class="p-3">{{t "audit.actor"}}</th><th scope="col" class="p-3">{{t "common.action"}}</th>{{if not $.Audit.Owner}}<th scope="col" class="p-3">{{t "organize.pages"}}</th>{{end}}<th scope="col" class="p-3">{{t "audit.details"}}</th></tr>
-      </thead>
-      <tbody>
-        {{range .Entries}}
-        <tr class="border-t border-line">
-          <td class="p-3 whitespace-nowrap" title="{{.At.Format "2006-01-02 15:04:05 UTC"}}">{{.At.Local.Format "02/01/2006 15:04"}}</td>
-          <td class="p-3">{{if .ActorEmail}}{{.ActorEmail}}{{else}}<span class="text-muted">{{t "audit.unknown"}}</span>{{end}}</td>
-          <td class="p-3">{{tv .Label}}</td>
-          {{if not $.Audit.Owner}}<td class="p-3">{{if .PageID}}<a href="/admin/audit?page={{.PageID}}" class="underline">{{printf "%.8s" .PageID}}</a>{{end}}</td>{{end}}
-          <td class="p-3 break-all font-mono text-xs">{{if ne .Details "{}"}}{{.Details}}{{end}}</td>
-        </tr>
-        {{end}}
-      </tbody>
-    </table>
-  </div>
+  <ul class="sheet">
+    {{range .Entries}}
+    <li class="sheet-row items-start">
+      <span class="avatar avatar-muted" aria-hidden="true">{{with or .ActorName .ActorEmail}}{{printf "%.1s" .}}{{else}}?{{end}}</span>
+      <div class="min-w-0 flex-1">
+        <p class="text-sm break-words"><span class="font-medium" title="{{.ActorEmail}}">{{if .ActorEmail}}{{or .ActorName .ActorEmail}}{{else}}{{t "audit.unknown"}}{{end}}</span> · <span data-action="{{.Action}}">{{tv .Label}}</span>{{if and .PageID (not $.Audit.Owner)}} · <a href="/admin/audit?page={{.PageID}}" class="underline" title="{{t "audit.only_this_page"}}">{{or .PageTitle (t "audit.page_0" (printf "%.8s" .PageID))}}</a>{{end}}</p>
+        <p class="mt-0.5 text-xs break-words text-muted">{{if and .ActorName .ActorEmail}}{{.ActorEmail}} · {{end}}{{range .Facts}}{{.}} · {{end}}{{template "clock" .At}}</p>
+      </div>
+    </li>
+    {{end}}
+  </ul>
   {{else}}
   <p class="text-sm text-muted">{{t "common.no_activity_yet"}}</p>
   {{end}}

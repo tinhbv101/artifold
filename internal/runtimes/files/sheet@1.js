@@ -195,6 +195,12 @@
     return b;
   }
 
+  function more(parent, label) {
+    const opener = button(parent, label, '', 'sh-tb sh-open');
+    window.Live.icon(opener, 'down');
+    return window.Live.flyout(opener, parent, 'sh-fly');
+  }
+
   function loadScript(file) {
     return new Promise((ok, fail) => {
       const s = document.createElement('script');
@@ -231,7 +237,7 @@
     barEl.spellcheck = false;
     barEl.setAttribute('aria-label', loc('Nội dung ô'));
     const statusEl = h('div', 'sh-status', side), roEl = h('div', 'sh-status sh-ro', side), people = h('div', 'sh-people', side);
-    const findBtn = button(side, loc('Tìm'), loc('Tìm trong bảng tính (Ctrl+F)'));
+    const findBtn = window.Live.icon(button(side, '', loc('Tìm trong bảng tính (Ctrl+F)')), 'search');
     roEl.textContent = loc('Chỉ xem');
     roEl.hidden = statusEl.hidden = true;
     const scroller = h('div', 'sh-scroll', root);
@@ -1075,8 +1081,8 @@
     (function toolbar() {
       const grp = () => h('div', 'sh-grp', tools);
       let g = grp();
-      button(g, '↶', loc('Hoàn tác (Ctrl+Z)')).addEventListener('click', () => undoRedo('undo'));
-      button(g, '↷', loc('Làm lại (Ctrl+Y)')).addEventListener('click', () => undoRedo('redo'));
+      window.Live.icon(button(g, '', loc('Hoàn tác (Ctrl+Z)')), 'undo').addEventListener('click', () => undoRedo('undo'));
+      window.Live.icon(button(g, '', loc('Làm lại (Ctrl+Y)')), 'redo').addEventListener('click', () => undoRedo('redo'));
       g = grp();
       const fmtSel = h('select', 'sh-fmt', g);
       fmtSel.setAttribute('aria-label', loc('Định dạng số'));
@@ -1100,26 +1106,28 @@
       const colour = (field, label, title) => {
         const l = h('label', 'sh-tb sh-color', g), inp = h('input', '', l), sw = h('span', '', l);
         l.title = title;
-        sw.textContent = label;
+        if (label) sw.textContent = label;
+        else window.Live.icon(sw, 'fill');
         inp.type = 'color';
         inp.setAttribute('aria-label', title);
         inp.addEventListener('change', () => restyle(() => X.style.set(field, inp.value)));
         return inp;
       };
       colour('color', 'A', loc('Màu chữ'));
-      colour('bg', '▧', loc('Màu nền'));
-      button(g, '⌫', loc('Bỏ màu')).addEventListener('click', () => restyle(() => (c) => X.style.set('bg', '')(X.style.set('color', '')(c))));
+      colour('bg', '', loc('Màu nền'));
+      window.Live.icon(button(g, '', loc('Bỏ màu')), 'erase').addEventListener('click', () => restyle(() => (c) => X.style.set('bg', '')(X.style.set('color', '')(c))));
       g = grp();
-      const al = [['left', '⇤', loc('Căn trái')], ['center', '↔', loc('Căn giữa')], ['right', '⇥', loc('Căn phải')]].map(([a, t, title]) => {
-        const b = button(g, t, title);
+      const al = [['left', loc('Căn trái')], ['center', loc('Căn giữa')], ['right', loc('Căn phải')]].map(([a, title]) => {
+        const b = window.Live.icon(button(g, '', title), a);
         b.addEventListener('click', () => restyle(() => X.style.set('align', a)));
         return [a, b];
       });
       g = grp();
-      button(g, loc('+ Dòng'), loc('Chèn dòng phía trên')).addEventListener('click', () => insertAt('rows', false));
-      button(g, loc('− Dòng'), loc('Xoá dòng đã chọn')).addEventListener('click', () => removeSel('rows'));
-      button(g, loc('+ Cột'), loc('Chèn cột bên trái')).addEventListener('click', () => insertAt('cols', false));
-      button(g, loc('− Cột'), loc('Xoá cột đã chọn')).addEventListener('click', () => removeSel('cols'));
+      const lines = more(g, loc('Dòng và cột'));
+      for (const [label, fn] of [
+        [loc('Chèn dòng phía trên'), () => insertAt('rows', false)], [loc('Xoá dòng đã chọn'), () => removeSel('rows')],
+        [loc('Chèn cột bên trái'), () => insertAt('cols', false)], [loc('Xoá cột đã chọn'), () => removeSel('cols')],
+      ]) button(lines, label, '', 'sh-mi').addEventListener('click', fn);
       // Toolbar presses keep focus in the grid; a pending edit is committed on click, so panning the toolbar never ends it.
       tools.addEventListener('pointerdown', (e) => {
         if (!e.target.closest('select,input')) e.preventDefault();
@@ -1497,7 +1505,7 @@
       get thumb() { return thumb; },
       get editing() { return Boolean(edit); },
       live, peers, perf, cellNodes, render, select, setSel, switchTab, toast, ed, barEl, act, newId, undoRedo,
-      root, tools, side, cells, ctx, run, openMenu, chartOnly: CHART_ONLY, rebuild, focusGrid, box: () => curBox(),
+      root, tools, side, cells, ctx, run, openMenu, more, chartOnly: CHART_ONLY, rebuild, focusGrid, box: () => curBox(),
       use(x) {
         ext = x;
         rebuild();

@@ -1,6 +1,6 @@
 # Liên kết hỏng
 
-Màn hình này gom các liên kết không mở được trong những trang bạn sửa được. Mở bằng cách bấm **Tài khoản** rồi chọn **Liên kết hỏng**.
+Màn hình này gom các liên kết không mở được trong những trang bạn sửa được. Mở bằng cách bấm **Cài đặt** rồi chọn **Liên kết hỏng**.
 
 ## Các loại
 

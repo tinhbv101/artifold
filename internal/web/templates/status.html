@@ -6,11 +6,11 @@
     <p class="mt-1 text-sm text-muted">{{t "status.figures_since_server_started_version" .Version .Uptime}}</p>
   </div>
   <dl class="grid grid-cols-2 gap-3" aria-label="{{t "status.overview"}}">
-    <div class="card"><dt class="text-xs text-muted">{{t "status.database"}}</dt><dd class="font-serif">{{size .DBBytes}}</dd></div>
-    <div class="card"><dt class="text-xs text-muted">{{t "status.free_disk_space"}}</dt><dd class="font-serif">{{.DiskFreePct}}% ({{size .DiskFreeBytes}})</dd></div>
-    <div class="card"><dt class="text-xs text-muted">{{t "organize.pages"}}</dt><dd class="font-serif">{{t "status.0_live_1" .Pages .LivePages}}</dd></div>
-    <div class="card"><dt class="text-xs text-muted">{{t "status.users"}}</dt><dd class="font-serif">{{.Users}}</dd></div>
-    <div class="card"><dt class="text-xs text-muted">Chrome</dt><dd class="font-serif">{{if eq .Chrome "ok"}}{{t "status.working"}}{{else if eq .Chrome "off"}}{{t "common.off"}}{{else}}{{t "status.failing"}}{{end}}</dd></div>
+    <div class="card"><dt class="text-xs text-muted">{{t "status.database"}}</dt><dd class="font-medium">{{size .DBBytes}}</dd></div>
+    <div class="card"><dt class="text-xs text-muted">{{t "status.free_disk_space"}}</dt><dd class="font-medium">{{.DiskFreePct}}% ({{size .DiskFreeBytes}})</dd></div>
+    <div class="card"><dt class="text-xs text-muted">{{t "organize.pages"}}</dt><dd class="font-medium">{{t "status.0_live_1" .Pages .LivePages}}</dd></div>
+    <div class="card"><dt class="text-xs text-muted">{{t "status.users"}}</dt><dd class="font-medium">{{.Users}}</dd></div>
+    <div class="card"><dt class="text-xs text-muted">Chrome</dt><dd class="font-medium">{{if eq .Chrome "ok"}}{{t "status.working"}}{{else if eq .Chrome "off"}}{{t "common.off"}}{{else}}{{t "status.failing"}}{{end}}</dd></div>
   </dl>
   <section class="space-y-2" aria-labelledby="jobs-title">
     <h2 id="jobs-title" class="font-medium">{{t "status.background_jobs"}}</h2>

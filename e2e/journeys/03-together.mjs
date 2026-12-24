@@ -394,7 +394,8 @@ export default [
       const id = await t.html('an', 'Kế hoạch quý', '<h1>Kế hoạch</h1>');
       await t.share('an', id, 'binh', 'viewer');
       const an = await t.open('an', `/a/${id}`), binh = await t.open('binh', '/');
-      await an.click('Bình luận');
+      await an.click({ css: '[data-details-toggle]' });
+      await an.click({ css: '#comments textarea[name=body]' });
       await an.type('Nhờ @bin');
       await an.click(/^Bình · /);
       await an.type('xem giúp phần ngân sách');
@@ -458,7 +459,7 @@ export default [
       await t.share('an', id, 'binh', 'viewer');
       const an = await t.open('an', `/a/${id}`);
       await an.click('Thao tác khác');
-      await an.click('Duyệt');
+      await an.click({ within: '[data-more]', name: 'Duyệt' });
       await an.click(/^Bình /);
       await an.fill('Lời nhắn cho người duyệt', 'Đọc giúp mình nhé');
       await an.click('Gửi yêu cầu');
@@ -467,7 +468,7 @@ export default [
       await binh.click(/An nhờ bạn duyệt/);
       await binh.see('Đọc giúp mình nhé');
       await binh.click('Thao tác khác');
-      await binh.click('Duyệt');
+      await binh.click({ within: '[data-more]', name: 'Duyệt' });
       await binh.click({ css: 'label', name: 'Duyệt' });
       await binh.click('Gửi ý kiến');
       await binh.see('Đã duyệt', { css: '#review' });

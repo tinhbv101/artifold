@@ -4,7 +4,7 @@ A passkey lets you sign in with a fingerprint, your face, your screen lock or a 
 
 ## Add a passkey
 
-1. Choose **Settings** in the top bar, then **Manage passkeys**.
+1. Click **Settings**, then **Passkeys**.
 2. Enter a **Passkey name** that tells you which device it is, then choose **Add passkey**.
 3. Follow the steps your browser shows.
 

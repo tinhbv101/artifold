@@ -662,7 +662,42 @@
     return api;
   }
 
-  window.Live = { connect, applyOps, invert, Outbox, netSkipped, recordsToOps, get connections() { return [...conns]; } };
+  const ICONS = {
+    undo: 'M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-3', redo: 'm16 5 4 4-4 4M20 9H10a5.5 5.5 0 0 0 0 11h3',
+    link: 'M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-6-6L12 7M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 6 6L12 17',
+    table: 'M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14', image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 8.5h.01', rule: 'M4 12h16M7 6h10M7 18h10',
+    embed: 'M4 5h16v14H4zM4 9h16M8 13h8M8 16h5', toc: 'M4 6h.01M8 6h12M7 12h.01M11 12h9M7 18h.01M11 18h9', search: 'M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M16 16l4 4',
+    download: 'M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14', left: 'M4 6h16M4 12h10M4 18h13', center: 'M4 6h16M7 12h10M5.5 18h13', right: 'M4 6h16M10 12h10M7 18h13',
+    fill: 'M5 12l7-7 7 7-6 6a1.5 1.5 0 0 1-2 0zM5 12h14M9 2l3 3M20.5 16v4', erase: 'M9 19 4 14l9-9 6 6-8 8zM8 10l6 6M11 19h9', more: 'M6 12h.01M12 12h.01M18 12h.01', down: 'm7 10 5 5 5-5',
+  };
+  function icon(el, name) {
+    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+    const look = { viewBox: '0 0 24 24', width: 18, height: 18, fill: 'none', stroke: 'currentColor', 'stroke-width': name === 'more' ? 3 : 1.75, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' };
+    for (const [k, v] of Object.entries(look)) svg.setAttribute(k, v);
+    path.setAttribute('d', ICONS[name]);
+    svg.append(path);
+    svg.style.verticalAlign = 'middle';
+    el.append(svg);
+    return el;
+  }
+  function flyout(opener, parent, cls) {
+    const box = document.createElement('div');
+    box.className = cls;
+    box.popover = 'auto';
+    opener.popoverTargetElement = box;
+    box.addEventListener('toggle', () => {
+      if (!box.matches(':popover-open')) return;
+      const at = opener.getBoundingClientRect(), size = box.getBoundingClientRect();
+      box.style.left = Math.max(4, Math.min(at.left, innerWidth - size.width - 4)) + 'px';
+      box.style.top = (at.bottom + size.height + 8 > innerHeight ? Math.max(4, at.top - size.height - 4) : at.bottom + 4) + 'px';
+      box.querySelector('button:not(:disabled)')?.focus();
+    });
+    box.addEventListener('click', (e) => { if (e.target.closest('button')) box.hidePopover(); });
+    parent.append(box);
+    return box;
+  }
+
+  window.Live = { icon, flyout, connect, applyOps, invert, Outbox, netSkipped, recordsToOps, get connections() { return [...conns]; } };
 
   const liveDir = typeof document !== 'undefined' ? /^(.*\/)live@1\.js(?:[?#].*)?$/.exec(document.currentScript?.src || '')?.[1] : null;
   if (liveDir && typeof parent !== 'undefined' && parent !== self) {

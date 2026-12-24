@@ -1,21 +1,7 @@
 {{define "content"}}
-<h1 class="page-title">{{if eq .Tab "shared"}}{{t "common.shared_with_you"}}{{else if eq .Tab "team"}}{{t "common.team_pages"}}{{else if eq .Tab "trash"}}{{t "common.trash"}}{{else if eq .Tab "all"}}{{t "list.all_pages"}}{{else}}{{t "common.your_pages"}}{{end}}</h1>
-{{template "tour" .}}
-<p class="touch-area mt-3 text-sm text-muted" data-install-hint hidden>{{t "offline.install_hint"}} <button type="button" class="link-quiet underline" data-install hidden>{{t "offline.install"}}</button> · <button type="button" class="link-quiet underline" data-install-dismiss>{{t "offline.install_never"}}</button></p>
-<div class="mt-6 mb-7 flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-line">
-  <nav class="-mb-px flex gap-7 overflow-x-auto" aria-label="{{t "common.page_lists"}}">
-    {{range .Tabs}}
-    <a href="/?tab={{.Key}}" class="tab{{if eq .Key $.Tab}} tab-active{{end}}"{{if eq .Key $.Tab}} aria-current="page"{{end}}>{{t .Label}}</a>
-    {{end}}
-  </nav>
-  <div class="mb-2 ml-auto flex items-center gap-1">
-    <form action="/" method="get" class="relative mr-2 w-48 sm:w-60" role="search">
-      <span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted">{{template "icon-search"}}</span>
-      <input type="hidden" name="tab" value="{{.Tab}}">
-      {{template "filter-hidden" .}}
-      <input type="search" name="q" value="{{.Query}}" placeholder="{{t "list.search_titles_content_comments_tags"}}" aria-label="{{t "list.search_pages"}}" class="input search h-9"
-        hx-get="/" hx-trigger="input changed delay:300ms, search" hx-target="#rows" hx-include="closest form" hx-indicator="#rows">
-    </form>
+<div class="flex flex-wrap items-center justify-between gap-3">
+  <h1 class="page-title">{{if eq .Tab "shared"}}{{t "common.shared_with_you"}}{{else if eq .Tab "team"}}{{t "common.team_pages"}}{{else if eq .Tab "trash"}}{{t "common.trash"}}{{else if eq .Tab "all"}}{{t "list.all_pages"}}{{else}}{{t "common.your_pages"}}{{end}}</h1>
+  <div class="flex items-center gap-1">
     {{if and .ImportMax (not .User.External)}}{{template "import-dialog" .}}{{end}}
     <div x-data="viewMode" class="flex items-center gap-1" role="group" aria-label="{{t "common.layout"}}">
       <button type="button" class="btn-icon view-btn" x-on:click="grid" x-bind:aria-pressed="isGrid" aria-label="{{t "common.grid_view"}}" title="{{t "common.grid_view"}}">{{template "icon-grid"}}</button>
@@ -23,9 +9,35 @@
     </div>
   </div>
 </div>
-{{template "list-filters" .}}
-<div class="mb-4">{{template "tree-panel" .}}</div>
+{{template "tour" .}}
+<p class="touch-area mt-3 text-sm text-muted" data-install-hint hidden>{{t "offline.install_hint"}} <button type="button" class="link-quiet underline" data-install hidden>{{t "offline.install"}}</button> · <button type="button" class="link-quiet underline" data-install-dismiss>{{t "offline.install_never"}}</button></p>
+<nav class="tabs mt-3" aria-label="{{t "common.page_lists"}}">
+  {{range .Tabs}}
+  <a href="/?tab={{.Key}}" class="tab{{if eq .Key $.Tab}} tab-active{{end}}"{{if eq .Key $.Tab}} aria-current="page"{{end}}>{{t .Label}}</a>
+  {{end}}
+</nav>
+<div class="mt-4 flex flex-wrap items-center gap-2">
+  <form action="/" method="get" class="relative w-full sm:w-80" role="search">
+    <span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted">{{template "icon-search"}}</span>
+    <input type="hidden" name="tab" value="{{.Tab}}">
+    {{template "filter-hidden" .}}
+    <input type="search" name="q" value="{{.Query}}" placeholder="{{t "list.search_titles_content_comments_tags"}}" aria-label="{{t "list.search_pages"}}" class="input search"
+      hx-get="/" hx-trigger="input changed delay:300ms, search" hx-target="#rows" hx-include="closest form" hx-indicator="#rows">
+  </form>
+  {{template "list-filters" .}}
+</div>
+{{with .Shelf}}
+<section class="mt-6" aria-labelledby="shelf-title">
+  <h2 id="shelf-title" class="text-sm font-medium text-muted">{{t "list.shelf"}}</h2>
+  <ul class="shelf">
+    {{range .}}<li><a href="/a/{{.ID}}" class="shelf-item" title="{{.Title}}"><span class="kind-icon">{{template "icon" .LiveKind}}</span><span class="min-w-0 flex-1 truncate">{{.Title}}</span>{{if .Pinned}}<span class="text-clay">{{template "icon-pin"}}<span class="sr-only">{{t "common.pinned"}}</span></span>{{end}}</a></li>
+    {{end}}
+  </ul>
+</section>
+{{end}}
+<div class="mt-6">
 <div id="rows" class="loading-fade" hx-get="{{.ListURL}}" hx-trigger="refresh" data-refresh-ms="{{.RefreshMs}}">{{template "rows" .}}</div>
+</div>
 {{end}}
 
 {{define "import-dialog"}}

@@ -5,19 +5,22 @@
 {{else}}
 <div class="empty mt-2" data-list-url="{{.ListURL}}">
   {{if .Query}}
-  <p class="font-serif text-xl">{{t "list.no_pages_match_0" .Query}}</p>
+  <p class="text-base font-semibold">{{t "list.no_pages_match_0" .Query}}</p>
   <p class="mt-1 text-sm text-muted">{{t "list.try_other_words"}}</p>
+  {{else if .Narrowed}}
+  <p class="text-base font-semibold">{{t "list.no_pages_match_filters"}}</p>
+  <a href="/?tab={{.Tab}}" class="btn btn-ghost mt-4">{{t "organize.clear_filters"}}</a>
   {{else if eq .Tab "shared"}}
-  <p class="font-serif text-xl">{{t "list.nothing_shared_with_you_yet"}}</p>
+  <p class="text-base font-semibold">{{t "list.nothing_shared_with_you_yet"}}</p>
   <p class="mt-1 text-sm text-muted">{{t "list.pages_teammates_share_with_you"}}</p>
   {{else if eq .Tab "team"}}
-  <p class="font-serif text-xl">{{t "list.no_team_pages_yet"}}</p>
+  <p class="text-base font-semibold">{{t "list.no_team_pages_yet"}}</p>
   <p class="mt-1 text-sm text-muted">{{t "list.pages_opened_to_the_whole"}}</p>
   {{else if eq .Tab "trash"}}
-  <p class="font-serif text-xl">{{t "common.trash_is_empty"}}</p>
+  <p class="text-base font-semibold">{{t "common.trash_is_empty"}}</p>
   <p class="mt-1 text-sm text-muted">{{t "list.deleted_pages_stay_here_for"}}</p>
   {{else}}
-  <p class="font-serif text-xl">{{t "list.publish_your_first_page"}}</p>
+  <p class="text-base font-semibold">{{t "list.publish_your_first_page"}}</p>
   <p class="mt-1 text-sm text-muted">{{t "list.upload_an_html_file_or"}}</p>
   <a href="/new" class="btn btn-primary mt-5">{{t "common.new_page"}}</a>
   {{end}}
@@ -29,7 +32,7 @@
 {{define "matches"}}
 {{if .Matches}}
 <section class="mt-8 space-y-2" aria-labelledby="matches-title">
-  <div class="flex items-center gap-1"><h2 id="matches-title" class="font-serif text-xl">{{t "list.matches_title"}}</h2>{{template "help-link" "search-files"}}</div>
+  <div class="flex items-center gap-1"><h2 id="matches-title" class="text-base font-semibold">{{t "list.matches_title"}}</h2>{{template "help-link" "search-files"}}</div>
   <ul class="sheet">
     {{range .Matches}}
     <li class="sheet-row">
@@ -46,18 +49,18 @@
 {{end}}
 
 {{define "rows-part"}}
-  {{range $i, $_ := .Pages}}
+  {{range $i, $p := .Pages}}
   <li class="card-item group">
     <div class="peek" aria-hidden="true" inert>
       <div class="peek-sheet">
         {{with index $.Thumbs .ID}}<img src="{{.}}" loading="lazy" decoding="async" alt="">
-        {{else}}<div class="peek-blank"><span></span><span></span><span></span></div>{{end}}
+        {{else}}<div class="peek-blank">{{template "icon" .LiveKind}}</div>{{end}}
       </div>
     </div>
     <div class="card-body">
       <a href="/a/{{.ID}}" title="{{.Title}}" class="card-title after:absolute after:inset-0"{{if and $.PartOnly (eq $i 0)}} autofocus{{end}}>{{.Title}}</a>
       <p class="card-meta">
-        {{with index $.LiveLabels .LiveKind}}<span class="badge badge-ok">{{.}}</span>{{end}}
+        {{with index $.LiveLabels .LiveKind}}<span class="kind">{{template "icon" $p.LiveKind}}{{.}}</span><span aria-hidden="true">·</span>{{end}}
         {{if and .Review (ne .Review "draft")}}<span class="badge{{if eq .Review "approved"}} badge-ok{{else}} badge-clay{{end}}">{{reviewLabel .Review}}</span>{{end}}
         {{if .Outdated}}<span class="badge badge-clay">{{t "freshness.outdated"}}</span>{{end}}
         {{if .DeletedAt}}{{t "common.in_trash"}}
@@ -86,3 +89,5 @@
   {{end}}
   {{with .NextURL}}<li id="rows-more" class="touch-area col-span-full py-3 text-center"><a href="{{.}}" hx-get="{{.}}" hx-target="#rows-more" hx-swap="outerHTML" class="btn btn-ghost">{{t "list.show_more"}}</a></li>{{end}}
 {{end}}
+
+{{define "clock"}}<time datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .}} UTC" data-clock>{{when .}} UTC</time>{{end}}

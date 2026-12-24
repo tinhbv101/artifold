@@ -4,7 +4,7 @@ See the due dates of tasks assigned to you in your calendar app.
 
 ## Create the calendar address
 
-1. Open **Settings**, click **Manage webhooks and calendar** and scroll down to **Task calendar (ICS)**.
+1. Open **Settings**, click **Webhooks and calendar** and scroll down to **Task calendar (ICS)**.
 2. Click **Create calendar URL**.
 3. Copy the address right away; it is shown only once.
 4. In your calendar app, choose to subscribe by URL and paste the address.

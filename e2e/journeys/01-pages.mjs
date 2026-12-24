@@ -122,8 +122,10 @@ export default [
       await an.click('Thư mục mới');
       await an.fill('Tên thư mục', 'HR e2e');
       await an.click('Tạo');
-      await an.see('HR e2e', { css: 'select[name=folder]' });
+      await an.has('Xoá thư mục HR e2e');
+      await an.eval(() => [...document.querySelector('select[name=folder]').options].some((o) => o.text === 'HR e2e')).then((there) => t.equal(there, true));
       await an.goto(`/a/${id}`);
+      await an.click({ css: '[data-details-toggle]' });
       await an.fill('Thẻ của trang, cách nhau bằng dấu phẩy', 'nghi-e2e');
       await an.click('Lưu thẻ');
       await an.has('#nghi-e2e');

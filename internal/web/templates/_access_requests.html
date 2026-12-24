@@ -9,7 +9,7 @@
       <span class="avatar" aria-hidden="true">{{printf "%.1s" .Who}}</span>
       <div class="min-w-0 flex-1">
         <p class="text-sm font-medium"><bdi>{{.Who}}</bdi>{{if .Name}} <span class="font-normal text-muted">{{.Email}}</span>{{end}}</p>
-        {{if not $inDialog}}<a href="/a/{{.PageID}}" class="block truncate font-serif text-sm">{{.PageTitle}}</a>{{end}}
+        {{if not $inDialog}}<a href="/a/{{.PageID}}" class="block truncate text-sm font-medium">{{.PageTitle}}</a>{{end}}
         {{with .Note}}<p dir="auto" class="mt-1 text-sm break-words whitespace-pre-wrap">{{.}}</p>{{end}}
         <time class="text-xs text-muted" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .CreatedAt}} UTC">{{ago .CreatedAt}}</time>
       </div>

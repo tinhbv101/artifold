@@ -2,7 +2,7 @@
 
 ## Check the server
 
-Click **Status** in the top bar. It shows the database size, free disk space, **Background jobs**, **Backups**, **Most viewed pages** and **Recent server errors**.
+Open **Administration** and click **Status**. It shows the database size, free disk space, **Background jobs**, **Backups**, **Most viewed pages** and **Recent server errors**.
 
 Act early when the disk is nearly full or a job keeps failing.
 

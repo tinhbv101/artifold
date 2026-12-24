@@ -1,8 +1,8 @@
 # Bình luận và nhắc tên
 
-## Bình luận dưới trang
+## Bình luận cho cả trang
 
-1. Kéo xuống mục **Bình luận** của trang.
+1. Bấm **Chi tiết và bình luận** ở đầu trang.
 2. Viết vào ô **Viết bình luận** và bấm **Bình luận**.
 
 Ai xem được trang đều bình luận được, trừ khách có quyền chỉ xem.

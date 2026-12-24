@@ -16,14 +16,14 @@ Click the + next to the sheet tabs (**Add sheet**). A spreadsheet holds up to 20
 
 ## Charts, lists and colors
 
-- Select your data and click **Chart** for a column, line or pie chart.
-- **List** creates a dropdown that limits what people can enter.
-- **Fill color** in the data tools changes cells by value or on a color scale.
+- Select your data and click **Insert**, then **Chart** for a column, line or pie chart.
+- **Insert**, then **List** creates a dropdown that limits what people can enter.
+- **Data**, then **Fill color** changes cells by value or on a color scale.
 
 ## Filter and sort
 
-**Filter** changes only what you see, not the data. While it is on, the sheet is read-only; click **Turn off the view** to edit again. To sort for everyone, use the A → Z or Z → A button.
+**Filter** changes only what you see, not the data. While it is on, the sheet is read-only; click **Turn off the view** to edit again. To sort for everyone, click **Data**, then **Sort data**.
 
 ## Import and download
 
-Click **Import file** to bring a CSV or XLSX in as a new sheet. To save a copy, click **Download** above the spreadsheet and choose **Download .xlsx**.
+Click **Insert**, then **Import file** to bring a CSV or XLSX in as a new sheet. To save a copy, click **Download** above the spreadsheet and choose **Download .xlsx**.

@@ -13,11 +13,11 @@
     <li class="flex items-center gap-3 py-2.5">
       <div class="min-w-0 flex-1">
         <p class="truncate text-sm">{{if .Author}}{{.Author}}{{else}}{{t "history-dialog.system"}}{{end}}</p>
-        <p class="text-xs text-muted"><time datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{when .At}} UTC</time> · {{tv (index $.Reasons .Reason)}} {{t "history-dialog.0_items" .Records}}</p>
+        <p class="text-xs text-muted">{{template "clock" .At}} · {{tv (index $.Reasons .Reason)}} {{t "history-dialog.0_items" .Records}}</p>
       </div>
-      <button type="button" class="btn btn-ghost btn-sm" hx-get="/a/{{$.Page.ID}}/history/{{.ID}}/preview" hx-target="#history-preview" aria-label="{{t "history-dialog.snapshot_preview"}} {{when .At}}">{{t "common.preview"}}</button>
+      <button type="button" class="btn btn-ghost btn-sm" hx-get="/a/{{$.Page.ID}}/history/{{.ID}}/preview" hx-target="#history-preview" aria-label="{{t "history-dialog.snapshot_preview"}} {{when .At}} UTC" data-time="{{.At.Format "2006-01-02T15:04:05Z07:00"}}" data-utc="{{when .At}} UTC">{{t "common.preview"}}</button>
       {{if $.CanEdit}}
-      <form method="post" action="/a/{{$.Page.ID}}/history/{{.ID}}/restore" hx-post="/a/{{$.Page.ID}}/history/{{.ID}}/restore" hx-target="#history-body" hx-confirm="{{t "history-dialog.restore_page_snapshot_from"}} {{when .At}} {{t "history-dialog.utc_everyone_viewing_will_see"}}">
+      <form method="post" action="/a/{{$.Page.ID}}/history/{{.ID}}/restore" hx-post="/a/{{$.Page.ID}}/history/{{.ID}}/restore" hx-target="#history-body" data-time="{{.At.Format "2006-01-02T15:04:05Z07:00"}}" data-utc="{{when .At}} UTC" hx-confirm="{{t "history-dialog.restore_page_snapshot_from"}} {{when .At}} {{t "history-dialog.utc_everyone_viewing_will_see"}}">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <button class="btn btn-ghost btn-sm">{{t "history-dialog.restore"}}</button>
       </form>
@@ -28,10 +28,10 @@
   <div id="history-preview" aria-live="polite"></div>
   <form class="flex flex-wrap items-end gap-2 border-t border-line pt-4" hx-get="/a/{{.Page.ID}}/diff" hx-target="#diff-result" aria-label="{{t "history-dialog.compare_two_snapshots"}}">
     <label class="text-sm">{{t "common.from"}}
-      <select name="from" class="select">{{range $i, $s := .Snapshots}}<option value="{{$s.ID}}"{{if eq $i 0}} selected{{end}}>{{when $s.At}}</option>{{end}}</select>
+      <select name="from" class="select">{{range $i, $s := .Snapshots}}<option value="{{$s.ID}}" data-time="{{$s.At.Format "2006-01-02T15:04:05Z07:00"}}" data-utc="{{when $s.At}} UTC"{{if eq $i 0}} selected{{end}}>{{when $s.At}} UTC</option>{{end}}</select>
     </label>
     <label class="text-sm">{{t "common.to"}}
-      <select name="to" class="select"><option value="current" selected>{{t "history-dialog.current"}}</option>{{range .Snapshots}}<option value="{{.ID}}">{{when .At}}</option>{{end}}</select>
+      <select name="to" class="select"><option value="current" selected>{{t "history-dialog.current"}}</option>{{range .Snapshots}}<option value="{{.ID}}" data-time="{{.At.Format "2006-01-02T15:04:05Z07:00"}}" data-utc="{{when .At}} UTC">{{when .At}} UTC</option>{{end}}</select>
     </label>
     <button class="btn btn-ghost btn-sm">{{t "common.compare"}}</button>
   </form>

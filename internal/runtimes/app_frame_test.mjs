@@ -20,7 +20,7 @@ function open(dataset, { active = true } = {}) {
   vm.runInNewContext(src, ctx);
   for (const f of doc['alpine:init'] || []) f();
   const c = comps.frame();
-  c.$root = { dataset: { endpoint: '/a/ID/frame-url', refreshMs: '1000', ...dataset }, classList: { toggle() {}, remove() {}, contains: () => false }, querySelector: () => null };
+  c.$root = { addEventListener() {}, dataset: { endpoint: '/a/ID/frame-url', refreshMs: '1000', ...dataset }, classList: { toggle() {}, remove() {}, contains: () => false }, querySelector: () => null };
   c.$refs = { frame };
   c.init();
   const load = () => { for (const f of doc.load || []) f({ target: frame }); };

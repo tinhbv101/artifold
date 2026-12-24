@@ -48,7 +48,7 @@ func TestTeamTemplatesSaveListCreateDelete(t *testing.T) {
 			t.Errorf("gallery lacks %q", want)
 		}
 	}
-	if strings.Index(gallery, "Mẫu của nhóm") < strings.Index(gallery, "Họp nhìn lại") {
+	if strings.Index(gallery, `id="team-templates"`) < strings.Index(gallery, "Họp nhìn lại") {
 		t.Error("team templates come before the built-in ones")
 	}
 	if strings.Contains(gallery, `action="/templates/1/delete"`) {

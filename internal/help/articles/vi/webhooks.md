@@ -1,6 +1,6 @@
 # Webhook
 
-Nối Artifold với hệ thống khác. Mở **Cài đặt** và bấm **Quản lý webhook và lịch**.
+Nối Artifold với hệ thống khác. Mở **Cài đặt** và bấm **Webhook và lịch**.
 
 ## Nhận dữ liệu từ bên ngoài
 

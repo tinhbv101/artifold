@@ -1,6 +1,5 @@
 {{define "content"}}
 <div class="mx-auto max-w-3xl space-y-8">
-  <a href="/keys" class="back-link">{{template "icon-arrow-left"}} {{t "common.settings"}}</a>
   <div>
     <div class="flex items-center gap-1"><h1 class="page-title">{{t "common.ai_assistant"}}</h1>{{template "help-link" "ai"}}</div>
     <p class="mt-2 text-sm text-muted">{{t "ai.add_own_api_keys_keys"}} <code class="font-mono">{{t "ai.ai_question"}}</code> {{t "ai.comment_or_when_turn_search"}}</p>
@@ -14,7 +13,7 @@
   {{range .AI.Rows}}
   <li class="card space-y-3">
     <div class="flex flex-wrap items-center gap-2">
-      <h2 class="font-serif text-lg">{{tv .Name}}</h2>
+      <h2 class="text-base font-semibold">{{tv .Name}}</h2>
       {{with .Key}}
       <span class="badge" title="{{t "ai.saved_keys"}}">{{t "ai.key"}} <code class="font-mono text-[12px]">{{.Hint}}</code></span>
       {{if .Default}}<span class="badge badge-ok">{{t "common.default"}}</span>{{end}}
@@ -55,7 +54,7 @@
 {{define "ai-semantic"}}{{with .AI.Semantic}}
 <section id="ai-semantic" class="card mt-6 space-y-3" aria-labelledby="ai-semantic-title" hx-headers='{"X-Requested-With": "fetch"}'
   {{if .Building}}hx-get="/settings/semantic" hx-trigger="every 4s" hx-swap="outerHTML"{{end}}>
-  <div class="flex items-center gap-1"><h2 id="ai-semantic-title" class="font-serif text-lg">{{t "common.search_by_meaning"}}</h2>{{template "help-link" "ask"}}</div>
+  <div class="flex items-center gap-1"><h2 id="ai-semantic-title" class="text-base font-semibold">{{t "common.search_by_meaning"}}</h2>{{template "help-link" "ask"}}</div>
   <p class="text-sm text-muted">{{t "ai.when_text_every_page_can"}}</p>
   {{if .Status.On}}
   <p class="text-sm">{{t "ai.model"}} <code class="font-mono text-[12px]">{{.Status.Model}}</code> · {{.Status.Provider}}</p>

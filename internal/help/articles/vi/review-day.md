@@ -19,7 +19,7 @@ Bấm **Bỏ ngày xem lại** trong cùng hộp thoại nếu trang không cầ
 
 ## Xác nhận
 
-Mở mục **Ngày xem lại** ở cuối trang rồi bấm **Nội dung vẫn đúng**. Người phụ trách và người sửa được trang đều bấm được.
+Mở mục **Ngày xem lại** trong khung **Chi tiết và bình luận** rồi bấm **Nội dung vẫn đúng**. Người phụ trách và người sửa được trang đều bấm được.
 
 - Nếu đặt theo tháng, lần tiếp theo tính từ ngày bạn bấm. Từ ngày 31, tháng ngắn hơn lấy ngày cuối tháng.
 - Nếu đặt vào một ngày, trang không có lần tiếp theo cho đến khi bạn đặt ngày mới.

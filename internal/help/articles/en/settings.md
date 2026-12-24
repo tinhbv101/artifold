@@ -1,6 +1,6 @@
 # Personal settings
 
-Click **Settings** in the top bar.
+Click **Settings** at the bottom of the sidebar. On a phone, open **Menu** first.
 
 ## Change the language
 

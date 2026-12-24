@@ -4,7 +4,7 @@ Xem hạn chót của các việc giao cho bạn ngay trong ứng dụng lịch.
 
 ## Tạo địa chỉ lịch
 
-1. Mở **Cài đặt**, bấm **Quản lý webhook và lịch** và kéo xuống **Lịch việc (ICS)**.
+1. Mở **Cài đặt**, bấm **Webhook và lịch** và kéo xuống **Lịch việc (ICS)**.
 2. Bấm **Tạo địa chỉ lịch**.
 3. Chép địa chỉ ngay, vì địa chỉ chỉ hiện một lần.
 4. Trong ứng dụng lịch, chọn đăng ký lịch theo URL rồi dán địa chỉ.

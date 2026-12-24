@@ -1,6 +1,5 @@
 {{define "content"}}
 <div class="mx-auto max-w-3xl space-y-10">
-  <a href="/keys" class="back-link">{{template "icon-arrow-left"}} {{t "common.settings"}}</a>
   <div>
     <div class="flex items-center gap-1"><h1 class="page-title">{{t "common.webhooks_calendar"}}</h1>{{template "help-link" "webhooks"}}</div>
     <p class="mt-2 text-sm text-muted">{{t "webhooks.incoming_webhooks_write_data_from"}}</p>
@@ -29,7 +28,7 @@
   {{end}}
   {{if .LogTitle}}
   <section class="space-y-3" aria-labelledby="log-title">
-    <h2 id="log-title" class="font-serif text-xl">{{.LogTitle}}</h2>
+    <h2 id="log-title" class="text-base font-semibold">{{.LogTitle}}</h2>
     {{if .Log}}
     <ul class="sheet">
       {{range .Log}}
@@ -37,7 +36,7 @@
         <span class="badge{{if .OK}} badge-ok{{end}}">{{if .Status}}{{.Status}}{{else}}{{t "common.error"}}{{end}}</span>
         <div class="min-w-0 flex-1">
           <p class="truncate text-sm">{{.Event}} · {{tm .Detail}}</p>
-          <p class="text-xs text-muted">{{when .At}} {{t "webhooks.utc_0_attempts" .Attempts}}</p>
+          <p class="text-xs text-muted">{{template "clock" .At}} · {{t "webhooks.0_attempts" .Attempts}}</p>
         </div>
       </li>
       {{end}}
@@ -48,51 +47,51 @@
 
   <section class="space-y-4" aria-labelledby="in-title">
     <div>
-      <h2 id="in-title" class="font-serif text-xl">{{t "webhooks.incoming_webhooks"}}</h2>
+      <h2 id="in-title" class="text-base font-semibold">{{t "webhooks.incoming_webhooks"}}</h2>
       <p class="mt-1 text-sm text-muted">{{t "webhooks.each_request_adds_row_sheet"}} <code class="font-mono">order.items.0.name</code>{{t "webhooks.values_always_written_as_text"}}</p>
     </div>
     {{if .Targets}}
-    <form method="post" action="/settings/webhooks/in" class="card grid gap-3 sm:grid-cols-2" aria-label="{{t "webhooks.create_incoming_webhook"}}">
+    <form method="post" action="/settings/webhooks/in" class="card grid gap-3 sm:grid-cols-2" data-smart aria-label="{{t "webhooks.create_incoming_webhook"}}">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <label class="block">
         <span class="text-sm font-medium">{{t "webhooks.target_page"}}</span>
         <select name="page_id" required class="input mt-1">
-          {{range .Targets}}<option value="{{.ID}}">{{.Title}} ({{index $.LiveLabels .LiveKind}})</option>{{end}}
+          {{range .Targets}}<option value="{{.ID}}" data-kind="{{.LiveKind}}">{{.Title}} ({{index $.LiveLabels .LiveKind}})</option>{{end}}
         </select>
       </label>
       <label class="block">
         <span class="text-sm font-medium">{{t "webhooks.name"}}</span>
         <input name="name" required maxlength="100" autocomplete="off" placeholder="{{t "webhooks.online_store"}}" class="input mt-1">
       </label>
-      <label class="block sm:col-span-2">
+      <label class="block sm:col-span-2" data-when="page_id@kind=sheet">
         <span class="text-sm font-medium">{{t "webhooks.sheet_one_column_per_line"}} "{{t "webhooks.path_field"}}"</span>
         <textarea name="columns" rows="3" class="input mt-1 font-mono" placeholder="A = order.id&#10;B = customer.name"></textarea>
       </label>
-      <label class="block">
+      <label class="block" data-when="page_id@kind=sheet">
         <span class="text-sm font-medium">{{t "webhooks.sheet_sheet_name_empty_means"}}</span>
         <input name="tab" maxlength="100" autocomplete="off" class="input mt-1">
       </label>
-      <label class="block">
+      <label class="block" data-when="page_id@kind=tasks">
         <span class="text-sm font-medium">{{t "webhooks.task_board_column_name_or"}}</span>
         <input name="column" maxlength="100" autocomplete="off" placeholder="{{t "webhooks.do"}}" class="input mt-1">
       </label>
-      <label class="block">
+      <label class="block" data-when="page_id@kind=tasks">
         <span class="text-sm font-medium">{{t "webhooks.task_board_task_title"}}</span>
         <input name="title" maxlength="200" autocomplete="off" placeholder="ticket.subject" class="input mt-1 font-mono">
       </label>
-      <label class="block">
+      <label class="block" data-when="page_id@kind=tasks">
         <span class="text-sm font-medium">{{t "common.description"}}</span>
         <input name="desc" maxlength="200" autocomplete="off" placeholder="ticket.body" class="input mt-1 font-mono">
       </label>
-      <label class="block">
+      <label class="block" data-when="page_id@kind=tasks">
         <span class="text-sm font-medium">{{t "webhooks.assignee_email"}}</span>
         <input name="assignee" maxlength="200" autocomplete="off" placeholder="ticket.assignee" class="input mt-1 font-mono">
       </label>
-      <label class="block">
+      <label class="block" data-when="page_id@kind=tasks">
         <span class="text-sm font-medium">{{t "webhooks.due_date"}}</span>
         <input name="due" maxlength="200" autocomplete="off" placeholder="ticket.due" class="input mt-1 font-mono">
       </label>
-      <label class="block">
+      <label class="block" data-when="page_id@kind=tasks">
         <span class="text-sm font-medium">{{t "webhooks.label"}}</span>
         <input name="labels" maxlength="200" autocomplete="off" placeholder="ticket.tags" class="input mt-1 font-mono">
       </label>
@@ -121,7 +120,7 @@
 
   <section class="space-y-4" aria-labelledby="out-title">
     <div>
-      <h2 id="out-title" class="font-serif text-xl">{{t "common.outgoing_webhook"}}</h2>
+      <h2 id="out-title" class="text-base font-semibold">{{t "common.outgoing_webhook"}}</h2>
       <p class="mt-1 text-sm text-muted">{{t "webhooks.sends_signed_json_https_url"}}</p>
     </div>
     <form method="post" action="/settings/webhooks/out" class="card grid gap-3 sm:grid-cols-2" aria-label="{{t "webhooks.create_outgoing_webhook"}}">
@@ -167,7 +166,7 @@
 
   <section id="calendar" class="space-y-4" aria-labelledby="cal-title">
     <div>
-      <div class="flex items-center gap-1"><h2 id="cal-title" class="font-serif text-xl">{{t "webhooks.task_calendar_ics"}}</h2>{{template "help-link" "calendar"}}</div>
+      <div class="flex items-center gap-1"><h2 id="cal-title" class="text-base font-semibold">{{t "webhooks.task_calendar_ics"}}</h2>{{template "help-link" "calendar"}}</div>
       <p class="mt-1 text-sm text-muted">{{t "webhooks.secret_url_listing_due_dates"}}</p>
     </div>
     <div class="card space-y-3">

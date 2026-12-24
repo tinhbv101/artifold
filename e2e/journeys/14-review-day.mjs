@@ -30,6 +30,7 @@ export default [
       t.equal((await t.tool('an', 'list', { outdated: true })).pages.map((p) => [p.id, p.outdated]), [[id, true]]);
 
       await binh.goto(`/a/${id}`);
+      await binh.click('Có thể đã cũ');
       await binh.click('Nội dung vẫn đúng');
       await binh.gone('Có thể đã cũ');
       await binh.see('Chưa đặt ngày tiếp theo');
@@ -45,7 +46,7 @@ export default [
       await t.html('an', 'Mục lục', [gone, secret, missing].map((id) => `<a href="/a/${id}">link</a>`).join(' '));
       await t.api('an', 'DELETE', `/pages/${gone}`);
       const an = await t.open('an', '/');
-      await an.click('Tài khoản');
+      await an.click('Cài đặt');
       await an.click('Liên kết hỏng');
       await an.until('the links are not read yet', async () => {
         await an.goto('/broken-links');

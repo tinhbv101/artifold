@@ -4,7 +4,7 @@ Only the emails on the list can sign in.
 
 ## Add and remove members
 
-1. Click **Members** in the top bar.
+1. Open **Administration** and click **Members**.
 2. Enter an email and click **Add**.
 3. To remove someone, click **Remove** next to their email and confirm.
 

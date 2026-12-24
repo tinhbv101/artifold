@@ -1,6 +1,5 @@
 {{define "content"}}
 <div class="mx-auto max-w-3xl space-y-10">
-  <a href="/keys" class="back-link">{{template "icon-arrow-left"}} {{t "common.settings"}}</a>
   <div>
     <div class="flex items-center gap-1"><h1 class="page-title">{{t "common.automations"}}</h1>{{template "help-link" "automations"}}</div>
     <p class="mt-2 text-sm text-muted">{{t "common.rules"}} "{{t "common.when_then"}}" {{t "automations.run_as_current_permissions_if"}}</p>
@@ -9,7 +8,7 @@
 
   {{if .Rules}}
   <section class="space-y-3" aria-labelledby="rules-title">
-    <h2 id="rules-title" class="font-serif text-xl">{{t "automations.rules"}}</h2>
+    <h2 id="rules-title" class="text-base font-semibold">{{t "automations.rules"}}</h2>
     <ul class="sheet">
       {{range $r := .Rules}}
       <li class="sheet-row flex-wrap">
@@ -32,9 +31,8 @@
 
   {{$v := .}}
   <section class="space-y-4" aria-labelledby="edit-title">
-    <h2 id="edit-title" class="font-serif text-xl">{{if .Editing}}{{t "automations.edit_0" .Rule.Name}}{{else}}{{t "automations.create_rule"}}{{end}}</h2>
-    <p class="text-sm text-muted">{{t "automations.text_fields_can_insert_event"}} <code class="font-mono">{{"{{"}}{{t "common.name"}}{{"}}"}}</code>: {{range $i, $f := .Fields}}{{if $i}}, {{end}}<code class="font-mono">{{$f}}</code>{{end}}{{t "automations.no_formula_or_code_ever"}}</p>
-    <form method="post" action="{{if .Editing}}/automations/{{.Rule.ID}}{{else}}/automations{{end}}" class="card grid gap-3 sm:grid-cols-2" aria-label="{{if .Editing}}{{t "automations.edit_rule"}}{{else}}{{t "automations.create_rule"}}{{end}}">
+    <h2 id="edit-title" class="text-base font-semibold">{{if .Editing}}{{t "automations.edit_0" .Rule.Name}}{{else}}{{t "automations.create_rule"}}{{end}}</h2>
+    <form method="post" action="{{if .Editing}}/automations/{{.Rule.ID}}{{else}}/automations{{end}}" class="card grid gap-4 sm:grid-cols-2" data-smart aria-label="{{if .Editing}}{{t "automations.edit_rule"}}{{else}}{{t "automations.create_rule"}}{{end}}">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <label class="block">
         <span class="text-sm font-medium">{{t "automations.rule_name"}}</span>
@@ -47,120 +45,126 @@
           {{range .Workspaces}}<option value="ws:{{.ID}}"{{if eq .ID $v.Rule.WorkspaceID}} selected{{end}}>{{t "automations.workspace_0_2" .Name}}</option>{{end}}
         </select>
       </label>
-      <fieldset class="sm:col-span-2 grid gap-3 sm:grid-cols-3">
-        <legend class="text-sm font-medium">{{t "automations.when"}}</legend>
+      <fieldset class="step sm:grid-cols-3">
+        <legend>{{t "automations.when"}}</legend>
         <label class="block">
           <span class="text-xs text-muted">{{t "common.event"}}</span>
           <select name="trigger" class="input mt-1" aria-label="{{t "automations.trigger_event"}}">
             {{range .Triggers}}<option value="{{.ID}}"{{if eq .ID $v.Rule.Trigger.Type}} selected{{end}}>{{tv .Label}}</option>{{end}}
           </select>
         </label>
-        <label class="block">
+        <label class="block" data-when="trigger=comment">
           <span class="text-xs text-muted">{{t "automations.comment_keyword"}}</span>
           <input name="keyword" maxlength="50" autocomplete="off" value="{{.Rule.Trigger.Keyword}}" placeholder="{{t "automations.urgent"}}" class="input mt-1">
         </label>
-        <label class="block">
+        <label class="block" data-when="trigger=schedule,task.due">
           <span class="text-xs text-muted">{{t "automations.time_schedule_card_due_date"}}</span>
           <input name="at" type="time" value="{{.Rule.Trigger.At}}" class="input mt-1">
         </label>
-        <label class="block">
+        <label class="block" data-when="trigger=schedule">
           <span class="text-xs text-muted">{{t "automations.repeat"}}</span>
           <select name="every" class="input mt-1" aria-label="{{t "automations.repeat"}}">
             <option value="daily"{{if eq .Rule.Trigger.Every "daily"}} selected{{end}}>{{t "common.daily"}}</option>
             <option value="weekly"{{if eq .Rule.Trigger.Every "weekly"}} selected{{end}}>{{t "common.weekly"}}</option>
           </select>
         </label>
-        <label class="block">
+        <label class="block" data-when="trigger=schedule every=weekly">
           <span class="text-xs text-muted">{{t "automations.weekday_weekly"}}</span>
           <select name="weekday" class="input mt-1" aria-label="{{t "automations.day_week"}}">
             {{range $i, $d := .Weekdays}}<option value="{{$i}}"{{if eq $i $v.Rule.Trigger.Weekday}} selected{{end}}>{{tv $d}}</option>{{end}}
           </select>
         </label>
       </fieldset>
-      <fieldset class="sm:col-span-2 grid gap-3">
-        <legend class="text-sm font-medium">{{t "automations.if_optional_all_conditions_must"}}</legend>
+      <fieldset class="step">
+        <legend>{{t "automations.if_optional_all_conditions_must"}}</legend>
         {{range $i := slots 2}}{{$c := $v.Condition $i}}
-        <div class="grid gap-2 sm:grid-cols-3">
-          <select name="c{{$i}}_field" class="input" aria-label="{{t "automations.field_condition_0" $i}}">
+        <div class="grid gap-2 sm:grid-cols-3"{{if $i}} data-slot="c{{$i}}_field"{{end}}>
+          <select name="c{{$i}}_field" class="input" aria-label="{{t "automations.field_condition_0" (inc $i)}}">
             <option value="">—</option>
             {{range $v.Fields}}<option value="{{.}}"{{if eq . $c.Field}} selected{{end}}>{{.}}</option>{{end}}
           </select>
-          <select name="c{{$i}}_op" class="input" aria-label="{{t "automations.operator_condition_0" $i}}">
+          <select name="c{{$i}}_op" class="input" data-when="c{{$i}}_field=*" aria-label="{{t "automations.operator_condition_0" (inc $i)}}">
             <option value="equals"{{if eq $c.Op "equals"}} selected{{end}}>{{t "automations.equals"}}</option>
             <option value="contains"{{if eq $c.Op "contains"}} selected{{end}}>{{t "automations.contains"}}</option>
           </select>
-          <input name="c{{$i}}_value" maxlength="200" autocomplete="off" value="{{$c.Value}}" class="input" aria-label="{{t "automations.value_condition_0" $i}}">
+          <input data-when="c{{$i}}_field=*" name="c{{$i}}_value" maxlength="200" autocomplete="off" value="{{$c.Value}}" class="input" aria-label="{{t "automations.value_condition_0" (inc $i)}}">
         </div>
         {{end}}
+        <button type="button" class="btn btn-ghost btn-sm justify-self-start" data-slot-add="c" hidden>{{template "icon-plus"}} {{t "automations.add_condition"}}</button>
       </fieldset>
       {{range $i := slots 3}}{{$a := $v.Action $i}}
-      <fieldset class="sm:col-span-2 grid gap-3 sm:grid-cols-2 border-t border-line pt-3">
-        <legend class="text-sm font-medium">{{t "automations.then_action_0" $i}}</legend>
+      <fieldset class="step sm:grid-cols-2"{{if $i}} data-slot="a{{$i}}_type"{{end}}>
+        <legend>{{if $i}}{{t "automations.then_more"}}{{else}}{{t "automations.then"}}{{end}}</legend>
         <label class="block">
           <span class="text-xs text-muted">{{t "common.action"}}</span>
-          <select name="a{{$i}}_type" class="input mt-1" aria-label="{{t "automations.type_action_0" $i}}">
+          <select name="a{{$i}}_type" class="input mt-1" aria-label="{{t "automations.type_action_0" (inc $i)}}">
             <option value="">{{t "automations.none"}}</option>
             {{range $v.Actions}}<option value="{{.ID}}"{{if eq .ID $a.Type}} selected{{end}}>{{tv .Label}}</option>{{end}}
           </select>
         </label>
-        <label class="block">
+        <label class="block" data-when="a{{$i}}_type=*">
           <span class="text-xs text-muted">{{t "automations.target_page_task_board_sheet"}}</span>
-          <select name="a{{$i}}_page" class="input mt-1" aria-label="{{t "automations.target_page_action_0" $i}}">
+          <select name="a{{$i}}_page" class="input mt-1" aria-label="{{t "automations.target_page_action_0" (inc $i)}}">
             <option value="">{{t "automations.event_s_page"}}</option>
             {{range $v.Targets}}<option value="{{.ID}}"{{if eq .ID $a.PageID}} selected{{end}}>{{.Title}}</option>{{end}}
           </select>
         </label>
-        <label class="block">
+        <label class="block" data-when="a{{$i}}_type=create_card,move_card">
           <span class="text-xs text-muted">{{t "automations.column_name_or_id"}}</span>
           <input name="a{{$i}}_column" maxlength="200" autocomplete="off" value="{{$a.Column}}" placeholder="{{t "common.done"}}" class="input mt-1">
         </label>
-        <label class="block">
+        <label class="block" data-when="a{{$i}}_type=move_card,add_label">
           <span class="text-xs text-muted">{{t "automations.card_empty_means_event_s"}}</span>
           <input name="a{{$i}}_card" maxlength="200" autocomplete="off" value="{{$a.Card}}" placeholder="{{"{{"}}card_id{{"}}"}}" class="input mt-1 font-mono">
         </label>
-        <label class="block">
+        <label class="block" data-when="a{{$i}}_type=create_card">
           <span class="text-xs text-muted">{{t "automations.new_card_title"}}</span>
           <input name="a{{$i}}_title" maxlength="2000" autocomplete="off" value="{{$a.Title}}" class="input mt-1">
         </label>
-        <label class="block">
+        <label class="block" data-when="a{{$i}}_type=create_card,add_label,add_tag,notify,post_channel">
           <span class="text-xs text-muted">{{t "automations.content_label_or_tag"}}</span>
           <input name="a{{$i}}_text" maxlength="2000" autocomplete="off" value="{{$a.Text}}" class="input mt-1">
         </label>
-        <label class="block">
+        <label class="block" data-when="a{{$i}}_type=notify">
           <span class="text-xs text-muted">{{t "automations.notify_emails_separated_by_commas"}}</span>
           <input name="a{{$i}}_users" maxlength="2000" autocomplete="off" value="{{$v.UserEmails $a.Users}}" class="input mt-1">
         </label>
-        <label class="block">
+        <label class="block" data-when="a{{$i}}_type=post_channel">
           <span class="text-xs text-muted">{{t "automations.channel"}}</span>
-          <select name="a{{$i}}_channel" class="input mt-1" aria-label="{{t "automations.channel_action_0" $i}}">
+          <select name="a{{$i}}_channel" class="input mt-1" aria-label="{{t "automations.channel_action_0" (inc $i)}}">
             <option value="0">—</option>
             {{range $v.Channels}}<option value="{{.ID}}"{{if eq .ID $a.ChannelID}} selected{{end}}>{{.Name}}</option>{{end}}
           </select>
         </label>
-        <label class="block">
+        <label class="block" data-when="a{{$i}}_type=webhook">
           <span class="text-xs text-muted">{{t "common.outgoing_webhook"}}</span>
-          <select name="a{{$i}}_webhook" class="input mt-1" aria-label="{{t "automations.webhook_action_0" $i}}">
+          <select name="a{{$i}}_webhook" class="input mt-1" aria-label="{{t "automations.webhook_action_0" (inc $i)}}">
             <option value="0">—</option>
             {{range $v.Hooks}}<option value="{{.ID}}"{{if eq .ID $a.WebhookID}} selected{{end}}>{{.URL}}</option>{{end}}
           </select>
         </label>
-        <label class="block">
+        <label class="block" data-when="a{{$i}}_type=append_row">
           <span class="text-xs text-muted">{{t "automations.sheet_empty_means_first_sheet"}}</span>
           <input name="a{{$i}}_tab" maxlength="100" autocomplete="off" value="{{$a.Tab}}" class="input mt-1">
         </label>
-        <label class="block sm:col-span-2">
+        <label class="block sm:col-span-2" data-when="a{{$i}}_type=append_row">
           <span class="text-xs text-muted">{{t "automations.sheet_row_one_line_each"}} "{{t "automations.value"}}" {{t "automations.written_as_text"}}</span>
           <textarea name="a{{$i}}_cells" rows="2" class="input mt-1 font-mono">{{$v.Cells $a.Cells}}</textarea>
         </label>
       </fieldset>
       {{end}}
+      <button type="button" class="btn btn-ghost btn-sm justify-self-start sm:col-span-2" data-slot-add="a" hidden>{{template "icon-plus"}} {{t "automations.add_action"}}</button>
       <div class="sm:col-span-2"><button class="btn btn-primary">{{if .Editing}}{{t "automations.save_rule"}}{{else}}{{t "automations.create_rule"}}{{end}}</button></div>
     </form>
+    <details class="text-sm text-muted">
+      <summary class="inline-link cursor-pointer">{{t "automations.insert_values"}}</summary>
+      <p class="mt-2">{{t "automations.text_fields_can_insert_event"}} <code class="font-mono">{{"{{"}}{{t "common.name"}}{{"}}"}}</code>: {{range $i, $f := .Fields}}{{if $i}}, {{end}}<code class="font-mono">{{$f}}</code>{{end}}{{t "automations.no_formula_or_code_ever"}}</p>
+    </details>
   </section>
 
   {{if .Editing}}
   <section class="space-y-3" aria-labelledby="runs-title">
-    <h2 id="runs-title" class="font-serif text-xl">{{t "automations.run_log"}}</h2>
+    <h2 id="runs-title" class="text-base font-semibold">{{t "automations.run_log"}}</h2>
     {{if .Runs}}
     <ul class="sheet">
       {{range .Runs}}
@@ -168,7 +172,7 @@
         <span class="badge{{if eq .Status "ok"}} badge-ok{{end}}">{{if eq .Status "ok"}}{{t "automations.done_status"}}{{else if eq .Status "error"}}{{t "common.error"}}{{else if eq .Status "capped"}}{{t "automations.limit"}}{{else}}{{t "automations.paused"}}{{end}}</span>
         <div class="min-w-0 flex-1">
           <p class="truncate text-sm">{{range $.Triggers}}{{if eq .ID $.Rule.Trigger.Type}}{{tv .Label}}{{end}}{{end}}{{with .Error}} · {{tm .}}{{end}}</p>
-          <p class="text-xs text-muted">{{when .At}} UTC</p>
+          <p class="text-xs text-muted">{{template "clock" .At}}</p>
         </div>
       </li>
       {{end}}

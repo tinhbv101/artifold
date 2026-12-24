@@ -17,6 +17,63 @@
   osDark.addEventListener("change", paintTheme);
   // Page list layout, set before first paint like the theme.
   document.documentElement.dataset.view = localStorage.getItem("view") === "list" ? "list" : "grid";
+  root.dataset.side = localStorage.getItem("side") === "fold" ? "fold" : "wide";
+  root.dataset.details = localStorage.getItem("details") === "open" ? "open" : "closed";
+
+  document.addEventListener("DOMContentLoaded", function () {
+    var side = document.getElementById("sidebar");
+    if (!side) return;
+    var fold = side.querySelector("[data-side-fold]"), wide = matchMedia("(width >= 64rem)"), opener = null;
+    var foldLabel = fold.getAttribute("aria-label");
+    var openers = document.querySelectorAll("[data-side-open]");
+    function label() {
+      var text = root.dataset.side === "fold" ? fold.dataset.expand : foldLabel;
+      fold.setAttribute("aria-label", text);
+      fold.title = text;
+    }
+    fold.addEventListener("click", function () {
+      root.dataset.side = root.dataset.side === "fold" ? "wide" : "fold";
+      localStorage.setItem("side", root.dataset.side);
+      label();
+    });
+    label();
+    function drawer(open) {
+      if (open) root.dataset.drawer = "open"; else delete root.dataset.drawer;
+      document.querySelectorAll("body > :is(main, .topbar, .bottombar)").forEach(function (el) { el.inert = open; });
+      openers.forEach(function (b) { b.setAttribute("aria-expanded", String(open)); });
+      if (open) side.querySelector(".side-x").focus();
+      else if (opener) { opener.focus(); opener = null; }
+    }
+    openers.forEach(function (b) { b.addEventListener("click", function () { opener = b; drawer(true); }); });
+    document.querySelectorAll("[data-side-close]").forEach(function (b) { b.addEventListener("click", function () { drawer(false); }); });
+    side.querySelectorAll("[data-quick-open]").forEach(function (b) { b.addEventListener("click", function () { opener = null; drawer(false); }); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && root.dataset.drawer && !document.querySelector("dialog:modal")) drawer(false); });
+    wide.addEventListener("change", function () { opener = null; drawer(false); });
+  });
+
+  function localTimes(box) {
+    var fmt = new Intl.DateTimeFormat(root.lang, { dateStyle: "medium", timeStyle: "short" });
+    box.querySelectorAll('time[title$=" UTC"]').forEach(function (t) {
+      var at = new Date(t.dateTime);
+      if (isNaN(at)) return;
+      t.title = fmt.format(at);
+      if ("clock" in t.dataset) t.textContent = t.title;
+    });
+    box.querySelectorAll("[data-utc]").forEach(function (el) {
+      var utc = el.dataset.utc, local = fmt.format(new Date(el.dataset.time));
+      if (el.matches("option")) el.textContent = local;
+      ["aria-label", "hx-confirm"].forEach(function (name) {
+        if (el.hasAttribute(name)) el.setAttribute(name, el.getAttribute(name).replace(utc, local));
+      });
+      el.removeAttribute("data-utc");
+    });
+  }
+  document.addEventListener("DOMContentLoaded", function () { localTimes(document); });
+  document.addEventListener("DOMContentLoaded", function () {
+    var here = document.querySelector('.section-nav [aria-current="page"]');
+    if (here) here.closest(".section-nav").scrollLeft = here.offsetLeft - 16;
+  });
+  document.addEventListener("htmx:afterSwap", function (e) { localTimes(e.target.parentElement || document); });
 
   if (window.htmx) {
     htmx.config.allowEval = false;
@@ -366,6 +423,61 @@
     });
   });
 
+  document.addEventListener("click", function (e) {
+    var pick = e.target.closest && e.target.closest("[data-kind-pick]");
+    if (!pick) return;
+    document.querySelectorAll("[data-kind-pick]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === pick)); });
+    document.querySelectorAll("[data-kind-group]").forEach(function (g) { g.hidden = Boolean(pick.dataset.kindPick) && g.dataset.kindGroup !== pick.dataset.kindPick; });
+  });
+
+  document.addEventListener("input", function (e) {
+    var filters = e.target.matches('[role="search"] [name="q"]') && document.querySelector(".filter-form");
+    if (!filters) return;
+    filters.elements.q.value = e.target.value;
+    document.querySelectorAll("[data-chip]").forEach(function (a) {
+      var url = new URL(a.href);
+      if (e.target.value) url.searchParams.set("q", e.target.value); else url.searchParams.delete("q");
+      a.href = url;
+    });
+  });
+
+  function smartForm(form) {
+    function current(name) {
+      var parts = name.split("@"), el = form.elements[parts[0]];
+      if (!parts[1]) return el.disabled ? "" : el.value;
+      return el.selectedOptions[0] ? el.selectedOptions[0].dataset[parts[1]] : "";
+    }
+    function holds(rule) {
+      return rule.split(" ").every(function (one) {
+        var at = one.indexOf("="), value = current(one.slice(0, at)), wanted = one.slice(at + 1);
+        return wanted === "*" ? value !== "" : wanted.split(",").indexOf(value) >= 0;
+      });
+    }
+    function fields(el) { return el.matches("input, select, textarea") ? [el] : Array.from(el.querySelectorAll("input, select, textarea")); }
+    function show() {
+      form.querySelectorAll("[data-when]").forEach(function (el) {
+        var on = holds(el.dataset.when);
+        el.hidden = !on;
+        fields(el).forEach(function (f) { f.disabled = !on; });
+      });
+    }
+    var waiting = Array.from(form.querySelectorAll("[data-slot]")).filter(function (el) { return !form.elements[el.dataset.slot].value; });
+    waiting.forEach(function (el) { el.hidden = true; });
+    form.querySelectorAll("[data-slot-add]").forEach(function (button) {
+      function next() { return waiting.find(function (el) { return el.hidden && el.dataset.slot.startsWith(button.dataset.slotAdd); }); }
+      button.hidden = !next();
+      button.addEventListener("click", function () {
+        var el = next();
+        el.hidden = false;
+        fields(el)[0].focus();
+        button.hidden = !next();
+      });
+    });
+    form.addEventListener("change", show);
+    show();
+  }
+  document.addEventListener("DOMContentLoaded", function () { document.querySelectorAll("form[data-smart]").forEach(smartForm); });
+
   document.addEventListener("change", function (e) {
     var t = e.target;
     if (t.matches && t.matches("[data-autosubmit]") && t.form) t.form.requestSubmit();
@@ -456,6 +568,7 @@
         else if (e.key === "Enter") { e.preventDefault(); go(active); }
       });
       dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
+      document.querySelectorAll("[data-quick-open]").forEach(function (b) { b.addEventListener("click", open); });
     });
 
     document.addEventListener("keydown", function (e) {
@@ -702,16 +815,35 @@
           }
           // The sections below the frame that notes link to must reach their section even when the board fills a phone screen.
           var root = this.$root;
-          var toComments = function () {
+          var sections = ["comments", "attachments", "review", "reads-panel", "freshness"];
+          var toSection = function () {
             var anchor = location.hash.slice(1);
-            if (["comments", "review", "reads-panel", "freshness"].indexOf(anchor) < 0) return;
+            if (sections.indexOf(anchor) < 0) return;
             root.classList.remove("board-full");
             var t = root.querySelector('[x-on\\:click="toggleBoard"]');
             if (t) t.setAttribute("aria-pressed", "true");
+            self.showDetails(true);
             document.getElementById(anchor)?.scrollIntoView(); // the public page has no comment list
           };
-          window.addEventListener("hashchange", toComments);
-          toComments();
+          window.addEventListener("hashchange", toSection);
+          root.addEventListener("click", function (e) {
+            var a = e.target.closest('a[href^="#"]');
+            if (a && a.hash === location.hash) toSection();
+          });
+          this.showDetails(document.documentElement.dataset.details === "open");
+          toSection();
+        },
+        showDetails: function (open) {
+          var button = this.$root.querySelector("[data-details-toggle]");
+          if (!button) return;
+          document.documentElement.dataset.details = open ? "open" : "closed";
+          button.setAttribute("aria-expanded", String(open));
+        },
+        toggleDetails: function () {
+          if (matchMedia("(width < 64rem)").matches) return document.getElementById("details").scrollIntoView();
+          var open = document.documentElement.dataset.details !== "open";
+          this.showDetails(open);
+          localStorage.setItem("details", open ? "open" : "closed");
         },
         toggleBoard: function (e) {
           var full = this.$root.classList.toggle("board-full");

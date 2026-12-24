@@ -5,7 +5,7 @@ Bạn có thể bắt đầu từ mẫu có sẵn nội dung, từ mẫu của n
 ## Tạo từ mẫu
 
 1. Bấm **Trang mới**.
-2. Trong mục **Mẫu** hoặc **Mẫu của nhóm**, bấm tên mẫu.
+2. Bấm một loại trang ở hàng trên để chỉ xem mẫu của loại đó, hoặc bấm **Mẫu của nhóm**. Sau đó bấm tên mẫu.
 3. Nếu mẫu có chỗ điền, nhập **Tiêu đề trang** và các ô còn lại, rồi bấm **Tạo trang**.
 
 ## Tải lên trang HTML

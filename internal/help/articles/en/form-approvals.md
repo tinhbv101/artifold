@@ -14,7 +14,7 @@ A form page with its own script takes no answers that need approval, because the
 
 ## Approve or refuse
 
-1. Open **Approvals** in the account menu or in **Activity**. **Waiting for me** lists the requests that wait for you.
+1. Open **Approvals** in the sidebar or in **Activity**. **Waiting for me** lists the requests that wait for you.
 2. Open a request and read the answers exactly as they were sent. Editing the answers sheet does not change them.
 3. Add a note if you like, then click **Approve** or **Refuse**.
 
