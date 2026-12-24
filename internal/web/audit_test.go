@@ -67,8 +67,22 @@ func TestAuditReadsAsSentences(t *testing.T) {
 			t.Errorf("log shows %q", bad)
 		}
 	}
-	if all := admin.get("/admin/audit").Body.String(); strings.Contains(all, "Trang kín") {
-		t.Error("the log shows the title of a page the administrator cannot open")
+	for _, id := range []string{seen.ID, hidden.ID} {
+		if _, err := e.ps.AddAttachment(ctx, user.user, id, "tep-"+id[:8]+".txt", strings.NewReader("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := admin.get("/admin/audit").Body.String()
+	for _, bad := range []string{"Trang kín", "tep-" + hidden.ID[:8]} {
+		if strings.Contains(all, bad) {
+			t.Errorf("the log shows %q of a page the administrator cannot open", bad)
+		}
+	}
+	if !strings.Contains(all, "tep-"+seen.ID[:8]) {
+		t.Error("the log hides the file name of a page the administrator can open")
+	}
+	if own := user.get("/a/" + hidden.ID + "/audit").Body.String(); !strings.Contains(own, "tep-"+hidden.ID[:8]) {
+		t.Error("the owner no longer sees the file name")
 	}
 	if got := auditFacts("vi", `{"b":"x","a":[1,2],"on":true}`); strings.Join(got, "|") != "a: 1, 2|b: x|Bật: có" {
 		t.Errorf("facts = %v", got)

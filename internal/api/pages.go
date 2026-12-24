@@ -35,7 +35,7 @@ type pageJSON struct {
 	DeletedAt  *string    `json:"deleted_at"`
 	UpdatedAt  string     `json:"updated_at"`
 	ThumbURL   *string    `json:"thumb_url"`
-	ThumbRev   *int64     `json:"thumb_rev"` // file mtime in Unix seconds, for client cache keys
+	ThumbRev   *int64     `json:"thumb_rev,omitempty"` // file mtime in Unix seconds, for client cache keys
 	ExportURL  *string    `json:"export_url"`
 	Exports    []string   `json:"exports"` // formats of /export.{pdf|png}; never null
 	// Live kind ("board", "sheet", "design"); omitted for a plain page.

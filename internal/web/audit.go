@@ -55,8 +55,8 @@ func (h pageHandlers) auditRows(r *http.Request, u auth.User, f audit.Filter) ([
 		title, open := titles[e.PageID]
 		out[i] = auditRow{e, title, auditFacts(reqLang(r), e.Details)}
 		if e.PageID != "" && !open {
-			hidden := i18n.T(reqLang(r), "common.title") + ": "
-			out[i].Facts = slices.DeleteFunc(out[i].Facts, func(f string) bool { return strings.HasPrefix(f, hidden) })
+			title, name := i18n.T(reqLang(r), factKeys["title"])+": ", i18n.T(reqLang(r), factKeys["name"])+": "
+			out[i].Facts = slices.DeleteFunc(out[i].Facts, func(f string) bool { return strings.HasPrefix(f, title) || strings.HasPrefix(f, name) })
 		}
 	}
 	return out, nil

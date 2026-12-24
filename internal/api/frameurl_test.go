@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -127,5 +128,15 @@ func TestFrameURLNamesItsVersionAndShell(t *testing.T) {
 		if detail.Version != 1 || detail.Shell == nil || *detail.Shell != want {
 			t.Errorf("%q page detail = %+v, want version 1 and shell %v", html, detail, want)
 		}
+	}
+}
+
+func TestPageWithoutThumbnailOmitsThumbRev(t *testing.T) {
+	b, err := json.Marshal(pageJSON{ID: "p1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "thumb_rev") {
+		t.Errorf("installed Android apps cannot read a null thumb_rev: %s", b)
 	}
 }
