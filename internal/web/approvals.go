@@ -156,6 +156,8 @@ func (h approvalHandlers) change(do func(r *http.Request, u auth.User, id int64)
 		switch {
 		case errors.Is(err, form.ErrStepClosed):
 			h.show(w, r, id, http.StatusConflict, i18n.T(reqLang(r), "approvals.step_closed"))
+		case errors.Is(err, form.ErrSheetLocked):
+			h.show(w, r, id, http.StatusConflict, "")
 		case errors.Is(err, pages.ErrInvalid):
 			h.show(w, r, id, http.StatusBadRequest, plainProblem(err, reqLang(r)))
 		case err != nil:

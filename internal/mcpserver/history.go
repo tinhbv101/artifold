@@ -8,6 +8,7 @@ import (
 
 	"teampages/internal/live"
 	"teampages/internal/live/dashboard"
+	"teampages/internal/live/doc"
 )
 
 type SnapshotOut struct {
@@ -26,6 +27,13 @@ type LiveRestoreIn struct {
 	ID       string `json:"id" jsonschema:"page id"`
 	Snapshot int64  `json:"snapshot" jsonschema:"snapshot id from live_history"`
 	Confirm  string `json:"confirm,omitempty" jsonschema:"only after a needs confirm answer and the user's yes: the value it gave"`
+	// ClearVotes restores also the polls that people have voted in since; without it they are kept as they are.
+	ClearVotes bool `json:"clear_votes,omitempty" jsonschema:"documents: also restores polls that have votes and deletes votes that no longer fit; only when the user agreed. Without it such polls are kept as they are and named in kept_polls"`
+}
+
+type LiveRestoreOut struct {
+	Seq       int64    `json:"seq" jsonschema:"page version after the restore"`
+	KeptPolls []string `json:"kept_polls,omitempty" jsonschema:"questions of polls left as they are because people have voted"`
 }
 
 const liveHistoryDesc = "List the saved snapshots of a live page (whiteboard, sheet or design), newest first. One is kept at most every 10 minutes while the page is edited, and before large writes, imports and restores; at most 50 per page: up to 20 kept as one a day for days older than 24 hours, the rest the most recent. A restore by the same person on the same page is allowed once every 30 seconds. Any member who can view the page may list."
@@ -63,17 +71,20 @@ func (h *handler) liveHistory(ctx context.Context, req *mcp.CallToolRequest, in 
 	return nil, out, nil
 }
 
-func (h *handler) liveRestore(ctx context.Context, req *mcp.CallToolRequest, in LiveRestoreIn) (*mcp.CallToolResult, BoardWriteOut, error) {
+func (h *handler) liveRestore(ctx context.Context, req *mcp.CallToolRequest, in LiveRestoreIn) (*mcp.CallToolResult, LiveRestoreOut, error) {
 	u, err := h.user(ctx, req)
 	if err != nil {
-		return nil, BoardWriteOut{}, toolErr("live_restore", err)
+		return nil, LiveRestoreOut{}, toolErr("live_restore", err)
 	}
 	if err := dashboard.ConfirmChange(ctx, h.boards, h.svc, u, in.ID, in.Confirm, dashboard.RestoredFrom(ctx, h.boards, u, in.Snapshot)); err != nil {
-		return nil, BoardWriteOut{}, historyErr("live_restore", err)
+		return nil, LiveRestoreOut{}, historyErr("live_restore", err)
 	}
-	seq, err := h.boards.Restore(ctx, u.ID, in.ID, in.Snapshot)
+	done, err := h.boards.Restore(doc.ForTool(ctx, in.ClearVotes, nil), u.ID, in.ID, in.Snapshot)
 	if err != nil {
-		return nil, BoardWriteOut{}, historyErr("live_restore", err)
+		return nil, LiveRestoreOut{}, historyErr("live_restore", err)
 	}
-	return nil, BoardWriteOut{Seq: seq}, nil
+	if h.polls != nil && in.ClearVotes {
+		h.polls.Cleared(in.ID)
+	}
+	return nil, LiveRestoreOut{Seq: done.Seq, KeptPolls: done.Kept}, nil
 }

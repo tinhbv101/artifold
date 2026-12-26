@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -19,6 +20,7 @@ import (
 	"teampages/internal/i18n"
 	"teampages/internal/live"
 	"teampages/internal/live/doc"
+	"teampages/internal/notify"
 	"teampages/internal/pages"
 	"teampages/internal/push"
 	"teampages/internal/thumbs"
@@ -77,6 +79,8 @@ type offlineNode struct {
 type offlineItem struct {
 	Runs    []doc.Run
 	Checked bool
+	Who     string
+	Due     time.Time
 }
 
 type offlineHandlers struct{ pageHandlers }
@@ -189,7 +193,16 @@ func (h offlineHandlers) copy(w http.ResponseWriter, r *http.Request) {
 			h.fail(w, r, err)
 			return
 		}
-		v.Offline.Nodes = offlineNodes(doc.Load(view.Records).Blocks())
+		viewers, err := h.d.Pages.Viewers(r.Context(), p.ID)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		names := map[int64]string{}
+		for _, u := range viewers {
+			names[u.ID] = u.Name
+		}
+		v.Offline.Nodes = offlineNodes(doc.Load(view.Records).Blocks(), names)
 	} else if v.Offline.Picture, err = h.picture(p); err != nil {
 		h.fail(w, r, err)
 		return
@@ -224,7 +237,7 @@ func (h offlineHandlers) picture(p pages.Page) (template.URL, error) {
 
 var offlineTones = map[string]string{"note": "Ghi chú", "tip": "Mẹo", "warning": "Cảnh báo", "danger": "Nguy hiểm"}
 
-func offlineNodes(blocks []doc.Block) []offlineNode {
+func offlineNodes(blocks []doc.Block, names map[int64]string) []offlineNode {
 	var out []offlineNode
 	for i := 0; i < len(blocks); i++ {
 		b := blocks[i]
@@ -239,10 +252,14 @@ func offlineNodes(blocks []doc.Block) []offlineNode {
 			if end < 0 {
 				end = len(rest)
 			}
-			n = offlineNode{Kind: "fold", Open: b.Fold == "open", Alt: doc.PlainText(n.Runs), Nodes: offlineNodes(rest[:end])}
+			n = offlineNode{Kind: "fold", Open: b.Fold == "open", Alt: doc.PlainText(n.Runs), Nodes: offlineNodes(rest[:end], names)}
 			i += end
 		case "bullet", "number", "check":
-			item := offlineItem{n.Runs, b.Checked == 1}
+			item := offlineItem{Runs: n.Runs, Checked: b.Checked == 1}
+			if b.Type == "check" {
+				item.Who = names[b.Who]
+				item.Due, _ = time.Parse(time.DateOnly, b.Due)
+			}
 			if last := len(out) - 1; last >= 0 && out[last].Kind == b.Type {
 				out[last].Items = append(out[last].Items, item)
 				continue
@@ -286,6 +303,7 @@ func (h offlineHandlers) news(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		title, body := push.Text(reqLang(r), n.Note, n.PageTitle, n.ActorName)
+		body = cmp.Or(notify.OwnerText(reqLang(r), n.Note, n.ActorName), notify.BulkText(reqLang(r), n.Note, n.ActorName), body)
 		out = append(out, note{n.ID, title, body, activityHref(n)})
 	}
 	writeFrameJSON(w, map[string]any{"user": h.offlineKey(u.ID), "last": last, "items": out})

@@ -55,6 +55,8 @@ func TestHandlerChecksPublicLinkGen(t *testing.T) {
 	}
 	if rec := serve(h, "GET", "/t/"+tok(5, true)+"/index.html"); rec.Code != 200 {
 		t.Fatalf("current gen = %d", rec.Code)
+	} else if cc := rec.Header().Get("Cache-Control"); cc != "private, no-cache" {
+		t.Errorf("a visitor's copy may outlive the link: %q", cc)
 	}
 	if rec := serve(h, "GET", "/t/"+tok(4, true)+"/index.html"); rec.Code != 403 {
 		t.Errorf("old gen = %d", rec.Code)

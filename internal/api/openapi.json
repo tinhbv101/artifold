@@ -812,6 +812,18 @@
       }
      },
      {
+      "name": "locked",
+      "in": "query",
+      "required": false,
+      "description": "1 keeps only locked pages.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "1"
+       ]
+      }
+     },
+     {
       "name": "folder",
       "in": "query",
       "required": false,
@@ -1050,6 +1062,9 @@
     "operationId": "renamePage",
     "summary": "Rename a page",
     "responses": {
+     "409": {
+      "$ref": "#/components/responses/PageLocked"
+     },
      "200": {
       "description": "OK",
       "content": {
@@ -1304,6 +1319,238 @@
     ]
    }
   },
+  "/api/v1/pages/{id}/copy": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "copyPage",
+    "summary": "Copy a page you can open into a new private page of yours",
+    "description": "The copy holds the current files, or the live content as you see it. Shares, public links, comments, suggestions, history, attachments, form answers, votes, protected ranges, data sources, automations and webhooks stay behind, and the copy is not locked. Dashboard cards, embeds and relations keep pointing at their source pages. Nobody is notified. At most 5 copies a minute. The server makes one copy at a time; a request that waits too long for its turn answers 429.",
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Title of the copy. Default: \"Copy of\" and the page's title, in your language."
+         },
+         "keep_mine": {
+          "type": "boolean",
+          "description": "Documents, task boards and databases: keep what is assigned to you. Other people are always taken off."
+         }
+        }
+       },
+       "example": {
+        "title": "Q3 plan",
+        "keep_mine": true
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/lock": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "lockPage",
+    "summary": "Lock a page (its owner, or an editor when the owner allows it)",
+    "description": "Nobody, the owner included, changes the content of a locked page: every such request answers 409 until it is unlocked. Comments, reactions, sharing and reviews go on.",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   },
+   "delete": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "unlockPage",
+    "summary": "Unlock a page (its owner, or the editor who locked it)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "429": {
+      "$ref": "#/components/responses/RateLimited"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/editors-lock": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "tags": [
+     "Pages"
+    ],
+    "operationId": "setEditorsLock",
+    "summary": "Allow or forbid editors to lock the page (owner only)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "413": {
+      "$ref": "#/components/responses/TooLarge"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "on": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "on"
+        ]
+       },
+       "example": {
+        "on": true
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
   "/api/v1/pages/{id}/versions": {
    "parameters": [
     {
@@ -1349,7 +1596,7 @@
       "$ref": "#/components/responses/TooLarge"
      },
      "409": {
-      "description": "The page changed since base_version.",
+      "description": "The page changed since base_version, or it is locked (then only error is given).",
       "content": {
        "application/json": {
         "schema": {
@@ -1471,6 +1718,9 @@
     "operationId": "restoreVersion",
     "summary": "Publish an older version as the new current one",
     "responses": {
+     "409": {
+      "$ref": "#/components/responses/PageLocked"
+     },
      "200": {
       "description": "OK",
       "content": {
@@ -1592,6 +1842,13 @@
          "properties": {
           "seq": {
            "type": "integer"
+          },
+          "kept_polls": {
+           "type": "array",
+           "description": "Questions of the polls the restore left as they are because people have voted.",
+           "items": {
+            "type": "string"
+           }
           }
          },
          "required": [
@@ -2112,6 +2369,9 @@
      }
     },
     "responses": {
+     "409": {
+      "$ref": "#/components/responses/PageLocked"
+     },
      "201": {
       "description": "Created",
       "content": {
@@ -2171,6 +2431,9 @@
      "full"
     ],
     "responses": {
+     "409": {
+      "$ref": "#/components/responses/PageLocked"
+     },
      "204": {
       "$ref": "#/components/responses/NoContent"
      },
@@ -2832,7 +3095,11 @@
            "null"
           ],
           "format": "date",
-          "description": "Last day the link works; null or empty removes the limit."
+          "description": "Last day the link works, at most 10 years ahead. An empty string removes the limit; null, or leaving it out, keeps it."
+         },
+         "opens_at": {
+          "type": "string",
+          "description": "When the link opens: an RFC 3339 time with an offset, before the expiry and at most 10 years ahead. Until then visitors see only that time. An empty string opens the link now; leave it out to keep the time."
          },
          "password": {
           "type": "string"
@@ -2845,7 +3112,7 @@
          },
          "confirm": {
           "type": "string",
-          "description": "The confirm value of a 409 answer, given when a new last day makes an expired link of a dashboard with public data on work again."
+          "description": "The confirm value of a 409 answer, given when a new last day makes an expired link of a dashboard with public data on work again, or a waiting one opens sooner."
          }
         },
         "required": []
@@ -4333,6 +4600,429 @@
     ]
    }
   },
+  "/api/v1/glossary": {
+   "get": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "listTerms",
+    "summary": "Glossary terms you may read, in alphabetical order",
+    "description": "Those of the whole team and of the workspaces you belong to, an administrator too. Documents never contain the explanations; the app shows them beside the text.",
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "description": "Words to look for in terms, spellings and explanations; accents may be left out.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "workspace_id",
+      "in": "query",
+      "description": "Only the terms of this workspace; 0 for those of the whole team.",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Term"
+           }
+          }
+         },
+         "required": [
+          "items"
+         ]
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "post": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "addTerm",
+    "summary": "Add a glossary term",
+    "description": "Any member may add. At most 1,000 terms in the team. A term or spelling already used in the same place is refused with the term that has it.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "allOf": [
+         {
+          "$ref": "#/components/schemas/TermInput"
+         },
+         {
+          "required": [
+           "term",
+           "meaning"
+          ]
+         }
+        ]
+       },
+       "example": {
+        "term": "KPI",
+        "spellings": [
+         "chỉ số chính"
+        ],
+        "meaning": "Chỉ số đo kết quả công việc."
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Added",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Term"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/glossary/{tid}": {
+   "parameters": [
+    {
+     "name": "tid",
+     "in": "path",
+     "required": true,
+     "description": "Term id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "patch": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "changeTerm",
+    "summary": "Change a glossary term",
+    "description": "Only the person who added it or an administrator. Fields left out stay as they are.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TermInput"
+       },
+       "example": {
+        "meaning": "Chỉ số đo kết quả công việc theo quý."
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Changed",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Term"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   },
+   "delete": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "deleteTerm",
+    "summary": "Delete a glossary term",
+    "description": "Only the person who added it or an administrator.",
+    "responses": {
+     "204": {
+      "description": "Deleted"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/reminders": {
+   "get": {
+    "tags": [
+     "Notifications"
+    ],
+    "operationId": "listReminders",
+    "summary": "Your own open reminders, the next one first",
+    "description": "Nobody else can see that a reminder exists. A reminder about a page you can no longer open has lost: true and only its note.",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Reminder"
+           }
+          }
+         },
+         "required": [
+          "items"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/reminders/{rid}": {
+   "parameters": [
+    {
+     "name": "rid",
+     "in": "path",
+     "required": true,
+     "description": "Reminder id.",
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "patch": {
+    "tags": [
+     "Notifications"
+    ],
+    "operationId": "changeReminder",
+    "summary": "Change the time or the note of an open reminder",
+    "description": "Answers 404 once the reminder was sent.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "at": {
+          "type": "string",
+          "format": "date-time"
+         },
+         "note": {
+          "type": "string",
+          "maxLength": 300
+         }
+        }
+       },
+       "example": {
+        "at": "2027-01-04T09:00:00+07:00"
+       }
+      }
+     }
+    },
+    "responses": {
+     "204": {
+      "description": "Changed"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   },
+   "delete": {
+    "tags": [
+     "Notifications"
+    ],
+    "operationId": "deleteReminder",
+    "summary": "Delete an open reminder",
+    "responses": {
+     "204": {
+      "description": "Deleted"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/reminders": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Notifications"
+    ],
+    "operationId": "addReminder",
+    "summary": "Remind yourself about a page or a comment on it",
+    "description": "At most 200 open reminders a person, up to five years ahead; a time that has passed is refused. A request repeated with the same page, comment, note and time answers with the open reminder it made before.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "RFC 3339 time with an offset."
+         },
+         "note": {
+          "type": "string",
+          "maxLength": 300
+         },
+         "ref": {
+          "type": "string",
+          "description": "A comment on the page: c and a page comment id, t and a live comment id, or f and an attachment id. Leave out for the page itself."
+         }
+        },
+        "required": [
+         "at"
+        ]
+       },
+       "example": {
+        "at": "2027-01-04T09:00:00+07:00",
+        "note": "Check the numbers"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Reminder"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
   "/api/v1/my-threads": {
    "get": {
     "tags": [
@@ -5568,6 +6258,150 @@
     ]
    }
   },
+  "/api/v1/my-work": {
+   "get": {
+    "tags": [
+     "Tasks"
+    ],
+    "operationId": "getMyWork",
+    "summary": "What is waiting for the caller, by day",
+    "description": "Open cards and document tasks assigned to the caller, review and approval requests they have to decide, review days they are in charge of and their own reminders, only on pages they can open now. Pages to confirm (kind read) are for session tokens only: an API key does not get them, and asking for kind read gives it 400. Ordered by day, entries without a day last. Weeks end on Sunday. Looks at up to 1,000 task boards and takes cards from up to 100 that hold some for the caller, and gives at most 2,000 items; partial is true when something was left out. A card with can_finish true can be finished with POST /api/v1/pages/{id}/tasks/cards/{card}/done.",
+    "parameters": [
+     {
+      "name": "kind",
+      "in": "query",
+      "required": false,
+      "description": "Only this kind.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "card",
+        "doc_task",
+        "review",
+        "approval",
+        "read",
+        "review_day",
+        "reminder"
+       ]
+      }
+     },
+     {
+      "name": "timezone",
+      "in": "query",
+      "required": false,
+      "description": "The caller's IANA time zone, such as Asia/Ho_Chi_Minh, for today and the days of reminders; the server's own when left out. An unknown zone gives 400.",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "today": {
+           "type": "string",
+           "format": "date"
+          },
+          "timezone": {
+           "type": "string"
+          },
+          "partial": {
+           "type": "boolean"
+          },
+          "items": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "kind": {
+              "type": "string"
+             },
+             "group": {
+              "type": "string",
+              "enum": [
+               "overdue",
+               "today",
+               "week",
+               "later",
+               "none"
+              ]
+             },
+             "title": {
+              "type": "string"
+             },
+             "page_id": {
+              "type": "string"
+             },
+             "page_title": {
+              "type": "string"
+             },
+             "id": {
+              "type": "string",
+              "description": "Card, block, review round, approval request, reading round or reminder id."
+             },
+             "day": {
+              "type": "string",
+              "format": "date"
+             },
+             "at": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Time of a reminder."
+             },
+             "from": {
+              "type": "string",
+              "description": "Who asks."
+             },
+             "can_finish": {
+              "type": "boolean"
+             },
+             "lost": {
+              "type": "boolean",
+              "description": "A reminder about a page that can no longer be opened."
+             },
+             "url": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "kind",
+             "group",
+             "title"
+            ]
+           }
+          }
+         },
+         "required": [
+          "today",
+          "timezone",
+          "items",
+          "partial"
+         ]
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
   "/api/v1/workload": {
    "get": {
     "tags": [
@@ -6513,6 +7347,9 @@
     "operationId": "createClip",
     "summary": "Save page content or a screenshot",
     "responses": {
+     "409": {
+      "$ref": "#/components/responses/PageLocked"
+     },
      "201": {
       "description": "Created",
       "content": {
@@ -6842,6 +7679,27 @@
      "outdated": {
       "type": "boolean",
       "description": "The review day of the page has come, so its content may be out of date; missing when it has not."
+     },
+     "locked_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the page was locked; missing on an open page."
+     },
+     "locked_by": {
+      "type": "string",
+      "description": "Who locked it."
+     },
+     "can_lock": {
+      "type": "boolean",
+      "description": "You may lock it now; missing when you may not."
+     },
+     "can_unlock": {
+      "type": "boolean",
+      "description": "You may unlock it now; missing when you may not."
+     },
+     "editors_lock": {
+      "type": "boolean",
+      "description": "Its owner lets editors lock it; missing when not."
      }
     },
     "required": [
@@ -7299,6 +8157,14 @@
       "format": "date",
       "description": "Last day the link works (Vietnam time)."
      },
+     "opens_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time",
+      "description": "When the link opens; null when it is open already."
+     },
      "has_password": {
       "type": "boolean"
      },
@@ -7309,6 +8175,7 @@
     "required": [
      "public_url",
      "expires",
+     "opens_at",
      "has_password",
      "guest_comments"
     ]
@@ -7635,6 +8502,126 @@
      "ref",
      "created_at",
      "read"
+    ]
+   },
+   "Term": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "term": {
+      "type": "string"
+     },
+     "spellings": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "meaning": {
+      "type": "string",
+      "description": "Plain text."
+     },
+     "workspace_id": {
+      "type": "integer",
+      "description": "Missing for a term of the whole team."
+     },
+     "workspace": {
+      "type": "string"
+     },
+     "page_id": {
+      "type": "string",
+      "description": "A page that says more; missing when there is none or you cannot open it."
+     },
+     "page_title": {
+      "type": "string"
+     },
+     "author": {
+      "type": "string",
+      "description": "Who added it; missing once the account is gone."
+     },
+     "can_edit": {
+      "type": "boolean"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "id",
+     "term",
+     "spellings",
+     "meaning",
+     "can_edit",
+     "updated_at"
+    ]
+   },
+   "TermInput": {
+    "type": "object",
+    "properties": {
+     "term": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 80,
+      "description": "All capitals matches only in capitals."
+     },
+     "spellings": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+       "type": "string",
+       "maxLength": 80
+      }
+     },
+     "meaning": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "Plain text."
+     },
+     "workspace_id": {
+      "type": "integer",
+      "description": "A workspace you belong to; 0 for the whole team."
+     },
+     "page_id": {
+      "type": "string",
+      "description": "A page you can open; empty for none. A link to a page you cannot open is kept, and an attempt to remove it is refused."
+     }
+    }
+   },
+   "Reminder": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "note": {
+      "type": "string"
+     },
+     "page_id": {
+      "type": "string"
+     },
+     "page_title": {
+      "type": "string"
+     },
+     "ref": {
+      "type": "string",
+      "description": "The comment it opens; missing for the page itself and once the comment is gone."
+     },
+     "lost": {
+      "type": "boolean",
+      "description": "The page can no longer be opened."
+     }
+    },
+    "required": [
+     "id",
+     "at",
+     "note"
     ]
    },
    "Thread": {
@@ -8740,8 +9727,18 @@
      }
     }
    },
+   "PageLocked": {
+    "description": "The page is locked; nothing changed. Unlock it first.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   },
    "LiveConflict": {
-    "description": "The live page refused the change.",
+    "description": "The live page refused the change, or it is locked.",
     "content": {
      "application/json": {
       "schema": {

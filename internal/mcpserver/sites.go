@@ -67,7 +67,7 @@ type SiteListOut struct {
 func (h *handler) addSiteTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{Name: "site_list", Description: "List the websites you own: groups of your pages published together at /s/<slug>/ with a menu, search and theme."}, h.siteList)
 	mcp.AddTool(srv, &mcp.Tool{Name: "site_write", Description: "Create a website (omit id) or change one you own. Only your own pages can be listed. " +
-		"While published, every listed page is readable by anyone, even without its own public link (its link password and expiry do not apply); ask the user before publishing. " +
+		"While published, every listed page is readable by anyone, even without its own public link (its link password, opening time and expiry do not apply); ask the user before publishing. " +
 		"Comments and private live data are never shown. Fields you omit are kept; nav replaces the whole menu. When dashboards with public data on would become public, the first call answers needs confirm and names their source pages."}, h.siteWrite)
 }
 

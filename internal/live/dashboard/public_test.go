@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"teampages/internal/auth"
 	"teampages/internal/live"
@@ -145,10 +146,29 @@ func TestConfirmLinkAsksOnceForExactlyTheseSources(t *testing.T) {
 	if err := e.card(t, e.owner, "c1", fund); err != nil {
 		t.Fatal(err)
 	}
-	link := func(u auth.User, confirm string) error { return ConfirmLink(ctx, e.srv, e.ps, u, e.dash, confirm) }
+	link := func(u auth.User, confirm string) error {
+		t.Helper()
+		before, err := e.ps.PublicLinkOptions(ctx, e.owner, e.dash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, err := EnableLink(ctx, e.srv, e.ps, u, e.dash, pages.LinkPatch{}, confirm)
+		after, readErr := e.ps.PublicLinkOptions(ctx, e.owner, e.dash)
+		if readErr != nil || (err == nil) != (o.Token != "") || err == nil && after.Token != o.Token || err != nil && after.Token != before.Token {
+			t.Fatalf("link = %+v, stored %+v, %v %v", o, after, err, readErr)
+		}
+		return err
+	}
+	off := func() {
+		t.Helper()
+		if err := e.ps.DisablePublicLink(ctx, e.owner, e.dash); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := link(e.owner, ""); err != nil {
 		t.Fatalf("with public data off = %v", err)
 	}
+	off()
 	if err := e.setPublic(e.owner, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -159,6 +179,7 @@ func TestConfirmLinkAsksOnceForExactlyTheseSources(t *testing.T) {
 	if err := link(e.owner, first.Hash); err != nil {
 		t.Fatalf("confirmed = %v", err)
 	}
+	off()
 	if err := e.card(t, e.owner, "c2", other); err != nil {
 		t.Fatal(err)
 	}
@@ -179,11 +200,12 @@ func TestNoQuestionWhenTheSourceIsNoLongerReadable(t *testing.T) {
 	if err := errors.Join(e.card(t, e.editor, "c1", fund), e.setPublic(e.owner, 1)); err != nil {
 		t.Fatal(err)
 	}
-	wantAsk(t, "while the editor can view it", ConfirmLink(ctx, e.srv, e.ps, e.owner, e.dash, ""), "Sổ quỹ")
+	_, asked := EnableLink(ctx, e.srv, e.ps, e.owner, e.dash, pages.LinkPatch{}, "")
+	wantAsk(t, "while the editor can view it", asked, "Sổ quỹ")
 	if err := e.ps.RemoveShare(ctx, e.owner, fund, e.editor.Email); err != nil {
 		t.Fatal(err)
 	}
-	if err := ConfirmLink(ctx, e.srv, e.ps, e.owner, e.dash, ""); err != nil {
+	if _, err := EnableLink(ctx, e.srv, e.ps, e.owner, e.dash, pages.LinkPatch{}, ""); err != nil {
 		t.Errorf("nothing would show = %v", err)
 	}
 }
@@ -354,6 +376,36 @@ func TestRestoreAsksOnceForDataAndAccess(t *testing.T) {
 	}
 }
 
+func TestRestoreShowsNamesTheDataOfSeveralDashboards(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	fund := e.named(t, e.sheet(t, e.owner, 1), "Sổ quỹ")
+	other := e.page(t, e.owner, "Ngoài trang web", nil)
+	slug, title, on := "so-tay", "Sổ tay", true
+	_, err := e.ps.WriteSite(ctx, e.owner, 0, pages.SitePatch{Slug: &slug, Title: &title, Published: &on, Nav: &[]pages.SiteNav{{PageID: e.dash}}})
+	if err := errors.Join(err, e.card(t, e.owner, "c1", fund), e.setPublic(e.owner, 1)); err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{e.dash, other, "khong-co"}
+	if ask, err := RestoreShows(ctx, e.srv, e.ps, e.owner, ids...); ask != nil || err != nil {
+		t.Fatalf("nothing is in the trash, got %+v, %v", ask, err)
+	}
+	if err := errors.Join(e.ps.Delete(ctx, e.owner, e.dash), e.ps.Delete(ctx, e.owner, other)); err != nil {
+		t.Fatal(err)
+	}
+	ask, err := RestoreShows(ctx, e.srv, e.ps, e.owner, ids...)
+	if err != nil || ask == nil || !slices.Equal(ask.Titles, []string{"Sổ quỹ"}) {
+		t.Fatalf("question = %+v, %v", ask, err)
+	}
+	if got, err := RestoreShows(ctx, e.srv, e.ps, e.viewer, ids...); got != nil || err != nil {
+		t.Errorf("someone else learns %+v, %v", got, err)
+	}
+	var none *PublicDataError
+	if !ask.Covers(ask) || !ask.Covers(nil) || none.Covers(ask) || !none.Covers(nil) {
+		t.Error("Covers does not compare the sources")
+	}
+}
+
 func TestConfirmChangeComparesWhatVisitorsSee(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -371,6 +423,25 @@ func TestConfirmChangeComparesWhatVisitorsSee(t *testing.T) {
 	other := e.named(t, e.sheet(t, e.owner, 3), "Thu chi")
 	if err := change(e.owner, "c2", other, e.owner.ID); err != nil {
 		t.Fatalf("a page nobody outside can open = %v", err)
+	}
+	if _, err := e.ps.EnablePublicLink(ctx, e.owner, e.dash); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.ps.SetPublicLinkOptions(ctx, e.owner, e.dash, pages.LinkUpdate{OpensAt: time.Now().Add(24 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	wantAsk(t, "a link that opens by itself tomorrow", change(e.owner, "c2", other, e.owner.ID), "Thu chi")
+	now, later := "", time.Now().Add(48*time.Hour).Format(time.RFC3339)
+	wantAsk(t, "opening it now", ConfirmLinkTimes(ctx, e.srv, e.ps, e.owner, e.dash, nil, &now, ""), "Sổ quỹ")
+	if err := ConfirmLinkTimes(ctx, e.srv, e.ps, e.owner, e.dash, nil, &later, ""); err != nil {
+		t.Errorf("opening it later = %v", err)
+	}
+	if _, err := e.db.Exec(`UPDATE page_links SET opens_at = NULL, expires_at = 1 WHERE page_id = ?`, e.dash); err != nil {
+		t.Fatal(err)
+	}
+	wantAsk(t, "an expired link its owner may be extending", change(e.owner, "c2", other, e.owner.ID), "Thu chi")
+	if err := e.ps.DisablePublicLink(ctx, e.owner, e.dash); err != nil {
+		t.Fatal(err)
 	}
 	slug, title, on := "so-tay", "Sổ tay", true
 	if _, err := e.ps.WriteSite(ctx, e.owner, 0, pages.SitePatch{Slug: &slug, Title: &title, Published: &on, Nav: &[]pages.SiteNav{{PageID: e.dash}}}); err != nil {

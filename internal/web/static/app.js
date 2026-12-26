@@ -67,13 +67,50 @@
       });
       el.removeAttribute("data-utc");
     });
+    box.querySelectorAll('input[type="datetime-local"][data-sends]').forEach(function (el) {
+      var at = el.form.elements[el.dataset.sends].value;
+      if (at) el.value = localInput(new Date(at));
+    });
   }
   document.addEventListener("DOMContentLoaded", function () { localTimes(document); });
+  document.addEventListener("input", function (e) {
+    var el = e.target;
+    if (!el.dataset || !el.dataset.sends) return;
+    var field = el.form.elements[el.dataset.sends];
+    field.disabled = false;
+    if (el.type === "checkbox") field.value = el.checked ? "1" : "0";
+    else field.value = el.type === "datetime-local" && el.value ? new Date(el.value).toISOString() : el.value;
+  });
+  document.addEventListener("DOMContentLoaded", function () {
+    var box = document.querySelector("[data-wait-ms]"), timer = 0;
+    if (!box) return;
+    var at = Date.now() + Number(box.dataset.waitMs) + Math.random() * 5000;
+    function look() {
+      clearTimeout(timer);
+      var left = at - Date.now();
+      if (left <= 0) return location.replace(box.dataset.href);
+      timer = setTimeout(look, Math.min(left, 3600000));
+    }
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) look(); });
+    look();
+  });
+  document.addEventListener("click", function (e) { if (e.target.closest && e.target.closest("[data-print]")) window.print(); });
   document.addEventListener("DOMContentLoaded", function () {
     var here = document.querySelector('.section-nav [aria-current="page"]');
     if (here) here.closest(".section-nav").scrollLeft = here.offsetLeft - 16;
   });
   document.addEventListener("htmx:afterSwap", function (e) { localTimes(e.target.parentElement || document); });
+  document.addEventListener("DOMContentLoaded", function () {
+    if (!document.getElementById("sidebar")) return;
+    if (window.location.pathname === "/activity" && window.location.hash === "#reminders") return window.location.replace("/my-work?kind=reminder");
+    var zone = Intl.DateTimeFormat().resolvedOptions().timeZone, screen = document.querySelector("[data-zone]");
+    if (!zone) return;
+    var crumb = "tz=" + encodeURIComponent(zone);
+    var kept = function () { return document.cookie.split("; ").includes(crumb); };
+    if (kept()) return;
+    document.cookie = crumb + "; path=/; max-age=31536000; samesite=lax" + (window.location.protocol === "https:" ? "; secure" : "");
+    if (screen && kept()) window.location.reload();
+  });
 
   if (window.htmx) {
     htmx.config.allowEval = false;
@@ -112,6 +149,29 @@
     document.addEventListener("visibilitychange", function () {
       if (!document.hidden && Date.now() - at > every) refresh();
     });
+  });
+
+  var wasLocked = false;
+  function refresh(id) {
+    var n = document.getElementById(id);
+    if (n && window.htmx) htmx.trigger(n, "refresh");
+  }
+  function askLock() {
+    wasLocked = Boolean(document.getElementById("locked"));
+    refresh("lock-state");
+  }
+  document.addEventListener("htmx:beforeOnLoad", function (e) {
+    if (e.target.id === "lock-state" && e.detail.xhr.status === 401) e.preventDefault();
+  });
+  document.addEventListener("htmx:afterSwap", function (e) {
+    if (e.target.id !== "lock-state") return;
+    var locked = Boolean(document.getElementById("locked"));
+    document.querySelectorAll("[data-while-open]").forEach(function (n) {
+      if (locked) n.querySelectorAll("dialog[open]").forEach(function (dlg) { dlg.close(); });
+      n.hidden = locked;
+    });
+    document.querySelectorAll("[data-while-locked]").forEach(function (n) { n.hidden = !locked; });
+    if (locked !== wasLocked) refresh("attachments");
   });
 
   document.addEventListener("htmx:configRequest", function (e) {
@@ -154,6 +214,26 @@
     if (!member || !old) return;
     localStorage.removeItem("theme");
     if (root.dataset.theme === "system" && (old === "dark" || old === "light")) saveTheme(old);
+  });
+
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (!form.matches("form[data-once]")) return;
+    if (form.dataset.sent) e.preventDefault();
+    else {
+      form.dataset.sent = "1";
+      setTimeout(function () { delete form.dataset.sent; }, 20000);
+    }
+  });
+  window.addEventListener("pageshow", function () {
+    document.querySelectorAll("form[data-once]").forEach(function (form) { delete form.dataset.sent; });
+  });
+  var copyWaiting;
+  document.addEventListener("htmx:beforeRequest", function (e) {
+    var body = e.detail.target;
+    if (!body || body.id !== "copy-body") return;
+    if (copyWaiting === undefined) copyWaiting = body.innerHTML;
+    else body.innerHTML = copyWaiting;
   });
 
   document.addEventListener("htmx:responseError", function (e) {
@@ -483,6 +563,88 @@
     if (t.matches && t.matches("[data-autosubmit]") && t.form) t.form.requestSubmit();
   });
 
+  function morning(days) {
+    var now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 9);
+  }
+  function remindTime(when, local) {
+    if (when === "hour") return new Date(Date.now() + 3600000);
+    if (when === "tomorrow") return morning(1);
+    if (when === "monday") return morning((8 - new Date().getDay()) % 7 || 7);
+    return new Date(local);
+  }
+  function localInput(at) {
+    var two = function (n) { return String(n).padStart(2, "0"); };
+    return at.getFullYear() + "-" + two(at.getMonth() + 1) + "-" + two(at.getDate()) + "T" + two(at.getHours()) + ":" + two(at.getMinutes());
+  }
+  function clockText(at) { return new Intl.DateTimeFormat(root.lang, { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }).format(at); }
+  var remindTurn = 0;
+  function openReminder(d) {
+    var dlg = document.getElementById("remind"), form = dlg.querySelector("[data-remind-form]"), f = form.elements;
+    remindTurn++;
+    dlg.querySelector("[data-remind-save]").disabled = false;
+    form.reset();
+    form.setAttribute("action", d.remind);
+    dlg.querySelector("#remind-title").textContent = d.at ? dlg.dataset.edit : dlg.dataset.add;
+    dlg.querySelector("[data-remind-error]").hidden = true;
+    f.ref.value = d.ref || "";
+    f.at.value = "";
+    f.note.value = d.note || "";
+    f.local.min = localInput(new Date());
+    f.local.value = localInput(d.at ? new Date(d.at) : morning(1));
+    if (d.at) f.when.value = "pick";
+    form.querySelectorAll("[data-remind-at]").forEach(function (n) { n.textContent = clockText(remindTime(n.dataset.remindAt)); });
+    form.dispatchEvent(new Event("change"));
+    dlg.showModal();
+    form.querySelector("[name=when]:checked").focus();
+  }
+  document.addEventListener("change", function (e) {
+    var form = e.target.form;
+    if (form && form.matches("[data-remind-form]")) form.elements.at.value = "";
+  });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-remind]"), shut = e.target.closest && e.target.closest("[data-remind-close]");
+    if (shut || e.target.id === "remind") return document.getElementById("remind").close();
+    if (!b) return;
+    var menu = b.closest("details");
+    if (menu) {
+      menu.open = false;
+      menu.querySelector("summary").focus();
+    }
+    openReminder(b.dataset);
+  });
+  document.addEventListener("submit", async function (e) {
+    var form = e.target;
+    if (!form.matches || !form.matches("[data-remind-form]")) return;
+    e.preventDefault();
+    var f = form.elements, dlg = form.closest("dialog"), alert = dlg.querySelector("[data-remind-error]"), save = dlg.querySelector("[data-remind-save]");
+    var at = f.at.value ? new Date(f.at.value) : remindTime(f.when.value, f.local.value);
+    if (save.disabled || isNaN(at)) return;
+    var turn = remindTurn, action = form.getAttribute("action"), current = function () { return turn === remindTurn; };
+    save.disabled = true;
+    f.at.value = at.toISOString();
+    try {
+      var res = await fetch(action, { method: "POST", body: new URLSearchParams(new FormData(form)), headers: { "X-CSRF-Token": csrf(), "X-Requested-With": "fetch" } });
+      checkSession(res);
+      if (!res.ok) {
+        if (current()) f.at.value = "";
+        throw new Error(await res.text());
+      }
+      if (current()) {
+        dlg.close();
+        if (action.startsWith("/reminders/")) return window.location.reload();
+      }
+      toast(loc("Sẽ nhắc bạn lúc {0}", clockText(at)));
+    } catch (err) {
+      var text = err instanceof TypeError ? loc("Lỗi mạng, hãy thử lại") : err.message;
+      if (!current()) return toast(text);
+      alert.textContent = text;
+      alert.hidden = false;
+    } finally {
+      if (current()) save.disabled = false;
+    }
+  });
+
   (function quickSwitcher() {
     var dlg, input, list, items = [], active = -1, seq = 0, timer = 0;
 
@@ -714,6 +876,9 @@
           if (this.$root.dataset.live === undefined) {
             document.addEventListener("visibilitychange", check);
             window.addEventListener("focus", check);
+            document.addEventListener("visibilitychange", function () {
+              if (document.visibilityState === "visible" && navigator.onLine !== false) askLock();
+            });
           }
           // iOS ignores interactive-widget, so the board frame follows the visual viewport above the keyboard.
           var vv = window.visualViewport;
@@ -762,6 +927,7 @@
           var peopleURL = this.$root.dataset.people;
           if (this.$root.dataset.live !== undefined) {
             var dframe = this.$refs.frame, st = frameState(dframe), canSearch = this.$root.dataset.pageSearch !== undefined;
+            var remindURL = this.$root.dataset.reminders, canRemind = Boolean(remindURL && document.getElementById("remind"));
             var post = function (m) { if (st.trusted) dframe.contentWindow.postMessage(m, "*"); };
             var thread = function () {
               if (location.hash.startsWith("#card=")) {
@@ -781,10 +947,39 @@
               if (peopleURL) loadPeople(peopleURL).then(function (list) {
                 post({ k: "people", list: list.map(function (p) { return { id: p.id, name: p.name, token: p.token }; }) });
               });
+              if (canRemind) post({ k: "remind-ready" });
+              loadTerms();
               thread();
             };
+            var termsURL = this.$root.dataset.glossary, termForm = this.$root.dataset.glossaryForm, termsAt = 0, terms = {}, termsTag = null;
+            var loadTerms = async function () {
+              if (!termsURL) return;
+              termsAt = Date.now();
+              try {
+                var res = await fetch(termsURL, { headers: Object.assign({ "X-Requested-With": "fetch" }, termsTag && { "If-None-Match": termsTag }) });
+                if (res.status >= 500) return;
+                if (res.status !== 304) {
+                  terms = res.ok ? await res.json() : {};
+                  termsTag = res.ok ? res.headers.get("ETag") : null;
+                }
+                post({ k: "glossary", on: terms.on === true, terms: terms.terms || [] });
+              } catch (err) { return; }
+            };
+            if (termsURL) document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && Date.now() - termsAt >= 60000) loadTerms(); });
+            if (termsURL) setInterval(function () { if (document.visibilityState === "visible") loadTerms(); }, 60000);
+            if (termsURL) document.addEventListener("keydown", function (e) { if (e.key === "Escape") post({ k: "glossary-close" }); });
+            window.addEventListener("message", function (e) {
+              var d = e.data;
+              if (!termForm || e.source !== dframe.contentWindow || !st.trusted || !clicked() || !d || d.k !== "glossary-add" || typeof d.term !== "string") return;
+              location.assign(termForm + "&term=" + encodeURIComponent(d.term.slice(0, 80)));
+            });
             dframe.addEventListener("load", greet);
             greet();
+            window.addEventListener("message", function (e) {
+              var d = e.data;
+              if (e.source !== dframe.contentWindow || !st.trusted || !d || d.k !== "lock") return;
+              if ((d.on === true) !== Boolean(document.getElementById("locked"))) askLock();
+            });
             var viewsOf = null;
             window.addEventListener("message", function (e) {
               var d = e.data;
@@ -807,6 +1002,11 @@
               }
             });
             window.addEventListener("hashchange", thread);
+            window.addEventListener("message", function (e) {
+              var d = e.data;
+              if (!canRemind || e.source !== dframe.contentWindow || !st.trusted || !clicked() || !d || d.k !== "remind" || typeof d.id !== "string") return;
+              if (/^[A-Za-z0-9_.~:@+-]{1,40}$/.test(d.id)) openReminder({ remind: remindURL, ref: "t" + d.id });
+            });
             window.addEventListener("message", function (e) {
               var d = e.data;
               if (e.source !== dframe.contentWindow || !st.trusted || !clicked() || !d || d.k !== "open-page" || typeof d.id !== "string") return;

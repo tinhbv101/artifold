@@ -34,10 +34,13 @@ type historyView struct {
 	CSRF      string
 	Reasons   map[string]string
 	URL       string
+	KeptPolls []string
 }
 
 func (h pageHandlers) historyFail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, pages.ErrLocked):
+		h.fail(w, r, err)
 	case errors.Is(err, live.ErrNotLive):
 		h.fail(w, r, pages.ErrNotFound)
 	case errors.Is(err, live.ErrRate):
@@ -58,7 +61,9 @@ func renderHistory(w http.ResponseWriter, block string, v historyView) {
 	}
 }
 
-func (h pageHandlers) historyDialog(w http.ResponseWriter, r *http.Request) {
+func (h pageHandlers) historyDialog(w http.ResponseWriter, r *http.Request) { h.historyWith(w, r, nil) }
+
+func (h pageHandlers) historyWith(w http.ResponseWriter, r *http.Request, keptPolls []string) {
 	d := h.data(r, "")
 	p, err := h.d.Pages.Get(r.Context(), d.User, r.PathValue("id"))
 	if err != nil {
@@ -70,8 +75,8 @@ func (h pageHandlers) historyDialog(w http.ResponseWriter, r *http.Request) {
 		h.historyFail(w, r, err)
 		return
 	}
-	renderHistory(w, "history-dialog", historyView{Lang: d.Lang, Page: p, Snapshots: snaps, CSRF: d.CSRF, Reasons: snapshotReasons,
-		CanEdit: p.MyRole >= pages.RoleEdit && p.DeletedAt == nil})
+	renderHistory(w, "history-dialog", historyView{Lang: d.Lang, Page: p, Snapshots: snaps, CSRF: d.CSRF, Reasons: snapshotReasons, KeptPolls: keptPolls,
+		CanEdit: p.MyRole >= pages.RoleEdit && p.DeletedAt == nil && p.LockedAt == nil})
 }
 
 func (h pageHandlers) historyPreview(w http.ResponseWriter, r *http.Request) {
@@ -111,12 +116,13 @@ func (h pageHandlers) restoreSnapshot(w http.ResponseWriter, r *http.Request) {
 		h.historyFail(w, r, err)
 		return
 	}
-	if _, err := h.d.Live.Restore(r.Context(), d.User.ID, id, sid); err != nil {
+	done, err := h.d.Live.Restore(r.Context(), d.User.ID, id, sid)
+	if err != nil {
 		h.historyFail(w, r, err)
 		return
 	}
 	if r.Header.Get("HX-Request") == "true" {
-		h.historyDialog(w, r)
+		h.historyWith(w, r, done.Kept)
 		return
 	}
 	http.Redirect(w, r, "/a/"+id, http.StatusSeeOther)

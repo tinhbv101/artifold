@@ -76,7 +76,7 @@ func TestTurningDashboardDataPublicAnswersWithTheTitles(t *testing.T) {
 	forever := map[string]any{"expires": ""}
 	forever["confirm"] = ask("extending an expired link", http.MethodPatch, link, forever)
 	decode[struct{}](t, alice.do(http.MethodPatch, link, forever), http.StatusOK)
-	decode[struct{}](t, alice.do(http.MethodPatch, link, map[string]any{"expires": "2099-01-01"}), http.StatusOK)
+	decode[struct{}](t, alice.do(http.MethodPatch, link, map[string]any{"expires": time.Now().AddDate(1, 0, 0).Format("2006-01-02")}), http.StatusOK)
 
 	decode[struct{}](t, alice.do(http.MethodDelete, "/api/v1/pages/"+dash, nil), http.StatusNoContent)
 	restore := "/api/v1/pages/" + dash + "/restore"

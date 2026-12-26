@@ -6,10 +6,10 @@
   const PEER_TTL = 30000, IMG_MAX = 200 * 1024, IMG_EDGE = 1600;
   const IMG_SRC = /^data:image\/(svg\+xml|png|jpeg|webp)[;,]/;
   const TYPES = [['paragraph', loc('Đoạn văn')], ['h1', loc('Tiêu đề 1')], ['h2', loc('Tiêu đề 2')], ['h3', loc('Tiêu đề 3')], ['bullet', loc('Danh sách')],
-    ['number', loc('Danh sách số')], ['check', loc('Việc cần làm')], ['quote', loc('Trích dẫn')], ['code', loc('Mã')]];
-  const LABEL = { heading: loc('Tiêu đề'), paragraph: loc('Đoạn văn'), bullet: loc('Mục danh sách'), number: loc('Mục danh sách số'), check: loc('Việc cần làm'), quote: loc('Trích dẫn'), code: loc('Khối mã') };
+    ['number', loc('Danh sách số')], ['check', loc('Việc cần làm')], ['quote', loc('Trích dẫn')], ['code', loc('Mã')], ['poll', loc('Bình chọn')]];
+  const LABEL = { heading: loc('Tiêu đề'), paragraph: loc('Đoạn văn'), bullet: loc('Mục danh sách'), number: loc('Mục danh sách số'), check: loc('Việc cần làm'), quote: loc('Trích dẫn'), code: loc('Khối mã'), poll: loc('Bình chọn') };
   const TONES = { note: ['i', loc('Ghi chú')], tip: ['★', loc('Mẹo')], warning: ['!', loc('Cảnh báo')], danger: ['✕', loc('Nguy hiểm')] };
-  TYPES.splice(-1, 0, ...Object.entries(TONES).map(([k, [, label]]) => ['q-' + k, loc('Khung: {0}', label)]));
+  TYPES.splice(-2, 0, ...Object.entries(TONES).map(([k, [, label]]) => ['q-' + k, loc('Khung: {0}', label)]));
   const FOLDS = [['', loc('Không thu gọn')], ['open', loc('Thu gọn được, lúc đầu mở')], ['closed', loc('Thu gọn được, lúc đầu đóng')]];
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const str = (v) => (typeof v === 'string' ? v : '');
@@ -129,7 +129,7 @@
     const root = document.getElementById('doc');
     if (!root || !D || !E) return;
     root.classList.add('dc-on');
-    let state = {}, me = null, ready = false, final = false, focusId = null, idN = 0, panelBlock = null, people = [], lastSel = null;
+    let state = {}, me = null, ready = false, final = false, focusId = null, idN = 0, panelBlock = null, people = [], peopleKnown = false, lastSel = null;
     let sgOn = false, sgOpen = false, forward = false, drafting = false, hasDraft = false, draftUI = null, lastSend = null, live = null;
     const prefix = Math.random().toString(36).slice(2, 8);
     let painting = false, moved = null, landing = null;
@@ -141,11 +141,12 @@
     const member = () => Boolean(me && me.id > 0 && !final);
     const canSuggest = () => Boolean(me?.canSuggest && !final);
     const canWrite = () => canEdit() || canSuggest();
-    const canComment = () => member() && canWrite() && !drafting;
+    const moderates = () => canEdit() || Boolean(me?.locked && me.canDraft && canComment());
+    const canComment = () => member() && (canWrite() || Boolean(me?.canComment)) && !drafting;
     const suggesting = () => !drafting && (canSuggest() || (canEdit() && sgOn));
     const newId = () => `${me?.client || prefix}:${prefix}${++idN}`.slice(0, 40).replace(/[^A-Za-z0-9_.~:@+-]/g, '');
     const blocks = () => D.ordered(state);
-    const block = (id) => (isObj(state.blocks?.[id]) ? { ...state.blocks[id], id } : null);
+    const block = (id) => (isObj(state.blocks?.[id]) ? { ...state.blocks[id], id, ...(isObj(state.blocks[id].poll) ? { type: 'poll' } : {}) } : null);
     const cellEl = (id, i, j) => nodes.get(id)?.el.querySelectorAll('tr')[i]?.children[j] || null;
     const textEl = (id) => nodes.get(id)?.el.querySelector('.dc-text') || null;
 
@@ -163,12 +164,15 @@
     const bBtn = button('dc-tb dc-b', tools, 'B', loc('Đậm (Ctrl+B)'));
     const iBtn = button('dc-tb dc-i', tools, 'I', loc('Nghiêng (Ctrl+I)'));
     const cBtn = button('dc-tb dc-c', tools, '</>', loc('Mã trong dòng (Ctrl+E)'));
+    const tkBtn = button('dc-tb dc-tkbtn', tools, loc('Giao việc'), loc('Giao việc: chọn người làm và hạn'));
+    tkBtn.hidden = true;
     const aBtn = window.Live.icon(button('dc-tb', tools, '', loc('Liên kết (Ctrl+K)')), 'link');
     const tBtn = window.Live.icon(button('dc-tb', tools, '', loc('Chèn bảng')), 'table');
     const imBtn = window.Live.icon(button('dc-tb', tools, '', loc('Chèn ảnh')), 'image');
     const hrBtn = window.Live.icon(button('dc-tb', tools, '', loc('Chèn đường kẻ')), 'rule');
     const emBtn = window.Live.icon(button('dc-tb', tools, '', loc('Nhúng một trang khác')), 'embed');
     const tocBtn = window.Live.icon(button('dc-tb', tools, '', loc('Chèn mục lục tự động từ các tiêu đề')), 'toc');
+    const plBtn = window.Live.icon(button('dc-tb', tools, '', loc('Chèn bình chọn')), 'poll');
     const fileIn = h('input', '', tools);
     Object.assign(fileIn, { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml', hidden: true });
     const side = h('div', 'dc-side', bar);
@@ -215,7 +219,7 @@
       return c && { id: focusId, start: c.start, end: c.end };
     }
     function send(list, track = true) {
-      if (!canWrite() || !list.length) return Promise.resolve({ ok: false });
+      if (!(canWrite() || canComment()) || !list.length) return Promise.resolve({ ok: false });
       const ops = D.withBase(list, live.state);
       if (track) history.record(ops, live.state);
       const p = live.send(ops);
@@ -410,8 +414,36 @@
       else if (b.type === 'table') buildTable(b, body);
       else if (b.type === 'embed') buildEmbed(b, body);
       else if (b.type === 'toc') buildToc(body);
+      else if (b.type === 'poll') buildPoll(b, body);
       h('div', 'dc-who', el);
       return el;
+    }
+    let pollUI = null;
+    const pollsWaiting = [];
+    function buildPoll(b, body, source = '') {
+      const box = h('div', 'dc-pollbox', body);
+      if (pollUI) return pollUI.mount(box, b, source);
+      h('div', 'dc-pollq', box, str(b.poll.q));
+      const ul = h('ul', '', box);
+      for (const c of Array.isArray(b.poll.choices) ? b.poll.choices : []) h('li', '', ul, str(c?.t));
+      pollsWaiting.push([box, b, source]);
+      loadPoll();
+    }
+    function loadPoll() {
+      if (!SELF || pollUI || scripts.has('doc-poll@1.js')) return scripts.get('doc-poll@1.js');
+      return loadScript('doc-poll@1.js').then(() => {
+        pollUI = window.DocPoll.create({ h, button, root, toast, block, token: () => live.liveToken, canEdit: canGive,
+          mode: () => (drafting ? 'draft' : EMBEDDED ? 'view' : 'live'), patch: (id, fields) => { flushAll(); send([{ op: 'patch', coll: 'blocks', id, fields }]); } });
+        for (const [box, b, source] of pollsWaiting.splice(0)) {
+          if (!box.isConnected) continue;
+          box.replaceChildren();
+          pollUI.mount(box, b, source);
+        }
+      }, () => toast(loc('Không tải được phần bình chọn. Hãy tải lại trang.')));
+    }
+    async function askPoll(seed) {
+      await loadPoll();
+      return pollUI ? pollUI.ask(seed) : null;
     }
     function buildImage(b, body) {
       const img = h('img', 'dc-img', body);
@@ -450,7 +482,7 @@
       s.src = new URL('doc-shared@1.js', SELF).href;
       s.addEventListener('load', () => {
         shared = window.DocShared.create({ h, paintRuns, imgSrc: IMG_SRC, token: () => live.liveToken, unsent: () => live.outbox.unsent(),
-          mode: () => (!member() || EMBEDDED ? 'none' : drafting ? 'draft' : 'live'), callout, painted: () => { decorate(); findUI?.changed(); } });
+          mode: () => (!member() || EMBEDDED ? 'none' : drafting ? 'draft' : 'live'), callout, task: (b, body) => (taskUI ? taskUI.view(b, body) : (b.who || b.due) && loadTask()), painted: () => { decorate(); findUI?.changed(); }, poll: buildPoll, focusPoll: (pk, box) => pollUI.focus(pk, box) });
         render(state, true);
       });
       document.head.append(s);
@@ -471,14 +503,18 @@
     }
     function linkCheck(id) {
       const tx = textEl(id), c = tx && caretIn(tx);
-      const q = c && c.start === c.end && window.PageEmbed && !EMBEDDED ? D.linkQuery(D.runsText(D.domToRuns(tx)), c.start) : null;
+      const text = c && c.start === c.end && window.PageEmbed && !EMBEDDED ? D.runsText(D.domToRuns(tx)) : null;
+      const task = text !== null && canGive() && block(id)?.type === 'check' ? taskUI?.choices(text, c.start) : null;
+      const q = text === null ? null : task || D.linkQuery(text, c.start);
       if (!q) return closePick();
-      if (pick?.id !== id) {
+      if (pick?.id !== id || Boolean(pick.items) !== Boolean(task)) {
         closePick();
         const r = tx.getBoundingClientRect(), range = { start: q.start, end: c.start };
-        const ui = window.PageEmbed.picker({ x: r.left, y: r.bottom + 4, label: loc('Liên kết trang'), onPick: (it) => linkPicked(id, it, range), onClose: () => { if (pick?.ui === ui) pick = null; } });
+        const ui = window.PageEmbed.picker({ x: r.left, y: r.bottom + 4, label: task ? loc('Giao việc') : loc('Liên kết trang'),
+          ...(task ? { search: async () => pick?.items || [] } : {}), onPick: (it) => (task ? taskPicked : linkPicked)(id, it, range), onClose: () => { if (pick?.ui === ui) pick = null; } });
         pick = { id, ui, range };
       }
+      if (task) pick.items = task.items;
       Object.assign(pick.range, { start: q.start, end: c.start });
       pick.ui.query(q.q);
     }
@@ -488,6 +524,13 @@
       if (!b) return;
       const r = D.pageLink(b.runs, range.start, range.end, it.title, it.url);
       apply([{ op: 'patch', coll: 'blocks', id, fields: { runs: r.runs } }], { id, offset: r.caret });
+    }
+    function taskPicked(id, it, range) {
+      session.flush(id);
+      const b = block(id), now = b && taskUI.choices(D.runsText(b.runs), range.end);
+      if (!now?.items.some((x) => x.who === it.who)) return linkCheck(id);
+      const r = window.DocTask.choose(b.runs, range, it);
+      apply([{ op: 'patch', coll: 'blocks', id, fields: r.fields }], { id, offset: r.caret });
     }
     async function sharePicked(it) {
       const search = await shared.choices(it.id, (runs) => D.runsText(D.baseRuns(runs))).catch(() => null);
@@ -627,8 +670,8 @@
         return null;
       }
       const bs = D.ordered(live.state), nid = newId();
-      const { type, level, checked, tone, lang, fold } = was;
-      send(D.placeOps(bs, D.backAt(bs, was.at, after), { type, ...(level ? { level } : {}), ...(checked ? { checked } : {}), ...(tone ? { tone } : {}), ...(lang ? { lang } : {}), ...(fold ? { fold } : {}), ...typed }, nid, keys), false);
+      const { type, level, checked, tone, lang, fold, who, due } = was;
+      send(D.placeOps(bs, D.backAt(bs, was.at, after), { type, ...(level ? { level } : {}), ...(checked ? { checked } : {}), ...(tone ? { tone } : {}), ...(lang ? { lang } : {}), ...(fold ? { fold } : {}), ...(who ? { who } : {}), ...(due ? { due } : {}), ...typed }, nid, keys), false);
       if (offset !== null) reveal(nid, { source: true }), select(textEl(nid), offset);
       toast(loc('Khối bạn đang sửa vừa bị người khác xoá. Phần bạn vừa gõ được giữ lại trong một khối mới.'), 6000);
       return nid;
@@ -637,7 +680,7 @@
     function render(next, force) {
       state = isObj(next) ? next : {};
       if (moved && !session.composing) land();
-      const mode = `${canEdit()}|${member()}|${canWrite()}`;
+      const mode = `${canEdit()}|${member()}|${canWrite()}|${canComment()}`;
       if (focusId && !moved) syncFocused(mode);
       const counts = openCounts(), editKey = mode, all = blocks(), seen = new Set(all.map((b) => b.id));
       let ghost = null, dropped = false;
@@ -667,9 +710,10 @@
           let n = nodes.get(b.id);
           const kept = n && b.id === focusId && n.edit === editKey;
           if (!n || (!kept && (force || n.key !== key))) {
-            const el = build(b, num, counts.get(b.id) || 0);
+            const el = build(b, num, counts.get(b.id) || 0), held = n?.el.contains(document.activeElement) ? document.activeElement.dataset.pk : null;
             if (n?.el === cur) cur = el;
             if (n?.el.isConnected) n.el.replaceWith(el);
+            if (held) pollUI.focus(held, el);
             nodes.set(b.id, n = { el, key, shown: b.type === 'table' ? b.rows : D.normalize(b.runs), edit: editKey });
           } else if (n.key !== key) n.stale = key;
           n.data = b;
@@ -690,6 +734,7 @@
         painting = false;
       }
       decorate();
+      paintTasks();
       applyFolds();
       if (pick && !nodes.has(pick.id)) closePick();
       if (landing) {
@@ -703,6 +748,28 @@
       if (panelBlock) paintPanel();
       paintSuggest();
       findUI?.changed();
+    }
+
+    let taskUI = null;
+    const canGive = () => canEdit() && !suggesting();
+    function paintTasks() {
+      if (!taskUI) return void (blocks().some((b) => b.type === 'check') && loadTask());
+      const outer = painting;
+      painting = true;
+      try {
+        taskUI.paint();
+      } finally {
+        painting = outer;
+      }
+    }
+    function loadTask() {
+      if (!SELF || scripts.has('doc-task@1.js')) return scripts.get('doc-task@1.js');
+      return loadScript('doc-task@1.js').then(() => {
+        taskUI = window.DocTask.create({ h, button, root, nodes, block, canEdit: canGive, people: () => (peopleKnown ? people : null),
+          patch: (id, fields) => { flushAll(); send([{ op: 'patch', coll: 'blocks', id, fields }]); } });
+        render(state, true);
+        syncTools();
+      }, () => toast(loc('Không tải được phần giao việc. Hãy tải lại trang.')));
     }
 
     function decorate() {
@@ -860,7 +927,7 @@
       flushAll();
       const bs = blocks(), found = lastSel ? bs.findIndex((b) => b.id === lastSel.id) : -1, at = found < 0 ? bs.length : found + 1;
       const id = newId(), ops = D.placeOps(bs, at, data, id, keys);
-      if (D.isText(data.type)) return apply(ops, { id, offset: 0 });
+      if (D.isText(data.type) && !data.poll) return apply(ops, { id, offset: 0 });
       if (at < bs.length) return apply(ops), nodes.get(id)?.el.querySelector('.dc-cell')?.focus();
       const after = newId(), next = D.ordered(window.Live.applyOps(state, ops).state);
       apply([...ops, ...D.placeOps(next, next.length, { type: 'paragraph' }, after, keys)], { id: after, offset: 0 });
@@ -887,6 +954,10 @@
       if (b.type === 'code') return void document.execCommand('insertText', false, '\n');
       session.flush(id);
       let runs = D.normalize(block(id).runs);
+      if (c.start === c.end && c.start === 0 && runs.length && b.type === 'check' && (b.who || b.due)) {
+        const bs = blocks();
+        return apply(D.placeOps(bs, bs.findIndex((x) => x.id === id), { type: 'check' }, newId(), keys), { id, offset: 0 });
+      }
       const cut = c.end > c.start;
       if (cut) runs = D.concatRuns(D.sliceRuns(runs, 0, c.start), D.sliceRuns(runs, c.end));
       const bs = blocks().map((x) => (x.id === id ? { ...x, runs } : x));
@@ -896,9 +967,22 @@
     function backspace(id) {
       flushAll();
       const bs = blocks(), prev = bs[bs.findIndex((b) => b.id === id) - 1];
-      if (prev && block(id).type === 'paragraph' && isShut(prev.id)) return reveal(prev.id);
-      const r = D.merge(bs, id);
-      if (r) apply(r.ops, r.focus);
+      const r = D.merge(bs, id), was = block(id);
+      if (prev && isShut(prev.id) && r?.ops.some((o) => o.id === prev.id || o.to === prev.id)) return reveal(prev.id);
+      if (!r) return;
+      apply(r.ops, r.focus);
+      if (r.ops[0].op === 'join' && (was.who || was.due)) toast(loc('Dòng vừa gộp không còn người làm và hạn của nó. Nhấn Ctrl+Z để lấy lại.'), 6000);
+    }
+    function deleteBeforeTask(id) {
+      if (D.lengthOf(D.domToRuns(textEl(id)))) return false;
+      flushAll();
+      const bs = blocks(), next = bs[bs.findIndex((b) => b.id === id) + 1];
+      if (!next?.who && !next?.due) return false;
+      const r = D.merge(bs, next.id);
+      if (r?.ops[0].op !== 'delete') return false;
+      if (isShut(next.id)) reveal(next.id);
+      apply(r.ops, r.focus);
+      return true;
     }
     function moveBlock(id, dir) {
       flushAll();
@@ -918,9 +1002,9 @@
     }
 
     list.addEventListener('keydown', (e) => {
-      if (pick && pick.ui.key(e)) return;
+      if (pick && session.blocksKey(e) && pick.ui.key(e)) return;
       const id = blockOf(e.target), tx = e.target.closest?.('.dc-text'), key = e.key.toLowerCase();
-      if (id && e.target.closest?.('.dc-text, .dc-cell') && (e.ctrlKey || e.metaKey) && !e.altKey && (key === 'z' || (key === 'y' && !e.shiftKey))) {
+      if (id && e.target.closest?.('.dc-text, .dc-cell, .dc-pollbox') && (e.ctrlKey || e.metaKey) && !e.altKey && (key === 'z' || (key === 'y' && !e.shiftKey))) {
         e.preventDefault();
         return travel(key === 'y' || e.shiftKey);
       }
@@ -946,6 +1030,8 @@
       } else if (e.key === 'Backspace' && c && c.start === 0 && c.end === 0) {
         e.preventDefault();
         if (!sg) backspace(id);
+      } else if (e.key === 'Delete' && !sg && canEdit()) {
+        if (deleteBeforeTask(id)) e.preventDefault();
       } else if (e.key === 'ArrowUp' && c && c.start === 0 && c.end === 0) {
         if (focusNear(id, -1)) e.preventDefault();
       } else if (e.key === 'ArrowDown' && c && c.start === D.lengthOf(D.domToRuns(tx)) && c.start === c.end) {
@@ -981,6 +1067,7 @@
         e.preventDefault();
         if (!sg) backspace(id);
       }
+      if (e.inputType === 'deleteContentForward' && !sg && deleteBeforeTask(id)) e.preventDefault();
     });
     list.addEventListener('compositionstart', () => session.compositionStart());
     list.addEventListener('compositionend', (e) => {
@@ -992,6 +1079,7 @@
       } else if (session.compositionEnd(id) && !suggesting() && !waiting.has(id)) shortcutCheck(id);
       settleComposed(id);
       if (nodes.has(id)) codeUI?.typed(nodes.get(id).el);
+      if (nodes.has(id) && !suggesting() && !e.target.closest?.('.dc-cell')) linkCheck(id);
     });
     function settleComposed(id) {
       const lost = waiting.get(id), n = nodes.get(id);
@@ -1011,7 +1099,7 @@
     }
     list.addEventListener('input', (e) => {
       const id = blockOf(e.target);
-      if (!id || !canWrite()) return;
+      if (!id || !canWrite() || e.target.closest?.('.dc-pollbox')) return;
       if (e.target.closest?.('.dc-cell')) return void (canEdit() && !(session.composing || e.isComposing) && tableInput(id));
       if (e.target.classList?.contains('dc-alt')) return void (canEdit() && altInput(id, e.target));
       const sg = suggesting();
@@ -1025,6 +1113,22 @@
       clearTimeout(altTimers.get(id));
       altTimers.set(id, setTimeout(() => send([{ op: 'patch', coll: 'blocks', id, fields: { alt: inp.value.slice(0, 300) } }]), 400));
     }
+    function pasteTask(id, html, text) {
+      const task = taskUI?.paste(html, text, id);
+      if (!task) return false;
+      if (task.lost) toast(loc('Người được giao không xem được trang này nên dòng vừa dán không giao cho ai.'), 6000);
+      apply([{ op: 'patch', coll: 'blocks', id, fields: task.fields }], { id, offset: text.length });
+      return true;
+    }
+    for (const type of ['copy', 'cut']) {
+      list.addEventListener(type, (e) => {
+        const id = blockOf(e.target), tx = e.target.closest?.('.dc-text');
+        if (!id || !tx || !canGive()) return;
+        session.flush(id);
+        if (!taskUI?.copy(e, id, caretIn(tx)) || type === 'copy') return;
+        apply([{ op: 'patch', coll: 'blocks', id, fields: { runs: [], who: null, due: null } }], { id, offset: 0 });
+      });
+    }
     list.addEventListener('paste', (e) => {
       const id = blockOf(e.target), tx = e.target.closest?.('.dc-text, .dc-cell, .dc-alt');
       if (!id || !tx || tx.classList.contains('dc-alt')) return;
@@ -1033,6 +1137,14 @@
       if (!text || !canWrite()) return;
       if (suggesting()) return void (tx.classList.contains('dc-text') && document.execCommand('insertText', false, text));
       if (!canEdit()) return;
+      if (tx.classList.contains('dc-text')) {
+        const html = e.clipboardData.getData('text/html') || '';
+        if (SELF && !taskUI && html.includes('data-doc-task=')) {
+          const put = () => { if (!pasteTask(id, html, text)) document.execCommand('insertText', false, text); };
+          return void loadTask().then(put, put);
+        }
+        if (pasteTask(id, html, text)) return;
+      }
       const b = block(id);
       if (tx.classList.contains('dc-cell') || b?.type === 'code' || !text.includes('\n')) {
         return void document.execCommand('insertText', false, tx.classList.contains('dc-cell') ? text.replace(/\s*\n\s*/g, ' ') : text);
@@ -1054,6 +1166,7 @@
         return;
       }
       if (act === 'comments') openPanel(id);
+      else if (act === 'task') taskUI?.open(id);
       else if (act === 'fold') setFold(id, !folds.get(id));
       else if (act === 'delete') apply([{ op: 'delete', coll: 'blocks', id }]);
       else tableAct(id, act);
@@ -1061,6 +1174,7 @@
     list.addEventListener('focusin', (e) => {
       const id = blockOf(e.target);
       if (!id || id === focusId) return;
+      if (block(id)?.poll) return lastSel = { id }, syncTools();
       focusId = id;
       sendPresence();
       syncTools();
@@ -1085,14 +1199,27 @@
     function syncTools() {
       const b = lastSel && block(lastSel.id);
       if (!b) return;
-      typeSel.value = b.type === 'heading' ? 'h' + b.level : toneOf(b) ? 'q-' + b.tone : D.isText(b.type) ? b.type : 'paragraph';
+      typeSel.value = b.poll ? 'poll' : b.type === 'heading' ? 'h' + b.level : toneOf(b) ? 'q-' + b.tone : D.isText(b.type) ? b.type : 'paragraph';
       foldSel.hidden = b.type !== 'heading';
       foldSel.value = str(b.fold);
+      tkBtn.hidden = b.type !== 'check';
       typeSel.disabled = !D.isText(b.type);
     }
 
-    for (const b of [bBtn, iBtn, cBtn, aBtn, tBtn, imBtn, hrBtn, emBtn, tocBtn, mdBtn, sgBtn]) b.addEventListener('pointerdown', (e) => e.preventDefault());
+    tkBtn.addEventListener('click', () => lastSel && taskUI?.open(lastSel.id));
+    for (const b of [tkBtn, bBtn, iBtn, cBtn, aBtn, tBtn, imBtn, hrBtn, emBtn, tocBtn, plBtn, mdBtn, sgBtn]) b.addEventListener('pointerdown', (e) => e.preventDefault());
     tocBtn.addEventListener('click', () => insertBlock({ type: 'toc' }));
+    plBtn.addEventListener('click', async () => {
+      const at = lastSel, poll = await askPoll('');
+      if (!poll || !canGive()) return;
+      lastSel = at;
+      insertBlock({ type: 'quote', poll });
+    });
+    async function turnIntoPoll(id) {
+      const poll = await askPoll(D.runsText(D.baseRuns(block(id).runs))), clear = poll && await pollUI.free(id, poll), b = block(id);
+      if (clear && canGive() && b && D.isText(b.type)) apply([{ ...D.retype(b, 'quote'), fields: { ...D.retype(b, 'quote').fields, ...(b.who ? { who: null } : {}), ...(b.due ? { due: null } : {}), poll } }]);
+      syncTools();
+    }
     sgBtn.addEventListener('click', () => {
       if (!canEdit()) return;
       session.flush();
@@ -1118,6 +1245,7 @@
       if (!b || !D.isText(b.type)) return;
       const v = typeSel.value, tone = v.startsWith('q-') ? v.slice(2) : '', h1 = /^h([1-3])$/.exec(v);
       session.flush(b.id);
+      if (v === 'poll') return void turnIntoPoll(b.id);
       const cur = block(b.id), extra = h1 ? { level: Number(h1[1]) } : tone ? { tone } : v === 'check' && cur.checked === 1 ? { checked: 1 } : {};
       apply([D.retype(cur, h1 ? 'heading' : tone ? 'quote' : v, extra)], { id: b.id, offset: D.lengthOf(cur.runs) });
     });
@@ -1130,7 +1258,7 @@
     mdBtn.addEventListener('click', () => {
       session.flush();
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([D.toMarkdown(blocks())], { type: 'text/markdown;charset=utf-8' }));
+      a.href = URL.createObjectURL(new Blob([D.toMarkdown(blocks(), people)], { type: 'text/markdown;charset=utf-8' }));
       a.download = (document.title || 'tai-lieu').replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.md';
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
@@ -1176,13 +1304,15 @@
       root.classList.toggle('dc-suggesting', sg);
       sgBtn.hidden = !canWrite() || drafting;
       root.classList.toggle('dc-drafting', drafting);
+      pollUI?.paint();
       draftUI?.sync?.({ canEdit: Boolean(me?.canDraft) && !EMBEDDED, has: hasDraft, drafting });
       sgBtn.disabled = !canEdit();
       sgBtn.setAttribute('aria-pressed', String(sg));
-      roEl.textContent = canSuggest() ? loc('Chỉ đề xuất') : loc('Chỉ xem');
+      roEl.textContent = canSuggest() ? loc('Chỉ đề xuất') : me?.locked ? loc('Đã chốt') : loc('Chỉ xem');
       roEl.hidden = canEdit() || final;
       tools.hidden = !canEdit() || sg;
       if (codeUI) decorate();
+      if (taskUI) paintTasks();
       findUI?.changed();
     }
     function openSuggest() {
@@ -1263,6 +1393,7 @@
       ta.maxLength = 4000;
       ta.value = drafts.get(key) || '';
       ta.dataset.key = key;
+      ta.dataset.kept = '1';
       const go = button('dc-send', box, loc('Gửi'));
       const paintPicks = () => {
         const at = C?.mentionAt && people.length ? C.mentionAt(ta.value, ta.selectionStart) : null;
@@ -1301,7 +1432,7 @@
       const head = h('div', 'dc-phead', panel);
       h('strong', '', head, loc('Bình luận'));
       button('dc-tb', head, '×', loc('Đóng bình luận')).addEventListener('click', closePanel);
-      const quote = D.isText(b.type) ? D.runsText(b.runs) : { image: loc('Ảnh'), table: loc('Bảng'), divider: loc('Đường kẻ') }[b.type];
+      const quote = D.isText(b.type) ? D.runsText(b.runs) : { poll: str(b.poll?.q), image: loc('Ảnh'), table: loc('Bảng'), divider: loc('Đường kẻ') }[b.type];
       h('div', 'dc-pquote', panel, (quote || '').slice(0, 120));
       for (const t of threads(b.id)) {
         const th = h('div', 'dc-thread' + (t.resolved === 1 ? ' dc-done' : ''), panel);
@@ -1311,13 +1442,14 @@
           h('div', 'dc-by', row, `${str(c.by) || loc('Khách')} · ${c.at ? new Date(c.at * 1000).toLocaleString('vi-VN') : ''}`);
           h('div', 'dc-ctext', row).append(...mentionText(str(c.text)));
           C?.reactRow?.(row, c.re, me?.id, canComment(), (e) => send(C.reactOps(c.id, c.re, e, me.id)));
-          if (c.uid === me.id ? canComment() : canEdit() && c.uid === 0 && c.guest !== 1) {
+          if (c.uid === me.id ? canComment() : moderates() && c.uid === 0 && c.guest !== 1) {
             const del = button('dc-link', row, loc('Xoá'));
             del.addEventListener('click', () => send([{ op: 'patch', coll: 'comments', id: c.id, fields: { gone: 1 } }]));
           }
         }
+        window.Remind?.button(th, t.id, 'dc-link');
         if (!canComment()) continue;
-        if (canEdit() || t.uid === me.id) {
+        if (moderates() || t.uid === me.id) {
           const res = button('dc-link', th, t.resolved === 1 ? loc('Mở lại') : loc('Đã xong'));
           res.addEventListener('click', () => send([{ op: 'patch', coll: 'comments', id: t.id, fields: { resolved: t.resolved === 1 ? null : 1 } }]));
         }
@@ -1349,14 +1481,30 @@
       if (e.source !== window.parent || window.parent === window || !isObj(e.data)) return;
       if (e.data.k === 'people' && Array.isArray(e.data.list)) {
         people = e.data.list.filter((p) => isObj(p) && typeof p.name === 'string' && typeof p.token === 'string' && p.token.startsWith('@'));
+        peopleKnown = true;
+        if (ready) render(state, blocks().some((b) => b.type === 'embed' && b.block));
       } else if (e.data.k === 'open-thread' && typeof e.data.id === 'string') {
         wantThread = e.data.id;
         if (ready) goThread(wantThread);
       } else if (e.data.k === 'open-block' && typeof e.data.id === 'string') {
         wantBlock = e.data.id;
         if (ready) goBlock();
-      }
+      } else if (e.data.k === 'glossary' && Array.isArray(e.data.terms)) gloss(e.data.on === true, e.data.terms);
+      else if (e.data.k === 'glossary-close') glossUI?.dismiss();
     });
+
+    let glossUI = null, glossed = null, glossLoading = false;
+    function gloss(on, terms) {
+      const same = JSON.stringify(glossed) === JSON.stringify([on, terms]);
+      glossed = [on, terms];
+      if (glossUI) return same ? undefined : glossUI.set(on, terms);
+      if (!on || !SELF || EMBEDDED || glossLoading) return;
+      glossLoading = true;
+      Promise.all(['text-marks@1.js', 'doc-glossary@1.js'].map(loadScript)).then(() => {
+        glossUI = window.DocGlossary.create({ h, button, root, side, list });
+        glossUI.set(...glossed);
+      }, () => { glossLoading = false; });
+    }
 
     function loadDraftUI() {
       if (draftUI || EMBEDDED || !me?.canDraft || !SELF) return;
@@ -1366,7 +1514,8 @@
           request: (path, body) => live.request(path, body),
           flush: async () => { flushAll(); await lastSend; },
           enter: () => connectLive(true), leave: () => connectLive(false),
-          focus: (id) => { wantBlock = id; goBlock(); } });
+          focus: (id) => { wantBlock = id; goBlock(); },
+          nameOf: (who) => people.find((p) => p.id === who)?.name || loc('Người không còn xem được trang') });
         syncMode();
       };
       if (window.DocDraft) return mount();
@@ -1387,6 +1536,7 @@
       if (!session.composing) flushAll();
       render(live.state, true);
       shared?.refetch();
+      pollUI?.refetch();
       loadDraftUI();
       if (wantThread) goThread(wantThread);
       if (wantBlock) goBlock();
@@ -1418,20 +1568,24 @@
         onSettle: (refs, st) => {
           if (ready) render(st);
           shared?.settle();
+          pollUI?.settle();
         },
-        events: { computed: () => shared?.refetch() },
+        events: { computed: () => shared?.refetch(), polls: () => pollUI?.changed() },
         onPresence,
         onStatus: setStatus,
         onNotice: toast,
+        onLocking: flushAll,
         onGone: () => {
           me = live.me;
           const typed = session.composing || [...nodes.keys()].some(hasPending);
           flushAll();
           syncMode();
           shared?.clear();
+          pollUI?.clear();
           render(live.state, true);
           shared?.refetch();
-          if (typed) toast(loc('Bạn không còn quyền sửa — các thay đổi chưa lưu đã bị huỷ'));
+          pollUI?.refetch();
+          if (typed && !me?.locked) toast(loc('Bạn không còn quyền sửa — các thay đổi chưa lưu đã bị huỷ'));
         },
       });
       syncMode();

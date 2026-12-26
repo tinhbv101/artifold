@@ -25,6 +25,9 @@ func (f fakePages) OwnerVersion(context.Context, string) (int64, int, error) {
 func (f fakePages) Access(context.Context, int64, string) (pages.Page, error) {
 	return pages.Page{}, nil
 }
+func (f fakePages) VisibleTitles(context.Context, auth.User, []string) (map[string]string, error) {
+	return nil, nil
+}
 
 type fakeUsers map[string]auth.User
 

@@ -11,6 +11,7 @@ import (
 
 	"teampages/internal/live"
 	"teampages/internal/live/sheet"
+	"teampages/internal/pages"
 )
 
 const (
@@ -55,7 +56,15 @@ func (s *Service) answerCells(answers []Answer) map[string]any {
 
 func (s *Service) mirror(ctx context.Context, formID string) {
 	defer s.lock(formID)()
-	f, sheetID, err := s.sync(ctx, formID)
+	_, locked, err := pages.FormLocks(ctx, s.db, formID)
+	if locked {
+		return
+	}
+	var f *Form
+	var sheetID string
+	if err == nil {
+		f, sheetID, err = s.sync(ctx, formID)
+	}
 	if err == nil {
 		err = s.mirrorDue(ctx, formID, sheetID, f)
 	}

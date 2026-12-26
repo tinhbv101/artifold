@@ -32,10 +32,11 @@
     const base = location.pathname.split('/').slice(0, 3).join('/');
     const prefix = Math.random().toString(36).slice(2, 8);
     let state = {}, me = null, final = false, ready = false, people = [], idN = 0, liveTok = null, selfPage = '';
-    let viewId = null, personal = [], overrides = {}, month = null, focus = { r: 0, c: 0 }, editing = null, drag = null, pending = false;
+    let viewId = null, personal = [], overrides = {}, month = null, focus = { r: 0, c: 0 }, editing = null, drag = null, pending = false, repaint = false;
     const refs = new Map(), loading = new Set();
     const canEdit = () => Boolean(me?.canEdit && !final);
     const member = () => Boolean(me && me.id > 0 && !final);
+    const canComment = () => canEdit() || (member() && Boolean(me.canComment));
     const newId = () => `${me?.client || prefix}:${prefix}${++idN}`.slice(0, 40).replace(/[^A-Za-z0-9_.~:@+-]/g, '');
     const m = () => B.model(state);
     const cctx = () => ({ props: m().props, refs, people });
@@ -74,7 +75,7 @@
       toastT = setTimeout(() => { toastEl.hidden = true; }, ms);
     }
     function send(ops) {
-      if (!canEdit() || !ops.length) return Promise.resolve({ ok: false });
+      if (!canComment() || !ops.length) return Promise.resolve({ ok: false });
       const p = live.send(ops);
       p.then((r) => { if (!r.ok && r.error) toast(r.error); });
       state = live.state;
@@ -178,7 +179,7 @@
     }
 
     const app = {
-      root, panel, keys, newId, send, toast, render: () => render(), m, cctx, canEdit, member, get selfPage() { return selfPage; },
+      root, panel, keys, newId, send, toast, render: () => render(), m, cctx, canEdit, canComment, member, get selfPage() { return selfPage; },
       get me() { return me; }, get state() { return state; }, get people() { return people; }, get refs() { return refs; },
       current, setView, addView, removeView, views, openRow: (id) => ui.open(id), loadRefs,
       reloadRef: (id) => { refs.delete(id); loadRefs(); },
@@ -200,6 +201,7 @@
       viewId = v.id;
       paintTabs(v);
       roEl.hidden = canEdit() || !me;
+      roEl.textContent = me?.locked ? loc('Đã chốt') : loc('Chỉ xem');
       propBtn.hidden = rowBtn.hidden = importBtn.hidden = !canEdit();
       const keep = editing ? null : document.activeElement?.closest?.('[data-cell]')?.dataset.cell;
       const sx = main.scrollLeft, sy = main.scrollTop;
@@ -216,7 +218,8 @@
         main.scrollTop = sy;
         if (keep) main.querySelector(`[data-cell="${CSS.escape(keep)}"]`)?.focus();
       }
-      ui.paint();
+      ui.paint(repaint);
+      repaint = false;
     }
 
     function paintTabs(v) {
@@ -566,12 +569,17 @@
       }
     });
 
+    function setMe(next) {
+      const could = canEdit();
+      me = next;
+      root.classList.toggle('db-ro', !canEdit());
+      if (could !== canEdit()) repaint = true;
+    }
     function onHello(h0, st) {
-      me = h0.me;
       final = Boolean(h0.final);
+      setMe(h0.me);
       if (h0.liveToken) liveTok = h0.liveToken;
       selfPage = B.pageId(h0.page) || B.pageId(location.pathname) || '';
-      root.classList.toggle('db-ro', !canEdit());
       state = st;
       ready = true;
       if (!viewsLoaded) loadPersonal();
@@ -585,7 +593,7 @@
       onSettle: (refsOut, st) => { state = st; render(); },
       onStatus: (t) => { statusEl.textContent = t; statusEl.hidden = !t; },
       onNotice: toast,
-      onGone: () => { me = live.me; root.classList.toggle('db-ro', !canEdit()); state = live.state; render(); },
+      onGone: () => { setMe(live.me); state = live.state; render(); },
     });
     window.DbApp = { get state() { return state; }, get me() { return me; }, live, app, ui, render };
   }

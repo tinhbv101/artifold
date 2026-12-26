@@ -118,6 +118,9 @@ func (s *Store) RemoveAllowed(ctx context.Context, email string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM allowed_emails WHERE email = ?`, email); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM poll_votes WHERE anon = 0 AND user_id IN (SELECT id FROM users WHERE email = ?)`, email); err != nil {
+		return err
+	}
 	for _, table := range []string{"sessions", "known_devices", "push_devices", "mobile_codes"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE user_id IN (SELECT id FROM users WHERE email = ?)`, email); err != nil {
 			return err

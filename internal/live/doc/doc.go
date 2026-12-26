@@ -21,8 +21,8 @@ import (
 
 var Kind = live.Kind{Name: "doc", Marker: "_rt/doc@1.js", SeedFile: "doc.json", Label: "Tài liệu",
 	Colls:    []string{"blocks", "comments"},
-	Validate: Validate, Merge: Merge, Expand: Expand, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, Private: []string{"comments"}, ViewerWrites: true, PublicRecord: publicBlock, PublicStream: hideSource, Binds: Binds, RefColls: []string{"blocks"},
-	Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 8 << 20, MaxRecordBytes: 256 << 10}, Draft: draftRules}
+	Validate: Validate, Merge: Merge, Expand: Expand, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, Private: []string{"comments"}, ViewerWrites: true, PublicRecord: publicBlock, PublicStream: hideSource, Binds: Binds, Index: indexBlocks, Restored: keepPolls, Assignees: newAssignees, NoAssignee: errAssignee, RefColls: []string{"blocks"},
+	Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 8 << 20, MaxRecordBytes: 256 << 10}, Draft: draftRules, Copy: copyRules}
 
 const (
 	MaxRecords      = 5000
@@ -66,6 +66,11 @@ type Block struct {
 	Tone string `json:"tone,omitempty"`
 	Lang string `json:"lang,omitempty"`
 	Fold string `json:"fold,omitempty"`
+	// Who is the user a check block is assigned to and Due its day (YYYY-MM-DD); another text type only carries them along.
+	Who int64  `json:"who,omitempty"`
+	Due string `json:"due,omitempty"`
+	// Poll makes a text block a poll, whatever its type; Runs then follow from it.
+	Poll *Poll `json:"poll,omitempty"`
 }
 
 type Comment struct {
@@ -130,8 +135,22 @@ func validBlock(d map[string]json.RawMessage) error {
 			}
 			continue
 		}
+		if textTypes[typ] && (k == "who" || k == "due" || k == "poll") {
+			continue
+		}
 		if k != "at" && k != "type" && !slices.Contains(fields, k) {
 			return fmt.Errorf("trường %s không dùng cho khối %s", k, typ)
+		}
+	}
+	if raw, ok := d["who"]; ok && !validWho(raw) {
+		return errors.New("người được giao phải là mã của một thành viên")
+	}
+	if raw, ok := d["due"]; ok && !validDay(str(raw)) {
+		return errors.New("hạn phải là ngày có thật, dạng YYYY-MM-DD")
+	}
+	if raw, ok := d["poll"]; ok {
+		if err := validPoll(raw); err != nil {
+			return err
 		}
 	}
 	if raw, ok := d["runs"]; ok {
@@ -387,7 +406,7 @@ func ParseSeed(b []byte) ([]live.Op, error) {
 			file.Markdown = ""
 		}
 	}
-	blocks := FromMarkdown(file.Markdown)
+	blocks := FromMarkdownFor(file.Markdown, nil)
 	if len(blocks) == 0 {
 		blocks = []Block{{Type: "paragraph"}}
 	}

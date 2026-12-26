@@ -243,7 +243,7 @@
       return p;
     }
     function startGesture(e, p) {
-      if (!C.me?.canEdit || spaceDown || e.button === 1) return panG();
+      if (!(C.me?.canEdit || (C.me?.canComment && C.tool === 'comment')) || spaceDown || e.button === 1) return panG();
       if (pluginTools.has(C.tool)) return pluginTools.get(C.tool).gesture(p, e) || {};
       if (C.tool === 'pen') return penG(p);
       if (C.tool !== 'select' && C.tool !== 'arrow') return createG(C.tool, p);

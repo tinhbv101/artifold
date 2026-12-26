@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -26,6 +27,7 @@ var ErrAudience = errors.New("audience grows")
 type AudienceError struct {
 	Users, Pages int
 	Hash         string
+	gains        map[grantKey]int
 }
 
 func (e *AudienceError) audit(details map[string]any) map[string]any {
@@ -63,11 +65,16 @@ type grantKey struct {
 	user int64
 }
 
-const pageAudience = `SELECT user_id, max(rank) FROM page_access WHERE page_id = ? GROUP BY user_id`
+const pageAudience = `SELECT page_id, user_id, max(rank) FROM page_access WHERE page_id IN (SELECT value FROM json_each(?)) GROUP BY page_id, user_id`
 
-func audience(ctx context.Context, tx *sql.Tx, byPage *sql.Stmt, id string) (map[grantKey]int, error) {
-	rows, err := tx.QueryContext(ctx, subtreeCTE+`SELECT sub.id FROM sub JOIN pages p ON p.id = sub.id
-		WHERE p.deleted_at IS NULL OR sub.depth = 0`, id)
+func audience(ctx context.Context, tx *sql.Tx, byPage *sql.Stmt, roots ...string) (map[grantKey]int, error) {
+	list, err := json.Marshal(roots)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `WITH RECURSIVE sub(id, depth) AS (SELECT value, 0 FROM json_each(?)
+		UNION SELECT p.id, sub.depth + 1 FROM pages p JOIN sub ON p.parent_id = sub.id WHERE sub.depth < 20)
+		SELECT DISTINCT sub.id FROM sub JOIN pages p ON p.id = sub.id WHERE p.deleted_at IS NULL OR sub.depth = 0`, string(list))
 	if err != nil {
 		return nil, err
 	}
@@ -84,48 +91,54 @@ func audience(ctx context.Context, tx *sql.Tx, byPage *sql.Stmt, id string) (map
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	st := tx.StmtContext(ctx, byPage)
-	out := map[grantKey]int{}
-	for _, pid := range ids {
-		if err := collectAudience(ctx, st, pid, out); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
+	return grantsOn(ctx, tx.StmtContext(ctx, byPage), ids)
 }
 
-func collectAudience(ctx context.Context, st *sql.Stmt, pid string, out map[grantKey]int) error {
-	rows, err := st.QueryContext(ctx, pid)
+func grantsOn(ctx context.Context, byPage *sql.Stmt, ids []string) (map[grantKey]int, error) {
+	list, err := json.Marshal(ids)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		k := grantKey{page: pid}
+	grants, err := byPage.QueryContext(ctx, string(list))
+	if err != nil {
+		return nil, err
+	}
+	defer grants.Close()
+	out := map[grantKey]int{}
+	for grants.Next() {
+		var k grantKey
 		var rank int
-		if err := rows.Scan(&k.user, &rank); err != nil {
-			return err
+		if err := grants.Scan(&k.page, &k.user, &rank); err != nil {
+			return nil, err
 		}
 		out[k] = rank
 	}
-	return rows.Err()
+	return out, grants.Err()
 }
 
 func growth(before, after map[grantKey]int) *AudienceError {
-	users, pages := map[int64]bool{}, map[string]bool{}
-	var gains []string
+	gains := map[grantKey]int{}
 	for k, r := range after {
 		if r > before[k] {
-			users[k.user], pages[k.page] = true, true
-			gains = append(gains, fmt.Sprintf("%s|%d|%d", k.page, k.user, r))
+			gains[k] = r
 		}
 	}
-	if len(users) == 0 {
+	return audienceOf(gains)
+}
+
+func audienceOf(gains map[grantKey]int) *AudienceError {
+	if len(gains) == 0 {
 		return nil
 	}
-	slices.Sort(gains)
-	sum := sha256.Sum256([]byte(strings.Join(gains, "\n")))
-	return &AudienceError{Users: len(users), Pages: len(pages), Hash: hex.EncodeToString(sum[:8])}
+	users, pages := map[int64]bool{}, map[string]bool{}
+	var lines []string
+	for k, r := range gains {
+		users[k.user], pages[k.page] = true, true
+		lines = append(lines, fmt.Sprintf("%s|%d|%d", k.page, k.user, r))
+	}
+	slices.Sort(lines)
+	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+	return &AudienceError{Users: len(users), Pages: len(pages), Hash: hex.EncodeToString(sum[:8]), gains: gains}
 }
 
 func confirmedBy(confirm string) func(*AudienceError) error {
@@ -135,6 +148,32 @@ func confirmedBy(confirm string) func(*AudienceError) error {
 		}
 		return nil
 	}
+}
+
+type audienceStep struct {
+	id               string
+	baseline, change func(*sql.Tx) error
+}
+
+func (a audienceStep) start(ctx context.Context, tx *sql.Tx, ownerID int64) error {
+	if err := StillOwner(ctx, tx, a.id, ownerID); err != nil || a.baseline == nil {
+		return err
+	}
+	return a.baseline(tx)
+}
+
+func (a audienceStep) run(ctx context.Context, tx *sql.Tx, byPage *sql.Stmt, ownerID int64) (before, after map[grantKey]int, err error) {
+	if err := a.start(ctx, tx, ownerID); err != nil {
+		return nil, nil, err
+	}
+	if before, err = audience(ctx, tx, byPage, a.id); err != nil {
+		return nil, nil, err
+	}
+	if err := a.change(tx); err != nil {
+		return nil, nil, err
+	}
+	after, err = audience(ctx, tx, byPage, a.id)
+	return before, after, err
 }
 
 // changeAudience commits change unless accept, told what it would open (nil: nothing), returns an error; a nil accept
@@ -149,22 +188,7 @@ func (s *Service) changeAudience(ctx context.Context, u auth.User, id string, ac
 		return nil, err
 	}
 	defer tx.Rollback()
-	if err := StillOwner(ctx, tx, id, u.ID); err != nil {
-		return nil, err
-	}
-	if baseline != nil {
-		if err := baseline(tx); err != nil {
-			return nil, err
-		}
-	}
-	before, err := audience(ctx, tx, byPage, id)
-	if err != nil {
-		return nil, err
-	}
-	if err := change(tx); err != nil {
-		return nil, err
-	}
-	after, err := audience(ctx, tx, byPage, id)
+	before, after, err := audienceStep{id, baseline, change}.run(ctx, tx, byPage, u.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +213,8 @@ func (s *Service) OnSubpageOpened(fn func(pageID, parentID string, ownerID int64
 }
 
 func (s *Service) subpagesOpened(ctx context.Context, actor auth.User, id string, before, after map[grantKey]int) {
-	if s.onSubpageOpened == nil {
+	batch := batchIn(ctx)
+	if s.onSubpageOpened == nil && batch == nil {
 		return
 	}
 	opened := map[string]bool{}
@@ -204,8 +229,13 @@ func (s *Service) subpagesOpened(ctx context.Context, actor auth.User, id string
 			log.Printf("opened subpage %s: %v", page, err)
 			continue
 		}
-		if owner != actor.ID {
+		if owner == actor.ID {
+			continue
+		}
+		if batch == nil {
 			s.onSubpageOpened(page, id, owner, actor)
+		} else if !slices.Contains(batch.Opened[owner], page) {
+			batch.Opened[owner] = append(batch.Opened[owner], page)
 		}
 	}
 }

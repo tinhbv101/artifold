@@ -11,6 +11,7 @@ type mdVector struct {
 	Name     string  `json:"name"`
 	Blocks   []Block `json:"blocks"`
 	Markdown string  `json:"markdown"`
+	People   People  `json:"people"`
 }
 
 func vectors(t *testing.T) []mdVector {
@@ -28,10 +29,10 @@ func vectors(t *testing.T) []mdVector {
 
 func TestMarkdownVectors(t *testing.T) {
 	for _, v := range vectors(t) {
-		if got := ToMarkdown(v.Blocks); got != v.Markdown {
+		if got := ToMarkdown(v.Blocks, v.People...); got != v.Markdown {
 			t.Errorf("%s: export\n got %q\nwant %q", v.Name, got, v.Markdown)
 		}
-		if got := FromMarkdown(v.Markdown); !reflect.DeepEqual(got, v.Blocks) {
+		if got := FromMarkdownFor(v.Markdown, v.People); !reflect.DeepEqual(got, v.Blocks) {
 			g, _ := json.Marshal(got)
 			w, _ := json.Marshal(v.Blocks)
 			t.Errorf("%s: import\n got %s\nwant %s", v.Name, g, w)

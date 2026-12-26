@@ -5,6 +5,13 @@
   <h1 class="mt-2 text-2xl font-semibold tracking-tight">{{t "public.link_expired"}}</h1>
   <p class="mt-2 text-sm text-muted">{{t "public.ask_whoever_shared_new_link"}}</p>
 </div>
+{{else if .Link.WaitMs}}
+<div class="mx-auto mt-16 max-w-md text-center" data-wait-ms="{{.Link.WaitMs}}" data-href="{{.Link.Path}}">
+  <p class="flex items-center justify-center gap-1.5 text-sm font-medium text-muted">{{template "logo-mark"}}Artifold</p>
+  <h1 class="mt-2 text-2xl font-semibold tracking-tight">{{t "public.not_open_yet"}}</h1>
+  <p class="mt-2">{{t "public.opens_at"}} {{template "clock" .Link.OpensAt}}</p>
+  <p class="mt-2 text-sm text-muted">{{t "public.opens_by_itself"}}</p>
+</div>
 {{else if .Link.Locked}}
 <div class="mx-auto mt-16 max-w-sm">
   <p class="flex items-center gap-1.5 text-sm font-medium text-muted">{{template "logo-mark"}}Artifold</p>
@@ -25,6 +32,7 @@
       <h1 class="page-title mt-1 truncate" title="{{.Page.Title}}">{{.Page.Title}}</h1>
     </div>
     <div class="flex items-center gap-2">
+      {{if .Link.PageLocked}}<span class="badge" title="{{t "lock.nobody_edits"}}">{{template "icon" "lock"}} {{t "lock.locked"}}</span>{{end}}
       <button type="button" class="btn btn-ghost btn-sm" x-on:click="openFull">{{template "icon-external"}} {{t "common.open_in_new_tab"}}</button>
       <button type="button" class="btn-icon" x-data="theme" x-on:click="toggle" aria-label="{{t "nav.toggle_dark_mode"}}" title="{{t "nav.toggle_dark_mode"}}">
         <span class="dark:hidden">{{template "icon-moon"}}</span><span class="hidden dark:inline">{{template "icon-sun"}}</span>

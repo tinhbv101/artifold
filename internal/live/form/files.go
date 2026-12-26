@@ -70,6 +70,9 @@ func (s *Service) fileQuestion(ctx context.Context, formID string, by live.Submi
 		code, out := s.broke(formID, err)
 		return Field{}, code, out
 	}
+	if err := s.takesAnswers(ctx, formID); err != nil {
+		return broke(err)
+	}
 	_, recs, err := s.store.Snapshot(ctx, formID)
 	if err != nil {
 		return broke(err)
@@ -131,6 +134,9 @@ func (s *Service) DropFile(ctx context.Context, formID string, by live.Submitter
 }
 
 func (s *Service) broke(formID string, err error) (int, any) {
+	if errors.Is(err, pages.ErrLocked) {
+		return http.StatusForbidden, msg(closedForNow)
+	}
 	log.Printf("form %s: %v", formID, err)
 	return http.StatusInternalServerError, msg("lỗi máy chủ")
 }

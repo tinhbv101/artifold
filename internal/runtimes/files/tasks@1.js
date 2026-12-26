@@ -59,13 +59,15 @@
     let state = {}, me = null, ready = false, final = false, people = [], view = 'board', idN = 0;
     let filter = { assignee: '', label: '', due: '' }, openId = null, panelDirty = false, pressing = false, pressEnd = 0, drag = null, pendingRender = false, menuOpen = false;
     let wantCard = location.hash.startsWith('#card=') ? decodeURIComponent(location.hash.slice(6)) : null, wantThread = null;
-    let forge = {}, forgeAsked = false;
+    let forge = {}, forgeAsked = false, repaint = false;
+    const drafts = new Map();
     const base = location.pathname.split('/').slice(0, 3).join('/');
     const now = new Date();
     let month = { y: now.getFullYear(), m: now.getMonth() + 1 };
     const prefix = Math.random().toString(36).slice(2, 8);
     const canEdit = () => Boolean(me?.canEdit && !final);
     const member = () => Boolean(me && me.id > 0 && !final);
+    const canComment = () => canEdit() || (member() && Boolean(me.canComment));
     const newId = () => `${me?.client || prefix}:${prefix}${++idN}`.slice(0, 40).replace(/[^A-Za-z0-9_.~:@+-]/g, '');
     const cols = () => T.ordered(state);
     const card = (id) => (isObj(state.cards?.[id]) ? { ...state.cards[id], id } : null);
@@ -109,7 +111,7 @@
     }
 
     function send(ops) {
-      if (!canEdit() || !ops.length) return Promise.resolve({ ok: false });
+      if (!canComment() || !ops.length) return Promise.resolve({ ok: false });
       const p = live.send(ops);
       p.then((r) => { if (!r.ok && r.error) toast(r.error); });
       state = live.state;
@@ -145,6 +147,7 @@
       paintFilters();
       viewBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
       roEl.hidden = canEdit() || !me;
+      roEl.textContent = me?.locked ? loc('Đã chốt') : loc('Chỉ xem');
       addColBtn.hidden = !canEdit() || view !== 'board';
       const sx = main.scrollLeft, focused = document.activeElement?.closest?.('[data-card]')?.dataset.card, menu = document.activeElement?.closest?.('.tk-colhead')?.parentElement.dataset.col;
       if (view !== 'time' || !main.contains(timeline?.root)) main.replaceChildren();
@@ -156,7 +159,8 @@
       main.scrollLeft = sx;
       if (focused) main.querySelector(`[data-card="${CSS.escape(focused)}"]`)?.focus();
       if (menu) main.querySelector(`[data-col="${CSS.escape(menu)}"] .tk-colhead .tk-ibtn`)?.focus();
-      paintPanel(false);
+      paintPanel(repaint);
+      repaint = false;
     }
 
     function cardEl(c, parent, tag = 'div') {
@@ -681,10 +685,12 @@
         else p.append(document.createTextNode(part.t));
       }
     }
-    function composer(parent, label, onSend) {
+    function composer(parent, key, label, onSend) {
       const wrap = h('div', 'tk-compose', parent), ta = h('textarea', 'tk-input', wrap), picks = h('ul', 'tk-picks', wrap);
       Object.assign(ta, { rows: 2, placeholder: label + loc(' — gõ @ để nhắc tên') });
       ta.setAttribute('aria-label', label);
+      ta.value = drafts.get(key) || '';
+      Object.assign(ta.dataset, { f: key, kept: '1' });
       picks.setAttribute('role', 'listbox');
       picks.setAttribute('aria-label', loc('Nhắc đến'));
       const pickList = () => {
@@ -695,6 +701,7 @@
           li.addEventListener('pointerdown', (e) => {
             e.preventDefault();
             ta.value = ta.value.slice(0, at.start) + p.token + ' ' + ta.value.slice(ta.selectionStart);
+            drafts.set(key, ta.value);
             picks.replaceChildren();
           });
           return li;
@@ -702,9 +709,9 @@
       };
       const submit = () => {
         const t = C?.cleanText ? C.cleanText(ta.value) : ta.value.trim();
-        if (t) onSend(t), ta.value = '';
+        if (t) drafts.delete(key), onSend(t), ta.value = '';
       };
-      ta.addEventListener('input', pickList);
+      ta.addEventListener('input', () => { drafts.set(key, ta.value); pickList(); });
       ta.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) e.preventDefault(), submit();
         else if (e.key === 'Escape' && picks.childElementCount) e.preventDefault(), picks.replaceChildren();
@@ -713,7 +720,7 @@
       return ta;
     }
     function paintComments(c) {
-      const f = field(panel, loc('Bình luận')), can = canEdit();
+      const f = field(panel, loc('Bình luận')), can = canComment();
       const add = (data) => send([{ op: 'set', coll: 'comments', id: newId(), data }]).then((r) => { if (r.ok) panelDirty = true; });
       for (const t of threads(c.id)) {
         const th = h('div', 'tk-thread' + (t.resolved === 1 ? ' tk-resolved' : ''), f);
@@ -725,12 +732,13 @@
           C?.reactRow?.(item, m.re, me.id, can, (e) => send(C.reactOps(m.id, m.re, e, me.id)));
           if (can && m.uid === me.id) button('tk-x', item, '×', loc('Xoá bình luận')).addEventListener('click', () => send([{ op: 'patch', coll: 'comments', id: m.id, fields: { gone: 1 } }]));
         }
-        if (!can) continue;
         const acts = h('div', 'tk-row', th);
+        window.Remind?.button(acts, t.id, 'tk-btn');
+        if (!can) continue;
         button('tk-btn', acts, t.resolved === 1 ? loc('Mở lại') : loc('Đã xong')).addEventListener('click', () => send([{ op: 'patch', coll: 'comments', id: t.id, fields: { resolved: t.resolved === 1 ? null : 1 } }]));
-        if (t.resolved !== 1) composer(th, loc('Trả lời'), (text) => add({ card: c.id, parent: t.id, text }));
+        if (t.resolved !== 1) composer(th, 'r:' + t.id, loc('Trả lời'), (text) => add({ card: c.id, parent: t.id, text }));
       }
-      if (can) composer(f, loc('Bình luận mới'), (text) => add({ card: c.id, text }));
+      if (can) composer(f, 'n:' + c.id, loc('Bình luận mới'), (text) => add({ card: c.id, text }));
       else h('p', 'tk-note', f, loc('Cần quyền sửa để bình luận.'));
     }
 
@@ -760,11 +768,16 @@
       }
     });
 
-    function onHello(h0, st) {
-      me = h0.me;
-      final = Boolean(h0.final);
-      root.classList.toggle('tk-final', final);
+    function setMe(next) {
+      const could = canEdit();
+      me = next;
       root.classList.toggle('tk-ro', !canEdit());
+      if (could !== canEdit()) repaint = true;
+    }
+    function onHello(h0, st) {
+      final = Boolean(h0.final);
+      setMe(h0.me);
+      root.classList.toggle('tk-final', final);
       state = st;
       ready = true;
       render();
@@ -777,7 +790,7 @@
       onSettle: (refs, st) => { state = st; render(); },
       onStatus: (t) => { statusEl.textContent = t; statusEl.hidden = !t; },
       onNotice: toast,
-      onGone: () => { me = live.me; root.classList.toggle('tk-ro', !canEdit()); state = live.state; render(); },
+      onGone: () => { setMe(live.me); state = live.state; render(); },
     });
     window.TasksUI = { get state() { return state; }, get me() { return me; }, live, openCard, render };
   }

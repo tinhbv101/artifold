@@ -38,6 +38,7 @@ func TestNavMarksWhereThePersonIs(t *testing.T) {
 		{member, "/activity/threads", "/activity", ""},
 		{member, "/approvals/4", "/approvals", ""},
 		{member, "/sites/2", "/sites", ""},
+		{member, "/glossary", "/glossary", ""},
 		{member, "/keys", "", "/keys"},
 		{member, "/settings/forges", "", "/settings/forges"},
 		{member, "/automations/3", "", "/automations"},
@@ -64,7 +65,7 @@ func TestNavMarksWhereThePersonIs(t *testing.T) {
 
 func TestNavShowsGuestsOnlyWhatTheyCanOpen(t *testing.T) {
 	v := viewData{User: auth.User{ID: 3, External: true}, Path: "/"}
-	if got := urls(v.MainNav()); !slices.Equal(got, []string{"/", "/activity"}) {
+	if got := urls(v.MainNav()); !slices.Equal(got, []string{"/", "/activity", "/my-work", "/calendar"}) {
 		t.Errorf("guest nav = %v", got)
 	}
 }
@@ -75,7 +76,7 @@ func TestEveryPlaceOfTheOldMenusIsStillLinked(t *testing.T) {
 	home := admin.get("/").Body.String()
 	settings, administration := admin.get("/keys").Body.String(), admin.get("/admin/whitelist").Body.String()
 	for body, links := range map[string]string{
-		home:           "/ /activity /approvals /workload /sites /keys /admin/whitelist /help /new",
+		home:           "/ /activity /my-work /calendar /approvals /workload /sites /keys /admin/whitelist /help /new",
 		settings:       "/keys /settings/ai /settings/forges /settings/webhooks /automations /settings/devices /handover /broken-links",
 		administration: "/admin/whitelist /admin/groups /admin/workspaces /admin/guests /admin/storage /admin/channels /admin/audit /admin/status",
 	} {

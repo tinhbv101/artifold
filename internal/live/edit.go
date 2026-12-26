@@ -69,7 +69,7 @@ func (s *Server) Update(ctx context.Context, userID int64, pageID, kind string, 
 	return s.edit(apiWrite(ctx), pageID, k, a, maxOps, guarded)
 }
 
-// EditAsSystem is Update for server maintenance: no access check, attributed to no user (id 0).
+// EditAsSystem is Update for the server's own writes: no access check, attributed to no user (id 0).
 func (s *Server) EditAsSystem(ctx context.Context, pageID, kind string, maxOps int, fn EditFunc) (int64, error) {
 	k, ok := s.kinds[kind]
 	if !ok {
@@ -102,7 +102,7 @@ func (s *Server) editOnce(ctx context.Context, pageID string, k Kind, a Author, 
 			if err := s.quota(ctx, pageID, a, ops); err != nil {
 				return seq, err
 			}
-			s.beforeCommit(ctx, pageID, k, a, len(ops))
+			s.beforeCommit(ctx, pageID, k, a, ops)
 		}
 		if res, ok, err := s.commitIfSeq(ctx, pageID, seq, a, ops, k, maxOps); ok || err != nil {
 			return res.Seq, err

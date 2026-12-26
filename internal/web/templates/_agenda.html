@@ -1,0 +1,39 @@
+{{define "agenda-kind"}}{{t (printf "work.kind_%s" .)}}{{end}}
+
+{{define "agenda-name"}}{{if .Lost}}{{or .Title (t "remind.lost")}}{{else}}{{or .Title (t "work.untitled")}}{{end}}{{end}}
+
+{{define "agenda-row"}}
+<li class="sheet-row flex-wrap gap-3{{if .First}} scroll-mt-20{{end}}"{{if .First}} id="more" tabindex="-1"{{end}}>
+  {{if and .CanTick (not .Fixed)}}
+  <form method="post" action="/my-work/done" hx-post="/my-work/done" hx-target="#work" class="contents">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="filter" value="{{.Filter}}">
+    <input type="hidden" name="show" value="{{.Show}}">
+    <input type="hidden" name="kind" value="{{.Kind}}">
+    <input type="hidden" name="page" value="{{.Page}}">
+    <input type="hidden" name="id" value="{{.ID}}">
+    <button class="tick" role="checkbox" aria-checked="false" aria-label="{{t "work.tick"}}: {{template "agenda-name" .}}"{{if .Focus}} autofocus{{end}}></button>
+  </form>
+  {{else}}<span class="text-muted">{{template "icon" .Icon}}</span>{{end}}
+  <span class="min-w-0 flex-1">
+    {{if .Path}}<a href="{{.Path}}" class="block text-sm font-medium break-words hover:underline{{if .Done}} text-muted line-through{{end}}">{{or .Title (t "work.untitled")}}</a>
+    {{- else}}<span class="block text-sm font-medium break-words text-muted">{{template "agenda-name" .}}</span>{{end}}
+    <span class="block text-xs break-words text-muted">{{template "agenda-kind" .Kind}}{{if .Done}} · {{t "work.finished"}}{{end}}
+      {{- if and .Lost .Note}} · {{t "remind.lost"}}{{end}}{{if ne .PageTitle .Title}} · {{.PageTitle}}{{end}}{{with .Detail}} · {{.}}{{end}}
+      {{- if eq .Kind "reminder"}}{{if .Ref}} · {{t "remind.about_comment"}}{{end}} · {{template "clock" .At}}{{else if .Day}} · {{longDate .Day}}{{end}}</span>
+  </span>
+  {{if and (eq .Kind "reminder") (not .Fixed)}}{{$name := or .PageTitle (t "remind.lost")}}
+  <span class="flex items-center gap-1">
+    <button type="button" class="btn btn-ghost btn-sm" data-remind="/reminders/{{.ID}}" data-at="{{.At.Format "2006-01-02T15:04:05Z07:00"}}" data-note="{{.Note}}" aria-label="{{t "remind.change_0" $name}}">{{t "remind.change"}}</button>
+    <form method="post" action="/reminders/{{.ID}}/delete">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button class="btn btn-ghost btn-sm" aria-label="{{t "remind.delete_0" $name}}">{{t "common.delete"}}</button>
+    </form>
+  </span>
+  {{end}}
+</li>
+{{end}}
+
+{{define "agenda-zone"}}
+{{if not .KnownZone}}<p class="text-xs text-muted">{{t "work.zone_unknown_0" .Zone}}</p>{{end}}
+{{end}}

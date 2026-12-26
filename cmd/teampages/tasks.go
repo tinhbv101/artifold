@@ -55,6 +55,23 @@ func remindDue(ctx context.Context, a app, now time.Time) {
 			a.notifier.TaskDue(ctx, id, d.Card, d.Due, d.Assignees)
 		}
 	}
+	due, err := a.docTasks.DueOn(ctx, now.AddDate(0, 0, 1))
+	if err != nil {
+		log.Printf("due reminders in documents: %v", err)
+		return
+	}
+	for _, d := range due {
+		a.notifier.DocTaskDue(ctx, d.Page, d.Block, d.Text, d.Due, d.Who)
+	}
+}
+
+func indexDocTasks(ctx context.Context, a app) {
+	n, err := a.docTasks.Fill(ctx)
+	if err != nil {
+		log.Printf("task index of documents, after %d: %v", n, err)
+	} else if n > 0 {
+		log.Printf("indexed the tasks of %d documents", n)
+	}
 }
 
 func recurTasks(ctx context.Context, srv *live.Server, ps *pages.Service, pageID string, now time.Time) {

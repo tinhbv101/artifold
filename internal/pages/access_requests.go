@@ -205,7 +205,7 @@ func (s *Service) DecideAccess(ctx context.Context, u auth.User, requestID int64
 		s.audit(ctx, u.ID, "access_refuse", r.PageID, map[string]any{"email": r.Email})
 		return nil
 	}
-	return s.share(ctx, u, r.PageID, r.Email, role, func(tx *sql.Tx) error {
+	return s.share(ctx, u, r.PageID, r.Email, role, nil, func(tx *sql.Tx) error {
 		if err := s.closeRequest(ctx, tx, r, u.ID, "granted"); err != nil {
 			return err
 		}

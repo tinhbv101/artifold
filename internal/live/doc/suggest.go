@@ -82,6 +82,9 @@ func stampBlock(a live.Author, old, merged map[string]json.RawMessage, now time.
 			}
 		}
 	}
+	if merged["poll"] != nil {
+		return stampPoll(old, merged)
+	}
 	if merged == nil || a.System() {
 		return merged, nil
 	}
@@ -264,6 +267,7 @@ func publicBlock(r live.Record) live.Record {
 	if r.Coll != "blocks" {
 		return r
 	}
+	r = withoutPerson(r)
 	var d map[string]json.RawMessage
 	if json.Unmarshal(r.Data, &d) != nil || d["runs"] == nil {
 		return r

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"teampages/internal/agenda"
 	"teampages/internal/api"
 	"teampages/internal/apikey"
 	"teampages/internal/archive"
@@ -23,8 +24,10 @@ import (
 	"teampages/internal/content"
 	"teampages/internal/db"
 	"teampages/internal/export"
+	"teampages/internal/glossary"
 	"teampages/internal/live"
 	"teampages/internal/live/design"
+	"teampages/internal/live/doc"
 	"teampages/internal/livedata"
 	"teampages/internal/monitor"
 	"teampages/internal/notify"
@@ -126,7 +129,8 @@ func newTestEnvWith(t *testing.T, fc *fakeCapture) testEnv {
 	ps.OnAudit(al.Record)
 	store.OnAudit(al.Record)
 	pv := pageviews.New(d, time.Now)
-	deps := Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data, Hub: hub, Live: liveSrv, LiveLabels: live.Labels(testKinds), Thumbs: th, Export: exp, Notify: notes, Monitor: mon, Audit: al, ZipExport: zx, Views: pv, TeamTemplates: templates.NewTeam(d, ps, liveSrv, time.Now), Workload: workload.New(d, store, time.Now)}
+	deps := Deps{Cfg: cfg, Auth: store, Google: g, Keys: keys, Pages: ps, Content: ch, API: apiH, Data: data, Hub: hub, Live: liveSrv, LiveLabels: live.Labels(testKinds), Thumbs: th, Export: exp, Notify: notes, Monitor: mon, Audit: al, ZipExport: zx, Views: pv, TeamTemplates: templates.NewTeam(d, ps, liveSrv, time.Now), Workload: workload.New(d, store, time.Now),
+		Agenda: agenda.New(agenda.Deps{DB: d, Pages: ps, Live: liveSrv, Tasks: doc.NewTaskIndex(d), Notify: notes, Now: time.Now}), Glossary: glossary.New(d, ps, time.Now, al.Record)}
 	return testEnv{NewServer(deps), store, ps, keys, dataDir, d, hub, th, notes, mon, pv, liveSrv, deps}
 }
 

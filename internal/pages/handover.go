@@ -94,7 +94,7 @@ type HandoverEvent struct {
 }
 
 // SetLive connects the live store; call it before serving.
-func (s *Service) SetLive(l LiveHandover) { s.live = l }
+func (s *Service) SetLive(l LiveStore) { s.live = l }
 
 // OnHandover registers fn to run after pages changed owner.
 func (s *Service) OnHandover(fn func(HandoverEvent)) { s.onHandover = fn }
@@ -483,7 +483,7 @@ func giveAway(ctx context.Context, tx *sql.Tx, h Handover, ids string) error {
 		query string
 		args  []any
 	}{
-		{`UPDATE pages SET owner_id = ?2, attachments_public = 0 WHERE id` + in, []any{h.To.ID}},
+		{`UPDATE pages SET owner_id = ?2, attachments_public = 0, editors_lock = 0, locked_by = NULL WHERE id` + in, []any{h.To.ID}},
 		{`DELETE FROM page_links WHERE page_id` + in, nil},
 		{`DELETE FROM page_link_saved WHERE page_id` + in, nil},
 		{`UPDATE sites SET home_page = '' WHERE home_page` + in, nil},

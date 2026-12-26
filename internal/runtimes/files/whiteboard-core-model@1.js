@@ -122,6 +122,7 @@
       get pending() { return sentOps().length + queue.length; },
       get busy() { return inflight !== null; },
       view: () => applyOps(server, pendingOps()).state,
+      unsentOps: () => [...(inflight || []), ...queue],
       conflict(id) {
         const ops = inflight || [], hit = ops.find((o) => o.rebase && o.id === id);
         if (!hit || (hit.tries || 0) >= MAX_REBASES) return null;
@@ -188,10 +189,10 @@
         return opIds(dropped);
       },
       // Edit rights lost: nothing unsent may stay on screen.
-      dropAll() {
-        const dropped = (inflight || []).concat(queue);
+      dropAll(keep = () => false) {
+        const all = (inflight || []).concat(queue), dropped = all.filter((o) => !keep(o));
         inflight = null;
-        queue = [];
+        queue = all.filter(keep);
         return opIds(dropped);
       },
       retry() {

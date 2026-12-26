@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -100,6 +101,7 @@ type Server struct {
 
 	onCommit func(pageID, kind string, a Author, res Result) // set once before serving
 	onAudit  func(ctx context.Context, actorID int64, action, pageID string, details map[string]any)
+	onCopied func(ctx context.Context, tx *sql.Tx, pageID, kind string, recs []Record) error
 
 	hist history
 
@@ -110,6 +112,8 @@ type Server struct {
 	forgeFn ForgeFunc
 
 	computeFn ComputeFunc
+
+	polls Polls
 
 	sessions sessionRequests
 }
@@ -180,6 +184,8 @@ func (s *Server) ServeLive(w http.ResponseWriter, r *http.Request, rawTok, rest 
 		s.refs(w, r, rawTok)
 	case rest == "computed":
 		s.computed(w, r, rawTok)
+	case rest == "polls":
+		s.servePolls(w, r, rawTok)
 	case strings.HasPrefix(rest, "draft/"):
 		s.serveDraft(w, r, rawTok, strings.TrimPrefix(rest, "draft/"))
 	case method == "":
@@ -203,29 +209,34 @@ func (s *Server) ServeLive(w http.ResponseWriter, r *http.Request, rawTok, rest 
 
 // authorize re-reads the viewer's access; status is 0 when the page is live and readable.
 func (s *Server) authorize(ctx context.Context, pageID string, uid int64, public bool) (kind string, canEdit bool, status int) {
-	kind, canEdit, _, status = s.authorizeTitled(ctx, pageID, uid, public, 0)
-	return kind, canEdit, status
+	a, status := s.authorizeTitled(ctx, pageID, uid, public, 0)
+	return a.kind, a.canEdit, status
 }
 
-func (s *Server) authorizeTitled(ctx context.Context, pageID string, uid int64, public bool, linkGen int64) (kind string, canEdit bool, title string, status int) {
+type access struct {
+	kind, title     string
+	canEdit, locked bool
+}
+
+func (s *Server) authorizeTitled(ctx context.Context, pageID string, uid int64, public bool, linkGen int64) (a access, status int) {
 	var err error
 	if public {
-		kind, err = s.pages.PublicLiveKind(ctx, pageID, linkGen)
+		a.kind, err = s.pages.PublicLiveKind(ctx, pageID, linkGen)
 	} else {
 		var p pages.Page
 		p, err = s.pages.Access(ctx, uid, pageID)
-		kind, canEdit, title = p.LiveKind, p.MyRole >= pages.RoleEdit, p.Title
+		a = access{p.LiveKind, p.Title, p.MyRole >= pages.RoleEdit, p.LockedAt != nil}
 	}
-	switch _, known := s.kinds[kind]; {
+	switch _, known := s.kinds[a.kind]; {
 	case errors.Is(err, pages.ErrNotFound):
-		return "", false, "", http.StatusForbidden
+		return access{}, http.StatusForbidden
 	case err != nil:
 		log.Printf("live access %s: %v", pageID, err)
-		return "", false, "", http.StatusInternalServerError
-	case kind == "" || !known:
-		return "", false, "", http.StatusNotFound
+		return access{}, http.StatusInternalServerError
+	case a.kind == "" || !known:
+		return access{}, http.StatusNotFound
 	}
-	return kind, canEdit, title, 0
+	return a, 0
 }
 
 func (s *Server) quota(ctx context.Context, pageID string, a Author, ops []Op) error {
@@ -265,6 +276,9 @@ type self struct {
 	CanEdit    bool   `json:"canEdit"`
 	CanSuggest bool   `json:"canSuggest,omitempty"`
 	CanDraft   bool   `json:"canDraft,omitempty"`
+	// CanComment is set on a locked page, where nobody edits or suggests.
+	CanComment bool   `json:"canComment,omitempty"`
+	Locked     bool   `json:"locked,omitempty"`
 	Owner      bool   `json:"owner,omitempty"`
 	Client     string `json:"client"`
 }
@@ -286,6 +300,8 @@ type hello struct {
 	Merge bool `json:"merge,omitempty"`
 	// Moves are the splits and joins after the seq the browser had.
 	Moves []Move `json:"moves,omitempty"`
+	// Paused says that a form takes no answers for now, because it or its answer sheet is locked.
+	Paused bool `json:"paused,omitempty"`
 	// Build names the page code this server gives out; a tab that loaded another one is out of date.
 	Build string `json:"build,omitempty"`
 }
@@ -364,8 +380,9 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": statusText[http.StatusForbidden]})
 		return
 	}
-	kind, canEdit, title, status := s.authorizeTitled(ctx, pageID, uid, public, linkGen)
-	canEdit = canEdit && !view
+	at, status := s.authorizeTitled(ctx, pageID, uid, public, linkGen)
+	kind, title, mayEdit := at.kind, at.title, at.canEdit && !view
+	canEdit := mayEdit && !at.locked
 	if status != 0 {
 		writeJSON(w, status, map[string]string{"error": statusText[status]})
 		return
@@ -395,7 +412,11 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 	}
 	c := NewClient(a, canEdit, public)
 	h.Me = self{ID: a.ID, Name: a.Name, Color: colorFor(a.ID), CanEdit: canEdit, Client: c.ID,
-		CanSuggest: !canEdit && h.LiveToken != "" && s.kinds[kind].ViewerWrites && !s.viewOnly(ctx, pageID, uid)}
+		Locked: at.locked}
+	k := s.kinds[kind]
+	suggests := !mayEdit && k.ViewerWrites && h.LiveToken != "" && !s.viewOnly(ctx, pageID, uid)
+	h.Me.CanSuggest = suggests && !at.locked
+	h.Me.CanComment = at.locked && h.LiveToken != "" && slices.Contains(k.Private, "comments") && (mayEdit || suggests)
 	if !public && a.ID != 0 {
 		if owner, _, err := s.pages.OwnerVersion(r.Context(), pageID); err == nil {
 			h.Me.Owner = owner == a.ID
@@ -405,7 +426,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 		h.Me.Color = colorForClient(c.ID)
 	}
 	h.Merge = h.LiveToken != "" && shell && s.kinds[kind].Merge != nil
-	h.Me.CanDraft = canEdit && shell && s.kinds[kind].Draft != nil
+	h.Me.CanDraft = mayEdit && shell && s.kinds[kind].Draft != nil
 	h.Draft = h.Me.CanDraft && s.HasDraft(ctx, uid, pageID)
 
 	// Subscribe before reading so no batch committed in between is lost; hello's seq filters duplicates.
@@ -430,6 +451,15 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
 			return
 		}
+	}
+	if kind == formKind {
+		form, sheet, err := pages.FormLocks(ctx, s.store.db, pageID)
+		if err != nil {
+			log.Printf("live hello %s: %v", pageID, err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
+			return
+		}
+		h.Paused = form || sheet
 	}
 	h.Now = s.now().UnixMilli()
 	data, err := json.Marshal(h)
@@ -462,7 +492,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 				return
 			}
 			// Also catches access lost without an OnAccessChange, such as whitelist removal.
-			if _, ce, _, st := s.authorizeTitled(ctx, pageID, uid, public, linkGen); st != 0 || (ce && !view) != canEdit {
+			if cur, st := s.authorizeTitled(ctx, pageID, uid, public, linkGen); st != 0 || cur.canEdit != at.canEdit || cur.locked != at.locked {
 				return
 			}
 			if s.send(w, rc, []byte(": ping\n\n")) != nil {
@@ -610,7 +640,7 @@ func (s *Server) write(ctx context.Context, pageID, kind string, a Author, ops [
 	if err := s.quota(ctx, pageID, a, ops); err != nil {
 		return Result{}, err
 	}
-	s.beforeCommit(ctx, pageID, k, a, len(ops))
+	s.beforeCommit(ctx, pageID, k, a, ops)
 	res, err := s.lockedCommit(ctx, pageID, a, ops, k, MaxOps)
 	if s.reclaim(ctx, pageID, k, ops, err) {
 		res, err = s.lockedCommit(ctx, pageID, a, ops, k, MaxOps)
@@ -725,7 +755,7 @@ func (s *Server) reclaim(ctx context.Context, pageID string, k Kind, batch []Op,
 		s.reclaimMu.Unlock()
 		return false
 	}
-	_, ok, err := s.commitIfSeq(ctx, pageID, seq, Author{}, free, k, len(free))
+	_, ok, err := s.commitIfSeq(ctx, pageID, seq, Author{Upkeep: true}, free, k, len(free))
 	if err != nil {
 		log.Printf("live reclaim %s: %v", pageID, err)
 	}
@@ -750,18 +780,18 @@ func (s *Server) allow(k rateKey, perSecond int) bool {
 }
 
 // writer resolves a live-token POST to an editor, writing the refusal when it is not one.
-func (s *Server) writer(w http.ResponseWriter, r *http.Request, rawTok string) (content.LiveToken, string, bool, bool) {
+func (s *Server) writer(w http.ResponseWriter, r *http.Request, rawTok string) (content.LiveToken, access, bool) {
 	lt, err := content.VerifyLive(s.key, rawTok, s.now())
 	if err != nil {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": statusText[http.StatusForbidden]})
-		return lt, "", false, false
+		return lt, access{}, false
 	}
-	kind, canEdit, status := s.authorize(r.Context(), lt.PageID, lt.UserID, false)
+	a, status := s.authorizeTitled(r.Context(), lt.PageID, lt.UserID, false, 0)
 	if status != 0 {
 		writeJSON(w, status, map[string]string{"error": statusText[status]})
-		return lt, "", false, false
+		return lt, access{}, false
 	}
-	return lt, kind, canEdit, true
+	return lt, a, true
 }
 
 // decodeBody reads a size-capped JSON body, writing 413 or 400 on failure.
@@ -780,10 +810,11 @@ func decodeBody(w http.ResponseWriter, r *http.Request, limit int64, v any) bool
 }
 
 func (s *Server) ops(w http.ResponseWriter, r *http.Request, rawTok string) {
-	lt, kind, canEdit, ok := s.writer(w, r, rawTok)
+	lt, may, ok := s.writer(w, r, rawTok)
 	if !ok {
 		return
 	}
+	kind, canEdit := may.kind, may.canEdit
 	if !canEdit && (!s.kinds[kind].ViewerWrites || s.viewOnly(r.Context(), lt.PageID, lt.UserID)) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": s.say(r, lt.UserID, "bạn chỉ có quyền xem")})
 		return
@@ -814,11 +845,7 @@ func (s *Server) ops(w http.ResponseWriter, r *http.Request, rawTok string) {
 	var conflict *ConflictError
 	switch {
 	case errors.As(err, &refused):
-		ids := refused.IDs
-		if ids == nil {
-			ids = []string{}
-		}
-		writeJSON(w, http.StatusConflict, map[string]any{"error": s.say(r, lt.UserID, refused.Reason), "refused": ids})
+		s.sayRefused(w, r, lt.UserID, refused)
 	case errors.As(err, &conflict):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": s.say(r, lt.UserID, ErrConflict.Error()), "refused": []string{conflict.ID}, "conflict": true})
 	case errors.Is(err, ErrLimit):
@@ -843,16 +870,25 @@ func (s *Server) ops(w http.ResponseWriter, r *http.Request, rawTok string) {
 	}
 }
 
+func (s *Server) sayRefused(w http.ResponseWriter, r *http.Request, uid int64, e *RefusedError) {
+	out := map[string]any{"error": s.say(r, uid, e.Reason), "refused": append([]string{}, e.IDs...)}
+	if e.Locked {
+		out["locked"] = true
+	}
+	writeJSON(w, http.StatusConflict, out)
+}
+
 type cursor struct {
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
 }
 
 func (s *Server) presence(w http.ResponseWriter, r *http.Request, rawTok string) {
-	lt, _, canEdit, ok := s.writer(w, r, rawTok)
+	lt, may, ok := s.writer(w, r, rawTok)
 	if !ok {
 		return
 	}
+	canEdit := may.canEdit && !may.locked
 	var body struct {
 		Client    string    `json:"client"`
 		Cursor    *cursor   `json:"cursor"`

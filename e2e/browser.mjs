@@ -22,6 +22,7 @@ const HEADER = 90;
 const KEYS = {
   Enter: [13, 'Enter', '\r'], Tab: [9, 'Tab'], Escape: [27, 'Escape'], Backspace: [8, 'Backspace'], Delete: [46, 'Delete'], Space: [32, 'Space', ' '],
   ArrowLeft: [37, 'ArrowLeft'], ArrowUp: [38, 'ArrowUp'], ArrowRight: [39, 'ArrowRight'], ArrowDown: [40, 'ArrowDown'], Home: [36, 'Home'], End: [35, 'End'],
+  PageUp: [33, 'PageUp'], PageDown: [34, 'PageDown'],
 };
 const MODIFIERS = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
 const source = `({${Object.values(dom).map((fn) => fn.toString().replace(/^function /, '')).join(',')}})`;
@@ -42,7 +43,14 @@ class Connection {
     c.ws = new WebSocket(url);
     await new Promise((ok, no) => { c.ws.onopen = ok; c.ws.onerror = () => no(new Error('cannot reach Chrome')); });
     c.ws.onmessage = ({ data }) => c.#receive(JSON.parse(data));
+    c.ws.onclose = ({ code, reason }) => c.#lose(`the connection to Chrome was cut (${code} ${reason})`);
     return c;
+  }
+
+  #lose(why) {
+    this.lost = why;
+    for (const { no, method, timer } of this.#waiting.values()) clearTimeout(timer), no(new Error(`${method}: ${why}`));
+    this.#waiting.clear();
   }
 
   #receive(msg) {
@@ -56,6 +64,7 @@ class Connection {
 
   send(method, params = {}, sessionId) {
     return new Promise((ok, no) => {
+      if (this.lost) return no(new Error(`${method}: ${this.lost}`));
       const id = ++this.#id;
       const timer = setTimeout(() => { this.#waiting.delete(id); no(new Error(`${method}: no answer from Chrome`)); }, 20000);
       this.#waiting.set(id, { ok, no, method, timer });

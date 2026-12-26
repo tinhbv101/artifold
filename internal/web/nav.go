@@ -19,11 +19,14 @@ var (
 	mainNav = []navItem{
 		{URL: "/", Label: "nav.home", Icon: "home"},
 		{URL: "/activity", Label: "common.activity", Icon: "bell"},
+		{URL: workPath, Label: "work.title", Icon: "todo"},
+		{URL: calendarPath, Label: "cal.title", Icon: "calendar"},
+		{URL: glossaryPath, Label: "glossary.title", Icon: "book"},
 		{URL: "/approvals", Label: "approvals.title", Icon: "check"},
 		{URL: "/workload", Label: "workload.title", Icon: "chart"},
 		{URL: "/sites", Label: "nav.sites", Icon: "globe"},
 	}
-	guestNav    = mainNav[:2]
+	guestNav    = mainNav[:4]
 	settingsNav = navSection{"common.settings", []navItem{
 		{URL: "/keys", Label: "nav.general", Icon: "sliders"},
 		{URL: "/settings/ai", Label: "common.ai_assistant", Icon: "spark"},

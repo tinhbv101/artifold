@@ -1,6 +1,7 @@
 package form
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -126,6 +127,9 @@ func (s *Service) SetFlow(ctx context.Context, u auth.User, formID string, f Flo
 		return err
 	}
 	defer s.lock(formID)()
+	if err := pages.CheckUnlocked(ctx, s.db, formID); err != nil {
+		return err
+	}
 	cur, _, err := s.sync(ctx, formID)
 	if err != nil {
 		return err
@@ -146,7 +150,7 @@ func (s *Service) SetFlow(ctx context.Context, u auth.User, formID string, f Flo
 		return err
 	}
 	err = s.inTx(ctx, func(tx *sql.Tx) error {
-		if err := pages.StillOwner(ctx, tx, formID, u.ID); err != nil {
+		if err := cmp.Or(pages.StillOwner(ctx, tx, formID, u.ID), pages.CheckUnlocked(ctx, tx, formID)); err != nil {
 			return err
 		}
 		if len(f.Steps) == 0 {

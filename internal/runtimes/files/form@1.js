@@ -40,7 +40,7 @@
       window.parent.postMessage({ k: 'form-token', n }, '*');
     });
     const prefix = Math.random().toString(36).slice(2, 8);
-    let state = {}, me = null, final = false, liveTok = null, pageTitle = '', mode = 'edit', idN = 0;
+    let state = {}, me = null, final = false, paused = false, liveTok = null, pageTitle = '', mode = 'edit', idN = 0;
     let page = '', fill = null, visit = '', fileN = 0;
     const drafts = {}, drawFiles = {};
     let values = {}, errors = {}, sent = null, sending = false, addType = 'text', approval = false;
@@ -349,6 +349,7 @@
         }
         return;
       }
+      if (paused) h('p', 'fm-closed fm-paused', wrap, loc('Biểu mẫu đang tạm đóng nên chưa nhận câu trả lời. Hãy quay lại sau.')).setAttribute('role', 'status');
       if (s.closed === 1) return void h('p', 'fm-closed', wrap, loc('Biểu mẫu đã đóng, không nhận thêm câu trả lời.'));
       if (isPublic() && s.public !== 1) return void h('p', 'fm-closed', wrap, loc('Biểu mẫu này chỉ nhận câu trả lời của thành viên đã đăng nhập.'));
       if (!all.length) return void h('p', 'fm-note', wrap, loc('Biểu mẫu chưa có câu hỏi.'));
@@ -371,7 +372,7 @@
       next.addEventListener('click', () => turn(1));
       const submit = h('button', 'fm-btn fm-main-btn fm-submit', nav, sending ? loc('Đang gửi…') : loc('Gửi'));
       submit.type = 'submit';
-      submit.disabled = sending || readOnly;
+      submit.disabled = sending || readOnly || paused;
       form.addEventListener('submit', (e) => { e.preventDefault(); if (next.hidden) submitForm(); else turn(1); });
       fill = { nodes, progress, back, next, submit };
       refresh();
@@ -664,6 +665,7 @@
     function onHello(h0, st) {
       me = h0.me;
       final = Boolean(h0.final);
+      paused = Boolean(h0.paused) && !final;
       if (h0.liveToken) liveTok = h0.liveToken;
       if (typeof h0.title === 'string') pageTitle = h0.title;
       root.classList.toggle('fm-final', final);

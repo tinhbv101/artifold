@@ -19,7 +19,11 @@
     ai.src = dir + 'ai-bridge@1.js';
     const swap = document.createElement('script');
     swap.src = dir + 'theme-swap@1.js';
-    document.head.append(ai, swap);
+    const unsent = document.createElement('script');
+    unsent.src = dir + 'unsent@1.js';
+    const remind = document.createElement('script');
+    remind.src = dir + 'remind@1.js';
+    document.head.append(ai, swap, unsent, remind);
   }
   at.after(...['model', 'geometry', 'draw', 'board', 'ui', 'gestures', 'live'].map((part) => {
     const js = document.createElement('script');

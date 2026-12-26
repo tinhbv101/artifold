@@ -18,7 +18,7 @@ const GoneRetention = 30 * 24 * time.Hour
 // Compact drops old unreferenced gone records and re-keys long keys, as one batch by no user; it returns the seq.
 func Compact(ctx context.Context, srv *live.Server, pageID string, now time.Time) (int64, error) {
 	cut := now.Add(-GoneRetention).Unix()
-	return srv.EditAsSystem(ctx, pageID, Kind.Name, MaxRecords+1, func(_ int64, recs []live.Record) ([]live.Op, error) {
+	return srv.Maintain(ctx, pageID, Kind.Name, MaxRecords+1, func(_ int64, recs []live.Record) ([]live.Op, error) {
 		// Re-keying moves every row under open editors' feet; a later pass does it when nobody edits.
 		return compactOps(recs, cut, len(srv.Editors(pageID)) == 0, map[string]bool{}), nil
 	})

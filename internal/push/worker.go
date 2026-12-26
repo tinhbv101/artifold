@@ -170,8 +170,18 @@ func (w *Worker) message(ctx context.Context, n notify.Note) (Message, bool, err
 	if notify.PasskeyText(n.Kind) != "" {
 		return w.passkeyMessage(ctx, n)
 	}
-	if n.Kind == notify.KindOwner {
+	if n.Kind == notify.KindBulk {
+		open, ok, err := notify.OpenBulk(ctx, w.pages, n)
+		if err != nil || !ok {
+			return Message{}, false, err
+		}
+		n = open
+	}
+	if n.Kind == notify.KindOwner || n.Kind == notify.KindBulk {
 		return w.ownerMessage(ctx, n)
+	}
+	if n.Kind == notify.KindReminder {
+		return w.reminderMessage(ctx, n)
 	}
 	p, err := w.pages.Access(ctx, n.UserID, n.PageID)
 	if errors.Is(err, pages.ErrNotFound) {
@@ -232,14 +242,40 @@ func (w *Worker) ownerMessage(ctx context.Context, n notify.Note) (Message, bool
 	if err != nil {
 		return Message{}, false, err
 	}
-	return Message{Title: "Artifold", Body: notify.OwnerText(u.Lang, n, cmp.Or(actor.Name, actor.Email)), PageID: n.PageID, Ref: "p",
+	name := cmp.Or(actor.Name, actor.Email)
+	return Message{Title: "Artifold", Body: cmp.Or(notify.OwnerText(u.Lang, n, name), notify.BulkText(u.Lang, n, name)), PageID: n.PageID, Ref: "p",
 		Collapse: cmp.Or(n.PageID, n.Kind), Badge: unread, Kind: notify.KindAutomation}, true, nil
+}
+
+func (w *Worker) reminderMessage(ctx context.Context, n notify.Note) (Message, bool, error) {
+	u, err := w.users.UserByID(ctx, n.UserID)
+	if err != nil {
+		return Message{}, false, err
+	}
+	it, err := w.notes.OpenReminder(ctx, w.pages, n)
+	if err != nil {
+		return Message{}, false, err
+	}
+	_, unread, err := w.notes.Feed(ctx, w.pages, w.users, n.UserID, 0, 0)
+	if err != nil {
+		return Message{}, false, err
+	}
+	ref := "a"
+	if it.PageID == "" {
+		ref = "p"
+	}
+	title, body := Text(u.Lang, it.Note, it.PageTitle, "")
+	return Message{Title: title, Body: body, PageID: it.PageID, Ref: ref, Collapse: "reminder-" + strconv.FormatInt(n.ID, 10),
+		Badge: unread, Kind: notify.KindAutomation}, true, nil
 }
 
 // Text is all that a notification outside the app may say: the page title, who acted and what they did, never page content.
 func Text(lang string, n notify.Note, page, actor string) (title, body string) {
 	if text := notify.PasskeyText(n.Kind); text != "" {
 		return "Artifold", i18n.Phrase(lang, text, n.Ref)
+	}
+	if text := notify.ReminderPhrase(n); text != "" {
+		return cmp.Or(page, "Artifold"), i18n.Phrase(lang, text)
 	}
 	if n.ActorID == 0 {
 		actor = i18n.Phrase(lang, actor)

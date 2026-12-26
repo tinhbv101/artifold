@@ -59,13 +59,13 @@ func (s *Server) formPost(w http.ResponseWriter, r *http.Request, rawTok string)
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": statusText[http.StatusForbidden]})
 		return Submitter{}, "", false
 	}
-	kind, _, _, status := s.authorizeTitled(r.Context(), pageID, by.UserID, by.Public, linkGen)
+	a, status := s.authorizeTitled(r.Context(), pageID, by.UserID, by.Public, linkGen)
 	switch {
 	case status == http.StatusForbidden:
 		writeJSON(w, status, map[string]string{"error": s.say(r, by.UserID, "liên kết đã hết hạn hoặc bạn không còn quyền xem biểu mẫu — hãy tải lại trang")})
 	case status != 0:
 		writeJSON(w, status, map[string]string{"error": statusText[status]})
-	case kind != formKind || s.form.submit == nil:
+	case a.kind != formKind || s.form.submit == nil:
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": s.say(r, by.UserID, "trang này không phải biểu mẫu")})
 	default:
 		return by, pageID, true

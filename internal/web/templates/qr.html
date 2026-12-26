@@ -1,0 +1,20 @@
+{{define "qr-sheet"}}<!DOCTYPE html>
+<html lang="{{lang}}" data-theme="light" data-fixed-theme>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>{{t "share-dialog.qr_code"}} · {{.Page.Title}}</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css?v={{.AssetVersion}}">
+<script src="/static/app.js?v={{.AssetVersion}}"></script>
+</head>
+<body class="min-h-screen bg-white font-sans text-ink antialiased">
+<main class="mx-auto max-w-md space-y-4 px-6 py-10 text-center">
+  <h1 class="text-2xl font-semibold tracking-tight break-words">{{.Page.Title}}</h1>
+  <img src="/a/{{.Page.ID}}/public/qr.svg" alt="{{t "share-dialog.qr_code_alt"}}" class="mx-auto w-full max-w-xs">
+  <p class="font-mono text-xs break-all">{{.URL}}</p>
+  <button type="button" class="btn btn-primary print:hidden" data-print>{{t "share-dialog.print"}}</button>
+</main>
+</body>
+</html>{{end}}

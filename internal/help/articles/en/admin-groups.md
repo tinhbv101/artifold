@@ -14,7 +14,7 @@ When you delete a group, pages shared with it are no longer shared with its memb
 1. Enter a **Workspace name** and click **Create**.
 2. Click **Add people** to add emails one by one, or **Add group** to add a whole group.
 
-You can delete a workspace only when it has no pages left.
+You can delete a workspace only when it has no pages left. Its folders, notification channels and glossary terms are deleted with it and cannot be restored. The question before deleting says how many terms there are, even when you are not in that workspace.
 
 ## Clean up old pages automatically
 

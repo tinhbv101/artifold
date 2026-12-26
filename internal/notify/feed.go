@@ -15,11 +15,14 @@ import (
 type Item struct {
 	Note
 	PageTitle, ActorName string
+	// Memo is the own words of a reminder.
+	Memo string
 }
 
 // Viewer is satisfied by *pages.Service.
 type Viewer interface {
 	Access(ctx context.Context, userID int64, pageID string) (pages.Page, error)
+	VisibleTitles(ctx context.Context, u auth.User, ids []string) (map[string]string, error)
 }
 
 // Namer is satisfied by *auth.Store.
@@ -34,7 +37,7 @@ func (s *Store) Feed(ctx context.Context, pv Viewer, users Namer, userID, before
 	if err != nil {
 		return nil, 0, err
 	}
-	return feed(ctx, pv, users, userID, all, beforeID, limit)
+	return s.feed(ctx, pv, users, userID, all, beforeID, limit)
 }
 
 // SnoozedFeed returns userID's snoozed notes on pages they can still view, soonest wake first.
@@ -43,13 +46,17 @@ func (s *Store) SnoozedFeed(ctx context.Context, pv Viewer, users Namer, userID 
 	if err != nil {
 		return nil, err
 	}
-	items, _, err := feed(ctx, pv, users, userID, all, 0, len(all))
+	items, _, err := s.feed(ctx, pv, users, userID, all, 0, len(all))
 	return items, err
 }
 
-func feed(ctx context.Context, pv Viewer, users Namer, userID int64, all []Note, beforeID int64, limit int) ([]Item, int, error) {
+func (s *Store) feed(ctx context.Context, pv Viewer, users Namer, userID int64, all []Note, beforeID int64, limit int) ([]Item, int, error) {
 	viewer, err := users.UserByID(ctx, userID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, 0, err
+	}
+	inBatches, err := openTitles(ctx, pv, userID, all)
+	if err != nil {
 		return nil, 0, err
 	}
 	titles := map[string]*string{} // nil = no longer viewable
@@ -64,7 +71,16 @@ func feed(ctx context.Context, pv Viewer, users Namer, userID int64, all []Note,
 			continue
 		}
 		title, seen := titles[n.PageID]
-		if !seen {
+		if n.Kind == KindBulk {
+			open, ok, err := openBulk(n, inBatches)
+			if err != nil {
+				return nil, 0, err
+			}
+			if !ok {
+				continue
+			}
+			n, title = open, new(string)
+		} else if !seen {
 			p, err := pv.Access(ctx, userID, n.PageID)
 			switch {
 			case errors.Is(err, pages.ErrNotFound):
@@ -78,7 +94,7 @@ func feed(ctx context.Context, pv Viewer, users Namer, userID int64, all []Note,
 		if title == nil && (PasskeyText(n.Kind) != "" || n.Kind == KindOwner && n.PageID == "" || n.Kind == KindAutomation && strings.HasPrefix(n.Ref, "p")) {
 			title = new(string)
 		}
-		if title == nil {
+		if title == nil && n.Kind != KindReminder {
 			continue
 		}
 		if !n.Read {
@@ -104,7 +120,16 @@ func feed(ctx context.Context, pv Viewer, users Namer, userID int64, all []Note,
 			}
 			names[n.ActorID] = name
 		}
-		items = append(items, Item{n, *title, name})
+		it := Item{Note: n}
+		if n.Kind == KindReminder {
+			if it, err = s.reminderItem(ctx, n, title); err != nil {
+				return nil, 0, err
+			}
+		} else {
+			it.PageTitle = *title
+		}
+		it.ActorName = name
+		items = append(items, it)
 	}
 	return items, unread, nil
 }

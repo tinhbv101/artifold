@@ -22,7 +22,7 @@ import (
 
 var Kind = live.Kind{Name: "tasks", Marker: "_rt/tasks@1.js", SeedFile: "tasks.json", Label: "Bảng việc",
 	Colls:    []string{"columns", "cards", "labels", "comments"},
-	Validate: Validate, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, Guard: Guard, Check: CheckDeps, Private: []string{"comments"},
+	Validate: Validate, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, Guard: Guard, Check: CheckDeps, Private: []string{"comments"}, Copy: copyRules,
 	Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 8 << 20, MaxRecordBytes: 128 << 10}}
 
 const (

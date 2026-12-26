@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"teampages/internal/agenda"
 	"teampages/internal/ai"
 	"teampages/internal/apikey"
 	"teampages/internal/archive"
@@ -20,6 +21,7 @@ import (
 	"teampages/internal/digest"
 	"teampages/internal/export"
 	"teampages/internal/forges"
+	"teampages/internal/glossary"
 	"teampages/internal/importer"
 	"teampages/internal/live"
 	"teampages/internal/live/form"
@@ -88,6 +90,10 @@ type Deps struct {
 	Forms *form.Service
 	// Workload adds up estimated hours per person and week; nil turns the screen off.
 	Workload *workload.Service
+	// Agenda gathers what waits for a person and what has a day, for "Việc của tôi" and "Lịch".
+	Agenda *agenda.Service
+	// Glossary keeps the terms explained in documents; nil turns it off.
+	Glossary *glossary.Service
 }
 
 func hostOf(origin string) string {
@@ -232,6 +238,7 @@ func appMux(deps Deps) http.Handler {
 	mux.Handle("POST /a/{id}/group-shares", write(ph.shareAction(ph.setGroupShare)))
 	mux.Handle("POST /a/{id}/workspace", write(ph.shareAction(ph.moveWorkspace)))
 	mux.Handle("POST /a/{id}/public", write(ph.shareAction(ph.setPublicLink)))
+	qrHandlers{ph}.routes(mux, read)
 	mux.Handle("GET /a/{id}/data-sources", read(ph.dataSourcesDialog))
 	mux.Handle("POST /a/{id}/data-sources", write(ph.dataSourceAction(ph.addDataSource)))
 	mux.Handle("POST /a/{id}/data-sources/delete", write(ph.dataSourceAction(ph.removeDataSource)))
@@ -329,6 +336,10 @@ func appMux(deps Deps) http.Handler {
 	accessHandlers{ph}.routes(mux, write)
 	readHandlers{ph}.routes(mux, read, write)
 	freshnessHandlers{ph}.routes(mux, read, write)
+	lockHandlers{ph}.routes(mux, read, write)
+	copyHandlers{ph}.routes(mux, read, write)
+	reminderHandlers{ph}.routes(mux, write)
+	bulkHandlers{ph}.routes(mux, write)
 	offlineHandlers{ph}.routes(mux, read)
 	treeHandlers{ph}.routes(mux, read, write)
 	attachHandlers{ph}.routes(mux, read, writeN)
@@ -347,6 +358,13 @@ func appMux(deps Deps) http.Handler {
 	}
 	if deps.Workload != nil {
 		workloadHandlers{ph}.routes(mux, read, write)
+	}
+	if deps.Agenda != nil {
+		workHandlers{ph}.routes(mux, read, write)
+		calendarHandlers{ph}.routes(mux, read)
+	}
+	if deps.Glossary != nil {
+		glossaryHandlers{ph}.routes(mux, read, write)
 	}
 	if deps.API != nil {
 		mux.Handle("/api/v1/", deps.API)

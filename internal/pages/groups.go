@@ -249,16 +249,23 @@ func (s *Service) ListGroupShares(ctx context.Context, u auth.User, id string) (
 
 // SetGroupShare grants a group view or edit on a page the user owns; RoleNone removes the grant.
 func (s *Service) SetGroupShare(ctx context.Context, u auth.User, id string, groupID int64, r Role) error {
-	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
-		return err
-	}
 	if r == RoleNone {
+		if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
+			return err
+		}
 		if err := s.asOwner(ctx, u, id, `DELETE FROM page_group_shares WHERE page_id = ? AND group_id = ?`, id, groupID); err != nil {
 			return err
 		}
 		s.accessChanged(id)
 		s.audit(ctx, u.ID, "unshare", id, map[string]any{"group": groupID})
 		return nil
+	}
+	return s.shareGroup(ctx, u, id, groupID, r, nil, func(*sql.Tx) error { return nil })
+}
+
+func (s *Service) shareGroup(ctx context.Context, u auth.User, id string, groupID int64, r Role, accept func(*AudienceError) error, first func(*sql.Tx) error) error {
+	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
+		return err
 	}
 	if r != RoleView && r != RoleEdit {
 		return fmt.Errorf("%w: cannot share as %v", ErrInvalid, r)
@@ -267,22 +274,17 @@ func (s *Service) SetGroupShare(ctx context.Context, u auth.User, id string, gro
 		return err
 	}
 	var added int64
-	if _, err := s.changeAudience(ctx, u, id, nil, nil, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `INSERT INTO page_group_shares(page_id, group_id, role) VALUES (?, ?, ?)
-			ON CONFLICT(page_id, group_id) DO NOTHING`, id, groupID, r.String())
-		if err != nil {
+	give := shareWith(ctx, id, ShareTarget{Group: groupID}, r, &added)
+	if _, err := s.changeAudience(ctx, u, id, accept, nil, func(tx *sql.Tx) error {
+		if err := first(tx); err != nil {
 			return err
 		}
-		if added, err = res.RowsAffected(); err != nil || added > 0 {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE page_group_shares SET role = ? WHERE page_id = ? AND group_id = ?`, r.String(), id, groupID)
-		return err
+		return give(tx)
 	}); err != nil {
 		return err
 	}
 	s.audit(ctx, u.ID, "share", id, map[string]any{"group": groupID, "role": r.String()})
-	if added > 0 && s.onShare != nil {
+	if added > 0 {
 		s.notifyGroupShare(ctx, id, u, groupID)
 	}
 	return nil
@@ -300,7 +302,7 @@ func (s *Service) notifyGroupShare(ctx context.Context, id string, actor auth.Us
 		}
 		for _, m := range g.Members {
 			if m.ID != actor.ID {
-				s.onShare(id, actor, m.Email)
+				s.shared(ctx, id, actor, m.Email)
 			}
 		}
 	}

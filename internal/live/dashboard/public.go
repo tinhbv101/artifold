@@ -29,6 +29,7 @@ type PublicDataError struct {
 	Titles   []string
 	Others   int
 	Hash     string
+	shown    []string
 }
 
 func (e *PublicDataError) Error() string {
@@ -54,18 +55,30 @@ func (e *PublicDataError) Sources(lang string) string {
 	return strings.Join(parts, ", ")
 }
 
-// ConfirmLink asks before the page's public link is turned on; a link that is already on needs no answer.
-func ConfirmLink(ctx context.Context, srv *live.Server, ps *pages.Service, u auth.User, id, confirm string) error {
+// EnableLink turns the page's public link on with the options of p, asking first about the data it would show. A link
+// that is on only gets the options: when someone switches it off meanwhile, the change is refused.
+func EnableLink(ctx context.Context, srv *live.Server, ps *pages.Service, u auth.User, id string, p pages.LinkPatch, confirm string) (pages.LinkOptions, error) {
 	link, err := ps.PublicLinkOptions(ctx, u, id)
-	if err != nil || link.Token != "" {
-		return err
+	if err != nil {
+		return pages.LinkOptions{}, err
 	}
-	return confirmPublic(ctx, srv, ps, u, confirm, PublicDataError{}, id)
+	if link.Token == "" {
+		return ps.EnablePublicLinkWith(ctx, u, id, p, func() error {
+			return confirmPublic(ctx, srv, ps, u, confirm, PublicDataError{}, id)
+		})
+	}
+	if p == (pages.LinkPatch{}) {
+		return link, nil
+	}
+	if err := ConfirmLinkTimes(ctx, srv, ps, u, id, p.Expires, p.OpensAt, confirm); err != nil {
+		return pages.LinkOptions{}, err
+	}
+	return ps.PatchPublicLinkOptions(ctx, u, id, p)
 }
 
-// ConfirmLinkExpiry asks before a new last day makes an expired public link work again.
-func ConfirmLinkExpiry(ctx context.Context, srv *live.Server, ps *pages.Service, u auth.User, id string, expires *string, confirm string) error {
-	if reopens, err := ps.LinkReopens(ctx, u, id, expires); err != nil || !reopens {
+// ConfirmLinkTimes asks before a new last day or opening time lets visitors in who are kept out now.
+func ConfirmLinkTimes(ctx context.Context, srv *live.Server, ps *pages.Service, u auth.User, id string, expires, opens *string, confirm string) error {
+	if reopens, err := ps.LinkReopens(ctx, u, id, expires, opens); err != nil || !reopens {
 		return err
 	}
 	return confirmPublic(ctx, srv, ps, u, confirm, PublicDataError{}, id)
@@ -74,26 +87,13 @@ func ConfirmLinkExpiry(ctx context.Context, srv *live.Server, ps *pages.Service,
 // Restore brings a page back from the trash. When a published site would show its data again, that and the access that
 // comes back are one question with one confirm value.
 func Restore(ctx context.Context, srv *live.Server, ps *pages.Service, u auth.User, id, confirm string) error {
-	p, err := ps.Get(ctx, u, id)
-	if err != nil {
-		return err
-	}
-	listed, err := ps.OnPublishedSite(ctx, id)
-	if err != nil {
-		return err
-	}
-	var ask *PublicDataError
-	if listed && p.DeletedAt != nil && p.OwnerID == u.ID {
-		err := confirmPublic(ctx, srv, ps, u, "", PublicDataError{Site: true, Restore: true}, id)
-		if err != nil && !errors.As(err, &ask) {
-			return err
-		}
-	}
-	if ask == nil {
-		return ps.Restore(ctx, u, id, confirm)
-	}
-	return ps.RestoreIf(ctx, u, id, func(g *pages.AudienceError) error {
-		if g != nil {
+	return RestoreIf(ctx, srv, ps, u, id, func(ask *PublicDataError, g *pages.AudienceError) error {
+		switch {
+		case ask == nil && (g == nil || confirm == g.Hash):
+			return nil
+		case ask == nil:
+			return g
+		case g != nil:
 			ask.Audience, ask.Hash = g, shortHash(ask.Hash, g.Hash)
 		}
 		if confirm == ask.Hash {
@@ -101,6 +101,58 @@ func Restore(ctx context.Context, srv *live.Server, ps *pages.Service, u auth.Us
 		}
 		return ask
 	})
+}
+
+// RestoreIf is Restore with the caller's own question: accept gets the data that a published site would show again and
+// the access that would come back, nil for none, and its error stops the restore.
+func RestoreIf(ctx context.Context, srv *live.Server, ps *pages.Service, u auth.User, id string, accept func(*PublicDataError, *pages.AudienceError) error) error {
+	ask, err := RestoreShows(ctx, srv, ps, u, id)
+	if err != nil {
+		return err
+	}
+	return ps.RestoreIf(ctx, u, id, func(g *pages.AudienceError) error { return accept(ask, g) })
+}
+
+// RestoreShows tells which data published sites would show again once the user's pages among ids are out of the trash,
+// nil for none.
+func RestoreShows(ctx context.Context, srv *live.Server, ps *pages.Service, u auth.User, ids ...string) (*PublicDataError, error) {
+	var back []string
+	for _, id := range ids {
+		p, err := ps.Get(ctx, u, id)
+		if err != nil && !errors.Is(err, pages.ErrNotFound) {
+			return nil, err
+		}
+		if err != nil || p.DeletedAt == nil || p.OwnerID != u.ID {
+			continue
+		}
+		listed, err := ps.OnPublishedSite(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if listed {
+			back = append(back, id)
+		}
+	}
+	var ask *PublicDataError
+	if err := confirmPublic(ctx, srv, ps, u, "", PublicDataError{Site: true, Restore: true}, back...); err != nil && !errors.As(err, &ask) {
+		return nil, err
+	}
+	return ask, nil
+}
+
+// Dashboards lists the dashboards that would show data.
+func (e *PublicDataError) Dashboards() []string {
+	var out []string
+	for _, s := range e.shown {
+		_, id, _ := strings.Cut(s, "|")
+		out = append(out, id)
+	}
+	return out
+}
+
+// Covers tells whether everything that o would show is part of e.
+func (e *PublicDataError) Covers(o *PublicDataError) bool {
+	return o == nil || !slices.ContainsFunc(o.shown, func(s string) bool { return e == nil || !slices.Contains(e.shown, s) })
 }
 
 // ConfirmSite asks before a site change makes more of the user's pages public, whatever their own links say: a site
@@ -113,7 +165,7 @@ func ConfirmSite(ctx context.Context, srv *live.Server, ps *pages.Service, u aut
 	return confirmPublic(ctx, srv, ps, u, confirm, PublicDataError{Site: true}, opened...)
 }
 
-// ConfirmChange asks before a write to a dashboard that visitors can already open shows them data of pages it did not
+// ConfirmChange asks before a write to a dashboard that visitors can open, now or once its link opens, shows them data of pages it did not
 // show before. next returns the dashboard as the write would leave it, or nil when the write will be refused anyway; a
 // card that keeps its source keeps its binder. Whoever may not edit the page is left for the write to refuse.
 func ConfirmChange(ctx context.Context, srv *live.Server, ps *pages.Service, u auth.User, id, confirm string, next func(p pages.Page, now []live.Record) (*Dashboard, error)) error {
@@ -206,6 +258,7 @@ func (ask PublicDataError) about(ctx context.Context, ps *pages.Service, u auth.
 	}
 	slices.Sort(shown)
 	slices.Sort(ask.Titles)
+	ask.shown = shown
 	if ask.Hash = shortHash(shown...); confirm == ask.Hash {
 		return nil
 	}

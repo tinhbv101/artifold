@@ -178,6 +178,42 @@ func (d *DB) Body(row string) []doc.Block { return slices.Clone(d.body[row]) }
 // Comments lists live comments by time, replies included.
 func (d *DB) Comments() []Comment { return slices.Clone(d.comments) }
 
+// CalendarProps are the date properties a calendar outside the page shows: those of the calendar views, or the first one.
+func (d *DB) CalendarProps() []Prop {
+	first := slices.IndexFunc(d.props, func(p Prop) bool { return p.Type == "date" })
+	if first < 0 {
+		return nil
+	}
+	var out []Prop
+	for _, v := range d.views {
+		if v.Type != "calendar" {
+			continue
+		}
+		p, ok := d.Prop(v.Date)
+		if !ok || p.Type != "date" {
+			p = d.props[first]
+		}
+		if !slices.ContainsFunc(out, func(x Prop) bool { return x.ID == p.ID }) {
+			out = append(out, p)
+		}
+	}
+	if len(out) == 0 {
+		return d.props[first : first+1]
+	}
+	return out
+}
+
+// Names reports whether a person property of the row holds uid.
+func (d *DB) Names(r Row, uid int64) bool {
+	return slices.ContainsFunc(d.props, func(p Prop) bool {
+		var who []int64
+		return p.Type == "person" && json.Unmarshal(r.Values[p.ID], &who) == nil && slices.Contains(who, uid)
+	})
+}
+
+// Text is the row's value of a property that holds text, such as a day.
+func (r Row) Text(prop string) string { return str(r.Values[prop]) }
+
 func (d *DB) Prop(id string) (Prop, bool) {
 	i := slices.IndexFunc(d.props, func(p Prop) bool { return p.ID == id })
 	if i < 0 {

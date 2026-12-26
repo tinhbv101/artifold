@@ -2,8 +2,12 @@
 <div class="mx-auto max-w-6xl space-y-4">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <a href="/a/{{.PageID}}#attachments" class="back-link">{{template "icon-arrow-left"}} {{.Page.Title}}</a>
-    <a href="/a/{{.PageID}}/attachments/{{.Attachment.ID}}/download" class="btn btn-ghost btn-sm">{{t "common.download"}}</a>
+    <div class="flex items-center gap-2">
+      <button type="button" class="btn btn-ghost btn-sm" data-remind="/a/{{.PageID}}/reminders" data-ref="f{{.Attachment.ID}}">{{t "remind.title"}}</button>
+      <a href="/a/{{.PageID}}/attachments/{{.Attachment.ID}}/download" class="btn btn-ghost btn-sm">{{t "common.download"}}</a>
+    </div>
   </div>
+  {{template "remind-dialog" .}}
   <h1 class="page-title truncate" title="{{.Attachment.Name}}">{{.Attachment.Name}}</h1>
   <div class="sheet p-1.5 sm:p-2">
     <iframe src="{{.FrameURL}}" title="{{.Attachment.Name}}" sandbox="allow-scripts allow-downloads" class="block h-[80vh] w-full rounded-xl bg-paper"></iframe>

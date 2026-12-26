@@ -26,7 +26,7 @@ const texts = (st) => D.ordered(st).map((b) => [b.type, D.runsText(b.runs)]);
 
 test('markdown export matches the shared vectors', () => {
   const vs = JSON.parse(readFileSync(new URL('./testdata/doc_markdown.json', import.meta.url), 'utf8'));
-  for (const v of vs) assert.equal(D.toMarkdown(v.blocks), v.markdown, v.name);
+  for (const v of vs) assert.equal(D.toMarkdown(v.blocks, v.people), v.markdown, v.name);
 });
 
 test('enter splits a block and keeps list type; empty list item turns to paragraph', () => {

@@ -1,0 +1,111 @@
+{{define "bulk"}}
+<section id="bulk" class="bulk-bar touch-area" aria-label="{{t "bulk.bar"}}" data-max="100" hidden>
+  <div class="flex flex-wrap items-center gap-2">
+    <p class="min-w-0 flex-1 text-sm font-medium" role="status" aria-live="polite" data-bulk-count>{{t "bulk.none_yet"}}</p>
+    <button type="button" class="btn btn-ghost btn-sm" data-bulk-all>{{t "bulk.select_shown"}}</button>
+    {{template "help-link" "bulk"}}
+    <button type="button" class="btn-icon" data-bulk-exit aria-label="{{t "bulk.leave"}}" title="{{t "bulk.leave"}}">{{template "icon-x"}}</button>
+  </div>
+  <div class="bulk-actions mt-2" role="group" aria-label="{{t "bulk.actions"}}">
+    {{if eq .Tab "trash"}}
+    <button type="button" class="btn btn-ghost btn-sm" data-bulk-op="restore" disabled>{{t "history-dialog.restore"}}</button>
+    {{else}}
+    <button type="button" class="btn btn-ghost btn-sm" data-bulk-op="tag" disabled>{{t "organize.tags"}}</button>
+    <button type="button" class="btn btn-ghost btn-sm" data-bulk-op="folder" disabled>{{t "organize.folder"}}</button>
+    <button type="button" class="btn btn-ghost btn-sm" data-bulk-op="share" disabled>{{t "bulk.share"}}</button>
+    <button type="button" class="btn btn-ghost btn-sm" data-bulk-op="pin" disabled>{{t "common.pin"}}</button>
+    <button type="button" class="btn btn-ghost btn-sm text-danger" data-bulk-op="trash" disabled>{{t "bulk.to_trash"}}</button>
+    {{end}}
+  </div>
+  <div class="bulk-result" tabindex="-1" data-bulk-result hidden>
+    <p class="font-medium" data-bulk-message></p>
+    <ul class="mt-1 list-disc space-y-1 pl-5 text-muted" data-bulk-failed hidden></ul>
+    <button type="button" class="btn btn-ghost btn-sm mt-2" data-bulk-undo hidden>{{t "bulk.undo"}}</button>
+  </div>
+</section>
+{{if ne .Tab "trash"}}
+<dialog id="bulk-tag" class="dialog max-w-md" aria-labelledby="bulk-tag-title">
+  <form class="space-y-5" data-bulk-form>
+    <h2 id="bulk-tag-title" class="dialog-title">{{t "bulk.tag_title"}}</h2>
+    <label class="field"><span>{{t "bulk.tag"}}</span>
+      <input name="tag" required maxlength="60" list="bulk-tags" autocomplete="off" class="input"></label>
+    <datalist id="bulk-tags">{{with .Organize}}{{range .Tags}}<option value="{{.Name}}"></option>{{end}}{{end}}</datalist>
+    {{template "bulk-error"}}
+    <div class="flex flex-wrap justify-end gap-2">
+      <button type="button" class="btn btn-ghost" data-bulk-cancel>{{t "common.cancel"}}</button>
+      <button name="op" value="tag" class="btn btn-primary order-last">{{t "bulk.add_tag"}}</button>
+      <button name="op" value="untag" class="btn btn-ghost">{{t "bulk.untag"}}</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="bulk-folder" class="dialog max-w-md" aria-labelledby="bulk-folder-title">
+  <form class="space-y-5" data-bulk-form>
+    <h2 id="bulk-folder-title" class="dialog-title">{{t "bulk.folder_title"}}</h2>
+    <label class="field"><span>{{t "organize.folder"}}</span>
+      <select name="folder" class="select">
+        <option value="">{{t "organize.no_folder"}}</option>
+        {{with .Organize}}{{range .Folders}}<option value="{{.ID}}">{{if .ParentID}}— {{end}}{{.Name}}</option>{{end}}{{end}}
+      </select></label>
+    {{template "bulk-error"}}
+    <div class="flex justify-end gap-2">
+      <button type="button" class="btn btn-ghost" data-bulk-cancel>{{t "common.cancel"}}</button>
+      <button name="op" value="folder" class="btn btn-primary">{{t "bulk.move"}}</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="bulk-share" class="dialog max-w-md" aria-labelledby="bulk-share-title">
+  <form class="space-y-5" data-bulk-form>
+    <h2 id="bulk-share-title" class="dialog-title">{{t "bulk.share_title"}}</h2>
+    <p class="text-sm text-muted">{{t "bulk.share_note"}}</p>
+    {{if .Groups}}
+    <label class="field"><span>{{t "bulk.share_with"}}</span>
+      <select name="group" class="select" data-bulk-group>
+        <option value="">{{t "bulk.one_member"}}</option>
+        {{range .Groups}}<option value="{{.ID}}">{{t "bulk.group_0" .Name}}</option>{{end}}
+      </select></label>
+    {{end}}
+    <label class="field"><span>{{t "common.email"}}</span>
+      <input name="email" type="email" required list="bulk-emails" autocomplete="off" class="input"
+        hx-get="/emails" hx-trigger="input changed delay:250ms" hx-target="#bulk-emails" hx-sync="this:replace"></label>
+    <datalist id="bulk-emails"></datalist>
+    <label class="field"><span>{{t "common.role"}}</span>
+      <select name="role" class="select">
+        <option value="view">{{t "common.viewer"}}</option>
+        <option value="edit">{{t "common.editor"}}</option>
+      </select></label>
+    {{template "bulk-error"}}
+    <div class="flex justify-end gap-2">
+      <button type="button" class="btn btn-ghost" data-bulk-cancel>{{t "common.cancel"}}</button>
+      <button name="op" value="share" class="btn btn-primary">{{t "bulk.share"}}</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="bulk-trash" class="dialog max-w-md" aria-labelledby="bulk-trash-title">
+  <form class="space-y-5" data-bulk-form>
+    <h2 id="bulk-trash-title" class="dialog-title" data-bulk-trash-title>{{t "bulk.to_trash"}}</h2>
+    <p class="text-sm">{{t "bulk.trash_note"}}</p>
+    {{template "bulk-error"}}
+    <div class="flex justify-end gap-2">
+      <button type="button" class="btn btn-ghost" data-bulk-cancel>{{t "common.cancel"}}</button>
+      <button name="op" value="trash" class="btn btn-danger">{{t "bulk.to_trash"}}</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
+<dialog id="bulk-ask" class="dialog max-w-md" aria-labelledby="bulk-ask-title">
+  <form class="space-y-5" data-bulk-ask>
+    <h2 id="bulk-ask-title" class="dialog-title" data-ask-title></h2>
+    <p class="text-sm" role="status" data-ask-message></p>
+    <ul class="max-h-60 list-disc space-y-1 overflow-y-auto pl-5 text-sm" data-ask-pages></ul>
+    <p class="text-sm text-muted" data-ask-others></p>
+    {{template "bulk-error"}}
+    <div class="flex justify-end gap-2">
+      <button type="button" class="btn btn-ghost" data-bulk-cancel>{{t "common.cancel"}}</button>
+      <button class="btn btn-primary">{{t "tree.continue_anyway"}}</button>
+    </div>
+  </form>
+</dialog>
+<script src="/static/bulk.js?v={{.AssetVersion}}" defer></script>
+{{end}}
+
+{{define "bulk-error"}}<p class="text-sm text-danger" role="alert" data-bulk-error hidden></p>{{end}}

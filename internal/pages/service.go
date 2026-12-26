@@ -3,6 +3,7 @@ package pages
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -23,6 +24,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 
 	"teampages/internal/auth"
+	"teampages/internal/ratelimit"
 	"teampages/internal/search"
 )
 
@@ -63,6 +65,11 @@ type Page struct {
 	InheritAccess         bool
 	Review                string
 	Outdated              bool // its review day has come; never set for a guest
+	LockedAt              *time.Time
+	LockedByID            int64
+	LockedBy              string
+	EditorsLock           bool
+	CanLock, CanUnlock    bool // by the viewing user
 	// Set only in search results: plain snippet text and the first match's [start, end) byte offsets in it.
 	Snippet      string
 	SnippetMatch []int
@@ -90,6 +97,7 @@ type ListFilter struct {
 	Review    string
 	Parent    string
 	Outdated  bool
+	Locked    bool
 }
 
 type Service struct {
@@ -102,7 +110,7 @@ type Service struct {
 	// onAccess is set once at startup, before serving.
 	onAccess      func(pageID string)
 	onVersion     func(pageID string, version int, ownerID int64)
-	onLiveVersion func(pageID string)
+	onLiveVersion func(ctx context.Context, pageID string)
 	onIndex       func(pageID string)
 	onComment     func(pageID string, actor auth.User, c Comment)
 	onShare       func(pageID string, actor auth.User, email string)
@@ -114,13 +122,19 @@ type Service struct {
 	onRetention    func(pageID string, ownerID int64, trashAt time.Time)
 
 	onSubpageOpened func(pageID, parentID string, ownerID int64, actor auth.User)
+	onBatch         func(Batch)
 
-	live       LiveHandover
+	live       LiveStore
 	onHandover func(HandoverEvent)
 
 	onAccessRequest func(r AccessRequest, ownerID int64) error
 	onRead          func(ReadEvent) error
 	onReviewDay     func(pageID string, userID int64) error
+	onLock          func(p Page, locked bool)
+	lockTurns       *ratelimit.Limiter
+	copyTurns       *ratelimit.Limiter
+	copySlot        chan struct{}
+	copyWait        time.Duration
 
 	onAttachmentComment func(pageID string, actor auth.User, c AttachmentComment, participants []int64)
 	onAttachmentAdded   func()
@@ -134,7 +148,8 @@ type Service struct {
 }
 
 func NewService(db *sql.DB, users *auth.Store, dataDir string, lim Limits, markers map[string]string, now func() time.Time) *Service {
-	return &Service{db: db, users: users, dataDir: dataDir, lim: lim, markers: markers, now: now, index: search.New(db)}
+	return &Service{db: db, users: users, dataDir: dataDir, lim: lim, markers: markers, now: now, index: search.New(db), lockTurns: ratelimit.New(lockTurnsPerMinute, time.Minute, now),
+		copyTurns: ratelimit.New(copiesPerMinute, time.Minute, now), copySlot: make(chan struct{}, 1), copyWait: copyWait}
 }
 
 func (s *Service) Limits() Limits { return s.lim }
@@ -145,8 +160,8 @@ func (s *Service) OnAccessChange(fn func(pageID string)) { s.onAccess = fn }
 // OnNewVersion registers fn to run after a committed new version of a plain (non-live) page.
 func (s *Service) OnNewVersion(fn func(pageID string, version int, ownerID int64)) { s.onVersion = fn }
 
-// OnNewLiveVersion registers fn to run after a committed new version of a live page.
-func (s *Service) OnNewLiveVersion(fn func(pageID string)) { s.onLiveVersion = fn }
+// OnNewLiveVersion registers fn to run after a committed new version of a live page; its context tells whether the page is a copy (Copying).
+func (s *Service) OnNewLiveVersion(fn func(ctx context.Context, pageID string)) { s.onLiveVersion = fn }
 
 // OnComment registers fn to run after a page comment is stored.
 func (s *Service) OnComment(fn func(pageID string, actor auth.User, c Comment)) { s.onComment = fn }
@@ -154,12 +169,12 @@ func (s *Service) OnComment(fn func(pageID string, actor auth.User, c Comment)) 
 // OnShare registers fn to run after an email newly gets access; role changes do not fire it.
 func (s *Service) OnShare(fn func(pageID string, actor auth.User, email string)) { s.onShare = fn }
 
-func (s *Service) versionAdded(id string, version int, ownerID int64, liveKind string) {
+func (s *Service) versionAdded(ctx context.Context, id string, version int, ownerID int64, liveKind string) {
 	if s.onVersion != nil && liveKind == "" {
 		s.onVersion(id, version, ownerID)
 	}
 	if s.onLiveVersion != nil && liveKind != "" {
-		s.onLiveVersion(id)
+		s.onLiveVersion(ctx, id)
 	}
 }
 
@@ -182,8 +197,10 @@ const pageSelect = `SELECT p.id, p.title, u.email, u.name, p.owner_id, p.team_ac
 	p.created_at, p.updated_at, p.deleted_at, acc.share_rank, acc.team_rank, pin.user_id IS NOT NULL,
 	EXISTS (SELECT 1 FROM page_links l WHERE l.page_id = p.id),
 	EXISTS (SELECT 1 FROM page_shares sh WHERE sh.page_id = p.id) OR EXISTS (SELECT 1 FROM page_group_shares gs WHERE gs.page_id = p.id),
-	p.live_kind, COALESCE(p.workspace_id, 0), COALESCE(acc.view_only, 0), COALESCE(p.parent_id, ''), p.position, p.inherit_access
+	p.live_kind, COALESCE(p.workspace_id, 0), COALESCE(acc.view_only, 0), COALESCE(p.parent_id, ''), p.position, p.inherit_access,
+	p.locked_at, COALESCE(p.locked_by, 0), COALESCE(lk.name, ''), COALESCE(lk.email, ''), p.editors_lock
 	FROM pages p JOIN users u ON u.id = p.owner_id
+	LEFT JOIN users lk ON lk.id = p.locked_by
 	LEFT JOIN (SELECT page_id, max(rank) AS rank, max(CASE WHEN via IN ('share', 'guest', 'guest_view') THEN rank END) AS share_rank,
 		max(CASE via WHEN 'team' THEN rank END) AS team_rank, min(via = 'guest_view') AS view_only
 		FROM page_access WHERE user_id = ? GROUP BY page_id) acc ON acc.page_id = p.id
@@ -198,10 +215,11 @@ func scanPage(row interface{ Scan(...any) error }, u auth.User) (Page, error) {
 	var team sql.NullString
 	var shareRank, teamRank sql.NullInt64
 	var created, updated int64
-	var deleted sql.NullInt64
+	var deleted, locked sql.NullInt64
+	var lockerEmail string
 	if err := row.Scan(&p.ID, &p.Title, &p.OwnerEmail, &p.OwnerName, &p.OwnerID, &team, &p.CurrentVersion,
 		&created, &updated, &deleted, &shareRank, &teamRank, &p.Pinned, &p.Public, &p.Shared, &p.LiveKind, &p.WorkspaceID, &p.ViewOnly,
-		&p.ParentID, &p.Position, &p.InheritAccess); err != nil {
+		&p.ParentID, &p.Position, &p.InheritAccess, &locked, &p.LockedByID, &p.LockedBy, &lockerEmail, &p.EditorsLock); err != nil {
 		return Page{}, err
 	}
 	p.CreatedAt, p.UpdatedAt = time.Unix(created, 0).UTC(), time.Unix(updated, 0).UTC()
@@ -219,6 +237,14 @@ func scanPage(row interface{ Scan(...any) error }, u auth.User) (Page, error) {
 			p.MyRole = RoleNone
 		}
 	}
+	if locked.Valid {
+		t := time.Unix(locked.Int64, 0).UTC()
+		p.LockedAt = &t
+		if !u.External {
+			p.LockedBy = cmp.Or(p.LockedBy, lockerEmail)
+		}
+	}
+	p.CanLock, p.CanUnlock = !locked.Valid && p.mayLock(u), locked.Valid && p.mayUnlock(u)
 	return p, nil
 }
 
@@ -423,9 +449,13 @@ func newID() (string, error) {
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
+	return formatID(b), nil
+}
+
+func formatID(b []byte) string {
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
 func (s *Service) Create(ctx context.Context, u auth.User, title string, files []File) (Page, error) {
@@ -446,21 +476,14 @@ func (s *Service) Create(ctx context.Context, u auth.User, title string, files [
 	if err != nil {
 		return Page{}, err
 	}
-	now, kind := s.now().Unix(), LiveKind(files, s.markers)
+	kind := LiveKind(files, s.markers)
 	err = s.storeVersion(ctx, id, 1, files, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO pages(id, owner_id, title, current_version, created_at, updated_at, live_kind)
-			VALUES (?, ?, ?, 1, ?, ?, ?)`, id, u.ID, title, now, now, kind); err != nil {
-			return err
-		}
-		if err := bindKind(ctx, tx, id, kind, true); err != nil {
-			return err
-		}
-		return insertVersion(ctx, tx, id, 1, u.ID, now, files)
+		return s.insertPage(ctx, tx, newPage{id: id, title: title, kind: kind, owner: u.ID}, files)
 	})
 	if err != nil {
 		return Page{}, err
 	}
-	s.versionAdded(id, 1, u.ID, kind)
+	s.versionAdded(context.Background(), id, 1, u.ID, kind)
 	s.indexChanged(id)
 	s.audit(ctx, u.ID, "create", id, map[string]any{"title": title})
 	return s.Get(ctx, u, id)
@@ -497,6 +520,9 @@ func (s *Service) NewVersion(ctx context.Context, u auth.User, id string, baseVe
 		if err != nil {
 			return err
 		}
+		if err := CheckUnlocked(ctx, tx, id); err != nil {
+			return err
+		}
 		if cur != baseVersion {
 			return &ConflictError{Current: cur}
 		}
@@ -514,7 +540,7 @@ func (s *Service) NewVersion(ctx context.Context, u auth.User, id string, baseVe
 		return Page{}, err
 	}
 	s.accessChanged(id)
-	s.versionAdded(id, version, p.OwnerID, kind)
+	s.versionAdded(context.Background(), id, version, p.OwnerID, kind)
 	s.indexChanged(id)
 	s.audit(ctx, u.ID, "publish", id, map[string]any{"version": version})
 	return s.Get(ctx, u, id)
@@ -614,8 +640,17 @@ func (s *Service) Rename(ctx context.Context, u auth.User, id, title string) err
 	if err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE pages SET title = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
-		title, s.now().Unix(), id)
+	now := s.now().Unix()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := CheckUnlocked(ctx, tx, id); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE pages SET title = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+		title, now, id)
 	if err != nil {
 		return err
 	}
@@ -626,6 +661,9 @@ func (s *Service) Rename(ctx context.Context, u auth.User, id, title string) err
 	if n == 0 {
 		return ErrNotFound // trashed or purged since authorize
 	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
 	s.indexChanged(id)
 	s.audit(ctx, u.ID, "rename", id, map[string]any{"title": title})
 	return nil
@@ -633,44 +671,64 @@ func (s *Service) Rename(ctx context.Context, u auth.User, id, title string) err
 
 // Delete moves the page to the trash; a second delete keeps the original time.
 func (s *Service) Delete(ctx context.Context, u auth.User, id string) error {
-	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
-		return err
-	}
-	if err := s.trash(ctx, id, u.ID); err != nil {
-		return err
-	}
-	s.audit(ctx, u.ID, "delete", id, nil)
-	return nil
+	_, err := s.Trash(ctx, u, id)
+	return err
 }
 
-func (s *Service) trash(ctx context.Context, id string, ownerID int64) error {
+// Trash is Delete that also tells whether the page was not in the trash before.
+func (s *Service) Trash(ctx context.Context, u auth.User, id string) (bool, error) {
+	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
+		return false, err
+	}
+	moved, err := s.trash(ctx, id, u.ID, nil)
+	if err == nil && moved {
+		s.audit(ctx, u.ID, "delete", id, nil)
+	}
+	return moved, err
+}
+
+func (s *Service) trashUnlocked(ctx context.Context, id string, ownerID int64) error {
+	_, err := s.trash(ctx, id, ownerID, CheckUnlocked)
+	return err
+}
+
+func (s *Service) trash(ctx context.Context, id string, ownerID int64, check func(context.Context, rowQuerier, string) error) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
 	if err := StillOwner(ctx, tx, id, ownerID); err != nil {
-		return err
+		return false, err
+	}
+	if check != nil {
+		if err := check(ctx, tx, id); err != nil {
+			return false, err
+		}
+	}
+	var trashed bool
+	if err := tx.QueryRowContext(ctx, `SELECT deleted_at IS NOT NULL FROM pages WHERE id = ?`, id).Scan(&trashed); err != nil {
+		return false, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE pages SET deleted_at = COALESCE(deleted_at, ?), attachments_public = 0 WHERE id = ?`, s.now().Unix(), id); err != nil {
-		return err
+		return false, err
 	}
 	// Trashing unpublishes for good: a later restore must not revive a link already handed out.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM page_links WHERE page_id = ?`, id); err != nil {
-		return err
+		return false, err
 	}
 	// Pins go too: the trash tab has no pin control to undo them.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM page_pins WHERE page_id = ?`, id); err != nil {
-		return err
+		return false, err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM retention_warnings WHERE page_id = ?`, id); err != nil {
-		return err
+		return false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return err
+		return false, err
 	}
 	s.accessChanged(id)
-	return nil
+	return !trashed, nil
 }
 
 // Restore brings a page back from the trash. The people it was shared with directly get it back without asking; access
@@ -686,18 +744,23 @@ func (s *Service) RestoreIf(ctx context.Context, u auth.User, id string, accept 
 	if err != nil || p.DeletedAt == nil {
 		return err
 	}
-	g, err := s.changeAudience(ctx, u, id, accept, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE pages SET inherit_access = 0 WHERE id = ?`, id)
-		return err
-	}, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE pages SET deleted_at = NULL, inherit_access = ? WHERE id = ?`, p.InheritAccess, id)
-		return err
-	})
+	step := restoreStep(ctx, p)
+	g, err := s.changeAudience(ctx, u, id, accept, step.baseline, step.change)
 	if err != nil {
 		return err
 	}
 	s.audit(ctx, u.ID, "restore", id, g.audit(nil))
 	return nil
+}
+
+func restoreStep(ctx context.Context, p Page) audienceStep {
+	return audienceStep{p.ID, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE pages SET inherit_access = 0 WHERE id = ?`, p.ID)
+		return err
+	}, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE pages SET deleted_at = NULL, inherit_access = ? WHERE id = ?`, p.InheritAccess, p.ID)
+		return err
+	}}
 }
 
 var tabWhere = map[Tab]string{

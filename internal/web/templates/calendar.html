@@ -1,0 +1,80 @@
+{{define "content"}}
+{{with .Calendar}}{{$c := .}}
+<script src="/static/calendar.js?v={{$.AssetVersion}}" defer></script>
+<div class="touch-area space-y-6" data-zone="{{.ZoneSent}}">
+  <div>
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "cal.title"}}</h1>{{template "help-link" "team-calendar"}}</div>
+    <p class="mt-1 text-sm text-muted">{{t "cal.scope"}}</p>
+  </div>
+  <form method="get" action="/calendar" class="card grid gap-3 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end" aria-label="{{t "cal.filter"}}">
+    <input type="hidden" name="view" value="{{.View}}">
+    <input type="hidden" name="date" value="{{.Date}}">
+    <label class="block">
+      <span class="text-sm font-medium">{{t "cal.kind"}}</span>
+      <select name="kind" class="input mt-1">
+        <option value="">{{t "cal.all_kinds"}}</option>
+        {{range .Kinds}}<option value="{{.}}"{{if eq . $c.Kind}} selected{{end}}>{{template "agenda-kind" .}}</option>{{end}}
+      </select>
+    </label>
+    <label class="block min-w-0">
+      <span class="text-sm font-medium">{{t "cal.page"}}</span>
+      <select name="page" class="input mt-1">
+        <option value="">{{t "cal.all_pages"}}</option>
+        {{range .Pages}}<option value="{{.ID}}"{{if eq .ID $c.Page}} selected{{end}}>{{.Title}}</option>{{end}}
+      </select>
+    </label>
+    <label class="check h-9"><input type="checkbox" name="mine" value="1"{{if .Mine}} checked{{end}}> {{t "cal.only_mine"}}</label>
+    <div><button class="btn btn-primary">{{t "common.filter"}}</button></div>
+  </form>
+  {{if .Partial}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="status">{{t "cal.partial"}}</p>{{end}}
+  {{template "agenda-zone" .}}
+  <section class="space-y-3" aria-labelledby="cal-title">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 id="cal-title" class="text-base font-semibold">{{.Heading}}</h2>
+      <div class="flex flex-wrap gap-2">
+        <nav class="flex gap-1" aria-label="{{t "cal.view"}}">
+          <a href="{{.ViewURL "month"}}" class="btn btn-ghost btn-sm aria-[current=true]:bg-sunk"{{if eq .View "month"}} aria-current="true"{{end}}>{{t "cal.month"}}</a>
+          <a href="{{.ViewURL "week"}}" class="btn btn-ghost btn-sm aria-[current=true]:bg-sunk"{{if eq .View "week"}} aria-current="true"{{end}}>{{t "cal.week"}}</a>
+        </nav>
+        <nav class="flex gap-1" aria-label="{{t "cal.move"}}">
+          <a href="{{.Prev}}" class="btn btn-ghost btn-sm" data-cal-prev>{{t "cal.previous"}}</a>
+          <a href="{{.Now}}" class="btn btn-ghost btn-sm">{{t "work.group_today"}}</a>
+          <a href="{{.Next}}" class="btn btn-ghost btn-sm" data-cal-next>{{t "cal.next"}}</a>
+        </nav>
+      </div>
+    </div>
+    <p id="cal-keys" class="sr-only">{{t "cal.keys"}}</p>
+    <div id="grid" role="grid" aria-labelledby="cal-title" aria-describedby="cal-keys" aria-readonly="true" class="cal cal-{{.View}}" data-calendar>
+      <div role="row" class="cal-row cal-head">
+        {{range .Weekdays}}<span role="columnheader">{{t .}}</span>{{end}}
+      </div>
+      {{range .Weeks}}
+      <div role="row" class="cal-row">
+        {{range .}}
+        <div role="gridcell" class="cal-day scroll-mt-20{{if .Out}} is-out{{end}}{{if not .Entries}} is-empty{{end}}" id="d-{{.Date}}" data-date="{{.Date}}"{{if .Today}} aria-current="date"{{end}}{{if .Picked}} data-picked{{end}}>
+          <a href="{{.URL}}" class="cal-date" data-cal-day aria-label="{{t .Weekday}}, {{longDate .Date}}: {{t "cal.0_entries" (len .Entries)}}"><span class="cal-number">{{.Number}}</span><span class="cal-long">{{t .Weekday}}, {{longDate .Date}}</span></a>
+          {{range .Shown}}
+          {{if .Path}}<a href="{{.Path}}" class="cal-item{{if .Done}} is-done{{end}}" title="{{template "agenda-name" .}} · {{.PageTitle}}">{{template "icon" .Icon}}<span class="sr-only">{{template "agenda-kind" .Kind}}{{if .Done}}, {{t "work.finished"}}{{end}}: </span><span class="truncate">{{template "agenda-name" .}}</span></a>
+          {{- else}}<span class="cal-item">{{template "icon" .Icon}}<span class="sr-only">{{template "agenda-kind" .Kind}}: </span><span class="truncate">{{template "agenda-name" .}}</span></span>{{end}}
+          {{end}}
+          {{if .More}}<a href="{{.URL}}" class="cal-more">{{t "cal.more_0" .More}}</a>{{end}}
+        </div>
+        {{end}}
+      </div>
+      {{end}}
+    </div>
+    {{if or .OuterOnly (not .Entries)}}<p class="text-sm text-muted{{if .OuterOnly}} md:hidden{{end}}">{{if .Filtered}}{{t "cal.empty_filtered"}}{{else}}{{t "cal.empty"}}{{end}}</p>{{end}}
+  </section>
+  {{with .Day}}
+  <section id="day" tabindex="-1" class="scroll-mt-20 space-y-3 outline-none" aria-labelledby="day-title">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 id="day-title" class="text-base font-semibold">{{t .Weekday}}, {{longDate .Date}}</h2>
+      <a href="{{$c.CloseURL}}" class="btn btn-ghost btn-sm">{{t "common.close"}}</a>
+    </div>
+    {{if .Entries}}<ul class="sheet" aria-labelledby="day-title">{{range .Entries}}{{template "agenda-row" .}}{{end}}</ul>
+    {{else}}<p class="text-sm text-muted">{{t "cal.nothing_that_day"}}</p>{{end}}
+  </section>
+  {{end}}
+</div>
+{{end}}
+{{end}}

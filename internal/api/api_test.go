@@ -17,13 +17,17 @@ import (
 	"testing"
 	"time"
 
+	"teampages/internal/agenda"
 	"teampages/internal/apikey"
+	"teampages/internal/audit"
 	"teampages/internal/auth"
 	"teampages/internal/config"
 	"teampages/internal/db"
 	"teampages/internal/export"
+	"teampages/internal/glossary"
 	"teampages/internal/live"
 	"teampages/internal/live/design"
+	"teampages/internal/live/doc"
 	"teampages/internal/notify"
 	"teampages/internal/pages"
 	"teampages/internal/push"
@@ -97,7 +101,8 @@ func newEnvWith(t *testing.T, fc *fakeCapture, opts ...func(*Deps)) *env {
 	})
 	notes := notify.NewStore(d, time.Now)
 	devices := push.NewStore(d, time.Now)
-	deps := Deps{Cfg: testCfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes, Devices: devices, Workload: workload.New(d, store, time.Now)}
+	deps := Deps{Cfg: testCfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes, Devices: devices, Workload: workload.New(d, store, time.Now),
+		Agenda: agenda.New(agenda.Deps{DB: d, Pages: ps, Live: liveSrv, Tasks: doc.NewTaskIndex(d), Notify: notes, Now: time.Now}), Glossary: glossary.New(d, ps, time.Now, audit.New(d, time.Now).Record)}
 	for _, o := range opts {
 		o(&deps)
 	}

@@ -47,6 +47,7 @@
 </div>
 {{template "approval-problem" .}}
 {{if $r.Trashed}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink">{{t "approvals.trashed_text"}}</p>{{end}}
+{{if $r.SheetLocked}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{t "approvals.sheet_locked"}}</p>{{end}}
 <section class="space-y-3" aria-labelledby="request-answers">
   <h2 id="request-answers" class="text-base font-semibold">{{t "approvals.answers"}}</h2>
   <dl class="card space-y-4">

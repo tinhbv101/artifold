@@ -17,7 +17,7 @@
         <code class="font-mono text-[13px]">{{.Name}}</code>
         <span class="text-muted" aria-hidden="true">→</span>
         <span class="min-w-0 flex-1 truncate text-sm" title="{{.Title}}">{{.Title}}</span>
-        {{if $.IsOwner}}
+        {{if and $.IsOwner (not $.Page.LockedAt)}}
         <form hx-post="/a/{{$.Page.ID}}/data-sources/delete" hx-target="#data-sources-body" hx-confirm="{{t "data-sources.remove_0_page_code_reading" .Name}}">
           <input type="hidden" name="name" value="{{.Name}}">
           <button class="btn-icon" aria-label="{{t "common.remove_0" .Name}}" title="{{t "sites.remove"}}">{{template "icon-x"}}</button>
@@ -31,7 +31,7 @@
     {{end}}
   </section>
 
-  {{if .IsOwner}}
+  {{if .Page.LockedAt}}<p class="text-sm text-muted">{{t "lock.nobody_edits"}}</p>{{else if .IsOwner}}
   <section>
     <h3 class="text-xs font-medium tracking-wide text-muted uppercase">{{t "common.add_a_source"}}</h3>
     {{if and .Notion.Connected (not .Notion.Unreadable)}}

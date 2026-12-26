@@ -649,7 +649,7 @@
   function ordered(state) {
     const recs = isObj(state) && isObj(state.blocks) ? state.blocks : {};
     return Object.keys(recs).filter((id) => isObj(recs[id]) && typeof recs[id].at === 'string')
-      .map((id) => ({ ...recs[id], id }))
+      .map((id) => ({ ...recs[id], id, ...(isObj(recs[id].poll) ? { type: 'poll' } : {}) }))
       .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
 
@@ -688,7 +688,7 @@
     return ops.map((o) => {
       const rec = isObj(state?.blocks) && Object.hasOwn(state.blocks, o.id) ? state.blocks[o.id] : null;
       if (o.coll !== 'blocks' || o.base || (o.op !== 'patch' && o.op !== 'delete') || !isObj(rec)) return o;
-      const fields = o.op === 'delete' ? (rec.type === 'table' ? ['rows'] : isText(rec.type) ? ['runs'] : [])
+      const fields = o.op === 'delete' ? (rec.type === 'table' ? ['rows'] : isText(rec.type) && !rec.poll ? ['runs'] : [])
         : ['runs', 'rows'].filter((k) => Object.hasOwn(o.fields, k));
       if (!fields.length) return o;
       return { ...o, base: Object.fromEntries(fields.map((k) => [k, k === 'runs' ? normalize(rec.runs) : rowsOf(rec.rows)])) };
@@ -853,9 +853,13 @@
     const i = blocks.findIndex((b) => b.id === id);
     if (i < 0) return null;
     const blk = blocks[i];
+    const prev = blocks[i - 1], tasked = (b) => Boolean(b.who || b.due);
+    if (prev && isText(blk.type) && tasked(blk) && isText(prev.type) && !tasked(prev) && !lengthOf(prev.runs)) {
+      const back = blk.type === 'paragraph' && prev.type === 'check' ? [retype(blk, 'check')] : [];
+      return { ops: [{ op: 'delete', coll: 'blocks', id: prev.id }, ...back], focus: { id, offset: 0 } };
+    }
     if (blk.type !== 'paragraph' && isText(blk.type)) return { ops: [retype(blk, 'paragraph')], focus: { id, offset: 0 } };
-    const prev = blocks[i - 1];
-    if (!prev) return null;
+    if (!prev || prev.type === 'poll') return null;
     if (!isText(prev.type)) return { ops: [{ op: 'delete', coll: 'blocks', id: prev.id }], focus: { id, offset: 0 } };
     const len = lengthOf(prev.runs);
     return {
@@ -1111,13 +1115,28 @@
     const fence = '`'.repeat(runs.reduce((n, r) => Math.max(n, r.length + 1), 3));
     return fence + str(b.lang) + '\n' + code + '\n' + fence;
   }
-  function blockMd(b, n) {
+  function taskToken(who, people) {
+    const token = str(people.find((p) => p.id === who)?.token).replace(/^@/, '');
+    return token && !/[(), ~]/.test(token) ? token : '~' + who;
+  }
+  function checkMd(b, text, people) {
+    const plain = text.replace(/\(@[^()]*\)[\t\n\f\r \p{Z}\u0085]*$/u, '\\$&');
+    if (!b.who && !b.due) return plain;
+    return `${plain.replace(/\n/g, ' ')} (@${b.who ? taskToken(b.who, people) : ''}${b.due ? ', ' + b.due : ''})`.replace(/^ +/, '');
+  }
+  function pollMd(p) {
+    const at = p.close > 0 ? 'closes=' + new Date(p.close * 1000).toISOString().replace('.000Z', 'Z') : '';
+    const head = ['[!POLL', p.multi === 1 && 'multiple', p.anon === 1 && 'anonymous', p.show && 'results=' + p.show, p.public === 1 && 'public', at].filter(Boolean).join(' ') + ']';
+    return [head, esc(str(p.q)).replace(/^[-+]/, '\\$&'), ...(Array.isArray(p.choices) ? p.choices : []).map((c) => '- ' + esc(str(c.t)))].map((l) => '> ' + l).join('\n');
+  }
+  function blockMd(b, n, people) {
+    if (isObj(b.poll)) return pollMd(b.poll);
     const text = inlineMd(b.runs);
     switch (b.type) {
       case 'heading': return headingMd(b, text);
       case 'bullet': return '- ' + text;
       case 'number': return n + '. ' + text;
-      case 'check': return (b.checked === 1 ? '- [x] ' : '- [ ] ') + text;
+      case 'check': return (b.checked === 1 ? '- [x] ' : '- [ ] ') + checkMd(b, text, people);
       case 'quote': return quoteMd(b, text);
       case 'code': return codeMd(b);
       case 'table': return tableMd(Array.isArray(b.rows) ? b.rows : []);
@@ -1130,13 +1149,13 @@
     if (/^[#>\-+|]/.test(text)) return '\\' + text;
     return text.replace(/^(\d+)([.)])/, '$1\\$2');
   }
-  function toMarkdown(blocks) {
+  function toMarkdown(blocks, people = []) {
     let out = '', n = 0;
     blocks.forEach((b, k) => {
       const prev = k > 0 ? blocks[k - 1].type : '';
       if (k > 0) out += prev === b.type && LISTS.has(prev) ? '\n' : '\n\n';
       n = prev === 'number' ? n + 1 : 1;
-      out += blockMd(b, n);
+      out += blockMd(b, n, people);
     });
     return out ? out + '\n' : '';
   }

@@ -83,12 +83,12 @@ func (s *Service) Backlinks(ctx context.Context, u auth.User, id string) ([]Page
 	return out, rows.Err()
 }
 
-// PublicEmbedTitles maps the pages from links to that anyone may open by public link (on, unexpired, no password), and that from's owner can view, to their titles.
+// PublicEmbedTitles maps the pages from links to that anyone may open by public link (on, open now, no password), and that from's owner can view, to their titles.
 func (s *Service) PublicEmbedTitles(ctx context.Context, from string) (map[string]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.title FROM page_refs r JOIN pages p ON p.id = r.to_page
 		JOIN page_links l ON l.page_id = p.id
 		JOIN pages src ON src.id = r.from_page
-		WHERE r.from_page = ? AND p.deleted_at IS NULL AND l.password_hash IS NULL AND (l.expires_at IS NULL OR l.expires_at > ?)
+		WHERE r.from_page = ?1 AND p.deleted_at IS NULL AND l.password_hash IS NULL AND `+linkOpen+`
 		AND EXISTS (SELECT 1 FROM page_access a WHERE a.page_id = p.id AND a.user_id = src.owner_id)`,
 		from, s.now().Unix())
 	if err != nil {

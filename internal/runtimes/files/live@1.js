@@ -316,10 +316,10 @@
         return [...out];
       },
       // Edit rights lost: nothing unsent may stay on screen.
-      dropAll(report = noop) {
-        const dropped = live();
+      dropAll(report = noop, keep = () => false) {
+        const dropped = live().filter((e) => !keep(e.op));
+        queue = live().filter((e) => keep(e.op));
         inflight = null;
-        queue = [];
         for (const e of dropped) report(e.own, e.op.id);
         return opIds(opsOf(dropped));
       },
@@ -355,7 +355,7 @@
     const on = (name) => (typeof opts[name] === 'function' ? opts[name] : noop);
     const onHello = on('onHello'), onBatch = on('onBatch'), onPresence = on('onPresence'), onGone = on('onGone');
     const merge = typeof opts.merge === 'function' ? opts.merge : null, onLost = on('onLost'), onBefore = on('onBefore');
-    const onStatus = on('onStatus'), onSettle = on('onSettle'), onNotice = on('onNotice');
+    const onStatus = on('onStatus'), onSettle = on('onSettle'), onNotice = on('onNotice'), onLocking = on('onLocking');
     const base = opts.base ?? location.pathname.split('/').slice(0, 3).join('/'), loadedAt = Date.now();
     const route = opts.draft ? 'draft/' : '';
     let seq = 0, me = null, liveTok = opts.liveToken || null, es = null, live = false, retry = 0, batchN = 0, closed = false, view = null;
@@ -399,7 +399,7 @@
 
     function send(ops) {
       if (!Array.isArray(ops) || !ops.length) return Promise.resolve({ ok: true, refused: [], skipped: [] });
-      if (!writer() || closed) return Promise.resolve({ ok: false, refused: opIds(ops), skipped: [], error: loc('Bạn không có quyền sửa') });
+      if (closed || !(writer() || (me?.canComment && ops.every(isRemark)))) return Promise.resolve({ ok: false, refused: opIds(ops), skipped: [], error: me?.locked ? loc('Trang đã chốt nên không sửa được') : loc('Bạn không có quyền sửa') });
       for (const o of ops) {
         for (const id of o.to ? [o.id, o.to] : [o.id]) {
           if (!colls.has(id)) colls.set(id, new Set());
@@ -428,7 +428,7 @@
     // One batch in flight, at most every 100 ms (the server allows 20 per second).
     async function flush() {
       flushTimer = 0;
-      if (!canSend()) return; // the next hello resumes
+      if (!canPost()) return; // the next hello resumes
       const ops = outbox.take();
       if (!ops) return;
       lastFlush = Date.now();
@@ -475,6 +475,12 @@
       } else if (r.status === 403) {
         // Stream already closed by the revoke, or a second 403: edit rights are gone.
         return revoke();
+      } else if (r.status === 409 && body.locked === true) {
+        lockPage({ ...me, canEdit: false, canSuggest: false, canComment: true, locked: true }, isRemark);
+        es?.close();
+        es = null;
+        open();
+        return;
       } else {
         const sets = opIds(ops.filter((o) => o.op === 'set'));
         // Too large: drop the new records and resend the plain edits once.
@@ -490,9 +496,20 @@
 
     // Access gone without a view-only hello (403 on POST, or the stream refused): same as one.
     function revoke() {
-      if (!writer()) return;
-      me = { ...me, canEdit: false, canSuggest: false };
+      if (!writer() && !me?.canComment) return;
+      me = { ...me, canEdit: false, canSuggest: false, canComment: false };
       lostRights(true);
+    }
+    function lockPage(next, keep) {
+      const wasEditor = writer();
+      if (wasEditor) onLocking();
+      const typed = wasEditor ? window.Unsent?.typing() ?? '' : '', view = state();
+      me = next;
+      outbox.retry();
+      const ops = outbox.unsentOps().filter((o) => !keep(o)), ids = outbox.dropAll(blame('refused', loc('Trang đã chốt nên không sửa được')), keep);
+      settle(ids);
+      if (wasEditor || ids.length) onGone(refsOf(ids));
+      if ((ops.length || typed) && !(window.Unsent ? window.Unsent.give({ ops, view, kept: state(), typed }) : false)) onNotice(loc('Trang đã chốt — các thay đổi cuối của bạn chưa được lưu'));
     }
     function lostRights(wasEditor) {
       const had = outbox.pending;
@@ -506,7 +523,9 @@
     // ---- presence ----
     // Only after this stream's hello, so the server knows me.client.
     const writer = () => Boolean(me?.canEdit || me?.canSuggest);
+    const isRemark = (o) => o.coll === 'comments' && !(o.op === 'patch' && isObj(o.fields) && Object.hasOwn(o.fields, 'text'));
     const canSend = () => Boolean(writer() && liveTok && live && !closed);
+    const canPost = () => canSend() || Boolean(me?.canComment && liveTok && live && !closed);
     const viewing = () => Boolean(me && !me.canEdit && liveTok && live && !closed && isObj(presBody?.view));
     function post(path, body, signal) {
       // A string body goes as text/plain, so the opaque-origin fetch needs no CORS preflight.
@@ -542,11 +561,13 @@
     }
 
     function hello(h0) {
-      const wasEditor = writer();
       const told = list(h0.moves), kept = new Set((h0.snapshot || []).map((r) => r.coll + '\n' + r.id));
       onBefore(h0.snapshot ? [...recordsToOps(h0.snapshot), ...outbox.gone((o) => !kept.has(o.coll + '\n' + o.id))] : recordsToOps(h0.changes || []), told);
-      me = opts.readOnly && isObj(h0.me) ? { ...h0.me, canEdit: false, canSuggest: false } : h0.me;
+      const wasEditor = writer(), next = opts.readOnly && isObj(h0.me) ? { ...h0.me, canEdit: false, canSuggest: false, canComment: false } : h0.me;
+      const locking = Boolean(next?.locked && !next.canEdit && !next.canSuggest);
+      if (!locking) me = next;
       live = true;
+      if (!opts.draft && !opts.readOnly && typeof parent !== 'undefined' && parent !== self) parent.postMessage({ k: 'lock', on: Boolean(h0.me?.locked) }, '*');
       if (h0.liveToken) liveTok = h0.liveToken;
       retry = 0;
       retried403 = retried403 === 'wait';
@@ -558,7 +579,8 @@
         changed();
       } else applyRemote(recordsToOps(h0.changes || []), num(h0.seq, 0), [], told);
       seq = num(h0.seq, 0);
-      if (!writer()) lostRights(wasEditor);
+      if (locking) lockPage(next, next.canComment ? isRemark : () => false);
+      else if (!writer()) lostRights(wasEditor);
       build ??= h0.build ?? null;
       onStatus(writer() && h0.build && h0.build !== build ? loc('Có bản mới, tải lại trang') : '');
       // Thumbnail render: the server ends the stream after this snapshot, so stop for good (no reconnect, no traffic).
@@ -666,9 +688,10 @@
     undo: 'M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-3', redo: 'm16 5 4 4-4 4M20 9H10a5.5 5.5 0 0 0 0 11h3',
     link: 'M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-6-6L12 7M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 6 6L12 17',
     table: 'M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14', image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 8.5h.01', rule: 'M4 12h16M7 6h10M7 18h10',
-    embed: 'M4 5h16v14H4zM4 9h16M8 13h8M8 16h5', toc: 'M4 6h.01M8 6h12M7 12h.01M11 12h9M7 18h.01M11 18h9', search: 'M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M16 16l4 4',
+    embed: 'M4 5h16v14H4zM4 9h16M8 13h8M8 16h5', toc: 'M4 6h.01M8 6h12M7 12h.01M11 12h9M7 18h.01M11 18h9', poll: 'M5 20V10M12 20V4M19 20v-7', search: 'M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M16 16l4 4',
     download: 'M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14', left: 'M4 6h16M4 12h10M4 18h13', center: 'M4 6h16M7 12h10M5.5 18h13', right: 'M4 6h16M10 12h10M7 18h13',
     fill: 'M5 12l7-7 7 7-6 6a1.5 1.5 0 0 1-2 0zM5 12h14M9 2l3 3M20.5 16v4', erase: 'M9 19 4 14l9-9 6 6-8 8zM8 10l6 6M11 19h9', more: 'M6 12h.01M12 12h.01M18 12h.01', down: 'm7 10 5 5 5-5',
+    book: 'M12 6.5C9.5 4.7 6.5 4.5 4 5v13.5c2.5-.5 5.5-.3 8 1.5 2.5-1.8 5.5-2 8-1.5V5c-2.5-.5-5.5-.3-8 1.5zM12 6.5V20',
   };
   function icon(el, name) {
     const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
@@ -705,7 +728,11 @@
     js.src = liveDir + 'ai-bridge@1.js';
     const swap = document.createElement('script');
     swap.src = liveDir + 'theme-swap@1.js';
-    document.head.append(js, swap);
+    const unsent = document.createElement('script');
+    unsent.src = liveDir + 'unsent@1.js';
+    const remind = document.createElement('script');
+    remind.src = liveDir + 'remind@1.js';
+    document.head.append(js, swap, unsent, remind);
   }
 
   if (typeof parent !== 'undefined' && parent !== self && typeof addEventListener === 'function') {

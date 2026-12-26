@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"teampages/internal/auth"
 	"teampages/internal/pages"
 )
 
@@ -16,6 +17,10 @@ func (f titledViewer) Access(_ context.Context, _ int64, id string) (pages.Page,
 		return pages.Page{}, pages.ErrNotFound
 	}
 	return p, nil
+}
+
+func (f titledViewer) VisibleTitles(context.Context, auth.User, []string) (map[string]string, error) {
+	return nil, nil
 }
 
 func TestMyThreads(t *testing.T) {

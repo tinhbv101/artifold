@@ -3,6 +3,7 @@
   <h1 class="page-title">{{if eq .Tab "shared"}}{{t "common.shared_with_you"}}{{else if eq .Tab "team"}}{{t "common.team_pages"}}{{else if eq .Tab "trash"}}{{t "common.trash"}}{{else if eq .Tab "all"}}{{t "list.all_pages"}}{{else}}{{t "common.your_pages"}}{{end}}</h1>
   <div class="flex items-center gap-1">
     {{if and .ImportMax (not .User.External)}}{{template "import-dialog" .}}{{end}}
+    {{if not .User.External}}<button type="button" class="btn btn-ghost btn-sm mr-2" data-bulk-toggle aria-pressed="false" aria-controls="bulk">{{t "bulk.select"}}</button>{{end}}
     <div x-data="viewMode" class="flex items-center gap-1" role="group" aria-label="{{t "common.layout"}}">
       <button type="button" class="btn-icon view-btn" x-on:click="grid" x-bind:aria-pressed="isGrid" aria-label="{{t "common.grid_view"}}" title="{{t "common.grid_view"}}">{{template "icon-grid"}}</button>
       <button type="button" class="btn-icon view-btn" x-on:click="list" x-bind:aria-pressed="isList" aria-label="{{t "common.list_view"}}" title="{{t "common.list_view"}}">{{template "icon-list"}}</button>
@@ -35,8 +36,12 @@
   </ul>
 </section>
 {{end}}
-<div class="mt-6">
+{{if not .User.External}}{{template "bulk" .}}{{end}}
+<div class="mt-6" x-data="modal">
 <div id="rows" class="loading-fade" hx-get="{{.ListURL}}" hx-trigger="refresh" data-refresh-ms="{{.RefreshMs}}">{{template "rows" .}}</div>
+<dialog x-ref="dlg" class="dialog max-w-lg" aria-label="{{t "copy.action"}}">
+  <div id="copy-body">{{template "dialog-skeleton"}}</div>
+</dialog>
 </div>
 {{end}}
 

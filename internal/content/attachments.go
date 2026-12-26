@@ -104,7 +104,7 @@ func serveAttachmentRoute(w http.ResponseWriter, r *http.Request, store Attachme
 	}
 	defer f.Close()
 	h := w.Header()
-	h.Set("Cache-Control", "private, max-age=300")
+	h.Set("Cache-Control", cacheFor(acc.public, "private, max-age=300"))
 	if sub == "view" {
 		if !viewerTypes[a.ContentType] {
 			http.NotFound(w, r)

@@ -118,7 +118,7 @@
     let final = false, last = [], cur = null, ed = null, armed = null, open = false, filter = 'open', people = [], mp = null;
     let want = hashThread(location.hash), popKey = '';
     if (want && !ID.test(want)) want = null;
-    const me = () => api.me, member = () => me()?.id > 0 && !final, can = () => member() && api.canEdit();
+    const me = () => api.me, member = () => me()?.id > 0 && !final, can = () => member() && api.canComment(), rewords = () => can() && api.canEdit();
     const guestURL = location.pathname.split('/').slice(0, 3).join('/') + '/_live/guest-comments';
     let guestOn = false, guestRecs = {}, guestPoll = null;
     const guest = () => guestOn && me()?.id === 0 && !final, shown = () => member() || guest();
@@ -274,6 +274,11 @@
       if (guestOn && guestPoll === null) guestPoll = setInterval(loadGuests, GUEST_POLL_MS);
       paint(true);
     }
+    function start() {
+      if (guest()) return startGuest();
+      closeList();
+      api.setTool('comment');
+    }
     function startGuest() {
       const r = api.root.getBoundingClientRect(), v = api.view;
       place({ x: (r.width / 2 - v.x) / v.z, y: (r.height / 2 - v.y) / v.z });
@@ -331,6 +336,10 @@
       },
     }) });
     api.addKey((e) => {
+      if (!api.canEdit() && can() && !(e.ctrlKey || e.metaKey || e.altKey)) {
+        if (e.key.toLowerCase() === 'c') return api.setTool('comment'), true;
+        if (e.key === 'Escape' && !cur && api.tool === 'comment') return api.setTool('select'), true;
+      }
       if (e.key !== 'Escape' || !cur) return false;
       close();
       return true;
@@ -351,7 +360,7 @@
       const own = isOwn(c, me());
       if (!can() || !(own || c.guest || c.bot)) return;
       const row = h('div', 'wb-crow', el);
-      if (own) on(button(row, loc('Sửa'), '', 'wb-cb wb-clink'), () => { ed = c.id; ta.value = c.text; paint(true); ta.focus(); });
+      if (own && rewords()) on(button(row, loc('Sửa'), '', 'wb-cb wb-clink'), () => { ed = c.id; ta.value = c.text; paint(true); ta.focus(); });
       on(button(row, armed === c.id ? loc('Xoá thật?') : loc('Xoá'), '', 'wb-cb wb-clink wb-cdanger'), () => remove(c.id));
     }
     function buildPop(t) {
@@ -362,6 +371,7 @@
       if (t) {
         entry(pop, t);
         for (const r of t.replies) entry(pop, r);
+        window.Remind?.button(h('div', 'wb-crow', pop), t.id, 'wb-cb');
       }
       if (!can() && !(guest() && (!t || t.guest))) {
         if (!t) cur = null;
@@ -427,6 +437,8 @@
       last = member() ? threads(api.state) : guest() ? threads({ comments: guestRecs }) : [];
       if (cur?.id && !last.some((t) => t.id === cur.id)) cur = ed = null;
       if (cur?.draft && !can() && !guest()) cur = null;
+      if (ed && !rewords()) ed = null, ta.value = '';
+      ta.dataset.kept = ed ? '' : '1';
       if (want && member() && last.some((t) => t.id === want)) {
         const id = want;
         want = null;
@@ -434,7 +446,7 @@
       }
       const nOpen = last.filter((t) => !t.resolved).length;
       listBtn.hidden = !shown();
-      newBtn.hidden = !guest();
+      newBtn.hidden = !guest() && (!can() || api.canEdit());
       listBtn.textContent = nOpen ? loc(`Bình luận · {0}`, nOpen) : loc('Bình luận');
       listBtn.setAttribute('aria-pressed', String(open));
       panel.hidden = !open;
@@ -443,7 +455,7 @@
       paintPins();
       if (open) paintList();
       const t = cur?.id ? last.find((x) => x.id === cur.id) : null;
-      const key = JSON.stringify([t, cur, ed, armed, people.length, can(), guest()]);
+      const key = JSON.stringify([t, cur, ed, armed, people.length, can(), rewords(), guest()]);
       if (cur && (force || key !== popKey)) {
         const typing = document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd] : null;
         buildPop(t);
@@ -467,7 +479,7 @@
     }
     on(listBtn, () => { open = !open; paint(true); });
     on(closePanel, closeList);
-    on(newBtn, startGuest);
+    on(newBtn, start);
     listBtn.dataset.glyph = '☰';
     api.addMore(listBtn);
     api.sheetGrip(panel, closeList);

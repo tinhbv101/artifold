@@ -1,0 +1,131 @@
+{{define "content"}}{{with .Glossary}}{{$g := .}}
+<div class="touch-area mx-auto max-w-3xl space-y-6">
+  {{if .Form}}
+  <a href="/glossary" class="back-link">{{t "glossary.back"}}</a>
+  <div class="card">{{template "glossary-form" $}}</div>
+  {{else}}
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0 flex-1">
+      <div class="flex items-center gap-1"><h1 class="page-title">{{t "glossary.title"}}</h1>{{template "help-link" "glossary"}}</div>
+      <p class="mt-1 text-sm text-muted">{{t "glossary.scope"}}</p>
+    </div>
+    <div x-data="modal">
+      <button type="button" class="btn btn-primary" x-on:click="open" hx-get="/glossary/form{{with .SelectedPlaceID}}?workspace={{.}}{{end}}" hx-target="next .glossary-body">{{t "glossary.add"}}</button>
+      <dialog x-ref="dlg" class="dialog" aria-label="{{t "glossary.add"}}"><div class="glossary-body"></div></dialog>
+    </div>
+  </div>
+  <form method="get" action="/glossary" class="card grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end" role="search" aria-label="{{t "glossary.search"}}">
+    <label class="block min-w-0">
+      <span class="text-sm font-medium">{{t "glossary.search"}}</span>
+      <input type="search" name="q" value="{{.Query}}" maxlength="80" class="input mt-1" autocomplete="off">
+    </label>
+    <label class="block min-w-0">
+      <span class="text-sm font-medium">{{t "glossary.used_in"}}</span>
+      <select name="ws" class="input mt-1">
+        <option value="">{{t "glossary.everywhere"}}</option>
+        <option value="team"{{if eq .Place "team"}} selected{{end}}>{{t "common.whole_team"}}</option>
+        {{range .Places}}<option value="{{.ID}}"{{if eq .ID $g.SelectedPlaceID}} selected{{end}}>{{.Name}}</option>{{end}}
+      </select>
+    </label>
+    <div><button class="btn btn-ghost">{{t "common.filter"}}</button></div>
+  </form>
+  {{if .Terms}}
+  <p class="text-sm text-muted" role="status">{{t "glossary.count_0" .Total}}</p>
+  <ul class="sheet" aria-label="{{t "glossary.title"}}">
+    {{range .Terms}}
+    <li id="term-{{.ID}}" class="sheet-row items-start">
+      <div class="min-w-0 flex-1 space-y-1 break-words text-sm">
+        <h2 class="text-base font-semibold">{{.Term}} <span class="badge font-normal">{{or .WorkspaceName (t "common.whole_team")}}</span></h2>
+        {{with .Spellings}}<p class="text-muted">{{t "glossary.also"}} {{range $i, $s := .}}{{if $i}}, {{end}}{{$s}}{{end}}</p>{{end}}
+        <p class="whitespace-pre-line">{{.Meaning}}</p>
+        {{if .PageID}}<p><a href="/a/{{.PageID}}" class="inline-link">{{.PageTitle}}</a></p>{{end}}
+        <p class="text-xs text-muted">{{if .Author}}{{t "glossary.by_0" .Author}}{{else}}{{t "glossary.by_nobody"}}{{end}}</p>
+      </div>
+      {{if .CanEdit}}
+      <div class="flex flex-none flex-wrap justify-end gap-1">
+        <div x-data="modal">
+          <button type="button" class="btn btn-ghost btn-sm" x-on:click="open" hx-get="/glossary/form?id={{.ID}}" hx-target="next .glossary-body" aria-label="{{t "glossary.edit_0" .Term}}">{{t "common.edit"}}</button>
+          <dialog x-ref="dlg" class="dialog" aria-label="{{t "glossary.edit_0" .Term}}"><div class="glossary-body"></div></dialog>
+        </div>
+        <div x-data="modal">
+          <button type="button" class="btn btn-ghost btn-sm" x-on:click="open" aria-label="{{t "glossary.delete_0" .Term}}">{{t "common.delete"}}</button>
+          <dialog x-ref="dlg" class="dialog" aria-labelledby="delete-{{.ID}}">
+            <form method="post" action="/glossary/{{.ID}}/delete" class="space-y-5">
+              <h2 id="delete-{{.ID}}" class="dialog-title">{{t "glossary.delete_ask_0" .Term}}</h2>
+              <p class="text-sm text-muted">{{t "glossary.delete_text"}}</p>
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <div class="flex justify-end gap-2">
+                <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+                <button class="btn btn-danger">{{t "common.delete"}}</button>
+              </div>
+            </form>
+          </dialog>
+        </div>
+      </div>
+      {{end}}
+    </li>
+    {{end}}
+  </ul>
+  {{with .MoreURL}}<p class="text-center"><a href="{{.}}" class="btn btn-ghost">{{t "glossary.more"}}</a></p>{{end}}
+  {{else}}
+  <div class="empty"><p class="text-muted">{{if .Any}}{{t "glossary.no_match"}}{{else}}{{t "glossary.empty"}}{{end}}</p></div>
+  {{end}}
+  <form method="post" action="/settings/glossary" class="card flex flex-wrap items-center justify-between gap-3" aria-label="{{t "glossary.underline"}}">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <div class="min-w-0 flex-1 text-sm">
+      <label class="check"><input type="checkbox" name="on" value="1"{{if .Shown}} checked{{end}}> {{t "glossary.underline"}}</label>
+      <p class="text-muted">{{t "glossary.underline_text"}}</p>
+    </div>
+    <button class="btn btn-ghost">{{t "common.save"}}</button>
+  </form>
+  {{end}}
+</div>
+{{end}}{{end}}
+
+{{define "glossary-form"}}{{$g := .Glossary}}{{with $g.Form}}{{$f := .}}
+<form method="post" action="/glossary{{with .ID}}/{{.}}{{end}}" class="space-y-4">
+  <h2 class="dialog-title">{{if .ID}}{{t "glossary.edit"}}{{else}}{{t "glossary.add"}}{{end}}</h2>
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  {{if .ID}}<input type="hidden" name="version" value="{{.Version}}"><input type="hidden" name="page_was" value="{{.PageWas}}">{{end}}
+  {{with .Typed}}
+  <p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{t "glossary.stale"}}</p>
+  <section class="space-y-1 break-words text-sm" aria-labelledby="glossary-typed">
+    <h3 id="glossary-typed" class="font-medium">{{t "glossary.typed"}}</h3>
+    <p>{{.Term}} <span class="badge font-normal">{{t "common.whole_team" | $g.PlaceName .Workspace}}</span></p>
+    <p class="whitespace-pre-line">{{.Meaning}}</p>
+    {{with .Spellings}}<p class="whitespace-pre-line text-muted">{{.}}</p>{{end}}
+    {{with .Page}}<p class="text-muted">{{.}}</p>{{end}}
+  </section>
+  {{end}}
+  {{if .Error}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{.Error}}{{if .SameURL}} <a href="{{.SameURL}}" class="inline-link">{{t "glossary.see_0" .Same}}</a>{{end}}</p>{{end}}
+  <label class="block text-sm">
+    <span class="font-medium">{{t "glossary.term"}}</span>
+    <input name="term" value="{{.Term}}" required minlength="2" maxlength="{{$g.Limits.Term}}" class="input mt-1" autocomplete="off" autofocus>
+  </label>
+  <label class="block text-sm">
+    <span class="font-medium">{{t "glossary.meaning"}}</span>
+    <textarea name="meaning" required rows="4" maxlength="{{$g.Limits.Meaning}}" class="input mt-1 h-auto">{{.Meaning}}</textarea>
+  </label>
+  <label class="block text-sm">
+    <span class="font-medium">{{t "glossary.spellings"}}</span>
+    <textarea name="spellings" rows="2" class="input mt-1 h-auto" aria-describedby="glossary-spellings-hint-{{.ID}}">{{.Spellings}}</textarea>
+  </label>
+  <p id="glossary-spellings-hint-{{.ID}}" class="-mt-3 text-xs text-muted">{{t "glossary.spellings_hint_0" $g.Limits.Spellings}}</p>
+  <label class="block text-sm">
+    <span class="font-medium">{{t "glossary.used_in"}}</span>
+    <select name="workspace" class="input mt-1">
+      <option value="">{{t "common.whole_team"}}</option>
+      {{range $g.Places}}<option value="{{.ID}}"{{if eq .ID $f.Workspace}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+  </label>
+  <label class="block text-sm">
+    <span class="font-medium">{{t "glossary.page"}}</span>
+    <input name="page" value="{{.Page}}" class="input mt-1" autocomplete="off" inputmode="url" aria-describedby="glossary-page-hint-{{.ID}}">
+  </label>
+  <p id="glossary-page-hint-{{.ID}}" class="-mt-3 text-xs text-muted">{{t "glossary.page_hint"}}</p>
+  <div class="flex justify-end gap-2">
+    {{if .Dialog}}<button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>{{else}}<a href="/glossary" class="btn btn-ghost">{{t "common.cancel"}}</a>{{end}}
+    <button class="btn btn-primary">{{t "common.save"}}</button>
+  </div>
+</form>
+{{end}}{{end}}

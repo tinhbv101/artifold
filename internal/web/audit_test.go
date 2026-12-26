@@ -115,6 +115,14 @@ func TestEveryRecordedAuditFactHasALabel(t *testing.T) {
 	}
 }
 
+func TestAuditShowsTheOpeningHour(t *testing.T) {
+	at := time.Date(2027, 1, 31, 2, 30, 0, 0, time.UTC)
+	got := strings.Join(auditFacts("vi", `{"opens_at":"`+at.Format(time.RFC3339)+`"}`), "|")
+	if want := "Mở lúc: " + at.In(time.Local).Format("15:04 02/01/2006"); got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+}
+
 func TestPageAuditOwnerOnly(t *testing.T) {
 	e := newTestEnv(t)
 	owner, editor, stranger := e.login(t, "owner@x.com"), e.login(t, "ed@x.com"), e.login(t, "s@x.com")

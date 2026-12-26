@@ -2,6 +2,8 @@ package live
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"teampages/internal/pages"
 )
 
 // Limits from the spec; MaxRecords and MaxPageBytes are the board's, other kinds set their own.
@@ -42,6 +46,8 @@ type Author struct {
 	Scripted bool
 	// Restore marks a history restore, whose records carry stamps the server made earlier.
 	Restore bool
+	// Upkeep marks maintenance that does not change what the page says; the lock of a page does not stop it.
+	Upkeep bool
 	// Source is set by WithSource on the write's context, such as SourceAutomation.
 	Source string
 }
@@ -139,6 +145,13 @@ type Kind struct {
 	// Guard checks a member's batch before the store transaction, so canView may read the database; system edits and
 	// restores skip it. nil: no check.
 	Guard func(ops []Op, canView func(uid int64) (bool, error)) error
+	// Index keeps tables made from the records of a page in step: it runs in the store transaction of every write, drafts aside, after
+	// the records are checked and before they are stored, and returns the people the batch newly names. It may use only tx. nil: none.
+	Index func(ctx context.Context, tx *sql.Tx, b IndexBatch) ([]Assigned, error)
+	// Assignees lists the people a member's batch names who were not named there before; each must be able to view the page, else
+	// NoAssignee refuses the batch. It runs before the store transaction. Restores and system edits skip it. nil: no check.
+	Assignees  func(ctx context.Context, db *sql.DB, pageID string, ops []Op) ([]Assigned, error)
+	NoAssignee error
 	// OwnerOnly refuses ops that only the page owner may make; members' batches are checked like Guard. nil: no check.
 	OwnerOnly func(ops []Op) error
 	// Protected refuses a member's ops on records only some members may change; read returns a collection's
@@ -155,8 +168,26 @@ type Kind struct {
 	// PublicStream changes what is left of a record once more for the streams of public viewers and thumbnails only;
 	// templates, which copy PublicRecord, keep what it takes out. nil: no change.
 	PublicStream func(r Record) Record
+	// Copy says what a copy of a page of this kind takes along. nil: pages of the kind cannot be copied.
+	Copy *CopyRules
 	// Draft lets editors keep a private draft of one collection and publish it as one batch. nil: no drafts.
 	Draft *DraftRules
+	// Restored drops or changes the ops of a restore that would touch what the page's own tables hold on to, and names what stayed. nil: none.
+	Restored func(ctx context.Context, d *sql.DB, pageID string, cur []Record, ops []Op) ([]Op, []string, error)
+}
+
+// IndexBatch is one write as Kind.Index sees it; Changed holds the records as the batch leaves them.
+type IndexBatch struct {
+	PageID  string
+	By      Author
+	Now     time.Time
+	Changed []Record
+}
+
+// Assigned is a person newly named on a block.
+type Assigned struct {
+	Block string
+	Who   int64
 }
 
 // public drops records of the kind's private collections.
@@ -212,14 +243,19 @@ type Result struct {
 	// Unfollowed names the ops applied to their own record though its text was split or joined since, further than it is followed.
 	Unfollowed []string `json:"unfollowed,omitempty"`
 	Moves      []Move   `json:"-"`
+	// Assigned are the people the batch newly names, as Kind.Index found them.
+	Assigned []Assigned `json:"-"`
 }
 
+// RefusedError is a write the page does not take. With Locked it matches pages.ErrLocked: the page takes it once unlocked.
 type RefusedError struct {
 	IDs    []string
 	Reason string
+	Locked bool
 }
 
-func (e *RefusedError) Error() string { return e.Reason }
+func (e *RefusedError) Error() string        { return e.Reason }
+func (e *RefusedError) Is(target error) bool { return e.Locked && target == pages.ErrLocked }
 
 // ConflictError names the record whose if_seq was stale; it matches ErrConflict.
 type ConflictError struct{ ID string }

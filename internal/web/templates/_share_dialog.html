@@ -142,24 +142,42 @@
       <input class="input h-9 min-w-0 flex-1 font-mono text-xs" value="{{$.AppOrigin}}/p/{{.}}" readonly aria-label="{{t "stats.public_link"}}">
       <button type="button" class="btn btn-ghost btn-sm" x-data="copy" data-copy="{{$.AppOrigin}}/p/{{.}}" data-done="{{t "share-dialog.public_link_copied"}}" x-on:click="copy">{{template "icon-link"}} {{t "common.copy"}}</button>
     </div>
+    {{if not $.Link.OpensAt.IsZero}}<p class="mt-2 text-sm" data-link-opens><span class="font-medium">{{t "public.opens_at"}} {{template "clock" $.Link.OpensAt.UTC}}</span> <span class="text-muted">{{t "share-dialog.until_then_only_time"}}</span></p>{{end}}
+    {{if $.Link.OnSite}}<p class="mt-1.5 text-xs text-muted">{{t "share-dialog.site_ignores_opening"}}</p>{{end}}
     <p class="mt-1.5 text-xs text-muted">{{t "share-dialog.turning_it_off_or_changing"}}</p>
     <form hx-post="/a/{{$.Page.ID}}/public/options" hx-target="#share-body" class="mt-3 space-y-2 rounded-xl bg-paper px-3 py-2.5">
-      <label class="flex items-center justify-between gap-3 text-sm">
-        <span>{{t "common.expires_after"}}</span>
-        <input name="expires" type="date" value="{{$.Link.ExpiresDate}}" class="input h-9 w-44" aria-label="{{t "share-dialog.link_expiry_date"}}">
+      <label class="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+        <span>{{t "share-dialog.opens"}}</span>
+        <input type="datetime-local" data-sends="opens" class="input h-9 w-full sm:w-52" aria-label="{{t "share-dialog.link_opening_time"}}">
       </label>
-      <label class="flex items-center justify-between gap-3 text-sm">
+      <input type="hidden" name="opens" value="{{if not $.Link.OpensAt.IsZero}}{{$.Link.OpensAt.UTC.Format "2006-01-02T15:04:05Z07:00"}}{{end}}" disabled>
+      <input type="hidden" name="expires" disabled>
+      <label class="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+        <span>{{t "common.expires_after"}}</span>
+        <input type="date" data-sends="expires" value="{{$.Link.ExpiresDate}}" class="input h-9 w-full sm:w-52" aria-label="{{t "share-dialog.link_expiry_date"}}">
+      </label>
+      <label class="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-3">
         <span>{{if $.Link.HasPassword}}{{t "share-dialog.change_password"}}{{else}}{{t "share-dialog.set_password"}}{{end}}</span>
-        <input name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="{{if $.Link.HasPassword}}{{t "share-dialog.keep_current_password"}}{{else}}{{t "share-dialog.no_password"}}{{end}}" class="input h-9 w-44" aria-label="{{t "share-dialog.link_password"}}">
+        <input name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="{{if $.Link.HasPassword}}{{t "share-dialog.keep_current_password"}}{{else}}{{t "share-dialog.no_password"}}{{end}}" class="input h-9 w-full sm:w-52" aria-label="{{t "share-dialog.link_password"}}">
       </label>
       {{if $.Link.HasPassword}}
       <label class="check"><input type="checkbox" name="clear_password" value="1"> {{t "share-dialog.remove_password"}}</label>
       {{end}}
       {{if or (eq $.Page.LiveKind "") (eq $.Page.LiveKind "board") (eq $.Page.LiveKind "design")}}
-      <label class="check"><input type="checkbox" name="guests" value="1"{{if $.Link.Guests}} checked{{end}}> {{t "share-dialog.let_guests_comment_guest_name"}}</label>
+      <input type="hidden" name="guests" disabled>
+      <label class="check"><input type="checkbox" data-sends="guests"{{if $.Link.Guests}} checked{{end}}> {{t "share-dialog.let_guests_comment_guest_name"}}</label>
       {{end}}
       <div class="flex justify-end"><button class="btn btn-ghost btn-sm">{{t "share-dialog.save_link_options"}}</button></div>
     </form>
+    <details class="mt-2">
+      <summary class="min-h-6 cursor-pointer text-sm font-medium">{{t "share-dialog.qr_code"}}</summary>
+      <img src="/a/{{$.Page.ID}}/public/qr.svg" alt="{{t "share-dialog.qr_code_alt"}}" loading="lazy" class="mx-auto mt-2 aspect-square w-full max-w-56 rounded-xl bg-white">
+      <div class="mt-2 flex flex-wrap justify-center gap-2">
+        <a class="btn btn-ghost btn-sm" href="/a/{{$.Page.ID}}/public/qr.svg" download="qr.svg">{{template "icon" "download"}} {{t "share-dialog.save_0" "SVG"}}</a>
+        <a class="btn btn-ghost btn-sm" href="/a/{{$.Page.ID}}/public/qr.png" download="qr.png">{{template "icon" "download"}} {{t "share-dialog.save_0" "PNG"}}</a>
+        <a class="btn btn-ghost btn-sm" href="/a/{{$.Page.ID}}/public/qr" target="_blank" rel="noopener">{{t "share-dialog.print"}}</a>
+      </div>
+    </details>
     <details class="mt-2">
       <summary class="min-h-6 cursor-pointer text-sm font-medium">{{t "share-dialog.embed"}}</summary>
       <textarea readonly rows="3" class="input mt-2 h-auto py-2 font-mono text-xs" aria-label="{{t "share-dialog.embed_code"}}">&lt;iframe src="{{$.AppOrigin}}/p/{{.}}?embed=1" width="100%" height="600" style="border:0" allow="fullscreen" loading="lazy"&gt;&lt;/iframe&gt;</textarea>

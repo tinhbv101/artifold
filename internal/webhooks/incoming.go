@@ -127,6 +127,8 @@ func (s *Service) writeResult(ctx context.Context, h hookRow, seq int64, note st
 		return http.StatusForbidden, why + "; webhook đã tạm dừng", 0
 	case errors.Is(err, live.ErrRate):
 		return http.StatusTooManyRequests, err.Error(), 0
+	case errors.Is(err, pages.ErrLocked):
+		return http.StatusLocked, "Trang đã chốt nên không nhận dữ liệu; gửi lại sau khi trang được mở chốt", 0
 	case errors.As(err, &refused):
 		return http.StatusBadRequest, "Trang từ chối: " + refused.Reason, 0
 	case errors.Is(err, live.ErrLimit), errors.Is(err, sheet.ErrTooMany), errors.Is(err, errNoColumn):

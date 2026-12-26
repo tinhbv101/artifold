@@ -75,12 +75,14 @@ var (
 		"to":             "audit.fact_to",
 		"people":         "audit.fact_people",
 		"due":            "audit.fact_due",
+		"block":          "audit.fact_block",
 		"group":          "audit.fact_group",
 		"user":           "audit.fact_user",
 		"workspace":      "audit.fact_workspace",
 		"decision":       "audit.fact_decision",
 		"step":           "audit.fact_step",
 		"expires_at":     "audit.fact_expires_at",
+		"opens_at":       "audit.fact_opens_at",
 		"reviewers":      "audit.fact_reviewers",
 		"person":         "audit.fact_person",
 		"months":         "audit.fact_months",
@@ -189,7 +191,11 @@ func factText(lang, name string, v any) string {
 			return i18n.T(lang, key)
 		}
 		if at, err := time.Parse(time.RFC3339, v); err == nil {
-			return at.In(time.Local).Format(dayLayouts[lang])
+			layout := dayLayouts[lang]
+			if name == "opens_at" {
+				layout = "15:04 " + layout
+			}
+			return at.In(time.Local).Format(layout)
 		}
 		if pageIDs.MatchString(v) {
 			return i18n.T(lang, "audit.page_0", v[:8])

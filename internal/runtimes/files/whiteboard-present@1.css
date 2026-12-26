@@ -32,3 +32,4 @@ overflow-y:auto;padding:10px 14px 12px;border:1px solid var(--wb-line);border-ra
 #board.wb-phone .wb-present-panel,#board.wb-phone .wb-cluster-preview{left:var(--wb-sl);right:var(--wb-sr);top:auto;bottom:calc(var(--wb-sb) + 58px);width:auto;max-width:none;
 max-height:60%;transform:none}
 @media (max-width:819px),(max-height:500px){.wb-present-btn{left:var(--wb-sl);right:auto;top:calc(var(--wb-st) + 136px)}}
+@media (min-width:820px) and (min-height:501px){#board:has(>.wb-cbtn:not([hidden])):not(:has(>.wb-tools:not([hidden])))>.wb-present-btn{top:calc(var(--wb-st) + 44px);right:calc(var(--wb-sr) + 150px)}}

@@ -35,7 +35,7 @@ func (s *Server) forge(w http.ResponseWriter, r *http.Request, rawTok string) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": statusText[http.StatusForbidden]})
 		return
 	}
-	_, _, _, status := s.authorizeTitled(r.Context(), pageID, uid, false, 0)
+	_, status := s.authorizeTitled(r.Context(), pageID, uid, false, 0)
 	if status == 0 && s.isExternal(r.Context(), uid) {
 		status = http.StatusForbidden
 	}

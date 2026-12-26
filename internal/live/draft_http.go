@@ -96,11 +96,7 @@ func (s *Server) draftFail(w http.ResponseWriter, r *http.Request, uid int64, pa
 	case errors.Is(err, ErrRate):
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": s.say(r, uid, err.Error())})
 	case errors.As(err, &refused):
-		ids := refused.IDs
-		if ids == nil {
-			ids = []string{}
-		}
-		writeJSON(w, http.StatusConflict, map[string]any{"error": s.say(r, uid, refused.Reason), "refused": ids})
+		s.sayRefused(w, r, uid, refused)
 	case errors.As(err, &conflict):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": s.say(r, uid, ErrConflict.Error()), "refused": []string{conflict.ID}, "conflict": true})
 	case errors.Is(err, ErrLimit):

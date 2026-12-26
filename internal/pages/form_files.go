@@ -317,10 +317,11 @@ func (s *Service) OpenFormFile(f FormFile) (*os.File, error) {
 	return file, err
 }
 
-// DropUnsentFormFiles removes files that waited longer than a day for their response, and files on disk without a row.
+// DropUnsentFormFiles removes files that waited longer than a day for their response while neither form nor sheet is locked, and files on disk without a row.
 func (s *Service) DropUnsentFormFiles(ctx context.Context) error {
 	cutoff := s.now().Add(-formFileDay)
-	old, err := s.formFiles(ctx, `claimed_at IS NULL AND created_at < ?`, cutoff.Unix())
+	old, err := s.formFiles(ctx, `claimed_at IS NULL AND created_at < ? AND NOT EXISTS (SELECT 1 FROM pages p
+		LEFT JOIN form_sheets l ON l.sheet_id = p.id WHERE p.locked_at IS NOT NULL AND form_files.form_id IN (p.id, l.form_id))`, cutoff.Unix())
 	if err != nil {
 		return err
 	}

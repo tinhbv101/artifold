@@ -1,5 +1,5 @@
 {{define "content"}}
-<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{if not (or .Version .Page.DeletedAt)}} data-ai="/a/{{.Page.ID}}/ai"{{end}}{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live{{end}}{{if and .Live (or (eq .Page.LiveKind "design") (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc") (eq .Page.LiveKind "tasks") (eq .Page.LiveKind "db") (eq .Page.LiveKind "sheet"))}} data-people="/a/{{.Page.ID}}/people"{{end}}{{if and .Live (eq .Page.LiveKind "form")}} data-form data-frame-version="{{.Page.CurrentVersion}}"{{end}}{{if .TrustedRuntime}} data-ai-frame{{if .CanEdit}} data-page-search{{end}}{{if or (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc")}} data-embeds{{end}}{{end}} class="view{{if and .Live (not .ReadPending)}} board-full{{end}}">
+<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{if not (or .Version .Page.DeletedAt)}} data-ai="/a/{{.Page.ID}}/ai"{{end}}{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live data-reminders="/a/{{.Page.ID}}/reminders"{{end}}{{if and .Live (or (eq .Page.LiveKind "design") (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc") (eq .Page.LiveKind "tasks") (eq .Page.LiveKind "db") (eq .Page.LiveKind "sheet"))}} data-people="/a/{{.Page.ID}}/people"{{end}}{{if and .Live (eq .Page.LiveKind "form")}} data-form data-frame-version="{{.Page.CurrentVersion}}"{{end}}{{if .TrustedRuntime}} data-ai-frame{{if .CanEdit}} data-page-search{{end}}{{if or (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc")}} data-embeds{{end}}{{end}}{{with .GlossaryURL}} data-glossary="{{.}}" data-glossary-form="/glossary/form?workspace={{$.Page.WorkspaceID}}"{{end}} class="view{{if and .Live (not .ReadPending)}} board-full{{end}}">
   <header class="view-head">
     <div class="min-w-0">
       {{template "breadcrumb" .}}
@@ -81,8 +81,19 @@
             <h2 id="more-page" class="menu-heading">{{t "view.menu_page"}}</h2>
             <button type="button" class="menu-item" x-on:click="openFull">{{t "common.open_in_new_tab"}}</button>
             {{if .FormFiles}}<a href="/a/{{.Page.ID}}/form-files" class="menu-item">{{t "formfiles.title"}}</a>{{end}}
+            {{if not .Page.DeletedAt}}<button type="button" class="menu-item" data-remind="/a/{{.Page.ID}}/reminders">{{t "remind.title"}}</button>{{end}}
             {{template "tree-actions" .}}
+            <div id="lock-menu">{{template "lock-button" .}}</div>
+            {{if not (or .Version .Page.DeletedAt .User.External)}}
+            <div x-data="modal">
+              <button type="button" class="menu-item" x-on:click="open" hx-get="/a/{{.Page.ID}}/copy" hx-target="#copy-body">{{t "copy.action"}}</button>
+              <dialog x-ref="dlg" class="dialog max-w-lg" aria-label="{{t "copy.action"}}">
+                <div id="copy-body">{{template "dialog-skeleton"}}</div>
+              </dialog>
+            </div>
+            {{end}}
             {{if .CanEdit}}
+            <div data-while-open{{if .Page.LockedAt}} hidden{{end}}>
             <div x-data="modal">
               <button type="button" class="menu-item" x-on:click="open">{{t "common.rename"}}</button>
               <dialog x-ref="dlg" class="dialog" aria-labelledby="rename-title">
@@ -112,6 +123,7 @@
                   </div>
                 </form>
               </dialog>
+            </div>
             </div>
             {{if not (or .Page.DeletedAt .User.External)}}
             <div x-data="modal">
@@ -187,7 +199,7 @@
     <div class="flex items-center gap-2">
       <a href="/a/{{$.Page.ID}}" class="btn btn-ghost btn-sm">{{t "common.back_to_current"}}</a>
       {{if $.CanEdit}}
-      <form method="post" action="/a/{{$.Page.ID}}/versions/{{.}}/restore">
+      <form method="post" action="/a/{{$.Page.ID}}/versions/{{.}}/restore" data-while-open{{if $.Page.LockedAt}} hidden{{end}}>
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <button class="btn btn-primary btn-sm"{{if $.Page.Public}} title="{{t "view.shown_at_once_to_anyone"}}"{{end}}>{{t "view.restore_this_version"}}</button>
       </form>
@@ -195,10 +207,11 @@
     </div>
   </div>
   {{end}}
+  <div id="lock-state" class="contents" hx-get="/a/{{.Page.ID}}/lock" hx-trigger="refresh">{{template "lock-bar" .}}</div>
   {{template "read-bar" .}}
   <div class="view-body">
   <div class="view-frame{{if .Live}} board-frame{{end}}">
-    {{if .Live}}<div class="board-bar"><a href="/" class="btn-icon size-11" aria-label="{{t "view.back_page_list"}}">{{template "icon-arrow-left"}}</a><span class="truncate text-sm font-medium">{{.Page.Title}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="{{.ReadPending}}" aria-label="{{t "common.show_full_page"}}" title="{{t "common.show_full_page"}}">{{template "icon-dots"}}</button></div>{{end}}
+    {{if .Live}}<div class="board-bar"><a href="/" class="btn-icon size-11" aria-label="{{t "view.back_page_list"}}">{{template "icon-arrow-left"}}</a><span class="truncate text-sm font-medium">{{.Page.Title}}</span><span class="badge flex-none" data-while-locked{{if not .Page.LockedAt}} hidden{{end}}>{{t "lock.locked"}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="{{.ReadPending}}" aria-label="{{t "common.show_full_page"}}" title="{{t "common.show_full_page"}}">{{template "icon-dots"}}</button></div>{{end}}
     {{template "tour" .}}
     {{if .AnswersBlocked}}<p class="mb-2 rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{t "approvals.own_script"}} <a href="/a/{{.Page.ID}}/approvals" class="font-medium underline">{{t "approvals.steps"}}</a></p>{{end}}
     <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="{{if .TrustedRuntime}}bg-paper{{else}}bg-white{{end}}"></iframe>
@@ -210,7 +223,7 @@
   {{template "review-panel" .}}
   {{template "read-section" .}}
   {{template "freshness-section" .}}
-  <section id="attachments" class="mx-auto max-w-3xl pt-6" aria-labelledby="attachments-title" hx-get="/a/{{.Page.ID}}/attachments" hx-trigger="load" hx-swap="innerHTML"></section>
+  <section id="attachments" class="mx-auto max-w-3xl pt-6" aria-labelledby="attachments-title" hx-get="/a/{{.Page.ID}}/attachments" hx-trigger="load, refresh" hx-swap="innerHTML"></section>
   {{template "page-organize" .}}
   {{with .Backlinks}}
   <section class="mx-auto max-w-3xl pt-6" aria-labelledby="backlinks-title">
@@ -246,6 +259,7 @@
   </dialog>
   {{end}}
   {{end}}
+{{if not .Page.DeletedAt}}{{template "remind-dialog" .}}{{end}}
 </div>
 {{end}}
 
@@ -262,8 +276,9 @@
         <span class="truncate font-medium text-ink">{{.AuthorName}}</span>
         <span class="badge">{{t "common.guests"}}</span>{{if .Hidden}}<span class="badge">{{t "view.hidden_from_guests"}}</span>{{end}}
         <time class="whitespace-nowrap" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .CreatedAt}} UTC">{{ago .CreatedAt}}</time>
+        {{if not $.Page.DeletedAt}}<button type="button" class="link-quiet ml-auto" data-remind="/a/{{$.Page.ID}}/reminders" data-ref="g{{.ID}}">{{t "remind.title"}}</button>{{end}}
         {{if .CanDelete}}
-        <form method="post" action="/a/{{$.Page.ID}}/guest-comments/{{.ID}}/hide" hx-post="/a/{{$.Page.ID}}/guest-comments/{{.ID}}/hide" hx-target="#comments" class="ml-auto">
+        <form method="post" action="/a/{{$.Page.ID}}/guest-comments/{{.ID}}/hide" hx-post="/a/{{$.Page.ID}}/guest-comments/{{.ID}}/hide" hx-target="#comments"{{if $.Page.DeletedAt}} class="ml-auto"{{end}}>
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="hidden" value="{{if .Hidden}}0{{else}}1{{end}}">
           <button class="link-quiet">{{if .Hidden}}{{t "view.show_again"}}{{else}}{{t "view.hide"}}{{end}}</button>
@@ -284,8 +299,9 @@
       <div class="flex items-center gap-2 text-[13px] text-muted">
         {{if .Bot}}<span class="truncate font-medium text-ink" title="{{t "view.reply_ai_key_0" .AuthorEmail}}">{{.Bot}}</span><span class="badge">AI</span>{{else}}<span class="truncate font-medium text-ink" title="{{.AuthorEmail}}">{{.AuthorEmail}}</span>{{end}}
         <time class="whitespace-nowrap" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .CreatedAt}} UTC">{{ago .CreatedAt}}</time>
+        {{if not $.Page.DeletedAt}}<button type="button" class="link-quiet ml-auto" data-remind="/a/{{$.Page.ID}}/reminders" data-ref="c{{.ID}}">{{t "remind.title"}}</button>{{end}}
         {{if .CanDelete}}
-        <form method="post" action="/a/{{$.Page.ID}}/comments/{{.ID}}/delete" hx-post="/a/{{$.Page.ID}}/comments/{{.ID}}/delete" hx-target="#comments" hx-confirm="{{t "view.delete_this_comment"}}" class="ml-auto">
+        <form method="post" action="/a/{{$.Page.ID}}/comments/{{.ID}}/delete" hx-post="/a/{{$.Page.ID}}/comments/{{.ID}}/delete" hx-target="#comments" hx-confirm="{{t "view.delete_this_comment"}}"{{if $.Page.DeletedAt}} class="ml-auto"{{end}}>
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <button class="link-quiet min-w-6 justify-center hover:text-danger" aria-label="{{t "common.delete_comment"}}">{{t "common.delete"}}</button>
         </form>
@@ -316,12 +332,4 @@
   <div class="flex justify-end"><button class="btn btn-primary btn-sm">{{t "common.comment"}}</button></div>
 </form>
 {{end}}
-{{end}}
-
-{{define "dialog-skeleton"}}
-<div class="animate-pulse space-y-4" aria-busy="true">
-  <div class="h-6 w-2/3 rounded bg-sunk"></div>
-  <div class="h-10 rounded-xl bg-sunk"></div>
-  <div class="h-16 rounded-xl bg-sunk"></div>
-</div>
 {{end}}

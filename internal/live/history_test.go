@@ -66,6 +66,54 @@ func TestSnapshotCadence(t *testing.T) {
 	}
 }
 
+func TestCommentsAloneTakeNoSnapshot(t *testing.T) {
+	e := newHTTPEnv(t)
+	ctx := context.Background()
+	ed, other := Author{ID: e.editor.ID, Name: "editor"}, Author{ID: e.owner.ID, Name: "owner"}
+	note := func(id string) Op { return set("comments", id, `{"x":1,"y":1,"text":"`+id+`"}`) }
+	e.browserWrite(t, ed, set("elements", "a", `{"v":1}`))
+	e.clock.add(time.Hour)
+	e.browserWrite(t, ed, set("elements", "a", `{"v":2}`))
+	for _, locked := range []bool{true, false} {
+		if locked {
+			must(t, e.ps.Lock(ctx, e.owner, e.page.ID))
+		}
+		for n := range 25 {
+			e.clock.add(24 * time.Hour)
+			e.browserWrite(t, other, note(fmt.Sprintf("c%v%d", locked, n)))
+		}
+		if locked {
+			must(t, e.ps.Unlock(ctx, e.owner, e.page.ID))
+		}
+	}
+	first := e.snapshots(t)
+	if len(first) != 1 || first[0].Seq != 1 {
+		t.Fatalf("after comments only: %+v", first)
+	}
+
+	e.browserWrite(t, ed, note("cmixed"), set("elements", "a", `{"v":3}`))
+	got := e.snapshots(t)
+	if len(got) != 2 || got[0].Author != "editor" {
+		t.Fatalf("before the next change: %+v, want one snapshot named after who made the content", got)
+	}
+	e.clock.add(time.Hour)
+	_, err := e.srv.Restore(ctx, e.editor.ID, e.page.ID, got[0].ID)
+	must(t, err)
+	_, recs, err := e.srv.store.Snapshot(ctx, e.page.ID)
+	must(t, err)
+	notes, a := 0, ""
+	for _, r := range recs {
+		if r.Coll == "comments" {
+			notes++
+		} else if r.ID == "a" {
+			a = string(r.Data)
+		}
+	}
+	if notes != 51 || a != `{"v":2}` {
+		t.Errorf("restored to %s with %d comments", a, notes)
+	}
+}
+
 func TestSnapshotBeforeBigAPIBatch(t *testing.T) {
 	e := newHTTPEnv(t)
 	c := context.Background()
@@ -180,8 +228,9 @@ func TestRestore(t *testing.T) {
 	}
 
 	watch, _ := e.stream(t, e.memberTok(e.page.ID, e.viewer.ID), 0)
-	seq, err := e.srv.Restore(c, e.editor.ID, e.page.ID, snaps[0].ID)
+	done, err := e.srv.Restore(c, e.editor.ID, e.page.ID, snaps[0].ID)
 	must(t, err)
+	seq := done.Seq
 	var b batchMsg
 	must(t, json.Unmarshal(watch.next(t, "batch"), &b))
 	if b.Seq != seq || b.By.ID != e.editor.ID || len(b.Ops) != 3 {

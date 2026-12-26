@@ -713,6 +713,7 @@
       ready = true;
       peers.clear();
       roEl.hidden = canEdit();
+      roEl.textContent = me?.locked ? loc('Đã chốt') : loc('Chỉ xem');
       rebuild();
       findUI?.changed();
       paintPeople();
@@ -727,7 +728,7 @@
       undoSt.length = redoSt.length = 0;
       if (edit) {
         edit.dead = true;
-        toast(loc('Bạn không còn quyền sửa — nội dung đang gõ vẫn còn để bạn sao chép (Esc để đóng)'), 8000);
+        if (!me?.locked) toast(loc('Bạn không còn quyền sửa — nội dung đang gõ vẫn còn để bạn sao chép (Esc để đóng)'), 8000);
       }
     }
 

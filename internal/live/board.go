@@ -25,7 +25,7 @@ const (
 var Board = Kind{Name: "board", Marker: "_rt/whiteboard@1.js", SeedFile: "board.json", Label: "Bảng trắng",
 	Colls:    []string{"meta", "elements", "comments", "retro", "votes"},
 	Validate: BoardValidator, Limits: Limits{MaxRecords: MaxRecords, MaxBytes: MaxPageBytes}, ParseSeed: parseSeed, Text: BoardText,
-	Stamp: boardStamp, Check: boardChecks, Private: []string{"comments", "votes", "retro"}, Withheld: hiddenElement}
+	Stamp: boardStamp, Check: boardChecks, Private: []string{"comments", "votes", "retro"}, Withheld: hiddenElement, Copy: boardCopy}
 
 // ErrRate refuses writes above the per-user batch rate.
 var ErrRate = errors.New("thao tác quá nhanh, hãy thử lại")
@@ -306,6 +306,7 @@ func (s *Server) commitSeed(ctx context.Context, pageID string, version int, ops
 	if err != nil {
 		return err
 	}
+	a.Upkeep = true
 	// Record, byte and page limits still apply; only the per-batch op cap is lifted.
 	_, err = s.commitAllowed(ctx, pageID, a, ops, k, k.MaxRecords+1)
 	return err
@@ -418,7 +419,7 @@ func (s *Server) Write(ctx context.Context, userID int64, pageID string, ops []O
 		return 0, err
 	}
 	ctx = apiWrite(ctx)
-	s.beforeCommit(ctx, pageID, k, a, len(ops))
+	s.beforeCommit(ctx, pageID, k, a, ops)
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	res, err := s.commit(ctx, pageID, a, ops, k, MaxOps)

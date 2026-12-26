@@ -1,0 +1,49 @@
+{{define "content"}}
+<div class="touch-area mx-auto max-w-3xl space-y-6" data-zone="{{.Work.ZoneSent}}">
+  <div>
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "work.title"}}</h1>{{template "help-link" "my-work"}}</div>
+    <p class="mt-1 text-sm text-muted">{{t "work.scope"}}</p>
+  </div>
+  <div id="work" class="space-y-6">{{template "work" .}}</div>
+  {{template "remind-dialog" .}}
+</div>
+{{end}}
+
+{{define "work"}}{{with .Work}}{{$w := .}}
+<nav class="tabs md:flex-wrap md:gap-x-3.5 md:gap-y-0" aria-label="{{t "work.filter"}}">
+  <a href="{{.KindURL ""}}" class="tab{{if not .Kind}} tab-active{{end}}"{{if not .Kind}} aria-current="page"{{end}}>{{t "work.all"}}</a>
+  {{range .Kinds}}<a href="{{$w.KindURL .}}" class="tab{{if eq . $w.Kind}} tab-active{{end}}"{{if eq . $w.Kind}} aria-current="page"{{end}}>{{t (printf "work.kind_%s" .)}}</a>
+  {{end}}
+</nav>
+{{if .Note}}
+<div class="flex flex-wrap items-center gap-3 rounded-xl bg-ok-soft px-3 py-2 text-sm text-ok-ink" role="status">
+  <p id="work-note" class="min-w-0 flex-1 break-words">{{.Note}}</p>
+  {{if .Undo.ID}}
+  <form method="post" action="/my-work/undo" hx-post="/my-work/undo" hx-target="#work">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="filter" value="{{.Kind}}">
+    <input type="hidden" name="show" value="{{.Show}}">
+    <input type="hidden" name="kind" value="{{.Undo.Kind}}">
+    <input type="hidden" name="page" value="{{.Undo.Page}}">
+    <input type="hidden" name="id" value="{{.Undo.ID}}">
+    <input type="hidden" name="column" value="{{.Undo.Column}}">
+    <input type="hidden" name="at" value="{{.Undo.At}}">
+    <input type="hidden" name="done_column" value="{{.Undo.DoneColumn}}">
+    <input type="hidden" name="done_at" value="{{.Undo.DoneAt}}">
+    <button class="btn btn-ghost btn-sm" aria-describedby="work-note" autofocus>{{t "work.undo"}}</button>
+  </form>
+  {{end}}
+</div>
+{{end}}
+{{if .Partial}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="status">{{t "work.partial"}}</p>{{end}}
+{{template "agenda-zone" .}}
+{{range .Groups}}
+<section class="space-y-3" aria-labelledby="group-{{.Name}}">
+  <h2 id="group-{{.Name}}" class="text-sm font-medium text-muted">{{if eq .Name "overdue"}}{{t "work.group_overdue"}}{{else if eq .Name "today"}}{{t "work.group_today"}}{{else if eq .Name "week"}}{{t "work.group_week"}}{{else if eq .Name "later"}}{{t "work.group_later"}}{{else}}{{t "work.group_none"}}{{end}} · {{.Total}}</h2>
+  {{if .Rows}}<ul class="sheet" aria-labelledby="group-{{.Name}}">{{range .Rows}}{{template "agenda-row" .}}{{end}}</ul>{{end}}
+</section>
+{{else}}
+<div class="empty"><p class="text-muted">{{if .Kind}}{{t "work.empty_kind"}}{{else}}{{t "work.empty"}}{{end}}</p></div>
+{{end}}
+{{with .MoreURL}}<p class="text-center"><a href="{{.}}" class="btn btn-ghost">{{t "work.more"}}</a></p>{{end}}
+{{end}}{{end}}

@@ -255,7 +255,7 @@ const GoneCommentRetention = 30 * 24 * time.Hour
 // CompactBoard deletes comments gone for GoneCommentRetention, keeping a thread while any reply stays, as one batch by no user.
 func CompactBoard(ctx context.Context, srv *Server, pageID string, now time.Time) (int64, error) {
 	cut := now.Add(-GoneCommentRetention).Unix()
-	return srv.EditAsSystem(ctx, pageID, Board.Name, MaxRecords+1, func(_ int64, recs []Record) ([]Op, error) {
+	return srv.Maintain(ctx, pageID, Board.Name, MaxRecords+1, func(_ int64, recs []Record) ([]Op, error) {
 		return goneCommentOps(recs, cut), nil
 	})
 }

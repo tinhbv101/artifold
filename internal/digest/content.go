@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/url"
 	"slices"
+	"strings"
 	"teampages/internal/i18n"
 	"time"
 
@@ -136,8 +137,14 @@ func (s *Service) noteLink(it notify.Item, fragment string) string {
 	if it.Kind == notify.KindOwner {
 		return s.o.AppOrigin + notify.OwnerPath(it.Note)
 	}
+	if it.Kind == notify.KindBulk {
+		return s.o.AppOrigin + notify.BulkPath(it.Note)
+	}
 	if notify.ApprovalText(it.Kind, it.Ref) != "" {
 		return s.o.AppOrigin + notify.NotePath(it.Note)
+	}
+	if it.Kind == notify.KindReminder && it.PageID == "" {
+		return s.o.AppOrigin + "/activity"
 	}
 	return s.link(it.PageID, fragment)
 }
@@ -148,12 +155,17 @@ func noteLine(it notify.Item, lang string) (string, string) {
 		actor = i18n.Phrase(lang, "Ai đó")
 	}
 	tr := func(vi string) string { return i18n.Phrase(lang, vi, actor, title) }
-	card := ""
-	if len(it.Ref) > 1 && it.Ref[0] == 'k' {
-		card = "#card=" + url.QueryEscape(it.Ref[1:])
+	task := ""
+	if id, ok := strings.CutPrefix(it.Ref, "k"); ok && id != "" {
+		task = "#card=" + url.QueryEscape(id)
+	} else if id, ok := strings.CutPrefix(it.Ref, "b"); ok && id != "" {
+		task = "#block=" + url.QueryEscape(id)
 	}
-	if text := notify.OwnerText(lang, it.Note, actor); text != "" {
+	if text := cmp.Or(notify.OwnerText(lang, it.Note, actor), notify.BulkText(lang, it.Note, actor)); text != "" {
 		return text, ""
+	}
+	if text := notify.ReminderPhrase(it.Note); text != "" {
+		return reminderLine(it, i18n.Phrase(lang, text))
 	}
 	if text := notify.ApprovalText(it.Kind, it.Ref); text != "" {
 		return i18n.Phrase(lang, text, actor) + ": " + title, ""
@@ -168,7 +180,7 @@ func noteLine(it notify.Item, lang string) (string, string) {
 	case "review_decision":
 		return tr("{0} đã phản hồi yêu cầu duyệt {1}"), "#review"
 	case notify.KindAssign:
-		return tr("{0} giao việc cho bạn trong {1}"), card
+		return tr("{0} giao việc cho bạn trong {1}"), task
 	case notify.KindSuggest:
 		return tr("{0} đề xuất sửa {1}"), ""
 	case notify.KindVersion:
@@ -181,6 +193,19 @@ func noteLine(it notify.Item, lang string) (string, string) {
 		return i18n.Phrase(lang, "{0} lâu không được sửa và sẽ vào thùng rác từ ngày {1}", title, it.Ref), ""
 	}
 	return tr("{0} bình luận trong {1}"), ""
+}
+
+func reminderLine(it notify.Item, text string) (string, string) {
+	if it.PageID != "" {
+		text += ": " + quote(it.PageTitle)
+	}
+	if it.Memo != "" {
+		text += " – " + it.Memo
+	}
+	if thread, ok := strings.CutPrefix(it.Ref, "t"); ok {
+		return text, "#thread=" + url.QueryEscape(thread)
+	}
+	return text, ""
 }
 
 // canView re-checks access now; a page the user lost or that was trashed gives ok false.

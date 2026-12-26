@@ -93,7 +93,7 @@ func (s *Server) embeds(w http.ResponseWriter, r *http.Request, rawTok string) {
 		return
 	}
 	if !ct.Render {
-		if _, _, _, status := s.authorizeTitled(r.Context(), ct.PageID, ct.UserID, ct.Public, ct.LinkGen); status != 0 {
+		if _, status := s.authorizeTitled(r.Context(), ct.PageID, ct.UserID, ct.Public, ct.LinkGen); status != 0 {
 			writeJSON(w, status, map[string]string{"error": statusText[status]})
 			return
 		}

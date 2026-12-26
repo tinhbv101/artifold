@@ -38,7 +38,7 @@ func (h pageHandlers) versionsDialog(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	v.Page, v.Versions, v.CanEdit = p, versions, p.MyRole >= pages.RoleEdit && p.DeletedAt == nil
+	v.Page, v.Versions, v.CanEdit = p, versions, p.MyRole >= pages.RoleEdit && p.DeletedAt == nil && p.LockedAt == nil
 	render(w, "versions", "versions-dialog", http.StatusOK, v)
 }
 

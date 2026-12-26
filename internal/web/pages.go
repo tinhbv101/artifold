@@ -83,19 +83,21 @@ func pageSets(lang string) map[string]*template.Template {
 		"helpRef": helpRefFunc(lang),
 		"hours":   hoursText(lang), "personText": personText(lang), "shortDate": dateText(lang, shortDayLayouts), "longDate": dateText(lang, dayLayouts),
 		"lang": func() string { return lang }}
-	base := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/_page_rows.html", "templates/_organize.html", "templates/_help.html", "templates/_icons.html", "templates/_tree.html"))
+	base := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/_page_rows.html", "templates/_bulk.html", "templates/_organize.html", "templates/_help.html", "templates/_icons.html", "templates/_tree.html"))
 	out := map[string]*template.Template{}
 	sets := map[string][]string{
-		"login": {"login.html"}, "list": {"list.html"}, "view": {"view.html", "_review.html", "_reads.html", "_freshness.html"}, "reads": {"_reads.html"},
+		"login": {"login.html"}, "list": {"list.html"}, "view": {"view.html", "_review.html", "_reads.html", "_freshness.html", "_lock.html", "_reminders.html"}, "reads": {"_reads.html"},
 		"freshness": {"_freshness.html"}, "broken-links": {"broken_links.html"}, "new": {"new.html"},
 		"error": {"error.html"}, "tree": {"_tree.html"}, "admin": {"admin.html", "_passkey_dates.html"}, "keys": {"keys.html", "_key_created.html"},
 		"share": {"_share_dialog.html", "_access_requests.html"}, "versions": {"_versions_dialog.html"},
 		"public": {"public.html"}, "data-sources": {"_data_sources_dialog.html"}, "activity": {"activity.html", "_access_requests.html", "_reads.html"}, "threads": {"threads.html"},
 		"status": {"status.html"}, "channels": {"channels.html"}, "audit": {"audit.html"}, "stats": {"stats.html"},
 		"ai": {"ai.html"}, "unsubscribe": {"unsubscribe.html"}, "groups": {"groups.html"}, "workspaces": {"workspaces.html"},
-		"save-template": {"_save_template_dialog.html"}, "externals": {"externals.html"}, "storage": {"storage.html"}, "help": {"help.html"},
+		"save-template": {"_save_template_dialog.html"}, "copy": {"_copy_dialog.html"}, "externals": {"externals.html"}, "storage": {"storage.html"}, "help": {"help.html"},
 		"passkeys": {"passkeys.html", "_passkey_dates.html"}, "offline": {"offline.html"},
 		"devices": {"devices.html"}, "workload": {"workload.html"}, "handover": {"handover.html"},
+		"my-work": {"my-work.html", "_agenda.html", "_reminders.html"}, "calendar": {"calendar.html", "_agenda.html"},
+		"glossary": {"glossary.html"},
 	}
 	for name, files := range sets {
 		set := template.Must(base.Clone())
@@ -131,6 +133,7 @@ type viewData struct {
 	User             auth.User
 	Lang             string
 	CSRF, Title, Msg string
+	CopyOnce         string
 	Nav, Path        string
 	Status           int
 	Tabs             []tab
@@ -230,6 +233,11 @@ type viewData struct {
 	MemberPasskeys                map[string][]passkeyRow
 	Devices                       []deviceRow
 	Workload                      *workloadView
+	Work                          *workView
+	Calendar                      *calendarView
+	Glossary                      *glossaryView
+	GlossaryURL                   string
+	WorkspaceTerms                map[int64]int
 	Handover                      *handoverView
 	MobileChallenge               string // code_challenge of the app this sign-in is for
 }
@@ -263,8 +271,6 @@ func render(w http.ResponseWriter, name, block string, status int, v viewData) {
 // fail maps service errors to statuses; fetch and htmx callers get plain text for the toast.
 func (h pageHandlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 	lang := reqLang(r)
-	status, msg := http.StatusInternalServerError, i18n.T(lang, "error.internal")
-	var conflict *pages.ConflictError
 	var tooBig *http.MaxBytesError
 	if grows := (*pages.AudienceError)(nil); errors.As(err, &grows) {
 		h.askAudience(w, r, grows)
@@ -274,25 +280,13 @@ func (h pageHandlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 		h.askExposed(w, r, exposed)
 		return
 	}
-	switch {
-	case errors.Is(err, pages.ErrNotFound), errors.Is(err, apikey.ErrNotFound):
-		status, msg = http.StatusNotFound, i18n.T(lang, "error.page_not_found")
-	case errors.Is(err, pages.ErrForbidden):
-		status, msg = http.StatusForbidden, i18n.T(lang, "error.forbidden")
-	case errors.Is(err, pages.ErrInvalid), errors.Is(err, apikey.ErrBadName):
-		status, msg = http.StatusBadRequest, i18n.LocalizePage(err, lang)
-	case errors.Is(err, pages.ErrRequestClosed):
-		status, msg = http.StatusConflict, i18n.T(lang, "access.closed")
-	case errors.Is(err, pages.ErrReadReplaced):
-		status, msg = http.StatusConflict, i18n.T(lang, "reads.replaced")
-	case errors.Is(err, livedata.ErrNotConnected):
-		status, msg = http.StatusConflict, i18n.LocalizePage(err, lang)
-	case errors.As(err, &conflict):
-		status, msg = http.StatusConflict, i18n.T(lang, "error.conflict", conflict.Current)
-	case errors.As(err, &tooBig):
+	status, msg := refusal(lang, err)
+	if status == 0 && errors.As(err, &tooBig) {
 		status, msg = http.StatusRequestEntityTooLarge, i18n.T(lang, "error.too_large", h.d.Cfg.MaxVersionBytes>>20)
-	default:
+	}
+	if status == 0 {
 		log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
+		status, msg = http.StatusInternalServerError, i18n.T(lang, "error.internal")
 	}
 	if r.Header.Get("HX-Request") == "true" || r.Header.Get("X-Requested-With") == "fetch" {
 		http.Error(w, msg, status)
@@ -301,6 +295,31 @@ func (h pageHandlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 	v := h.data(r, "title.error")
 	v.Status, v.Msg = status, msg
 	render(w, "error", "layout", status, v)
+}
+
+func refusal(lang string, err error) (status int, msg string) {
+	var conflict *pages.ConflictError
+	switch {
+	case errors.Is(err, pages.ErrNotFound), errors.Is(err, apikey.ErrNotFound):
+		return http.StatusNotFound, i18n.T(lang, "error.page_not_found")
+	case errors.Is(err, pages.ErrForbidden):
+		return http.StatusForbidden, i18n.T(lang, "error.forbidden")
+	case errors.Is(err, pages.ErrInvalid), errors.Is(err, apikey.ErrBadName):
+		return http.StatusBadRequest, i18n.LocalizePage(err, lang)
+	case errors.Is(err, pages.ErrLocked):
+		return http.StatusConflict, i18n.T(lang, "lock.refused")
+	case errors.Is(err, pages.ErrTooFast), errors.Is(err, pages.ErrCopyBusy):
+		return http.StatusTooManyRequests, i18n.LocalizePage(err, lang)
+	case errors.Is(err, pages.ErrRequestClosed):
+		return http.StatusConflict, i18n.T(lang, "access.closed")
+	case errors.Is(err, pages.ErrReadReplaced):
+		return http.StatusConflict, i18n.T(lang, "reads.replaced")
+	case errors.Is(err, livedata.ErrNotConnected):
+		return http.StatusConflict, i18n.LocalizePage(err, lang)
+	case errors.As(err, &conflict):
+		return http.StatusConflict, i18n.T(lang, "error.conflict", conflict.Current)
+	}
+	return 0, ""
 }
 
 const listPartSize = 60
@@ -349,6 +368,10 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Header.Get("HX-Request") != "true" && !v.User.External {
 		if v.Organize, err = h.listFacets(r, v.User, f); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		if v.Groups, err = h.d.Pages.Groups(r.Context()); err != nil {
 			h.fail(w, r, err)
 			return
 		}
@@ -481,6 +504,9 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	// Old versions and trashed live pages keep the normal layout so their banners stay reachable.
 	v.Live = p.LiveKind != "" && p.DeletedAt == nil && v.Version == 0
 	v.TrustedRuntime = v.Live && h.d.Pages.TrustedRuntime(p)
+	if v.TrustedRuntime && p.LiveKind == doc.Kind.Name && h.d.Glossary != nil && !v.User.External {
+		v.GlossaryURL = "/a/" + p.ID + "/glossary"
+	}
 	if v.AnswersBlocked, err = h.answersBlocked(r, v); err != nil {
 		h.fail(w, r, err)
 		return

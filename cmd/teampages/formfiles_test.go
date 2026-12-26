@@ -337,6 +337,25 @@ func TestFormFilesOverThePublicLink(t *testing.T) {
 		t.Fatalf("upload = %d %v", code, out)
 	}
 	id := out["id"].(string)
+	e.ok(e.app().pages.SetPublicLinkOptions(e.ctx, e.owner, e.page.ID, pages.LinkUpdate{OpensAt: time.Now().Add(time.Hour)}))
+	waitGen, err := e.app().pages.PublicLinkGen(e.ctx, e.page.ID)
+	e.ok(err)
+	waiting := e.publicTok(waitGen)
+	if code, _ := e.upload(waiting, "cv", "b.pdf", samplePDF, visitA, "192.0.2.8"); code != http.StatusForbidden {
+		t.Errorf("upload before the opening time = %d", code)
+	}
+	if code, _ := e.post(waiting, e.answers("Sớm", "Kỹ thuật"), "192.0.2.8"); code != http.StatusForbidden {
+		t.Errorf("answer before the opening time = %d", code)
+	}
+	early := httptest.NewRecorder()
+	e.app().handler.ServeHTTP(early, httptest.NewRequest(http.MethodPost, "http://"+contentHost+"/t/"+waiting+"/_live/form-file-drop", strings.NewReader(`{"id":"`+id+`","visit":"`+visitA+`"}`)))
+	if early.Code != http.StatusForbidden || !e.onDisk(id) {
+		t.Errorf("dropping a file before the opening time = %d", early.Code)
+	}
+	e.ok(e.app().pages.SetPublicLinkOptions(e.ctx, e.owner, e.page.ID, pages.LinkUpdate{}))
+	gen, err = e.app().pages.PublicLinkGen(e.ctx, e.page.ID)
+	e.ok(err)
+	tok = e.publicTok(gen)
 	send := func(visit, ip string) int {
 		base := strings.TrimSuffix(e.body(fmt.Sprintf(`"cv":[%q]`, id)), "}")
 		code, _ := e.post(tok, base+fmt.Sprintf(`,"visit":%q}`, visit), ip)

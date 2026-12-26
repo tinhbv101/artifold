@@ -44,7 +44,7 @@ func (s *Server) computed(w http.ResponseWriter, r *http.Request, rawTok string)
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": s.say(r, uid, "thao tác quá nhanh, hãy thử lại")})
 		return
 	}
-	kind, _, _, status := s.authorizeTitled(ctx, pageID, uid, public && uid == 0, linkGen)
+	a, status := s.authorizeTitled(ctx, pageID, uid, public && uid == 0, linkGen)
 	if status == 0 && public && uid == 0 {
 		owner, _, err := s.pages.OwnerVersion(ctx, pageID)
 		if err != nil {
@@ -57,7 +57,7 @@ func (s *Server) computed(w http.ResponseWriter, r *http.Request, rawTok string)
 		writeJSON(w, status, map[string]string{"error": statusText[status]})
 		return
 	}
-	out, err := s.computeFn(ctx, pageID, kind, uid, public)
+	out, err := s.computeFn(ctx, pageID, a.kind, uid, public)
 	switch {
 	case errors.Is(err, ErrNotLive):
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": statusText[http.StatusNotFound]})

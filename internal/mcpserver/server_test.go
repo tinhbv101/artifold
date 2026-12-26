@@ -15,10 +15,13 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"teampages/internal/agenda"
 	"teampages/internal/apikey"
+	"teampages/internal/audit"
 	"teampages/internal/auth"
 	"teampages/internal/db"
 	"teampages/internal/export"
+	"teampages/internal/glossary"
 	"teampages/internal/live"
 	"teampages/internal/live/dashboard"
 	livedb "teampages/internal/live/db"
@@ -98,7 +101,8 @@ func newEnv(t *testing.T) *env {
 	})
 	notes := notify.NewStore(d, time.Now)
 	team := templates.NewTeam(d, ps, boards, time.Now)
-	srv := httptest.NewServer(New(keys, ps, data, boards, exp, notes, store, appOrigin, WithTeamTemplates(team)))
+	work := agenda.New(agenda.Deps{DB: d, Pages: ps, Live: boards, Tasks: doc.NewTaskIndex(d), Notify: notes, Now: time.Now})
+	srv := httptest.NewServer(New(keys, ps, data, boards, exp, notes, store, appOrigin, WithTeamTemplates(team), WithAgenda(work), WithGlossary(glossary.New(d, ps, time.Now, audit.New(d, time.Now).Record))))
 	t.Cleanup(srv.Close)
 	return &env{db: d, srv: srv, store: store, keys: keys, pages: ps, data: data, hub: hub, live: ls, cap: fc, notes: notes, boards: boards, team: team}
 }

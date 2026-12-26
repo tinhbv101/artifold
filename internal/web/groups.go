@@ -70,6 +70,12 @@ func (h pageHandlers) adminWorkspaces(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	if h.d.Glossary != nil {
+		if v.WorkspaceTerms, err = h.d.Glossary.CountByWorkspace(r.Context(), v.User); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+	}
 	render(w, "workspaces", "layout", http.StatusOK, v)
 }
 

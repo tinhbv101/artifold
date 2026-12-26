@@ -280,6 +280,8 @@ func liveClipErr(err error) error {
 	var refused *live.RefusedError
 	var notLive *live.NotLiveError
 	switch {
+	case errors.Is(err, pages.ErrLocked):
+		return err
 	case errors.As(err, &refused):
 		return invalid(refused.Reason)
 	case errors.As(err, &notLive):

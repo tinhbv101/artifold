@@ -22,6 +22,7 @@
     let lastSent = 0, presTimer = 0, presExtra = null;
     // Only after this stream's hello, so the server knows me.client.
     const canSend = () => Boolean(C.me?.canEdit && liveTok && live);
+    const canPost = () => canSend() || Boolean(C.me?.canComment && liveTok && live);
     const lasering = () => Boolean(C.me && !C.me.canEdit && liveTok && live && (Array.isArray(presExtra?.laser) || isObj(presExtra?.view)));
     function post(path, body, signal) {
       // A string body goes as text/plain, so the opaque-origin fetch needs no CORS preflight.
@@ -199,8 +200,10 @@
         C.es?.close();
         C.es = null;
       }
-      C.me = /^#embed(&|$)/.test(globalThis.location?.hash || '') && isObj(h0.me) ? { ...h0.me, canEdit: false } : h0.me;
+      const typed = C.me?.canEdit && h0.me?.locked ? window.Unsent?.typing() : '';
+      C.me = /^#embed(&|$)/.test(globalThis.location?.hash || '') && isObj(h0.me) ? { ...h0.me, canEdit: false, canComment: false } : h0.me;
       live = true;
+      if (typeof parent !== 'undefined' && parent !== self) parent.postMessage({ k: 'lock', on: Boolean(h0.me?.locked) }, '*');
       if (h0.liveToken) liveTok = h0.liveToken;
       retry = 0;
       C.retried403 = C.retried403 === 'wait';
@@ -215,8 +218,9 @@
       } else applyRemote(recordsToOps(h0.changes || []), num(h0.seq, 0));
       seq = h0.seq;
       roEl.hidden = Boolean(C.me?.canEdit);
+      roEl.textContent = C.me?.locked ? loc('Đã chốt') : loc('Chỉ xem');
       tools.hidden = !C.me?.canEdit;
-      if (!C.me?.canEdit) lostRights();
+      if (!C.me?.canEdit) lostRights(typed);
       paintTool();
       updatePalette();
       C.metaMissing = !isObj(C.state.meta?.board);
@@ -320,7 +324,7 @@
       };
     }
 
-    Object.assign(C, { canSend, post, queuePresence, sendCursor, renderCursors, renderSelections, connect });
+    Object.assign(C, { canSend, canPost, post, queuePresence, sendCursor, renderCursors, renderSelections, connect });
     pluginApi = makeApi();
     for (const fn of plugins.splice(0)) runPlugin(fn);
     paint();
@@ -343,6 +347,7 @@
         get tool() { return C.tool; },
         get editing() { return C.editing ? C.editing.id : null; },
         canEdit: () => Boolean(C.me?.canEdit),
+        canComment: () => Boolean(C.me?.canEdit || C.me?.canComment),
         serverNow: () => Date.now() + (C.clockOffset || 0),
         root, world, tmpLayer,
         toBoard: (clientX, clientY) => toBoard(view, clientX, clientY),

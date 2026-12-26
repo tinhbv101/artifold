@@ -57,6 +57,9 @@ func (o organizeView) Chips(lang string) []filterChip {
 	if f.Review != "" {
 		add(i18n.Phrase(lang, pages.ReviewLabel(f.Review)), func(l *pages.ListFilter) { l.Review = "" })
 	}
+	if f.Locked {
+		add(i18n.T(lang, "lock.locked"), func(l *pages.ListFilter) { l.Locked = false })
+	}
 	if f.Outdated {
 		add(i18n.T(lang, "freshness.outdated"), func(l *pages.ListFilter) { l.Outdated = false })
 	}

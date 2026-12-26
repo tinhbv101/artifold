@@ -48,7 +48,7 @@ func dropFields(kind, coll string) func(map[string]json.RawMessage) {
 	case kind == dashboard.Kind.Name && coll == "cards":
 		return func(m map[string]json.RawMessage) { delete(m, "by") }
 	case kind == doc.Kind.Name && coll == "blocks":
-		return settleSuggestions
+		return ownBlock
 	}
 	return nil
 }
@@ -62,7 +62,8 @@ func dropPeople(m map[string]json.RawMessage) {
 	}
 }
 
-func settleSuggestions(m map[string]json.RawMessage) {
+func ownBlock(m map[string]json.RawMessage) {
+	delete(m, "who")
 	var runs []doc.Run
 	if json.Unmarshal(m["runs"], &runs) != nil || runs == nil {
 		return

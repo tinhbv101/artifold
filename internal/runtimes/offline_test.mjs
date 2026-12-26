@@ -70,7 +70,7 @@ test('sw.js answers only page openings and its own files', () => {
     [`/a/${ID}/rename`, { method: 'POST' }, ''], ['/pages', { method: 'POST' }, ''], ['/', { method: 'POST' }, ''], [`/a/${ID}`, { method: 'HEAD' }, ''],
     [`/a/${ID}`, { range: 'bytes=0-9' }, ''], ['/static/app.js', { mode: 'no-cors', range: 'bytes=0-9' }, ''],
     ['/p/some-token', {}, ''], ['/s/handbook/', {}, ''], ['/digest/unsubscribe/some-token', {}, ''], ['/login', {}, ''], ['/auth/callback?code=x', {}, ''],
-    ['/keys', {}, ''], ['/admin/status', {}, ''], ['/approvals', {}, ''], ['/activity', {}, ''], ['/api/v1/pages', { mode: 'cors' }, ''],
+    ['/glossary', {}, ''], [`/a/${ID}/glossary`, { mode: 'cors' }, ''], ['/keys', {}, ''], ['/admin/status', {}, ''], ['/approvals', {}, ''], ['/activity', {}, ''], ['/api/v1/pages', { mode: 'cors' }, ''],
     ['/offline/pages', { mode: 'cors' }, ''], ['/static/logo.svg', { mode: 'no-cors' }, ''], ['/sw', { mode: 'same-origin' }, ''],
     [`https://content.example.test/a/${ID}`, {}, ''], ['https://content.example.test/', {}, ''],
   ]) assert.equal(route(path, options), want, `${options.method ?? 'GET'} ${path}`);

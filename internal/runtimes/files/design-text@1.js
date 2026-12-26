@@ -1,7 +1,7 @@
 // Artifold Design text editing: "Sửa chữ" in the focus view (see design spec "Text editing"). Loaded before design@1.js.
 (() => {
   const loc = (s, ...a) => String(globalThis.TP_I18N?.[s] ?? s).replace(/\{(\d+)\}/g, (m, i) => (i < a.length ? a[i] : m));
-  const WAIT = 1000, MAX_HTML = 700 << 10, LB = '\u2028';
+  const WAIT = 1000, COMMIT_MS = 300, MAX_HTML = 700 << 10, LB = '\u2028';
   const CHANGED = 'changed', BOX = loc('Nội dung đã thay đổi, bạn sửa lại nhé');
 
   // Vietnamese IME sends Enter (keyCode 229) to confirm a word; that must not commit.
@@ -80,6 +80,7 @@
       n.setAttribute('data-dz-pick', '');
       post({ k: 'pick', path: pathOf(n), inst: instIndex(instOf(n)) });
     }
+    addEventListener('message', (e) => { if (e.source === parent && e.data?.k === 'commit') finish(true); });
     addEventListener('focusout', (e) => { if (e.target === cur) finish(true); }, true);
     addEventListener('keydown', (e) => {
       if (!cur) return;
@@ -208,7 +209,7 @@
   // api: root, over, obar, oBefore, h, button, toast, mode(), editable(), reload(), refresh(), shown(id, html, base), html(id), send(ops).
   function mount(api) {
     const { h, button } = api;
-    let on = false;
+    let on = false, waiting = false;
     const btn = button(api.obar, loc('Sửa chữ'), loc('Sửa chữ (T)')), undoBtn = button(api.obar, '↶', loc('Hoàn tác sửa chữ (Ctrl+Z)'));
     api.obar.insertBefore(btn, api.oBefore);
     api.obar.insertBefore(undoBtn, api.oBefore);
@@ -229,9 +230,9 @@
       onDone: () => paint(),
       onRefused(id, text, why) {
         boxTitle.textContent = why === CHANGED ? BOX : loc('Không lưu được: ') + why;
-        ta.value = text;
+        ta.value = box.hidden ? text : ta.value + '\n\n' + text;
         box.hidden = false;
-        api.reload();
+        if (!waiting) api.reload();
         paint();
       },
     });
@@ -240,6 +241,7 @@
       const u = usable();
       if (on && !u) {
         on = false;
+        if (waiting) return paint();
         w.flush();
         api.refresh();
       }
@@ -284,7 +286,17 @@
     });
 
     return {
-      get on() { return on; },
+      get on() { return on || waiting; },
+      locking() {
+        if (!on || waiting) return;
+        waiting = true;
+        api.ask({ k: 'commit' });
+        setTimeout(() => {
+          waiting = false;
+          w.flush();
+          api.reload();
+        }, COMMIT_MS);
+      },
       writer: w,
       paint,
       // Escape from the frame: leave text mode first.
@@ -302,7 +314,7 @@
       framed: (id, html) => w.framed(id, html),
       edit: (id, m, b) => w.edit(id, m, b),
       // A focused frame in text mode may hold typing not committed yet: keep it until the person leaves it.
-      hold: (frameEl) => on && document.activeElement === frameEl,
+      hold: (frameEl) => waiting || on && document.activeElement === frameEl,
     };
   }
 

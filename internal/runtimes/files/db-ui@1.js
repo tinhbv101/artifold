@@ -34,6 +34,7 @@
   }
 
   function create(app) {
+    const drafts = new Map();
     let openId = null, body = null, bodyRow = null, pop = null, dirty = false, pressing = false, pressEnd = 0;
     const { panel } = app;
 
@@ -353,16 +354,20 @@
           h('div', 'db-cmeta', th, (c.by || loc('Bạn')) + (c.at ? ' · ' + new Date(c.at * 1000).toLocaleString('vi-VN') : ''));
           h('p', 'db-ctext', th, c.text);
         }
-        if (app.canEdit()) composer(th, loc('Trả lời'), (text) => app.send([{ op: 'set', coll: 'comments', id: app.newId(), data: { row: row.id, parent: t.id, text } }]));
+        window.Remind?.button(th, t.id, 'db-btn');
+        if (app.canComment()) composer(th, 'r:' + t.id, loc('Trả lời'), (text) => app.send([{ op: 'set', coll: 'comments', id: app.newId(), data: { row: row.id, parent: t.id, text } }]));
       }
-      if (app.canEdit()) composer(sec, loc('Bình luận mới'), (text) => app.send([{ op: 'set', coll: 'comments', id: app.newId(), data: { row: row.id, text } }]));
+      if (app.canComment()) composer(sec, 'n:' + row.id, loc('Bình luận mới'), (text) => app.send([{ op: 'set', coll: 'comments', id: app.newId(), data: { row: row.id, text } }]));
       else h('p', 'db-note', sec, loc('Cần quyền sửa để bình luận.'));
     }
-    function composer(parent, label, onSend) {
+    function composer(parent, key, label, onSend) {
       const wrap = h('div', 'db-row', parent), ta = h('textarea', 'db-input', wrap);
       Object.assign(ta, { rows: 2, placeholder: label, maxLength: 4000 });
       ta.setAttribute('aria-label', label);
-      const go = () => { const t = ta.value.trim(); if (t) onSend(t), ta.value = '', dirty = true; };
+      ta.value = drafts.get(key) || '';
+      Object.assign(ta.dataset, { f: key, kept: '1' });
+      ta.addEventListener('input', () => drafts.set(key, ta.value));
+      const go = () => { const t = ta.value.trim(); if (t) drafts.delete(key), onSend(t), ta.value = '', dirty = true; };
       ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) e.preventDefault(), go(); });
       button('db-btn', wrap, loc('Gửi')).addEventListener('click', go);
     }
@@ -443,7 +448,7 @@
       if (fk) panel.querySelector(`[data-f="${CSS.escape(fk)}"]`)?.focus();
     }
 
-    return { open, close, paint: () => paint(false), editProp, editView, newView, pick, get openId() { return openId; } };
+    return { open, close, paint: (force = false) => paint(force), editProp, editView, newView, pick, get openId() { return openId; } };
   }
 
   window.DbUI = { create };

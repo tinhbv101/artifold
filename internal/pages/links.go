@@ -21,6 +21,7 @@ type PublicPage struct {
 	PasswordSalt   []byte
 	GuestComments  bool
 	Gen            int64
+	Locked         bool
 }
 
 // PublicLink returns the page's public link token, or "" when the link is off.
@@ -46,15 +47,6 @@ func (s *Service) EnablePublicLink(ctx context.Context, u auth.User, id string) 
 	if p.DeletedAt != nil {
 		return "", ErrNotFound
 	}
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	tok := base64.RawURLEncoding.EncodeToString(b)
-	gen, err := newLinkGen()
-	if err != nil {
-		return "", err
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
@@ -63,29 +55,46 @@ func (s *Service) EnablePublicLink(ctx context.Context, u auth.User, id string) 
 	if err := StillOwner(ctx, tx, id, u.ID); err != nil {
 		return "", err
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO page_links(page_id, token, created_at, gen, expires_at, password_hash, password_salt, password_iter, guest_comments)
-		SELECT ?, ?, ?, ?, CASE WHEN sv.expires_at > ? THEN sv.expires_at END, sv.password_hash, sv.password_salt, COALESCE(sv.password_iter, 0), COALESCE(sv.guest_comments, 0)
-		FROM (SELECT 1) LEFT JOIN page_link_saved sv ON sv.page_id = ? WHERE true
-		ON CONFLICT(page_id) DO NOTHING`, id, tok, s.now().Unix(), gen, s.now().Unix(), id)
+	tok, added, err := s.turnLinkOn(ctx, tx, id)
 	if err != nil {
-		return "", err
-	}
-	added, _ := res.RowsAffected()
-	if added > 0 {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM page_link_saved WHERE page_id = ?`, id); err != nil {
-			return "", err
-		}
-	}
-	if err := tx.QueryRowContext(ctx, `SELECT token FROM page_links WHERE page_id = ?`, id).Scan(&tok); err != nil {
 		return "", err
 	}
 	if err := tx.Commit(); err != nil {
 		return "", err
 	}
-	if added > 0 {
+	if added {
 		s.audit(ctx, u.ID, "public_link_on", id, nil)
 	}
 	return tok, nil
+}
+
+func (s *Service) turnLinkOn(ctx context.Context, tx *sql.Tx, id string) (string, bool, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", false, err
+	}
+	tok := base64.RawURLEncoding.EncodeToString(b)
+	gen, err := newLinkGen()
+	if err != nil {
+		return "", false, err
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO page_links(page_id, token, created_at, gen, expires_at, opens_at, password_hash, password_salt, password_iter, guest_comments)
+		SELECT ?1, ?2, ?3, ?4, CASE WHEN sv.expires_at > ?3 THEN sv.expires_at END, CASE WHEN sv.opens_at > ?3 THEN sv.opens_at END, sv.password_hash, sv.password_salt, COALESCE(sv.password_iter, 0), COALESCE(sv.guest_comments, 0)
+		FROM (SELECT 1) LEFT JOIN page_link_saved sv ON sv.page_id = ?1 WHERE true
+		ON CONFLICT(page_id) DO NOTHING`, id, tok, s.now().Unix(), gen)
+	if err != nil {
+		return "", false, err
+	}
+	added, _ := res.RowsAffected()
+	if added > 0 {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM page_link_saved WHERE page_id = ?`, id); err != nil {
+			return "", false, err
+		}
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT token FROM page_links WHERE page_id = ?`, id).Scan(&tok); err != nil {
+		return "", false, err
+	}
+	return tok, added > 0, nil
 }
 
 // DisablePublicLink revokes the token and keeps the link's options for a later EnablePublicLink; the page's files stop
@@ -102,8 +111,8 @@ func (s *Service) DisablePublicLink(ctx context.Context, u auth.User, id string)
 	if err := StillOwner(ctx, tx, id, u.ID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO page_link_saved(page_id, expires_at, password_hash, password_salt, password_iter, guest_comments)
-		SELECT page_id, expires_at, password_hash, password_salt, password_iter, guest_comments FROM page_links WHERE page_id = ?`, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO page_link_saved(page_id, expires_at, opens_at, password_hash, password_salt, password_iter, guest_comments)
+		SELECT page_id, expires_at, opens_at, password_hash, password_salt, password_iter, guest_comments FROM page_links WHERE page_id = ?`, id); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM page_links WHERE page_id = ?`, id); err != nil {
@@ -131,10 +140,10 @@ func newLinkGen() (int64, error) {
 // PublicPage resolves a public link token without a user; trashed pages are not served.
 func (s *Service) PublicPage(ctx context.Context, token string) (PublicPage, error) {
 	var p PublicPage
-	var exp sql.NullInt64
-	err := s.db.QueryRowContext(ctx, `SELECT p.id, p.title, p.current_version, p.live_kind, l.expires_at, l.password_salt, l.guest_comments, l.gen
+	var exp, opens sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `SELECT p.id, p.title, p.current_version, p.live_kind, l.expires_at, l.opens_at, l.password_salt, l.guest_comments, l.gen, p.locked_at IS NOT NULL
 		FROM page_links l JOIN pages p ON p.id = l.page_id WHERE l.token = ? AND p.deleted_at IS NULL`, token).
-		Scan(&p.ID, &p.Title, &p.CurrentVersion, &p.LiveKind, &exp, &p.PasswordSalt, &p.GuestComments, &p.Gen)
+		Scan(&p.ID, &p.Title, &p.CurrentVersion, &p.LiveKind, &exp, &opens, &p.PasswordSalt, &p.GuestComments, &p.Gen, &p.Locked)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PublicPage{}, ErrNotFound
 	}
@@ -147,29 +156,32 @@ func (s *Service) PublicPage(ctx context.Context, token string) (PublicPage, err
 			return PublicPage{}, ErrLinkExpired
 		}
 	}
+	if opens.Valid && s.now().Unix() < opens.Int64 {
+		return PublicPage{}, &LinkPendingError{OpensAt: time.Unix(opens.Int64, 0)}
+	}
 	return p, nil
 }
 
 // PublicLiveKind returns a page's live kind for a public viewer holding a token of generation gen:
-// ErrNotFound unless the page is untrashed and its link is still on, unexpired and of that generation,
+// ErrNotFound unless the page is untrashed and its link is still on, open now and of that generation,
 // or a published site of its owner with that generation lists it; so disabling, expiry, a password or
 // expiry change, unpublishing or removing the page from the site also stops streams.
 func (s *Service) PublicLiveKind(ctx context.Context, id string, gen int64) (string, error) {
 	var kind string
 	err := s.db.QueryRowContext(ctx, `SELECT p.live_kind FROM pages p
-		WHERE p.id = ?1 AND p.deleted_at IS NULL AND `+publicGrant, id, gen, s.now().Unix()).Scan(&kind)
+		WHERE p.id = ?1 AND p.deleted_at IS NULL AND `+publicGrant, id, s.now().Unix(), gen).Scan(&kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound
 	}
 	return kind, err
 }
 
-// PublicLinkGen returns the generation of a page's public link, or ErrNotFound when the page is trashed
-// or its link is off or expired. Public content tokens carry the generation they were issued under.
+// PublicLinkGen returns the generation of a page's public link, or ErrNotFound when the page is trashed or its link is
+// off. A link that has expired or not opened yet has one, so it does not tell that visitors can open the page.
 func (s *Service) PublicLinkGen(ctx context.Context, id string) (int64, error) {
 	var gen int64
 	err := s.db.QueryRowContext(ctx, `SELECT l.gen FROM page_links l JOIN pages p ON p.id = l.page_id
-		WHERE l.page_id = ? AND p.deleted_at IS NULL AND (l.expires_at IS NULL OR l.expires_at > ?)`, id, s.now().Unix()).Scan(&gen)
+		WHERE l.page_id = ? AND p.deleted_at IS NULL`, id).Scan(&gen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrNotFound
 	}

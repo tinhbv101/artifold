@@ -105,6 +105,9 @@ func (s *Service) AddAttachment(ctx context.Context, u auth.User, pageID, name s
 		return Attachment{}, err
 	}
 	defer tx.Rollback()
+	if err := CheckUnlocked(ctx, tx, pageID); err != nil {
+		return Attachment{}, err
+	}
 	if err := checkQuotaIn(ctx, tx, p.OwnerID, size); err != nil {
 		return Attachment{}, err
 	}
@@ -147,7 +150,7 @@ func (s *Service) ListAttachments(ctx context.Context, u auth.User, pageID strin
 			return nil, err
 		}
 		a.CreatedAt = time.Unix(created, 0).UTC()
-		a.CanDelete = a.UploaderID == u.ID || p.MyRole >= RoleEdit
+		a.CanDelete = p.LockedAt == nil && (a.UploaderID == u.ID || p.MyRole >= RoleEdit)
 		out = append(out, a)
 	}
 	return out, rows.Err()
@@ -170,7 +173,18 @@ func (s *Service) DeleteAttachment(ctx context.Context, u auth.User, pageID stri
 	if uploader != u.ID && p.MyRole < RoleEdit {
 		return ErrForbidden
 	}
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM attachments WHERE id = ?`, id); err != nil {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := CheckUnlocked(ctx, tx, pageID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM attachments WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	s.audit(ctx, u.ID, "attachment_delete", pageID, map[string]any{"attachment": id})

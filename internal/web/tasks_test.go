@@ -12,5 +12,9 @@ func TestTaskActivityLink(t *testing.T) {
 		if got := activityHref(n); got != "/a/p1#card=card:1" {
 			t.Errorf("%s href = %q", kind, got)
 		}
+		n.Ref = "bblock:1"
+		if got := activityHref(n); got != "/a/p1#block=block:1" {
+			t.Errorf("%s in a document: href = %q", kind, got)
+		}
 	}
 }

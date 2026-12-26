@@ -51,12 +51,17 @@ func (a api) approvalAction(fn func(*http.Request, auth.User, int64) (form.Reque
 			return 0, nil, pages.ErrNotFound
 		}
 		req, err := fn(r, u, id)
-		if !errors.Is(err, form.ErrStepClosed) {
+		locked := errors.Is(err, form.ErrSheetLocked)
+		if !locked && !errors.Is(err, form.ErrStepClosed) {
 			return http.StatusOK, req, err
 		}
 		if req, err = a.d.Forms.Request(r.Context(), u, id); err != nil {
 			return 0, nil, err
 		}
-		return http.StatusConflict, map[string]any{"error": i18n.T(reqLang(r), "approvals.step_closed"), "request": req}, nil
+		why := "approvals.step_closed"
+		if locked {
+			why = "approvals.sheet_locked"
+		}
+		return http.StatusConflict, map[string]any{"error": i18n.T(reqLang(r), why), "request": req}, nil
 	}
 }

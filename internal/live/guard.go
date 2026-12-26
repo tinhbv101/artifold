@@ -18,11 +18,8 @@ func (s *Server) guard(ctx context.Context, pageID string, k Kind, a Author, ops
 	if err := s.guardTargets(ctx, k, a, ops); err != nil {
 		return err
 	}
-	if k.Guard == nil {
-		return nil
-	}
 	known := map[int64]bool{}
-	return k.Guard(ops, func(uid int64) (bool, error) {
+	canView := func(uid int64) (bool, error) {
 		if ok, done := known[uid]; done {
 			return ok, nil
 		}
@@ -32,7 +29,24 @@ func (s *Server) guard(ctx context.Context, pageID string, k Kind, a Author, ops
 		}
 		known[uid] = err == nil
 		return known[uid], nil
-	})
+	}
+	if k.Assignees != nil && !a.Restore {
+		named, err := k.Assignees(ctx, s.store.db, pageID, ops)
+		if err != nil {
+			return err
+		}
+		for _, n := range named {
+			if ok, err := canView(n.Who); err != nil {
+				return err
+			} else if !ok {
+				return &RefusedError{IDs: []string{n.Block}, Reason: k.NoAssignee.Error()}
+			}
+		}
+	}
+	if k.Guard == nil {
+		return nil
+	}
+	return k.Guard(ops, canView)
 }
 
 const scriptedReason = "trang này chạy mã riêng của người tạo nên không đổi được mục này tại đây"

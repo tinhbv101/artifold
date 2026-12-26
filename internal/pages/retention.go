@@ -106,7 +106,8 @@ func (s *Service) Retentions(ctx context.Context) (map[int64]Retention, error) {
 	return out, rows.Err()
 }
 
-// OnRetentionWarning registers fn to run when a page is first warned; trashAt is the earliest it may be trashed.
+// OnRetentionWarning registers fn to run when a page is first warned; trashAt is the earliest it may be trashed,
+// or zero for a locked page, which is never trashed by a policy.
 func (s *Service) OnRetentionWarning(fn func(pageID string, ownerID int64, trashAt time.Time)) {
 	s.onRetention = fn
 }
@@ -118,13 +119,14 @@ type retentionPage struct {
 	owner    int64
 	touched  int64
 	warnedAt sql.NullInt64
+	locked   bool
 	policy   Retention
 }
 
 // ApplyRetention runs every workspace policy once: it warns owners of newly stale pages, forgets warnings of pages
-// edited since, and moves pages whose grace period has passed to the trash. It never deletes a page.
+// edited since, and moves pages whose grace period has passed to the trash, except locked ones. It never deletes a page.
 func (s *Service) ApplyRetention(ctx context.Context) (warned, trashed int, err error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.owner_id, `+lastTouch+`, w.warned_at, r.days, r.grace_days
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.owner_id, `+lastTouch+`, w.warned_at, p.locked_at IS NOT NULL, r.days, r.grace_days
 		FROM pages p JOIN workspace_retention r ON r.workspace_id = p.workspace_id
 		LEFT JOIN retention_warnings w ON w.page_id = p.id
 		WHERE p.deleted_at IS NULL ORDER BY p.id`)
@@ -134,7 +136,7 @@ func (s *Service) ApplyRetention(ctx context.Context) (warned, trashed int, err 
 	var list []retentionPage
 	for rows.Next() {
 		var p retentionPage
-		if err := rows.Scan(&p.id, &p.owner, &p.touched, &p.warnedAt, &p.policy.Days, &p.policy.GraceDays); err != nil {
+		if err := rows.Scan(&p.id, &p.owner, &p.touched, &p.warnedAt, &p.locked, &p.policy.Days, &p.policy.GraceDays); err != nil {
 			rows.Close()
 			return 0, 0, err
 		}
@@ -153,8 +155,9 @@ func (s *Service) ApplyRetention(ctx context.Context) (warned, trashed int, err 
 		case p.warnedAt.Valid && (!stale || p.touched > p.warnedAt.Int64):
 			_, err := s.db.ExecContext(ctx, `DELETE FROM retention_warnings WHERE page_id = ?`, p.id)
 			errs = append(errs, err)
+		case p.warnedAt.Valid && p.locked:
 		case p.warnedAt.Valid && p.warnedAt.Int64 <= now.Unix()-int64(p.policy.GraceDays)*day:
-			if err := s.trash(ctx, p.id, p.owner); err != nil {
+			if err := s.trashUnlocked(ctx, p.id, p.owner); err != nil {
 				errs = append(errs, err)
 				continue
 			}
@@ -172,7 +175,11 @@ func (s *Service) ApplyRetention(ctx context.Context) (warned, trashed int, err 
 			}
 			warned++
 			if s.onRetention != nil {
-				s.onRetention(p.id, p.owner, now.Add(time.Duration(p.policy.GraceDays)*24*time.Hour))
+				trashAt := now.Add(time.Duration(p.policy.GraceDays) * 24 * time.Hour)
+				if p.locked {
+					trashAt = time.Time{}
+				}
+				s.onRetention(p.id, p.owner, trashAt)
 			}
 		}
 	}

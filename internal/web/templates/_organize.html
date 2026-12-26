@@ -42,6 +42,7 @@
         <input type="date" name="updated_from" class="input" value="{{if not .Filter.From.IsZero}}{{.Filter.From.Format "2006-01-02"}}{{end}}"></label>
       <label class="field"><span>{{t "organize.updated_until_utc"}}</span>
         <input type="date" name="updated_to" class="input" value="{{if not .Filter.To.IsZero}}{{.Filter.To.Format "2006-01-02"}}{{end}}"></label>
+      <label class="check sm:col-span-2"><input type="checkbox" name="locked" value="1"{{if .Filter.Locked}} checked{{end}}> {{t "lock.locked"}}</label>
       {{if not $.User.External}}<label class="check sm:col-span-2"><input type="checkbox" name="outdated" value="1"{{if .Filter.Outdated}} checked{{end}}> {{t "freshness.outdated"}}</label>{{end}}
     </div>
     <div class="mt-4 flex justify-end gap-2">
@@ -174,6 +175,7 @@
 {{with .Folder}}<input type="hidden" name="folder" value="{{.}}">{{end}}
 {{with .Review}}<input type="hidden" name="review" value="{{.}}">{{end}}
 {{if .Outdated}}<input type="hidden" name="outdated" value="1">{{end}}
+{{if .Locked}}<input type="hidden" name="locked" value="1">{{end}}
 {{if not .From.IsZero}}<input type="hidden" name="updated_from" value="{{.From.Format "2006-01-02"}}">{{end}}
 {{if not .To.IsZero}}<input type="hidden" name="updated_to" value="{{.To.Format "2006-01-02"}}">{{end}}
 {{end}}{{end}}{{end}}

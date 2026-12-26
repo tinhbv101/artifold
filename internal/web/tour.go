@@ -17,9 +17,9 @@ type tourView struct {
 
 func isMember(v viewData) bool   { return !v.User.External }
 func isGuest(v viewData) bool    { return v.User.External }
-func canEdit(v viewData) bool    { return v.CanEdit }
-func cannotEdit(v viewData) bool { return !v.CanEdit }
-func canSuggest(v viewData) bool { return !v.CanEdit && !v.Page.ViewOnly }
+func canEdit(v viewData) bool    { return v.CanEdit && v.Page.LockedAt == nil }
+func cannotEdit(v viewData) bool { return !canEdit(v) }
+func canSuggest(v viewData) bool { return !v.CanEdit && !v.Page.ViewOnly && v.Page.LockedAt == nil }
 func canDiscuss(v viewData) bool { return !v.Page.ViewOnly }
 
 var tours = map[string][]tourStep{

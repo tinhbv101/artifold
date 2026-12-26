@@ -52,7 +52,7 @@ func TestThumbRoute(t *testing.T) {
 		if hd.Get("Content-Type") != "image/jpeg" {
 			t.Errorf("Content-Type %q", hd.Get("Content-Type"))
 		}
-		if hd.Get("Cache-Control") != "private, max-age=86400" {
+		if hd.Get("Cache-Control") != map[bool]string{false: "private, max-age=86400", true: "private, no-cache"}[public] {
 			t.Errorf("Cache-Control %q", hd.Get("Cache-Control"))
 		}
 		if hd.Get("Content-Security-Policy") != wantCSP || hd.Get("X-Content-Type-Options") != "nosniff" {

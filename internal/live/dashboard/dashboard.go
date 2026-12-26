@@ -25,7 +25,7 @@ import (
 
 var Kind = live.Kind{Name: "dashboard", Marker: "_rt/dashboard@1.js", SeedFile: "dashboard.json", Label: "Bảng điều khiển",
 	Colls:    []string{"cards", "settings"},
-	Validate: Validate, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, OwnerOnly: OwnerOnly, Binds: Binds, PublicRecord: PublicRecord,
+	Validate: Validate, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, OwnerOnly: OwnerOnly, Binds: Binds, PublicRecord: PublicRecord, Copy: copyRules,
 	Limits: live.Limits{MaxRecords: MaxCards + 10, MaxBytes: 2 << 20, MaxRecordBytes: 32 << 10}}
 
 const (

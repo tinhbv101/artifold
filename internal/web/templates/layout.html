@@ -72,8 +72,8 @@
   <a href="/activity"{{if eq .Path "/activity"}} aria-current="page"{{end}}{{if $unread}} aria-label="{{t "common.activity"}} {{t "layout.0_unread" $unread}}"{{end}}><span class="relative">{{template "icon" "bell"}}{{if $unread}}<span class="bell-badge" aria-hidden="true">{{if gt $unread 99}}99+{{else}}{{$unread}}{{end}}</span>{{end}}</span><span>{{t "common.activity"}}</span></a>
   {{if not .User.External}}
   <a href="/new"{{if eq .Path "/new"}} aria-current="page"{{end}}><span class="bottom-new">{{template "icon-plus"}}</span><span>{{t "common.new_page"}}</span></a>
-  <a href="/approvals"{{if eq .Path "/approvals"}} aria-current="page"{{end}}{{if $waiting}} aria-label="{{t "approvals.waiting_0" $waiting}}"{{end}}><span class="relative">{{template "icon" "check"}}{{if $waiting}}<span class="bell-badge" aria-hidden="true">{{$waiting}}</span>{{end}}</span><span>{{t "approvals.title"}}</span></a>
   {{end}}
+  <a href="/my-work"{{if eq .Path "/my-work"}} aria-current="page"{{end}}{{if $waiting}} aria-label="{{t "work.title"}}, {{t "approvals.waiting_0" $waiting}}"{{end}}><span class="relative">{{template "icon" "todo"}}{{if $waiting}}<span class="bell-badge" aria-hidden="true">{{$waiting}}</span>{{end}}</span><span>{{t "work.title"}}</span></a>
   <button type="button" data-side-open aria-controls="sidebar" aria-expanded="false">{{template "icon" "menu"}}<span>{{t "nav.menu"}}</span></button>
 </nav>
 {{end}}
@@ -123,6 +123,13 @@
 </div>
 {{end}}
 
+{{define "dialog-skeleton"}}
+<div class="animate-pulse space-y-4" aria-busy="true">
+  <div class="h-6 w-2/3 rounded bg-sunk"></div>
+  <div class="h-10 rounded-xl bg-sunk"></div>
+  <div class="h-16 rounded-xl bg-sunk"></div>
+</div>
+{{end}}
 
 {{define "logo-mark"}}<svg class="h-[1em] w-auto shrink-0" viewBox="59 80 395 352" aria-hidden="true"><rect x="183" y="322" width="146" height="29" fill="#e07a52"/><path d="M256 80 59 432h88l109-205z" fill="#b94e28"/><path d="M256 80v147l110 205h88z" fill="#8a3a1b"/></svg>{{end}}
 {{define "icon-history"}}{{template "icon" "history"}}{{end}}

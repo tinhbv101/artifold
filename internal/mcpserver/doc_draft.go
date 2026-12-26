@@ -23,6 +23,8 @@ type DocDraftIn struct {
 	Action string                    `json:"action" jsonschema:"start, read, write, publish or discard"`
 	Ops    []DocOp                   `json:"ops,omitempty" jsonschema:"write: block ops as in doc_write (no comments or suggestions)"`
 	Picks  map[string]live.DraftPick `json:"picks,omitempty" jsonschema:"publish: conflict choices by block id"`
+	// ClearVotes is needed when the draft deletes a poll that has votes, or changes it beyond what votes allow.
+	ClearVotes bool `json:"clear_votes,omitempty" jsonschema:"publish: lets it delete the votes of such polls; only when the user agreed. To keep a poll as it is and publish the rest, pick theirs for its block instead"`
 }
 
 type DocDraftOut struct {
@@ -39,6 +41,10 @@ func (h *handler) docDraft(ctx context.Context, req *mcp.CallToolRequest, in Doc
 	if err != nil {
 		return nil, DocDraftOut{}, toolErr("doc_draft", err)
 	}
+	people, err := h.docPeople(ctx, u, in.ID)
+	if err != nil {
+		return nil, DocDraftOut{}, draftErr(err)
+	}
 	var out DocDraftOut
 	switch in.Action {
 	case "start", "read":
@@ -49,14 +55,14 @@ func (h *handler) docDraft(ctx context.Context, req *mcp.CallToolRequest, in Doc
 		if err != nil {
 			return nil, DocDraftOut{}, draftErr(err)
 		}
-		out = draftOut(d.Seq, d.Records)
+		out = blocksOut(d.Seq, doc.Load(d.Records).Blocks(), people)
 	case "write":
-		out, err = h.draftWrite(ctx, u.ID, in)
+		out, err = h.draftWrite(ctx, u.ID, in, people)
 		if err != nil {
 			return nil, DocDraftOut{}, draftErr(err)
 		}
 	case "publish":
-		seq, dropped, err := h.boards.DraftPublish(ctx, u.ID, in.ID, in.Picks)
+		seq, dropped, err := h.boards.DraftPublish(doc.ForTool(ctx, in.ClearVotes, nil), u.ID, in.ID, in.Picks)
 		var ce *live.DraftConflictError
 		if errors.As(err, &ce) {
 			return nil, DocDraftOut{Conflicts: ce.Conflicts}, nil
@@ -75,7 +81,7 @@ func (h *handler) docDraft(ctx context.Context, req *mcp.CallToolRequest, in Doc
 	return nil, out, nil
 }
 
-func (h *handler) draftWrite(ctx context.Context, uid int64, in DocDraftIn) (DocDraftOut, error) {
+func (h *handler) draftWrite(ctx context.Context, uid int64, in DocDraftIn, people doc.People) (DocDraftOut, error) {
 	if len(in.Ops) > maxDocOps {
 		return DocDraftOut{}, fmt.Errorf("tối đa %d thao tác mỗi lần — hãy chia nhỏ", maxDocOps)
 	}
@@ -86,7 +92,7 @@ func (h *handler) draftWrite(ctx context.Context, uid int64, in DocDraftIn) (Doc
 	var made []string
 	var after []doc.Block
 	seq, err := h.boards.DraftUpdate(ctx, uid, in.ID, func(recs []live.Record) ([]live.Op, error) {
-		e := &docEdit{blocks: doc.Load(recs).Blocks(), threads: map[string]doc.Comment{}, ids: ids}
+		e := &docEdit{blocks: doc.Load(recs).Blocks(), threads: map[string]doc.Comment{}, ids: ids, people: people}
 		for i, o := range in.Ops {
 			if o.Comment != nil || o.Reply != nil || o.Resolve != "" || o.Accept != "" || o.Reject != "" {
 				return nil, &live.RefusedError{Reason: fmt.Sprintf("thao tác %d: bản nháp chỉ nhận thao tác trên khối", i+1)}
@@ -101,19 +107,15 @@ func (h *handler) draftWrite(ctx context.Context, uid int64, in DocDraftIn) (Doc
 	if err != nil {
 		return DocDraftOut{}, err
 	}
-	out := blocksOut(seq, after)
+	out := blocksOut(seq, after, people)
 	out.IDs = made
 	return out, nil
 }
 
-func draftOut(seq int64, recs []live.Record) DocDraftOut {
-	return blocksOut(seq, doc.Load(recs).Blocks())
-}
-
-func blocksOut(seq int64, blocks []doc.Block) DocDraftOut {
-	out := DocDraftOut{Seq: seq, Blocks: make([]DocBlockOut, 0, len(blocks)), Markdown: doc.ToMarkdown(mcpBlocks(blocks))}
+func blocksOut(seq int64, blocks []doc.Block, people doc.People) DocDraftOut {
+	out := DocDraftOut{Seq: seq, Blocks: make([]DocBlockOut, 0, len(blocks)), Markdown: doc.ToMarkdown(mcpBlocks(blocks), people...)}
 	for _, b := range blocks {
-		out.Blocks = append(out.Blocks, docBlockOut(b))
+		out.Blocks = append(out.Blocks, docBlockOut(b, people))
 	}
 	return out
 }

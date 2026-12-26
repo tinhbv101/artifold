@@ -49,20 +49,22 @@
       emit('tool', C.tool);
     }
     // Access gone without a view-only hello (403 on POST, or the stream refused): same as one.
-    function revoke() {
-      if (!C.me?.canEdit) return;
-      C.me = { ...C.me, canEdit: false };
+    function revoke(locked = false) {
+      if (!C.me?.canEdit && !C.me?.canComment) return;
+      const typed = locked ? window.Unsent?.typing() : '';
+      C.me = { ...C.me, canEdit: false, canComment: locked, locked };
       tools.hidden = true;
-      lostRights();
+      lostRights(typed);
       paintTool();
       updatePalette();
     }
-    function lostRights() {
+    function lostRights(typed = '') {
       C.dropDrag();
       C.stopGesture();
-      const had = C.outbox.pending;
+      const had = C.outbox.pending, view = C.outbox.view();
       C.outbox.retry();
-      const ids = C.outbox.dropAll();
+      const keep = (o) => Boolean(C.me?.canComment) && C.isRemark(o), ops = C.outbox.unsentOps().filter((o) => !keep(o));
+      const ids = C.outbox.dropAll(keep);
       undoStack.length = redoStack.length = 0;
       if (C.editing) {
         C.editing.ta.remove();
@@ -72,7 +74,9 @@
       C.tool = 'select';
       select([]);
       settle(ids);
-      if (had && ids.length) toast(loc('Bạn không còn quyền sửa — các thay đổi chưa lưu đã bị huỷ'));
+      if (C.me?.locked) {
+        if ((ops.length || typed) && !(window.Unsent ? window.Unsent.give({ ops, view, kept: C.outbox.view(), typed }) : false)) toast(loc('Trang đã chốt — các thay đổi cuối của bạn chưa được lưu'));
+      } else if (had && ids.length) toast(loc('Bạn không còn quyền sửa — các thay đổi chưa lưu đã bị huỷ'));
     }
 
     const FILL_NAMES = { yellow: loc('Vàng'), peach: loc('Cam đào'), pink: loc('Hồng'), green: loc('Xanh lá'), blue: loc('Xanh dương'), purple: loc('Tím'), white: loc('Trắng') };

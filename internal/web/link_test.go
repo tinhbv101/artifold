@@ -403,7 +403,7 @@ func TestLinkOptionsForm(t *testing.T) {
 	if w := owner.form(path, url.Values{"expires": {"2001-01-01"}}); w.Code != http.StatusBadRequest {
 		t.Errorf("past date = %d", w.Code)
 	}
-	if w := owner.form(path, url.Values{"clear_password": {"1"}}); w.Code != http.StatusOK {
+	if w := owner.form(path, url.Values{"clear_password": {"1"}, "expires": {""}, "guests": {"0"}}); w.Code != http.StatusOK {
 		t.Fatal(w.Code)
 	}
 	if o, _ := e.ps.PublicLinkOptions(context.Background(), owner.user, p.ID); o.HasPassword || o.GuestComments || !o.ExpiresAt.IsZero() {

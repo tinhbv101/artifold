@@ -21,11 +21,13 @@ import (
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"teampages/internal/agenda"
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
 	"teampages/internal/automations"
 	"teampages/internal/calfeed"
 	"teampages/internal/export"
+	"teampages/internal/glossary"
 	"teampages/internal/importer"
 	"teampages/internal/live"
 	"teampages/internal/live/dashboard"
@@ -74,10 +76,10 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" Page code can fetch attached Notion data as JSON from `${base}/_data/<name>`, where" +
 	" base = location.pathname.split(\"/\").slice(0, 3).join(\"/\"); attach sources first with set_data_sources (owner only)." +
 	" Public links get no data." +
-	" live@1.js and whiteboard@1.js load ai-bridge@1.js (the in-app AI assistant bridge), theme-swap@1.js (follows the app's light or dark theme) themselves, so pages never include it." +
+	" live@1.js and whiteboard@1.js load ai-bridge@1.js (the in-app AI assistant bridge), theme-swap@1.js (follows the app's light or dark theme), unsent@1.js (gives unsaved text back when the page is locked), remind@1.js (the button that reminds a person of a comment thread) themselves, so pages never include it." +
 	" tasks@1.js loads timeline@1.js, timeline@1.css and tasks-timeline@1.js, and db@1.js loads timeline@1.js and timeline@1.css (the shared timeline view), so pages never include them." +
 	" doc@1.js loads doc-draft@1.js (private drafts) itself, so pages never include it." +
-	" It also loads text-marks@1.js and doc-code@1.js (code blocks), doc-diagram@1.js (diagrams), doc-math@1.js and katex@0.19.1.min.js (formulas) when a document has such a block; pages never include them." +
+	" It also loads text-marks@1.js and doc-code@1.js (code blocks), doc-diagram@1.js (diagrams), doc-math@1.js and katex@0.19.1.min.js (formulas), doc-task@1.js (people and days on check blocks), doc-poll@1.js (polls) when a document has such a block, and doc-glossary@1.js (glossary terms) for members; pages never include them." +
 	" doc@1.js and sheet@1.js load text-marks@1.js, text-find@1.js, text-find@1.css and doc-find@1.js or sheet-find@1.js (find and replace) themselves, so pages never include them." +
 	" attach-viewer@1.js, attach-viewer@1.css, pdfjs@6.5.438.mjs and pdfjs-worker@6.5.438.mjs belong to the attachment viewer, so pages never include them; attach files with attachment_write." +
 	" Shared runtimes are served at _rt/ (from root files; `${base}/_rt/` from nested files)." +
@@ -184,6 +186,7 @@ type ListIn struct {
 	UpdatedTo   string `json:"updated_to,omitempty" jsonschema:"only pages updated on or before this UTC day, YYYY-MM-DD"`
 	Review      string `json:"review,omitempty" jsonschema:"only pages with this review status: draft, pending, changes or approved"`
 	Outdated    bool   `json:"outdated,omitempty" jsonschema:"only pages whose review day has come"`
+	Locked      bool   `json:"locked,omitempty" jsonschema:"only locked pages"`
 	Workspace   int64  `json:"workspace,omitempty" jsonschema:"only pages in this workspace (ids from workspaces)"`
 	Parent      string `json:"parent,omitempty" jsonschema:"only the direct subpages of this page"`
 	Limit       int    `json:"limit,omitempty" jsonschema:"at most this many pages; omit for the whole list"`
@@ -202,6 +205,7 @@ type PageOut struct {
 	FolderID    int64    `json:"folder_id,omitempty"`
 	WorkspaceID int64    `json:"workspace_id,omitempty"`
 	Outdated    bool     `json:"outdated,omitempty" jsonschema:"its review day has come, so the content may be out of date"`
+	Locked      bool     `json:"locked,omitempty" jsonschema:"nobody can change its content until it is unlocked (see lock)"`
 }
 
 type ListOut struct {
@@ -325,6 +329,9 @@ type handler struct {
 	autos     *automations.Service
 	team      *templates.Team
 	forms     *form.Service
+	agenda    *agenda.Service
+	glossary  *glossary.Service
+	polls     *doc.Polls
 }
 
 // Option adds an optional service to the /mcp handler.
@@ -358,6 +365,7 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 	h.addDiffTools(srv)
 	h.addGroupTools(srv)
 	h.addAttachmentTools(srv)
+	h.addReminderTools(srv)
 	mcp.AddTool(srv, &mcp.Tool{Name: "read", Description: "Read the files of a page version. Text files include their content; binary files only their size. data_sources lists the attached Notion sources."}, h.read)
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_data_sources", Description: "Attach Notion databases to a page you own, replacing its whole list. Connect Notion in Settings first and share each database with the integration. Page code reads each source at <base>/_data/<name>."}, h.setDataSources)
 	mcp.AddTool(srv, &mcp.Tool{Name: "board_read", Description: "Read a whiteboard page's live board: meta, elements, open comment threads with replies, and who is editing now. Any member who can view the page may read. Element and comment formats are listed in board_write."}, h.boardRead)
@@ -386,6 +394,12 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 	}
 	if h.forms != nil {
 		h.addApprovalTools(srv)
+	}
+	if h.agenda != nil {
+		h.addAgendaTools(srv)
+	}
+	if h.glossary != nil {
+		h.addGlossaryTools(srv)
 	}
 	bodyCap := max(maxBodyBytes(svc.Limits()), attachmentBodyBytes)
 	if h.importer != nil {
@@ -443,12 +457,14 @@ func toolErr(tool string, err error) error {
 		return fmt.Errorf("needs confirm: %w; tell the user, and if they agree call again with confirm: %q", exposed, exposed.Hash)
 	case errors.As(err, &ce):
 		return fmt.Errorf("conflict: current version is %d; call read and retry", ce.Current)
-	case errors.Is(err, pages.ErrInvalid), errors.Is(err, livedata.ErrNotConnected):
+	case errors.Is(err, pages.ErrInvalid), errors.Is(err, livedata.ErrNotConnected), errors.Is(err, pages.ErrTooFast), errors.Is(err, pages.ErrCopyBusy):
 		return err
 	case errors.Is(err, pages.ErrNotFound):
 		return errors.New("not found")
 	case errors.Is(err, pages.ErrForbidden):
 		return errors.New("forbidden: you need edit access to this page")
+	case errors.Is(err, pages.ErrLocked):
+		return fmt.Errorf("refused: %w", err)
 	}
 	log.Printf("mcp %s: %v", tool, err)
 	OnInternalError(tool)
@@ -540,7 +556,7 @@ func (h *handler) list(ctx context.Context, req *mcp.CallToolRequest, in ListIn)
 	out := ListOut{Pages: make([]PageOut, 0, len(ps)), NextCursor: next}
 	for _, p := range ps {
 		out.Pages = append(out.Pages, PageOut{ID: p.ID, Title: p.Title, Owner: p.OwnerEmail, Role: p.MyRole.String(),
-			Version: p.CurrentVersion, UpdatedAt: p.UpdatedAt.UTC().Format(time.RFC3339), Kind: p.LiveKind, Tags: p.Tags, FolderID: p.FolderID, WorkspaceID: p.WorkspaceID, Outdated: p.Outdated})
+			Version: p.CurrentVersion, UpdatedAt: p.UpdatedAt.UTC().Format(time.RFC3339), Kind: p.LiveKind, Tags: p.Tags, FolderID: p.FolderID, WorkspaceID: p.WorkspaceID, Outdated: p.Outdated, Locked: p.LockedAt != nil})
 	}
 	if in.Cursor == "" {
 		ms, err := h.svc.Matches(ctx, u, f, maxMatches)

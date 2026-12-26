@@ -207,6 +207,7 @@
     };
 
     button.addEventListener("click", function () { setOpen(body.hidden); });
+    window.addEventListener("pages-changed", function () { if (loaded) load(); });
     var stored = null;
     try { stored = localStorage.getItem(STORE_KEY); } catch (err) { stored = null; }
     if (stored !== "0") setOpen(true);

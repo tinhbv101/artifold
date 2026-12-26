@@ -56,8 +56,8 @@ prototypes, one-off tools. One Go binary, one SQLite file.
 - **Sheets**: charts, dropdown lists, colour rules, per-user filter and sort views (read-only while on), sorting
   in Vietnamese order, and CSV/XLSX import into a new tab.
 - **Design components**: masters with text overrides, nested instances, detach, and "Tải .html" standalone export.
-- **Share links**: an expiry day, an optional password (at least 8 characters; changing it or the expiry signs
-  out open viewers), embed code, and guest comments under a display name.
+- **Share links**: an opening time, an expiry day, an optional password (at least 8 characters; changing any of these
+  signs out open viewers), embed code, a QR code, and guest comments under a display name.
 - **Audit log and backups**: `/admin/audit`, per-page activity for owners, storage per user, "Tải tất cả trang"
   zip export, daily local backups with optional S3 upload. See [deploy](docs/deploy.md).
 - **Team channels**: admins post mentions, comments and shares of team pages to Slack or Telegram
@@ -131,6 +131,13 @@ prototypes, one-off tools. One Go binary, one SQLite file.
   replace in documents and sheets with one undo.
 - **Private drafts** of documents, published back block by block with a choice where both sides changed.
 - **Inbox**: snooze a notification, follow or mute a page, and see your open threads in "Góp ý của tôi".
+- **Remind me** ("Nhắc tôi"): a private reminder about a page or a comment at a chosen time, with a note.
+- **My work** ("Việc của tôi"): cards, document tasks, review and approval requests, pages to confirm, review days and
+  reminders waiting for the reader, grouped by day; cards and tasks can be ticked and undone there.
+- **Team calendar** ("Lịch"): month and week view of due dates, database dates, document tasks, review days and own
+  reminders, over the pages the reader can open.
+- **Team glossary** ("Từ điển"): terms of the team or a workspace, lightly underlined and explained in documents for
+  members only, without ever being written into the text.
 - **English and Vietnamese** interface, light and dark theme, both saved per member.
 - **Public API** described in OpenAPI 3.1 (`/api/v1/openapi.json`, readable at `/docs/api`), with full, read-only and
   clipper-only keys.
@@ -240,9 +247,10 @@ upgrades) follow **[docs/deploy.md](docs/deploy.md)**.
 
 The server offers:
 
-- Pages: `publish` (with an optional `template`), `templates`, `update`, `read`, `list` (`trash: true` for your trash), `rename`, `delete` (to the trash), `restore`, `versions`, `restore_version`, `pin`, `export`.
+- Pages: `publish` (with an optional `template`), `templates`, `update`, `read`, `list` (`trash: true` for your trash), `rename`, `delete` (to the trash), `restore`, `versions`, `restore_version`, `pin`, `lock` (lock or unlock a page), `copy` (a private copy of a page you can open), `export`.
 - Sharing (owner only): `sharing`, `share`, `team_access`, `public_link`.
-- Comments and notifications: `comments`, `comment`, `delete_comment`, `notifications`, `mark_read`.
+- Comments and notifications: `comments`, `comment`, `delete_comment`, `notifications`, `mark_read`, `reminders`, `remind` (your user's own reminders), `my_work` (what waits for your user, by day).
+- Glossary: `glossary`, `glossary_write`.
 - Live pages: `board_read`/`board_write` (including board comment threads), `sheet_read`/`sheet_write`, `design_read`/`design_write`, `live_history`/`live_restore`; Notion data: `set_data_sources`.
 
 Creating a webhook, changing a webhook's address or key, and changing the calendar address need a signed-in session:
@@ -402,7 +410,7 @@ The mobile apps use `/api/v1` on the app origin. The full contract is in the
 - **Organize**: `GET /api/v1/pages` takes `tab=all`, `kind`, `owner`, `tag`, `folder`, `updated_from`,
   `updated_to`; `GET /api/v1/pages/recent`, `/tags`, `/owners`, `/folders`, `/views` and the matching writes.
 - **Public link options**: `GET` and `PATCH /api/v1/pages/{id}/public-link` with `{expires: "YYYY-MM-DD" | "",
-  password, clear_password, guest_comments}`; omitted fields keep their value, also across off and on.
+  opens_at: RFC 3339 | "", password, clear_password, guest_comments}`; omitted fields keep their value, also across off and on.
 - **Notifications**: `POST /api/v1/notifications/read` takes `{"ids": [...]}`, `{"all": true}` or
   `{"page_id": "…"}`; the apps send `page_id` once a page has loaded.
 

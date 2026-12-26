@@ -32,10 +32,13 @@ func outboundGuard(cfg config.Config) ai.Guard {
 	return ai.Guard{AllowPrivate: cfg.WebhooksAllowPrivate, KeepLocalBlocked: true}
 }
 
-// auditEvents records audit entries and publishes page creation and new versions on the bus.
+// auditEvents records audit entries and publishes page creation and new versions on the bus, but not the pages made while copying one.
 func auditEvents(bus *events.Bus, record func(ctx context.Context, actorID int64, action, pageID string, details map[string]any)) func(context.Context, int64, string, string, map[string]any) {
 	return func(ctx context.Context, actorID int64, action, pageID string, details map[string]any) {
 		record(ctx, actorID, action, pageID, details)
+		if pages.Copying(ctx) {
+			return
+		}
 		switch action {
 		case "create":
 			bus.Publish(events.Event{Type: events.PageCreated, PageID: pageID, ActorID: actorID, Data: map[string]any{"version": 1}})

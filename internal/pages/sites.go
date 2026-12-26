@@ -520,10 +520,12 @@ func (s *Service) PublicGenValid(ctx context.Context, id string, gen int64) erro
 	return err
 }
 
-// publicGrant is true when page p is readable under generation ?2 at time ?3.
-const publicGrant = `(EXISTS (SELECT 1 FROM page_links l WHERE l.page_id = p.id AND l.gen = ?2 AND (l.expires_at IS NULL OR l.expires_at > ?3))
+const linkOpen = `(l.expires_at IS NULL OR l.expires_at > ?2) AND (l.opens_at IS NULL OR l.opens_at <= ?2)`
+
+// publicGrant is true when page p is readable under generation ?3 at time ?2.
+const publicGrant = `(EXISTS (SELECT 1 FROM page_links l WHERE l.page_id = p.id AND l.gen = ?3 AND ` + linkOpen + `)
 	OR EXISTS (SELECT 1 FROM site_pages e JOIN sites st ON st.id = e.site_id
-		WHERE e.page_id = p.id AND st.gen = ?2 AND st.published = 1 AND st.owner_id = p.owner_id))`
+		WHERE e.page_id = p.id AND st.gen = ?3 AND st.published = 1 AND st.owner_id = p.owner_id))`
 
 // PublicBody is the text of a plain page version without comments, for site search.
 func (s *Service) PublicBody(id string, version int) (string, error) {

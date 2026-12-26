@@ -63,6 +63,7 @@ const (
 // Labels names every action in the UI, in display order.
 var Labels = []struct{ Action, Label string }{
 	{ActionCreate, "Tạo trang"},
+	{"copy", "Tạo bản sao của trang"},
 	{ActionPublish, "Đăng phiên bản"},
 	{ActionRename, "Đổi tên"},
 	{ActionDelete, "Chuyển vào thùng rác"},
@@ -75,6 +76,9 @@ var Labels = []struct{ Action, Label string }{
 	{"freshness_set", "Đặt ngày xem lại"},
 	{"freshness_confirm", "Xác nhận nội dung vẫn đúng"},
 	{"freshness_clear", "Bỏ ngày xem lại"},
+	{"lock", "Chốt trang"},
+	{"unlock", "Mở chốt trang"},
+	{"lock_editors", "Bật hoặc tắt quyền chốt của người sửa"},
 	{"attachment_add", "Thêm tệp đính kèm"},
 	{"attachment_delete", "Xoá tệp đính kèm"},
 	{"attachments_public", "Bật hoặc tắt tệp đính kèm công khai"},
@@ -86,6 +90,8 @@ var Labels = []struct{ Action, Label string }{
 	{ActionLinkOptions, "Đổi tuỳ chọn liên kết công khai"},
 	{ActionHistoryRestore, "Khôi phục bản lưu"},
 	{"draft_publish", "Xuất bản bản nháp riêng"},
+	{"poll_clear", "Xoá mọi phiếu của một bình chọn"},
+	{"poll_close", "Đóng một bình chọn đã có phiếu"},
 	{ActionLibraryAdd, "Thêm vào thư viện"},
 	{ActionLibraryDelete, "Xoá khỏi thư viện"},
 	{ActionWhitelistAdd, "Thêm thành viên"},
@@ -129,6 +135,9 @@ var Labels = []struct{ Action, Label string }{
 	{ActionRetentionTrash, "Chuyển vào thùng rác theo chính sách lưu giữ"},
 	{ActionTreeMove, "Đổi trang cha"},
 	{ActionTreeInherit, "Kế thừa quyền từ trang cha"},
+	{"glossary_add", "Thêm thuật ngữ vào từ điển"},
+	{"glossary_edit", "Sửa thuật ngữ trong từ điển"},
+	{"glossary_delete", "Xoá thuật ngữ khỏi từ điển"},
 }
 
 func Label(action string) string {

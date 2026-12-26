@@ -43,11 +43,23 @@ func (s *Service) Enqueue(notes []notify.Note) {
 			ev.kind = n.Kind
 		}
 	}
-	if notes[0].Kind == notify.KindAutomation || notes[0].Kind == notify.KindVersion || notes[0].Kind == notify.KindAudience || notes[0].Kind == notify.KindOwner || notify.PasskeyText(notes[0].Kind) != "" || notify.ApprovalText(notes[0].Kind, notes[0].Ref) != "" {
+	if notes[0].Kind == notify.KindAutomation || notes[0].Kind == notify.KindVersion || notes[0].Kind == notify.KindAudience || notes[0].Kind == notify.KindOwner || notes[0].Kind == notify.KindReminder || notify.PasskeyText(notes[0].Kind) != "" || notify.ApprovalText(notes[0].Kind, notes[0].Ref) != "" {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if notes[0].Kind == notify.KindBulk {
+		for _, id := range notify.BulkShared(notes[0]) {
+			if one := (event{ev.actor, id, "share"}); !slices.Contains(s.pending, one) {
+				s.add(one)
+			}
+		}
+		return
+	}
+	s.add(ev)
+}
+
+func (s *Service) add(ev event) {
 	if len(s.pending) >= maxPending {
 		s.dropped++
 		return

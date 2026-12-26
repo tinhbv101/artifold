@@ -5,9 +5,11 @@
     edit: loc('Bạn và người khác cùng sửa khối này'),
     deleted_in_draft: loc('Bạn đã xoá khối này nhưng người khác vừa sửa nó'),
     deleted_in_doc: loc('Người khác đã xoá khối này nhưng bạn đã sửa nó'),
+    votes: loc('Đã có phiếu nên không đổi được như trong bản nháp'),
   };
 
   function choices(c) {
+    if (c.kind === 'votes') return [['theirs', loc('Giữ bản chung hiện tại')]];
     const out = c.kind === 'deleted_in_draft' ? [['ours', loc('Xoá khối')], ['theirs', loc('Giữ bản người khác vừa sửa')]]
       : c.kind === 'deleted_in_doc' ? [['ours', loc('Khôi phục bản của bạn')], ['theirs', loc('Để khối bị xoá')]]
         : [['ours', loc('Giữ bản nháp của bạn')], ['theirs', loc('Giữ bản chung hiện tại')]];
@@ -33,10 +35,11 @@
 
   const TONE = { note: loc('Ghi chú'), tip: loc('Mẹo'), warning: loc('Cảnh báo'), danger: loc('Nguy hiểm') };
   const FOLD = { '': loc('Không thu gọn'), open: loc('Thu gọn được, lúc đầu mở'), closed: loc('Thu gọn được, lúc đầu đóng') };
-  function styleText(style) {
-    const { tone, lang, fold } = style || {};
+  function styleText(style, nameOf) {
+    const { tone, lang, fold, who, due, poll } = style || {};
     return [tone === '' ? loc('Trích dẫn') : tone && loc('Khung: {0}', TONE[tone] || tone),
-      lang !== undefined && loc('Ngôn ngữ: {0}', lang || loc('Chữ thường')), FOLD[fold]].filter(Boolean).join(' · ');
+      lang !== undefined && loc('Ngôn ngữ: {0}', lang || loc('Chữ thường')), FOLD[fold],
+      who !== undefined && loc('Người làm: {0}', who ? nameOf(Number(who)) : loc('không có')), due !== undefined && loc('Hạn: {0}', due || loc('không có')), poll !== undefined && (poll ? loc('Bình chọn') : loc('Không phải bình chọn'))].filter(Boolean).join(' · ');
   }
 
   function mount(o) {
@@ -94,7 +97,7 @@
         o.toast(notice(r.body.dropped), 6000);
         return o.leave();
       }
-      if (r.status === 409 && Array.isArray(r.body.conflicts)) return openDialog(r.body.conflicts);
+      if (r.status === 409 && Array.isArray(r.body.conflicts)) return openDialog(r.body.conflicts, chosen);
       o.toast(r.body.error || loc('Không xuất bản được bản nháp'));
     }
 
@@ -118,17 +121,17 @@
       const col = h('div', 'dc-cfside', parent);
       h('div', 'dc-by', col, title);
       h('div', 'dc-cftext', col, text || loc('(trống)'));
-      if (styleText(style)) h('div', 'dc-by', col, styleText(style));
+      if (styleText(style, o.nameOf)) h('div', 'dc-by', col, styleText(style, o.nameOf));
     }
 
-    function openDialog(conflicts) {
+    function openDialog(conflicts, chosen) {
       closeDialog();
       back = document.activeElement;
       dialog = h('div', 'dc-cfdlg', o.root);
       dialog.setAttribute('role', 'dialog');
       dialog.setAttribute('aria-modal', 'true');
       dialog.setAttribute('aria-label', loc('Chọn bản giữ lại'));
-      h('strong', '', dialog, loc(`Có {0} khối bị sửa ở cả hai nơi`, conflicts.length));
+      h('strong', '', dialog, conflicts.every((c) => c.kind === 'votes') ? loc('Có {0} bình chọn đã có phiếu', conflicts.length) : loc(`Có {0} khối bị sửa ở cả hai nơi`, conflicts.length));
       h('p', 'dc-draftnote', dialog, loc('Chọn bản giữ lại cho từng khối rồi xuất bản.'));
       const state = conflicts.map((c) => ({ id: c.id, pick: '', text: c.ours || c.theirs || '' }));
       const list = h('div', 'dc-cflist', dialog);
@@ -136,8 +139,8 @@
         const it = h('fieldset', 'dc-cfi', list);
         h('legend', '', it, `${o.label(c.type)} — ${KIND_TEXT[c.kind] || ''}`);
         const sides = h('div', 'dc-cfsides', it);
-        side(sides, loc('Bản nháp của bạn'), c.kind === 'deleted_in_draft' ? loc('(đã xoá)') : c.ours, c.kind === 'edit' && c.ours_style);
-        side(sides, loc('Bản chung hiện tại'), c.kind === 'deleted_in_doc' ? loc('(đã xoá)') : c.theirs, c.kind === 'edit' && c.theirs_style);
+        side(sides, loc('Bản nháp của bạn'), c.kind === 'deleted_in_draft' ? loc('(đã xoá)') : c.ours, (c.kind === 'edit' || c.kind === 'votes') && c.ours_style);
+        side(sides, loc('Bản chung hiện tại'), c.kind === 'deleted_in_doc' || (c.kind === 'votes' && !c.theirs) ? loc('(đã xoá)') : c.theirs, (c.kind === 'edit' || c.kind === 'votes') && c.theirs_style);
         const area = h('textarea', 'dc-cfedit', null);
         area.value = state[i].text;
         area.setAttribute('aria-label', loc('Nội dung sửa tay'));
@@ -166,7 +169,7 @@
       button('dc-tb', acts, loc('Huỷ')).addEventListener('click', closeDialog);
       go.addEventListener('click', () => {
         if (state.some((s) => !s.pick)) return o.toast(loc('Hãy chọn bản giữ lại cho mọi khối'));
-        act(() => publish(picks(state)));
+        act(() => publish({ ...chosen, ...picks(state) }));
       });
       dialog.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDialog(); else trap(e); });
       dialog.querySelector('input')?.focus();

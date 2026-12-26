@@ -33,13 +33,19 @@ const (
 	sharedLimit   = "limit"
 )
 
+// SharedPart is one block of a shared block. PollID is its id at the source, set only on a poll, whose votes are kept under it.
+type SharedPart struct {
+	Block
+	PollID string `json:"id,omitempty"`
+}
+
 // SharedBlock is what one reader sees of a block, or of a heading with its section, of another document.
 type SharedBlock struct {
-	State  string  `json:"state"`
-	Title  string  `json:"title,omitempty"`
-	URL    string  `json:"url,omitempty"`
-	Blocks []Block `json:"blocks,omitempty"`
-	Cut    bool    `json:"cut,omitempty"`
+	State  string       `json:"state"`
+	Title  string       `json:"title,omitempty"`
+	URL    string       `json:"url,omitempty"`
+	Blocks []SharedPart `json:"blocks,omitempty"`
+	Cut    bool         `json:"cut,omitempty"`
 }
 
 // SharedOut is what _live/computed returns for a document; Shared is keyed by "<source page>#<source block>".
@@ -151,7 +157,11 @@ func section(all []Block, id string) SharedBlock {
 			out.Cut = true
 			break
 		}
-		out.Blocks = append(out.Blocks, b)
+		part := SharedPart{Block: b}
+		if b.Poll != nil {
+			part.PollID = b.ID
+		}
+		out.Blocks = append(out.Blocks, part)
 	}
 	return out
 }

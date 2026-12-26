@@ -1,0 +1,43 @@
+{{define "lock-bar"}}{{with .Page}}{{if and .LockedAt (not .DeletedAt)}}
+<section id="locked" class="view-notice flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-sunk px-4 py-2.5 text-sm" aria-label="{{t "lock.locked"}}">
+  <div class="flex min-w-0 items-start gap-2">
+    {{template "icon" "lock"}}
+    <p><strong>{{t "lock.locked"}}</strong> · {{if .LockedBy}}{{t "lock.by_0" .LockedBy}}{{else}}{{t "lock.by_someone"}}{{end}} <time datetime="{{.LockedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .LockedAt}} UTC">{{ago .LockedAt}}</time>. {{t "lock.nobody_edits"}}</p>
+  </div>
+  <div class="flex items-center gap-2">
+    {{template "help-link" "lock"}}
+    {{if .CanUnlock}}
+    <form method="post" action="/a/{{.ID}}/unlock">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <button class="btn btn-ghost btn-sm">{{t "lock.unlock"}}</button>
+    </form>
+    {{end}}
+  </div>
+</section>
+{{end}}{{end}}{{end}}
+
+{{define "lock-button"}}{{if and (not .Page.DeletedAt) (or .Page.CanLock .Page.CanUnlock)}}
+<div x-data="modal">
+  <button type="button" class="menu-item" x-on:click="open">{{if .Page.CanUnlock}}{{t "lock.unlock"}}{{else}}{{t "lock.title"}}{{end}}</button>
+  <dialog x-ref="dlg" class="dialog" aria-labelledby="lock-title">
+    <div class="space-y-5">
+      <div class="flex items-center gap-1"><h2 id="lock-title" class="dialog-title">{{t "lock.title"}}</h2>{{template "help-link" "lock"}}</div>
+      <p class="text-sm text-muted">{{t "lock.text"}}</p>
+      <form method="post" action="/a/{{.Page.ID}}/{{if .Page.CanUnlock}}unlock{{else}}lock{{end}}" class="flex justify-end gap-2">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+        <button class="btn btn-primary">{{if .Page.CanUnlock}}{{t "lock.unlock"}}{{else}}{{t "lock.title"}}{{end}}</button>
+      </form>
+      {{if .IsOwner}}
+      <form method="post" action="/a/{{.Page.ID}}/editors-lock" class="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <label class="check text-sm"><input type="checkbox" name="on" value="1"{{if .Page.EditorsLock}} checked{{end}}> {{t "lock.editors_too"}}</label>
+        <button class="btn btn-ghost btn-sm">{{t "common.save"}}</button>
+      </form>
+      {{end}}
+    </div>
+  </dialog>
+</div>
+{{end}}{{end}}
+
+{{define "lock-state"}}{{template "lock-bar" .}}<div id="lock-menu" hx-swap-oob="innerHTML">{{template "lock-button" .}}</div>{{end}}

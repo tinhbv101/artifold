@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"teampages/internal/agenda"
 	"teampages/internal/api"
 	"teampages/internal/apikey"
 	"teampages/internal/archive"
@@ -31,6 +32,7 @@ import (
 	"teampages/internal/export"
 	"teampages/internal/filetext"
 	"teampages/internal/forges"
+	"teampages/internal/glossary"
 	"teampages/internal/importer"
 	"teampages/internal/live"
 	"teampages/internal/live/dashboard"
@@ -67,6 +69,7 @@ const (
 	shutdownGrace    = 30 * time.Second
 	maintenanceEvery = time.Hour
 	wakeEvery        = time.Minute
+	remindEvery      = 15 * time.Second
 	// Long enough for any reconnecting client to have seen the delete.
 	tombstoneRetention = 30 * 24 * time.Hour
 	chromeCheckTimeout = 30 * time.Second
@@ -103,6 +106,7 @@ type app struct {
 	semantic   *semantic.Service
 	forms      *form.Service
 	files      *filetext.Worker
+	docTasks   *doc.TaskIndex
 }
 
 // liveAccess gives the live routes page access and display names.
@@ -121,6 +125,8 @@ func (a liveAccess) IsAdmin(ctx context.Context, id int64) (bool, error) {
 	return u.IsAdmin, err
 }
 
+var pageKinds = []live.Kind{live.Board, sheet.Kind, design.Kind, doc.Kind, tasks.Kind, form.Kind, livedb.Kind, dashboard.Kind}
+
 // newApp wires the services; a nil renderer disables thumbnail rendering.
 func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	store := auth.NewStore(d, cfg.AdminEmail, cfg.SessionTTL, time.Now)
@@ -128,7 +134,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	if err != nil {
 		return app{}, err
 	}
-	kinds := []live.Kind{live.Board, sheet.Kind, design.Kind, doc.Kind, tasks.Kind, form.Kind, livedb.Kind, dashboard.Kind}
+	kinds := pageKinds
 	ps := pages.NewService(d, store, cfg.DataDir,
 		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, live.Markers(kinds), time.Now)
 	keys := apikey.NewService(d, store, time.Now)
@@ -174,10 +180,11 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		return u.Lang, err
 	})
 	forms := form.NewService(d, ps, store, liveSrv, liveStore, func(title string) []pages.File { return templates.Shell(sheet.Kind.Name, title, nil) }, time.Now)
-	ps.OnNewLiveVersion(func(id string) {
+	ps.OnNewLiveVersion(func(ctx context.Context, id string) {
 		th.EnqueueLiveNow(id)
-		forms.PageChanged(context.Background(), id)
+		forms.PageChanged(ctx, id)
 	})
+	liveSrv.OnCopied(copiedTasks(time.Now))
 	var autos *automations.Service
 	liveSrv.OnFormSubmit(formEvents(bus, forms.Submit))
 	liveSrv.OnFormFile(live.FormFileHandlers{Accepts: forms.AcceptsFile, Upload: forms.Upload, Drop: forms.DropFile})
@@ -192,6 +199,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		dashboards.Changed(id)
 		sem.Changed(id)
 	})
+	ps.OnLock(lockChanged(hub, liveSrv, ps, forms))
 	ps.OnIndex(func(id string) {
 		idx.Enqueue(id)
 		sem.Changed(id)
@@ -217,6 +225,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	ps.OnSubpageOpened(func(id, _ string, owner int64, actor auth.User) {
 		nt.SubpageOpened(context.Background(), id, owner, actor.ID)
 	})
+	ps.OnBatch(func(b pages.Batch) { nt.Batch(context.Background(), b) })
 	ps.OnAccessRequest(func(r pages.AccessRequest, owner int64) error {
 		return nt.AccessRequest(context.Background(), r.PageID, owner, r.UserID, r.ID)
 	})
@@ -275,6 +284,9 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		if kind == doc.Kind.Name && doc.SuggestedBy(res.Applied, a.ID) {
 			go nt.Suggested(context.Background(), id, a)
 		}
+		if len(res.Assigned) > 0 {
+			go nt.DocTasks(context.Background(), id, a, res.Assigned)
+		}
 		if kind == tasks.Kind.Name {
 			moves.Committed(id, a, res.Applied)
 			go notifyAssignments(context.Background(), nt, liveStore, id, a, res.Applied)
@@ -307,6 +319,8 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		passkeys.OnClone(nt.PasskeyCloned)
 	}
 	liveSrv.OnAudit(al.Record)
+	polls := doc.NewPolls(d, store.AdminEmail(), cfg.AppOrigin, time.Now, hub, dashboards.Watching, liveSrv.Update)
+	liveSrv.OnPolls(polls)
 	pv := pageviews.New(d, time.Now)
 	pv.OnDrop(func() { mon.Record(monitor.KindViews, monitor.ErrDropped) })
 	pv.OnResult(mon.Recorder(monitor.KindViews))
@@ -319,7 +333,9 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	fg := newForges(cfg, d, ps, liveSrv, liveStore, sealer)
 	team := templates.NewTeam(d, ps, liveSrv, time.Now)
 	bk := newBackup(cfg, d, mon)
-	load := workload.New(d, store, time.Now)
+	load, docTasks := workload.New(d, store, time.Now), doc.NewTaskIndex(d)
+	work := agenda.New(agenda.Deps{DB: d, Pages: ps, Live: liveSrv, Tasks: docTasks, Notify: notes, Forms: forms, Now: time.Now})
+	terms := glossary.New(d, ps, time.Now, al.Record)
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Logins: auth.Providers(cfg, store), Keys: keys, Pages: ps,
 		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, ps.PublicGenValid, time.Now, content.WithAttachments(ps), content.WithFormFiles(forms),
@@ -330,9 +346,9 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 				u, err := store.UserByID(ctx, id)
 				return u.Theme, err
 			})),
-		MCP: mcpserver.New(keys, ps, data, liveSrv, exp, notes, store, cfg.AppOrigin, mcpserver.WithImporter(imp), mcpserver.WithWebhooks(hooks, cal), mcpserver.WithTeamTemplates(team), mcpserver.WithAutomations(autos), mcpserver.WithForms(forms)),
+		MCP: mcpserver.New(keys, ps, data, liveSrv, exp, notes, store, cfg.AppOrigin, mcpserver.WithImporter(imp), mcpserver.WithWebhooks(hooks, cal), mcpserver.WithTeamTemplates(team), mcpserver.WithAutomations(autos), mcpserver.WithForms(forms), mcpserver.WithAgenda(work), mcpserver.WithPolls(polls), mcpserver.WithGlossary(terms)),
 		API: api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes,
-			Devices: devices, Push: providers, Import: imp, Webhooks: hooks, Calendar: cal, Automations: autos, Forms: forms, Workload: load}),
+			Devices: devices, Push: providers, Import: imp, Webhooks: hooks, Calendar: cal, Automations: autos, Forms: forms, Workload: load, Agenda: work, Glossary: terms}),
 		Import:     imp,
 		Data:       data,
 		Hub:        hub,
@@ -360,8 +376,10 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		Forges:        fg,
 		Forms:         forms,
 		Workload:      load,
+		Agenda:        work,
+		Glossary:      terms,
 	})
-	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL, mon, chans, al, bk, pv, nt, ds, hooks, moves, autos, fg, sem, forms, files}, nil
+	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL, mon, chans, al, bk, pv, nt, ds, hooks, moves, autos, fg, sem, forms, files, docTasks}, nil
 }
 
 // newPush builds a sender per device platform from the configured key files; a provider that fails to load is logged and left off.
@@ -635,6 +653,9 @@ func maintain(ctx context.Context, a app, now time.Time, retention time.Duration
 	if _, err := a.live.PurgeTombstones(ctx, now.Add(-tombstoneRetention)); err != nil {
 		log.Printf("purge tombstones: %v", err)
 	}
+	if err := a.docTasks.Purge(ctx, now.Add(-tombstoneRetention)); err != nil {
+		log.Printf("purge document tasks: %v", err)
+	}
 	if _, err := a.live.PurgeOpIDs(ctx, now.Add(-live.OpIDTTL)); err != nil {
 		log.Printf("purge op ids: %v", err)
 	}
@@ -691,6 +712,14 @@ func wakeSnoozed(ctx context.Context, a app) {
 	}
 }
 
+func fireReminders(ctx context.Context, a app) {
+	if fired, err := a.notify.FireReminders(ctx); err != nil {
+		log.Printf("send reminders: %v", err)
+	} else if a.push != nil {
+		a.push.Enqueue(fired)
+	}
+}
+
 func sweepAccessRequests(ctx context.Context, a app) {
 	if err := a.pages.SweepAccessRequests(ctx); err != nil {
 		log.Printf("sweep access requests: %v", err)
@@ -714,6 +743,7 @@ func maintainLoop(ctx context.Context, a app, retention time.Duration) {
 		sweepAccessRequests(ctx, a)
 		sweepReads(ctx, a)
 	})
+	go every(ctx, remindEvery, func() { fireReminders(ctx, a) })
 	for {
 		maintain(ctx, a, time.Now(), retention)
 		select {
@@ -796,6 +826,7 @@ func run() error {
 	serving = true
 	go func() { errc <- srv.Serve(ln) }()
 	waitSearch := startSearch(ctx, a)
+	go indexDocTasks(ctx, a)
 	pushDone := make(chan struct{})
 	go func() {
 		if a.push != nil {

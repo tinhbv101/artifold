@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"log"
 	"net/http"
@@ -30,8 +31,11 @@ func toNoteJSON(n notify.Item, lang string) noteJSON {
 	if text := notify.ApprovalText(n.Kind, n.Ref); text != "" {
 		n.Kind, n.Ref = notify.KindAutomation, "a"+i18n.Phrase(lang, text, n.ActorName)
 	}
-	if text := notify.OwnerText(lang, n.Note, n.ActorName); text != "" {
+	if text := cmp.Or(notify.OwnerText(lang, n.Note, n.ActorName), notify.BulkText(lang, n.Note, n.ActorName)); text != "" {
 		n.Kind, n.Ref = notify.KindAutomation, "p"+text
+	}
+	if text := notify.ReminderLine(lang, n); text != "" {
+		n.Kind, n.Ref = notify.KindAutomation, map[bool]string{true: "a", false: "p"}[n.PageID != ""]+text
 	}
 	out := noteJSON{n.ID, n.Kind, n.PageID, n.PageTitle, n.ActorName, n.Ref, ts(n.CreatedAt), n.Read, ""}
 	if !n.SnoozedUntil.IsZero() {

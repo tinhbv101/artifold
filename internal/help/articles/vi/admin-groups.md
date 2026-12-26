@@ -14,7 +14,7 @@ Xoá nhóm thì mọi trang đã chia sẻ với nhóm thôi chia sẻ với cá
 1. Nhập **Tên không gian** rồi bấm **Tạo**.
 2. Bấm **Thêm người** để thêm từng email, hoặc **Thêm nhóm** để thêm cả nhóm.
 
-Chỉ xoá được không gian khi không còn trang nào trong đó.
+Chỉ xoá được không gian khi không còn trang nào trong đó. Thư mục, kênh thông báo và các thuật ngữ trong từ điển của không gian bị xoá theo và không khôi phục được. Câu hỏi trước khi xoá cho biết số thuật ngữ, kể cả khi bạn không ở trong không gian đó.
 
 ## Tự dọn trang cũ
 

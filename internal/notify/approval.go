@@ -16,7 +16,7 @@ const (
 )
 
 func approvalNote(kind string) bool {
-	return kind == KindApproval || kind == KindApprovalResult || kind == KindApprovalStuck || kind == KindAccessRequest || kind == KindReadRequest || kind == KindReadReminder || kind == KindReviewDay
+	return kind == KindApproval || kind == KindApprovalResult || kind == KindApprovalStuck || kind == KindAccessRequest || kind == KindReadRequest || kind == KindReadReminder || kind == KindReviewDay || kind == KindRetentionLocked
 }
 
 // Approval stores one note for each of users who can view the form now. An approver is asked in the submitter's name.
@@ -41,10 +41,12 @@ func (s *Service) Approval(ctx context.Context, kind, pageID string, request int
 	}
 }
 
-// ApprovalText is the phrase for a note about an approval, a request for access, a request to confirm reading or a review
-// day, with the actor as {0}; "" for any other note.
+// ApprovalText is the phrase for a note about an approval, a request for access, a request to confirm reading, a review
+// day or a stale locked page, with the actor as {0}; "" for any other note.
 func ApprovalText(kind, ref string) string {
 	switch {
+	case kind == KindRetentionLocked:
+		return "Lâu không được sửa nhưng đã chốt nên không vào thùng rác"
 	case kind == KindReviewDay:
 		return "Đến ngày xem lại trang bạn phụ trách"
 	case kind == KindReadRequest:

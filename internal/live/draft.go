@@ -178,9 +178,12 @@ func (s *Server) applyDraft(ctx context.Context, uid int64, pageID string, k Kin
 // DraftPublish merges the caller's draft into the page as one batch after a history snapshot, then drops the draft.
 // It returns the page seq and the records whose pending suggestions the merge dropped.
 func (s *Server) DraftPublish(ctx context.Context, uid int64, pageID string, picks map[string]DraftPick) (int64, []string, error) {
-	_, k, err := s.draftPage(ctx, uid, pageID)
+	p, k, err := s.draftPage(ctx, uid, pageID)
 	if err != nil {
 		return 0, nil, err
+	}
+	if p.LockedAt != nil {
+		return 0, nil, errLocked()
 	}
 	if !s.allow(rateKey{uid, pageID, false}, batchesPerSecond) {
 		return 0, nil, ErrRate
@@ -201,6 +204,9 @@ func (s *Server) DraftPublish(ctx context.Context, uid int64, pageID string, pic
 			}
 		}
 		m, err := k.Draft.Merge(d.base, d.Records, theirs, picks)
+		if err == nil && k.Draft.Held != nil {
+			m, err = k.Draft.Held(ctx, s.store.db, pageID, s.now(), theirs, m, picks)
+		}
 		if err == nil && len(m.Conflicts) > 0 {
 			err = &DraftConflictError{Conflicts: m.Conflicts}
 		}
@@ -241,9 +247,10 @@ func (s *Server) DraftDiscard(ctx context.Context, uid int64, pageID string) err
 	return err
 }
 
-// PurgeDrafts deletes drafts last used before olderThan.
+// PurgeDrafts deletes drafts last used before olderThan, except those of locked pages, which cannot be published now.
 func (s *Store) PurgeDrafts(ctx context.Context, olderThan time.Time) (int, error) {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM live_drafts WHERE used_at < ?`, olderThan.Unix())
+	res, err := s.db.ExecContext(ctx, `DELETE FROM live_drafts WHERE used_at < ?
+		AND page_id NOT IN (SELECT id FROM pages WHERE locked_at IS NOT NULL)`, olderThan.Unix())
 	if err != nil {
 		return 0, err
 	}

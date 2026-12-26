@@ -270,6 +270,11 @@ func (s *Service) ServeHook(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusForbidden, map[string]any{"error": why + "; webhook đã tạm dừng"})
 		return
 	}
+	if errors.Is(err, pages.ErrLocked) {
+		log.Printf("forge hook %d: %v", h.ID, err)
+		reply(w, http.StatusOK, map[string]any{"ok": true, "moved": 0, "error": "Bảng việc đã chốt nên không thẻ nào được chuyển"})
+		return
+	}
 	if err != nil {
 		log.Printf("forge hook %d: %v", h.ID, err)
 		reply(w, http.StatusInternalServerError, map[string]any{"error": "Lỗi máy chủ"})

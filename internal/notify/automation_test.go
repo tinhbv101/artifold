@@ -39,6 +39,10 @@ func TestAutomationNoticeShowsWithoutPageAccess(t *testing.T) {
 
 type noAccess struct{}
 
+func (noAccess) VisibleTitles(context.Context, auth.User, []string) (map[string]string, error) {
+	return nil, nil
+}
+
 func (noAccess) Access(context.Context, int64, string) (pages.Page, error) {
 	return pages.Page{}, pages.ErrNotFound
 }

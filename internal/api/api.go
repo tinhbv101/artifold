@@ -11,6 +11,7 @@ import (
 	"teampages/internal/i18n"
 	"time"
 
+	"teampages/internal/agenda"
 	"teampages/internal/apikey"
 	"teampages/internal/auth"
 	"teampages/internal/automations"
@@ -18,6 +19,7 @@ import (
 	"teampages/internal/config"
 	"teampages/internal/content"
 	"teampages/internal/export"
+	"teampages/internal/glossary"
 	"teampages/internal/importer"
 	"teampages/internal/live"
 	"teampages/internal/live/dashboard"
@@ -55,6 +57,10 @@ type Deps struct {
 	Forms *form.Service
 	// Workload adds up estimated hours per person and week; nil turns it off.
 	Workload *workload.Service
+	// Agenda lists what waits for the caller; nil turns it off.
+	Agenda *agenda.Service
+	// Glossary keeps the terms explained in documents; nil turns it off.
+	Glossary *glossary.Service
 }
 
 type api struct{ d Deps }
@@ -167,9 +173,18 @@ func New(d Deps) http.Handler {
 	if d.Workload != nil {
 		a.workloadRoutes(mux, j)
 	}
+	if d.Agenda != nil {
+		mux.Handle("GET /api/v1/my-work", j(a.myWork))
+	}
+	if d.Glossary != nil {
+		a.glossaryRoutes(mux, j)
+	}
 	a.clipRoutes(mux)
 	a.attachmentRoutes(mux, authed, j)
 	a.quickActionRoutes(mux, j)
+	a.lockRoutes(mux, j)
+	mux.Handle("POST /api/v1/pages/{id}/copy", j(a.copyPage))
+	a.reminderRoutes(mux, j)
 	if d.Import != nil {
 		mux.Handle("POST /api/v1/import", authed(d.Import.MaxUpload()+1<<20, a.startImport))
 		mux.Handle("GET /api/v1/import", j(a.importStatus))
@@ -275,6 +290,10 @@ func (a api) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusBadRequest, i18n.Localize(err, reqLang(r)))
 	case errors.Is(err, pages.ErrNotFound), errors.Is(err, apikey.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not found")
+	case errors.Is(err, pages.ErrLocked):
+		writeError(w, http.StatusConflict, i18n.T(reqLang(r), "lock.refused"))
+	case errors.Is(err, pages.ErrTooFast), errors.Is(err, pages.ErrCopyBusy):
+		writeError(w, http.StatusTooManyRequests, i18n.Localize(err, reqLang(r)))
 	case errors.Is(err, pages.ErrRequestClosed):
 		writeError(w, http.StatusConflict, i18n.T(reqLang(r), "access.closed"))
 	case errors.Is(err, pages.ErrReadReplaced):

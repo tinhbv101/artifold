@@ -83,6 +83,8 @@ type batch struct {
 	lost  []string
 	check func(data map[string]json.RawMessage) error
 	src   *storedPage // nil: rows holds every record there is, as in a draft, and nothing is known of moves
+
+	locked bool
 }
 
 type storedPage struct {
@@ -132,8 +134,14 @@ func (b *batch) run(o Op) (done bool, err error) {
 		if p.Op != "set" && !r.live {
 			return false, nil
 		}
+		old, sent := r.data, r.live
 		if err := applyOp(r, p, b.k, b.by, b.now, &b.work); err != nil {
 			return false, b.blame(o, err)
+		}
+		if b.locked && sent {
+			if err := lockedComment(old, r.data); err != nil {
+				return false, refuse(o.Names(), err.Error())
+			}
 		}
 		if r.into = ""; !r.changed {
 			r.changed = true

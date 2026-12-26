@@ -27,6 +27,7 @@ const (
 	guestName      = "Khách"
 	defaultConfirm = "Cảm ơn bạn! Câu trả lời đã được ghi nhận."
 	sheetSuffix    = " — Câu trả lời"
+	closedForNow   = "Biểu mẫu đang tạm đóng nên chưa nhận câu trả lời. Hãy quay lại sau."
 	membersOnly    = "Biểu mẫu này chỉ nhận câu trả lời của thành viên"
 	ownScript      = "Trang biểu mẫu này có mã riêng nên không gửi được câu trả lời cần duyệt. Hãy báo cho chủ biểu mẫu."
 	sheetTime      = "2006-01-02 15:04:05"
@@ -121,6 +122,10 @@ func (s *Service) sync(ctx context.Context, formID string) (*Form, string, error
 		f.Sys.Layout = Layout{}
 	}
 	lay, err := s.appendRow(ctx, sheetID, f, nil)
+	if errors.Is(err, pages.ErrLocked) {
+		log.Printf("form %s: the header waits for its locked answer sheet", formID)
+		lay, err = f.Sys.Layout, nil
+	}
 	if err != nil {
 		return nil, "", err
 	}
@@ -209,7 +214,11 @@ const (
 )
 
 func (s *Service) writeSys(ctx context.Context, formID string, change func(*Sys), how stop) error {
-	_, err := s.srv.EditAsSystem(ctx, formID, Kind.Name, 2, func(_ int64, recs []live.Record) ([]live.Op, error) {
+	write := s.srv.EditAsSystem
+	if how == keepOpen {
+		write = s.srv.Maintain
+	}
+	_, err := write(ctx, formID, Kind.Name, 2, func(_ int64, recs []live.Record) ([]live.Op, error) {
 		f := Load(recs)
 		change(&f.Sys)
 		data, err := json.Marshal(f.Sys)
@@ -267,6 +276,10 @@ func (s *Service) admit(ctx context.Context, f *Form, fl Flow, by live.Submitter
 // request, so a sheet that cannot be written for a moment does not lose it.
 func (s *Service) Submit(ctx context.Context, formID string, by live.Submitter, answers map[string]json.RawMessage) (int, any) {
 	defer s.lock(formID)()
+	if err := s.takesAnswers(ctx, formID); err != nil {
+		return s.broke(formID, err)
+	}
+	ctx = live.WithUnlocked(ctx, formID)
 	f, sheetID, err := s.sync(ctx, formID)
 	if err != nil {
 		return s.broke(formID, err)
@@ -345,6 +358,8 @@ func (s *Service) keep(ctx context.Context, formID, sheetID string, by live.Subm
 		}
 	}
 	switch {
+	case errors.Is(err, pages.ErrLocked):
+		return s.broke(formID, err)
 	case full:
 		return s.full(ctx, formID, by, "Bảng câu trả lời đã đầy")
 	case errors.As(err, &refused):
@@ -374,6 +389,39 @@ func (s *Service) keep(ctx context.Context, formID, sheetID string, by live.Subm
 		}
 	}
 	return http.StatusCreated, reply
+}
+
+func (s *Service) takesAnswers(ctx context.Context, formID string) error {
+	form, sheet, err := pages.FormLocks(ctx, s.db, formID)
+	if err == nil && (form || sheet) {
+		return pages.ErrLocked
+	}
+	return err
+}
+
+// SheetForm returns the form whose answers go to sheetID, or "" when there is none.
+func (s *Service) SheetForm(ctx context.Context, sheetID string) (string, error) {
+	formID, _, err := s.linkedSheet(ctx, sheetID)
+	if errors.Is(err, pages.ErrNotFound) || formID == sheetID {
+		return "", nil
+	}
+	return formID, err
+}
+
+// Unlocked brings a form's answer sheet up to date with what it could not take while one of them was locked.
+func (s *Service) Unlocked(ctx context.Context, pageID string) {
+	formID, _, err := s.linkedSheet(ctx, pageID)
+	if errors.Is(err, pages.ErrNotFound) {
+		return
+	}
+	if err == nil {
+		_, err = s.db.ExecContext(ctx, `UPDATE form_requests SET mirror_at = ? WHERE form_id = ? AND mirror_at IS NOT NULL`, s.now().Unix(), formID)
+	}
+	if err != nil {
+		log.Printf("form of %s: %v", pageID, err)
+		return
+	}
+	s.mirror(ctx, formID)
 }
 
 // stopFor closes a form a member filled up; a public visitor only turns public answers off, so strangers cannot close it for good.

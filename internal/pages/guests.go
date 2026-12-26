@@ -176,6 +176,10 @@ func (s *Service) RevokeGuestEverywhere(ctx context.Context, u auth.User, email 
 		AND NOT EXISTS (SELECT 1 FROM allowed_emails WHERE email = ?)`, email, email); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM poll_votes WHERE anon = 0 AND user_id IN (SELECT id FROM users WHERE email = ?1)
+		AND NOT EXISTS (SELECT 1 FROM allowed_emails WHERE email = ?1)`, email); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}

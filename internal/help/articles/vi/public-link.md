@@ -8,7 +8,7 @@ Cho người không có tài khoản xem trang. Người xem không sửa đư�
 2. Ở **Bất kỳ ai có liên kết**, chọn **Người xem**.
 3. Bấm **Sao chép** để chép liên kết. Chọn **Tắt** để tắt.
 
-Với bảng điều khiển đang bật **Hiển thị dữ liệu công khai**, Artifold ghi tên các trang nguồn và cơ sở dữ liệu liên kết sẽ lộ số liệu, và hỏi trước khi bật liên kết hoặc gia hạn một liên kết đã hết hạn. Ứng dụng điện thoại không hỏi được, nên hãy bật liên kết này trên web.
+Với bảng điều khiển đang bật **Hiển thị dữ liệu công khai**, Artifold ghi tên các trang nguồn và cơ sở dữ liệu liên kết sẽ lộ số liệu, và hỏi trước khi bật liên kết, gia hạn một liên kết đã hết hạn hoặc cho một liên kết mở sớm hơn. Ứng dụng điện thoại không hỏi được, nên hãy bật liên kết này trên web.
 
 ## Đặt mật khẩu và ngày hết hạn
 
@@ -17,6 +17,21 @@ Với bảng điều khiển đang bật **Hiển thị dữ liệu công khai**
 3. Bấm **Lưu tuỳ chọn liên kết**.
 
 Đổi mật khẩu hoặc ngày hết hạn sẽ ngắt cập nhật của người đang xem; họ phải mở lại liên kết để xem tiếp.
+
+## Hẹn giờ mở
+
+1. Dưới liên kết, chọn ngày và giờ ở **Mở từ**, theo múi giờ của bạn.
+2. Bấm **Lưu tuỳ chọn liên kết**.
+
+Bạn gửi liên kết trước được. Đến giờ đó, khách chỉ thấy liên kết mở lúc nào, theo múi giờ của họ, không thấy tên trang. Đúng giờ, trang tự mở; nếu có mật khẩu, khách vẫn phải nhập.
+
+Giờ mở phải trước ngày hết hạn. Để trống **Mở từ** rồi lưu thì liên kết mở ngay. Đặt giờ mở cho liên kết đang mở sẽ ngắt người đang xem. Tắt rồi bật lại liên kết vẫn giữ giờ mở nếu chưa đến; đổi chủ trang thì bỏ.
+
+Trang nằm trên một trang web đã xuất bản vẫn xem được ở đó: giờ mở, ngày hết hạn và mật khẩu chỉ áp dụng cho liên kết.
+
+## Mã QR
+
+Mở **Mã QR** dưới liên kết để lưu mã thành tệp SVG hoặc PNG, hoặc bấm **In** để in mã kèm tên trang và liên kết. Tờ in ghi tên trang, kể cả khi liên kết chưa mở. Tắt rồi bật lại liên kết sẽ tạo liên kết mới, nên hãy in lại mã.
 
 ## Cho khách bình luận
 

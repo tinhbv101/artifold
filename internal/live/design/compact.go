@@ -17,7 +17,7 @@ const GoneRetention = 30 * 24 * time.Hour
 // Compact drops artboards gone for GoneRetention with their html and comments, as one batch by no user.
 func Compact(ctx context.Context, srv *live.Server, pageID string, now time.Time) (int64, error) {
 	cut := now.Add(-GoneRetention).Unix()
-	return srv.EditAsSystem(ctx, pageID, Kind.Name, MaxRecords+1, func(_ int64, recs []live.Record) ([]live.Op, error) {
+	return srv.Maintain(ctx, pageID, Kind.Name, MaxRecords+1, func(_ int64, recs []live.Record) ([]live.Op, error) {
 		return compactOps(recs, cut, nil), nil
 	})
 }

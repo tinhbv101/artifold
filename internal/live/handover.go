@@ -73,7 +73,7 @@ func (s *Server) Handover(ctx context.Context, change func(off func(context.Cont
 				continue
 			}
 			op := Op{Op: "patch", Coll: o.Coll, ID: o.ID, Fields: map[string]json.RawMessage{"public": json.RawMessage("null"), "files": json.RawMessage("null")}}
-			res, _, err := s.store.applyIn(ctx, tx, o.page, Author{}, []Op{op}, k, o.shown)
+			res, _, err := s.store.applyIn(ctx, tx, o.page, Author{Upkeep: true}, []Op{op}, k, o.shown)
 			if err != nil {
 				return err
 			}

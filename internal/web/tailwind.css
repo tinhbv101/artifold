@@ -218,6 +218,89 @@
   .badge-ok {
     @apply bg-ok-soft text-ok-ink;
   }
+  .tick {
+    @apply relative size-5 shrink-0 cursor-pointer rounded-md border border-control bg-card transition-colors after:absolute after:-inset-2.5 hover:border-clay hover:bg-clay-soft;
+  }
+  .cal {
+    @apply space-y-2;
+  }
+  .cal-head,
+  .cal-number,
+  .cal-day:is(.is-empty, .is-out) {
+    @apply hidden;
+  }
+  .cal-row {
+    @apply space-y-2;
+  }
+  .cal-day {
+    @apply rounded-xl border border-line bg-card p-3;
+  }
+  .cal-day[aria-current="date"] {
+    @apply border-clay;
+  }
+  .cal-date {
+    @apply flex min-h-8 items-center text-sm font-medium;
+  }
+  .cal-item {
+    @apply flex min-h-11 min-w-0 items-center gap-2 text-sm;
+  }
+  .cal-item .icon {
+    @apply size-4 shrink-0 text-muted;
+  }
+  a:is(.cal-item, .cal-date, .cal-more) {
+    @apply hover:underline focus-visible:-outline-offset-2;
+  }
+  .cal-item.is-done {
+    @apply text-muted line-through;
+  }
+  .cal-more {
+    @apply inline-flex min-h-11 items-center text-sm font-medium text-clay-ink;
+  }
+  @media (width >= 48rem) {
+    .cal {
+      @apply space-y-0 overflow-hidden rounded-xl border border-line bg-card;
+    }
+    .cal-row {
+      @apply grid grid-cols-7 space-y-0 border-b border-line last:border-b-0;
+    }
+    .cal-head {
+      @apply grid text-xs text-muted;
+    }
+    .cal-head > * {
+      @apply truncate p-2;
+    }
+    .cal-day,
+    .cal-day:is(.is-empty, .is-out) {
+      @apply block min-h-28 min-w-0 space-y-0.5 rounded-none border-0 border-l border-line p-1.5 first:border-l-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-clay;
+    }
+    .cal-day[aria-current="date"] {
+      @apply border-line;
+    }
+    .cal-week .cal-day {
+      @apply min-h-64;
+    }
+    .cal-day.is-out {
+      @apply bg-sunk;
+    }
+    .cal-number {
+      @apply grid size-6 place-items-center rounded-full text-xs;
+    }
+    [aria-current="date"] .cal-number {
+      @apply bg-clay text-on-clay;
+    }
+    .cal-long {
+      @apply hidden;
+    }
+    .cal-date {
+      @apply inline-flex min-h-6;
+    }
+    .cal-item {
+      @apply min-h-6 gap-1 rounded-md px-1 text-xs hover:bg-sunk;
+    }
+    .cal-more {
+      @apply min-h-6 px-1 text-xs;
+    }
+  }
   .tab {
     @apply border-b-2 border-transparent py-2 text-sm whitespace-nowrap text-muted transition-colors hover:text-ink focus-visible:-outline-offset-2;
   }
@@ -327,10 +410,38 @@
   .card-pin-on .btn-icon {
     @apply text-clay;
   }
+  .card-copy {
+    @apply absolute top-2.5 right-12 z-10 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100;
+  }
+  .card-copy .btn-icon {
+    @apply size-8 bg-card/90 shadow-sm backdrop-blur-sm;
+  }
   @media (hover: none) {
-    .card-pin {
+    .card-pin,
+    .card-copy {
       @apply opacity-100;
     }
+  }
+  .card-pick {
+    @apply absolute top-1.5 left-1.5 z-10 hidden size-11 cursor-pointer place-items-center select-none;
+  }
+  .card-pick input {
+    @apply size-5 cursor-pointer accent-clay;
+  }
+  [data-selecting] .card-pick {
+    @apply grid;
+  }
+  :where([data-selecting]) .card-item:has([data-pick]:checked) {
+    @apply border-clay;
+  }
+  .bulk-bar {
+    @apply sticky top-3 z-15 mt-4 rounded-xl border border-line-strong bg-card p-3 shadow-lg shadow-black/5;
+  }
+  .bulk-actions {
+    @apply flex flex-wrap items-center gap-2;
+  }
+  .bulk-result {
+    @apply mt-3 max-h-[30vh] overflow-y-auto border-t border-line pt-3 text-sm outline-none;
   }
   /* List layout: same markup, laid out as rows with a small peek. */
   :where([data-view="list"]) .cards {
@@ -349,8 +460,17 @@
   :where([data-view="list"]) .card-pin {
     @apply static order-last mr-3 shrink-0;
   }
+  :where([data-view="list"]) .card-copy {
+    @apply static order-last mr-1 shrink-0;
+  }
   :where([data-view="list"]) .card-action {
     @apply pb-0;
+  }
+  :where([data-view="list"]) .card-pick {
+    @apply static ml-1.5 shrink-0;
+  }
+  :where([data-view="list"] [data-selecting]) .card-item:has([data-pick]:checked) {
+    @apply border-line bg-sunk;
   }
   .view-btn[aria-pressed="true"] {
     @apply bg-sunk text-ink;
@@ -654,6 +774,17 @@
     }
     body:has(.bottombar) .toasts {
       bottom: calc(4.5rem + env(safe-area-inset-bottom));
+    }
+    .bulk-bar {
+      @apply fixed inset-x-2 mt-0;
+      top: auto;
+      bottom: calc(4rem + env(safe-area-inset-bottom));
+    }
+    body:has(.bulk-bar:not([hidden])) .main-page.with-side {
+      padding-bottom: calc(17rem + env(safe-area-inset-bottom));
+    }
+    body:has(.bulk-bar:not([hidden])) .toasts {
+      bottom: calc(16rem + env(safe-area-inset-bottom));
     }
     .section-nav {
       @apply -mx-4 mb-5 flex gap-1 overflow-x-auto border-b border-line px-4 pb-2 sm:-mx-6 sm:px-6;

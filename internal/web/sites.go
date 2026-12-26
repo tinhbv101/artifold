@@ -168,7 +168,7 @@ func (h siteHandlers) renderEdit(w http.ResponseWriter, r *http.Request, status 
 			h.fail(w, r, err)
 			return
 		}
-		if o.HasPassword || !o.ExpiresAt.IsZero() {
+		if o.HasPassword || !o.ExpiresAt.IsZero() || !o.OpensAt.IsZero() {
 			v.Warn = append(v.Warn, e.Name())
 		}
 	}

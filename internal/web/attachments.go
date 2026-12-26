@@ -17,7 +17,7 @@ import (
 )
 
 var attachmentsTmpl = perLang(func(lang string) *template.Template {
-	return template.Must(template.Must(tmpl[lang]["error"].Clone()).ParseFS(templateFS, "templates/attachments.html"))
+	return template.Must(template.Must(tmpl[lang]["error"].Clone()).ParseFS(templateFS, "templates/attachments.html", "templates/_reminders.html"))
 })
 
 var viewableTypes = map[string]bool{"application/pdf": true, "image/png": true, "image/jpeg": true, "image/webp": true, "image/gif": true}
@@ -63,7 +63,7 @@ func (h attachHandlers) panelView(r *http.Request, id string) (attachmentsView, 
 	if err != nil {
 		return v, err
 	}
-	v.Page, v.CanEdit, v.IsOwner = p, p.MyRole >= pages.RoleEdit && p.DeletedAt == nil && !v.User.External, p.MyRole == pages.RoleOwner
+	v.Page, v.CanEdit, v.IsOwner = p, p.MyRole >= pages.RoleEdit && p.DeletedAt == nil && p.LockedAt == nil && !v.User.External, p.MyRole == pages.RoleOwner
 	if v.Attachments, err = h.d.Pages.ListAttachments(ctx, v.User, id); err != nil {
 		return v, err
 	}

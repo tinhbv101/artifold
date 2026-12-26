@@ -37,11 +37,12 @@ func (s *Service) ListShares(ctx context.Context, u auth.User, id string) ([]Sha
 
 // SetShare grants or changes a role; the email must be whitelisted to catch typos.
 func (s *Service) SetShare(ctx context.Context, u auth.User, id, email string, r Role) error {
-	return s.share(ctx, u, id, email, r, func(*sql.Tx) error { return nil })
+	return s.share(ctx, u, id, email, r, nil, func(*sql.Tx) error { return nil })
 }
 
-// share is SetShare with first, which runs in the same transaction before the change; its error stops the change.
-func (s *Service) share(ctx context.Context, u auth.User, id, email string, r Role, first func(*sql.Tx) error) error {
+// share is SetShare with first, which runs in the same transaction before the change; its error, or one of accept, told
+// what the change opens, stops the change.
+func (s *Service) share(ctx context.Context, u auth.User, id, email string, r Role, accept func(*AudienceError) error, first func(*sql.Tx) error) error {
 	if _, err := s.authorize(ctx, u, id, RoleOwner); err != nil {
 		return err
 	}
@@ -56,28 +57,19 @@ func (s *Service) share(ctx context.Context, u auth.User, id, email string, r Ro
 	if !ok {
 		return fmt.Errorf("%w: %q is not on the whitelist", ErrInvalid, email)
 	}
-	// Insert first so only a row that did not exist counts as new access.
 	var added int64
-	if _, err := s.changeAudience(ctx, u, id, nil, nil, func(tx *sql.Tx) error {
+	give := shareWith(ctx, id, ShareTarget{Email: email}, r, &added)
+	if _, err := s.changeAudience(ctx, u, id, accept, nil, func(tx *sql.Tx) error {
 		if err := first(tx); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO page_shares(page_id, email, role) VALUES (?, ?, ?)
-			ON CONFLICT(page_id, email) DO NOTHING`, id, email, r.String())
-		if err != nil {
-			return err
-		}
-		if added, err = res.RowsAffected(); err != nil || added > 0 {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE page_shares SET role = ? WHERE page_id = ? AND email = ?`, r.String(), id, email)
-		return err
+		return give(tx)
 	}); err != nil {
 		return err
 	}
 	s.audit(ctx, u.ID, "share", id, map[string]any{"email": email, "role": r.String()})
-	if added > 0 && s.onShare != nil {
-		s.onShare(id, u, email)
+	if added > 0 {
+		s.shared(ctx, id, u, email)
 	}
 	return nil
 }

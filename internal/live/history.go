@@ -63,8 +63,8 @@ func apiWrite(ctx context.Context) context.Context {
 	return context.WithValue(ctx, apiWriteKey{}, true)
 }
 
-func (s *Server) beforeCommit(ctx context.Context, pageID string, k Kind, a Author, ops int) {
-	if a.ID == 0 {
+func (s *Server) beforeCommit(ctx context.Context, pageID string, k Kind, a Author, ops []Op) {
+	if a.ID == 0 || !slices.ContainsFunc(ops, func(o Op) bool { return !slices.Contains(k.Private, o.Coll) }) {
 		return
 	}
 	done, claimed := s.claimSnapshot(pageID)
@@ -76,7 +76,7 @@ func (s *Server) beforeCommit(ctx context.Context, pageID string, k Kind, a Auth
 	since := s.now().Sub(last)
 	reason := "auto"
 	switch {
-	case ops > BigBatch && ctx.Value(apiWriteKey{}) != nil && (!ok || since >= BatchGap):
+	case len(ops) > BigBatch && ctx.Value(apiWriteKey{}) != nil && (!ok || since >= BatchGap):
 		reason = "batch"
 	case ok && since < SnapshotEvery:
 		return
@@ -197,8 +197,13 @@ func (s *Server) snapshotNow(ctx context.Context, pageID string, k Kind, reason 
 	if err := zw.Close(); err != nil {
 		return err
 	}
+	private, err := json.Marshal(k.Private)
+	if err != nil {
+		return err
+	}
 	var authorID int64
-	if err := s.store.db.QueryRowContext(ctx, `SELECT updated_by FROM live_records WHERE page_id = ? ORDER BY seq DESC LIMIT 1`, pageID).Scan(&authorID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err := s.store.db.QueryRowContext(ctx, `SELECT updated_by FROM live_records WHERE page_id = ?
+		AND NOT EXISTS (SELECT 1 FROM json_each(?) WHERE value = coll) ORDER BY seq DESC LIMIT 1`, pageID, string(private)).Scan(&authorID); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	name := ""
@@ -356,50 +361,65 @@ func (s *Server) loadSnapshot(ctx context.Context, pageID string, k Kind, id int
 	return seq, slices.DeleteFunc(recs, func(r Record) bool { return !s.store.serves(k.Name, r.Coll) }), nil
 }
 
-func (s *Server) Restore(ctx context.Context, userID int64, pageID string, snapID int64) (int64, error) {
+// Restored is the page's seq after a restore and the names of what it left alone because of answers people gave since, such as a poll with votes.
+type Restored struct {
+	Seq  int64
+	Kept []string
+}
+
+func (s *Server) Restore(ctx context.Context, userID int64, pageID string, snapID int64) (Restored, error) {
 	p, k, err := s.historyPage(ctx, userID, pageID)
 	if err != nil {
-		return 0, err
+		return Restored{}, err
 	}
 	if p.MyRole < pages.RoleEdit || p.DeletedAt != nil {
-		return 0, pages.ErrForbidden
+		return Restored{}, pages.ErrForbidden
+	}
+	if p.LockedAt != nil {
+		return Restored{}, errLocked()
 	}
 	if !s.allow(rateKey{userID, pageID, false}, batchesPerSecond) {
-		return 0, ErrRate
+		return Restored{}, ErrRate
 	}
 	_, target, err := s.loadSnapshot(ctx, pageID, k, snapID)
 	if err != nil {
-		return 0, err
+		return Restored{}, err
 	}
 	a, err := s.author(ctx, userID)
 	if err != nil {
-		return 0, err
+		return Restored{}, err
 	}
 	gap := checkpointKey{userID, pageID}
 	if !s.gapPassed(&s.hist.restore, gap, restoreGap) {
-		return 0, ErrRate
+		return Restored{}, ErrRate
 	}
-	seq, err := s.restoreTo(ctx, pageID, k, a, target)
+	out, err := s.restoreTo(ctx, pageID, k, a, target)
 	if err != nil {
 		s.forgetGap(&s.hist.restore, gap)
-		return seq, err
+		return Restored{}, err
 	}
 	s.audit(ctx, userID, "history_restore", pageID, map[string]any{"snapshot": snapID})
-	return seq, nil
+	return out, nil
 }
 
-func (s *Server) restoreTo(ctx context.Context, pageID string, k Kind, a Author, target []Record) (int64, error) {
+func (s *Server) restoreTo(ctx context.Context, pageID string, k Kind, a Author, target []Record) (out Restored, err error) {
 	if err := s.takeSnapshot(ctx, pageID, k, "restore"); err != nil {
-		return 0, err
+		return Restored{}, err
 	}
 	k.Binds, a.Restore = nil, true
-	return s.edit(ctx, pageID, k, a, 2*k.MaxRecords+1, func(_ int64, recs []Record) ([]Op, error) {
+	out.Seq, err = s.edit(ctx, pageID, k, a, 2*k.MaxRecords+1, func(_ int64, recs []Record) ([]Op, error) {
 		ops, err := s.ownerOnlyKept(ctx, pageID, k, a, restoreOps(k, recs, target))
 		if err != nil {
 			return nil, err
 		}
+		if k.Restored != nil {
+			if ops, out.Kept, err = k.Restored(ctx, s.store.db, pageID, recs, ops); err != nil {
+				return nil, err
+			}
+		}
 		return ops, s.guard(ctx, pageID, k, a, ops)
 	})
+	return out, err
 }
 
 // ownerOnlyKept drops the ops only the owner may make when someone else restores, so those records stay as they are.
@@ -445,11 +465,11 @@ func restoreOps(k Kind, cur, target []Record) []Op {
 }
 
 func (s *Server) checkpoint(w http.ResponseWriter, r *http.Request, rawTok string) {
-	lt, kind, canEdit, ok := s.writer(w, r, rawTok)
+	lt, a, ok := s.writer(w, r, rawTok)
 	if !ok {
 		return
 	}
-	if !canEdit {
+	if !a.canEdit {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "bạn chỉ có quyền xem"})
 		return
 	}
@@ -457,7 +477,7 @@ func (s *Server) checkpoint(w http.ResponseWriter, r *http.Request, rawTok strin
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "thao tác quá nhanh, hãy thử lại"})
 		return
 	}
-	if err := s.takeSnapshot(r.Context(), lt.PageID, s.kinds[kind], "checkpoint"); err != nil {
+	if err := s.takeSnapshot(r.Context(), lt.PageID, s.kinds[a.kind], "checkpoint"); err != nil {
 		log.Printf("live checkpoint %s: %v", lt.PageID, err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
 		return

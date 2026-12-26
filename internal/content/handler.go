@@ -126,6 +126,13 @@ func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, 
 	})
 }
 
+func cacheFor(public bool, member string) string {
+	if public {
+		return "private, no-cache"
+	}
+	return member
+}
+
 func serveFile(w http.ResponseWriter, r *http.Request, fileOnDisk func(string, int, string) string, tok Token, p, lang string) {
 	if p == "" {
 		p = "index.html"
@@ -141,7 +148,7 @@ func serveFile(w http.ResponseWriter, r *http.Request, fileOnDisk func(string, i
 		ctype = "application/octet-stream"
 	}
 	w.Header().Set("Content-Type", ctype)
-	w.Header().Set("Cache-Control", "private, max-age=900") // matches the token TTL
+	w.Header().Set("Cache-Control", cacheFor(tok.Public, "private, max-age=900"))
 	if tok.UserID == 0 {
 		w.Header().Set("Vary", "Accept-Language")
 	}
@@ -181,7 +188,7 @@ func serveThumb(w http.ResponseWriter, r *http.Request, thumbPath func(string, i
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
 	// A version's thumbnail never changes, so it may outlive the token; a live one is rewritten in place.
-	if mutable {
+	if mutable || tok.Public {
 		w.Header().Set("Cache-Control", "private, no-cache")
 	} else {
 		w.Header().Set("Cache-Control", "private, max-age=86400")

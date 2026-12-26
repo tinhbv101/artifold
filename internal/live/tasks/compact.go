@@ -11,7 +11,7 @@ import (
 
 // Compact re-keys columns and each column's cards once an order key has grown long, while no editor has the board open.
 func Compact(ctx context.Context, srv *live.Server, pageID string, _ time.Time) (int64, error) {
-	return srv.EditAsSystem(ctx, pageID, Kind.Name, MaxRecords+1, func(_ int64, recs []live.Record) ([]live.Op, error) {
+	return srv.Maintain(ctx, pageID, Kind.Name, MaxRecords+1, func(_ int64, recs []live.Record) ([]live.Op, error) {
 		if len(srv.Editors(pageID)) > 0 {
 			return nil, nil
 		}

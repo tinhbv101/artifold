@@ -12,11 +12,11 @@ import (
 // readTools are the tools a read-scoped key may list and call; any tool not named here changes data.
 var readTools = map[string]bool{
 	"list": true, "read": true, "templates": true, "comments": true, "versions": true, "sharing": true,
-	"notifications": true, "review_status": true, "site_list": true, "diff": true, "live_history": true,
+	"notifications": true, "reminders": true, "review_status": true, "site_list": true, "diff": true, "live_history": true,
 	"groups": true, "workspaces": true, "automations": true, "export": true,
 	"board_read": true, "sheet_read": true, "design_read": true, "doc_read": true, "db_read": true,
 	"form_read": true, "tasks_read": true, "dashboard_read": true,
-	"page_tree": true, "attachments": true, "approvals": true,
+	"page_tree": true, "attachments": true, "approvals": true, "my_work": true, "glossary": true,
 }
 
 func readOnlyKey(req mcp.Request) bool {

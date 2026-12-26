@@ -156,7 +156,7 @@
     const { h, button, root } = api;
     let open = false, cmode = false, draft = null, pick = null, filter = '', key = '', ed = null, armed = null, idN = 0, last = [];
     let people = [], mp = null, want = hashThread(location.hash);
-    const me = () => api.me(), member = () => me()?.id > 0, can = () => Boolean(member() && me().canEdit);
+    const me = () => api.me(), member = () => me()?.id > 0, rewords = () => Boolean(member() && me().canEdit), can = () => rewords() || Boolean(member() && me().canComment);
     const guestURL = location.pathname.split('/').slice(0, 3).join('/') + '/_live/guest-comments';
     let guestOn = false, guestTried = false, guestRecs = {}, guestPoll = null;
     const guest = () => guestOn && me()?.id === 0, shown = () => member() || guest(), canWrite = () => can() || guest();
@@ -181,7 +181,6 @@
     pick1.setAttribute('aria-label', loc('Lọc theo artboard'));
     const addBtn = button(head, loc('+ Ghim'), loc('Ghim bình luận mới (C)')), xBtn = button(head, '×', loc('Đóng'));
     const note = h('div', 'dz-cnote', panel), hint = h('div', 'dz-cnote', panel);
-    note.textContent = loc('Chỉ xem: cần quyền sửa để bình luận');
     const nameIn = h('input', 'dz-cname', panel);
     nameIn.maxLength = GUEST_NAME;
     nameIn.placeholder = loc('Tên của bạn (khách)');
@@ -191,6 +190,7 @@
     hint.textContent = loc('Bấm vào một điểm trên artboard để ghim bình luận');
     const compose = h('div', 'dz-compose', panel), cLabel = h('div', 'dz-cmeta', compose);
     const cText = textBox(compose, () => submitNew(), () => { draft = null; paint(true); });
+    cText.dataset.kept = '1';
     const cRow = h('div', 'dz-crow', compose);
     button(cRow, loc('Huỷ'), '').addEventListener('click', () => { draft = null; paint(true); });
     button(cRow, loc('Gửi'), loc('Gửi (Enter)'), 'dz-btn dz-cmain').addEventListener('click', () => submitNew());
@@ -361,6 +361,7 @@
     function startEd(kind, id, root, text) {
       const ta = textBox(null, submitEd, () => { ed = null; paint(true); });
       ta.value = text;
+      if (kind === 'reply') ta.dataset.kept = '1';
       ed = { kind, id, root, ta, orig: text };
       paint(true);
       ta.focus();
@@ -492,7 +493,7 @@
       const mine = isOwn(c, me());
       if (!can() || !(mine || c.guest || c.bot)) return;
       const row = h('div', 'dz-crow', el);
-      if (mine) button(row, loc('Sửa'), '', 'dz-btn dz-clink').addEventListener('click', () => startEd('edit', c.id, root ? c.id : null, c.text));
+      if (mine && rewords()) button(row, loc('Sửa'), '', 'dz-btn dz-clink').addEventListener('click', () => startEd('edit', c.id, root ? c.id : null, c.text));
       button(row, armed === c.id ? loc('Xoá thật?') : loc('Xoá'), '', 'dz-btn dz-clink dz-danger').addEventListener('click', () => remove(c.id));
     }
     function editor(parent) {
@@ -511,8 +512,9 @@
       entry(top, t, true);
       for (const r of t.replies) entry(c, r, false);
       if (ed?.kind === 'reply' && ed.root === t.id) return editor(c);
-      if (!can() && !(guest() && t.guest)) return;
       const row = h('div', 'dz-crow', c);
+      window.Remind?.button(row, t.id, 'dz-btn dz-clink');
+      if (!can() && !(guest() && t.guest)) return;
       button(row, loc('Trả lời'), '', 'dz-btn dz-clink').addEventListener('click', () => startEd('reply', null, t.id, ''));
       if (can()) button(row, t.resolved ? loc('Mở lại') : loc('Xong'), '', 'dz-btn dz-clink').addEventListener('click', () => send(resolveOps(t.id, !t.resolved)));
     }
@@ -527,6 +529,7 @@
       addBtn.hidden = !canWrite();
       addBtn.setAttribute('aria-pressed', String(cmode));
       note.hidden = canWrite();
+      note.textContent = loc('Chỉ xem: cần quyền sửa để bình luận');
       nameIn.hidden = !guest();
       hint.hidden = !cmode || Boolean(draft);
       compose.hidden = !draft;
@@ -547,6 +550,7 @@
       if (!shown()) open = cmode = false, draft = ed = null;
       if (!canWrite()) cmode = false, draft = ed = null;
       last = member() ? threads(api.state(), (id) => Boolean(d.byId(id))) : guest() ? threads({ comments: guestRecs }, (id) => Boolean(d.byId(id))) : [];
+      if (ed?.kind === 'edit' && !rewords()) ed = null;
       if (draft && !d.byId(draft.board)) draft = null;
       if (filter && !d.byId(filter)) filter = '';
       if (mp && mp.ta.isConnected === false) mClose();
@@ -560,7 +564,7 @@
         if (!n.pins) n.pins = layer(h('div', 'dz-pins', n.el)), fresh = true;
         n.pins.dataset.id = id;
       }
-      const k = JSON.stringify([last, draft, pick, filter, open, cmode, armed, m?.canEdit, guest(), d.order().map((b) => [b.id, b.name])]);
+      const k = JSON.stringify([last, draft, pick, filter, open, cmode, armed, can(), rewords(), guest(), d.order().map((b) => [b.id, b.name])]);
       if (k === key && !force && !fresh) return;
       key = k;
       const nOpen = last.filter((t) => !t.resolved).length;

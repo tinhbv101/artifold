@@ -34,7 +34,11 @@ const (
 
 type linkView struct {
 	Expired, Locked, Embed, Guests, HasPassword bool
+	PageLocked, OnSite                          bool
 	Error, GuestToken, ExpiresDate              string
+	OpensAt                                     time.Time
+	WaitMs                                      int64
+	Path                                        string
 }
 
 type linkHandlers struct {
@@ -70,6 +74,7 @@ func isEmbed(r *http.Request) bool {
 func (h linkHandlers) lookup(w http.ResponseWriter, r *http.Request, plain bool) (pages.PublicPage, bool) {
 	publicHeaders(w)
 	p, err := h.d.Pages.PublicPage(r.Context(), r.PathValue("token"))
+	var pending *pages.LinkPendingError
 	switch {
 	case err == nil:
 		return p, true
@@ -79,6 +84,10 @@ func (h linkHandlers) lookup(w http.ResponseWriter, r *http.Request, plain bool)
 		} else {
 			render(w, "public", "layout", http.StatusGone, viewData{Lang: i18n.ForRequest(r, ""), Title: i18n.T(i18n.ForRequest(r, ""), "public.link_expired"), Link: linkView{Expired: true}})
 		}
+	case errors.As(err, &pending) && plain:
+		http.Error(w, i18n.T(reqLang(r), "public.not_open_yet"), http.StatusForbidden)
+	case errors.As(err, &pending):
+		h.waiting(w, r, pending.OpensAt)
 	case !errors.Is(err, pages.ErrNotFound):
 		log.Printf("public link: %v", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -88,6 +97,15 @@ func (h linkHandlers) lookup(w http.ResponseWriter, r *http.Request, plain bool)
 		render(w, "error", "layout", http.StatusNotFound, viewData{Lang: i18n.ForRequest(r, ""), Title: i18n.T(i18n.ForRequest(r, ""), "title.not_found"), Status: http.StatusNotFound, Msg: i18n.T(i18n.ForRequest(r, ""), "error.link_inactive")})
 	}
 	return p, false
+}
+
+func (h linkHandlers) waiting(w http.ResponseWriter, r *http.Request, opens time.Time) {
+	lang, embed := i18n.ForRequest(r, ""), isEmbed(r)
+	if embed {
+		allowEmbed(w)
+	}
+	render(w, "public", "layout", http.StatusForbidden, viewData{Lang: lang, Title: i18n.T(lang, "public.not_open_yet"), Link: linkView{
+		OpensAt: opens.UTC(), WaitMs: max(time.Until(opens).Milliseconds()+1, 1000), Path: publicPath(r.PathValue("token"), embed)}})
 }
 
 func (h linkHandlers) resolve(w http.ResponseWriter, r *http.Request, plain bool) (pages.PublicPage, bool) {
@@ -197,7 +215,7 @@ func (h linkHandlers) publicView(w http.ResponseWriter, r *http.Request) {
 	}
 	token := r.PathValue("token")
 	v := viewData{Lang: i18n.ForRequest(r, ""), Title: p.Title, Page: pages.Page{Title: p.Title, LiveKind: p.LiveKind}, FrameURL: h.linkFrameURL(p, true),
-		RefreshMs: refreshMs(h.d.Cfg.ContentTokenTTL), PublicToken: token, Live: p.LiveKind != "", Link: linkView{Embed: isEmbed(r)}}
+		RefreshMs: refreshMs(h.d.Cfg.ContentTokenTTL), PublicToken: token, Live: p.LiveKind != "", Link: linkView{Embed: isEmbed(r), PageLocked: p.Locked}}
 	if v.Link.Embed {
 		allowEmbed(w)
 	}
@@ -258,30 +276,31 @@ func (h linkHandlers) guestComment(w http.ResponseWriter, r *http.Request) {
 
 func (h pageHandlers) setPublicLink(r *http.Request, u auth.User, id string) error {
 	if r.PostFormValue("on") == "1" {
-		if err := dashboard.ConfirmLink(r.Context(), h.d.Live, h.d.Pages, u, id, r.PostFormValue("confirm")); err != nil {
-			return err
-		}
-		_, err := h.d.Pages.EnablePublicLink(r.Context(), u, id)
+		_, err := dashboard.EnableLink(r.Context(), h.d.Live, h.d.Pages, u, id, pages.LinkPatch{}, r.PostFormValue("confirm"))
 		return err
 	}
 	return h.d.Pages.DisablePublicLink(r.Context(), u, id)
 }
 
 func (h pageHandlers) setLinkOptions(r *http.Request, u auth.User, id string) error {
-	expires := r.PostFormValue("expires")
-	if err := dashboard.ConfirmLinkExpiry(r.Context(), h.d.Live, h.d.Pages, u, id, &expires, r.PostFormValue("confirm")); err != nil {
+	password := r.PostFormValue("password")
+	field := func(name string) *string {
+		if !r.PostForm.Has(name) {
+			return nil
+		}
+		v := r.PostForm.Get(name)
+		return &v
+	}
+	patch := pages.LinkPatch{Expires: field("expires"), OpensAt: field("opens"), Password: password, ClearPassword: r.PostForm.Get("clear_password") == "1"}
+	if v := field("guests"); v != nil {
+		on := *v == "1"
+		patch.GuestComments = &on
+	}
+	if err := dashboard.ConfirmLinkTimes(r.Context(), h.d.Live, h.d.Pages, u, id, patch.Expires, patch.OpensAt, r.PostForm.Get("confirm")); err != nil {
 		return err
 	}
-	up := pages.LinkUpdate{Password: r.PostFormValue("password"), ClearPassword: r.PostFormValue("clear_password") == "1",
-		GuestComments: r.PostFormValue("guests") == "1"}
-	if expires != "" {
-		exp, err := pages.LinkExpiryDay(expires)
-		if err != nil {
-			return err
-		}
-		up.ExpiresAt = exp
-	}
-	return h.d.Pages.SetPublicLinkOptions(r.Context(), u, id, up)
+	_, err := h.d.Pages.PatchPublicLinkOptions(r.Context(), u, id, patch)
+	return err
 }
 
 func (h pageHandlers) shareLink(r *http.Request, v *viewData) error {
@@ -290,7 +309,12 @@ func (h pageHandlers) shareLink(r *http.Request, v *viewData) error {
 		return err
 	}
 	v.PublicToken = o.Token
-	v.Link = linkView{HasPassword: o.HasPassword, Guests: o.GuestComments}
+	v.Link = linkView{HasPassword: o.HasPassword, Guests: o.GuestComments, OpensAt: o.OpensAt}
+	if o.Token != "" {
+		if v.Link.OnSite, err = h.d.Pages.OnPublishedSite(r.Context(), v.Page.ID); err != nil {
+			return err
+		}
+	}
 	if !o.ExpiresAt.IsZero() {
 		v.Link.ExpiresDate = o.ExpiresAt.In(pages.LinkZone).AddDate(0, 0, -1).Format("2006-01-02")
 	}

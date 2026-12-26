@@ -7,6 +7,12 @@
     </div>
     <button type="button" class="btn-icon" x-on:click="close" aria-label="{{t "common.close"}}">{{template "icon-x"}}</button>
   </div>
+  {{if .KeptPolls}}
+  <div class="text-sm" role="status">
+    <p>{{t "history-dialog.kept_polls"}}</p>
+    <ul>{{range .KeptPolls}}<li>“{{.}}”</li>{{end}}</ul>
+  </div>
+  {{end}}
   {{if .Snapshots}}
   <ul class="max-h-[40vh] divide-y divide-line overflow-y-auto" aria-label="{{t "history-dialog.snapshots"}}">
     {{range .Snapshots}}

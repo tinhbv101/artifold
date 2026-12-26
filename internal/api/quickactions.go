@@ -1,21 +1,16 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 
 	"teampages/internal/auth"
 	"teampages/internal/live"
-	"teampages/internal/live/sheet"
 	"teampages/internal/live/tasks"
 	"teampages/internal/pages"
 )
-
-var errNoDoneColumn = errors.New("the board has no done column")
 
 func (a api) quickActionRoutes(mux *http.ServeMux, j func(handler) http.Handler) {
 	mux.Handle("POST /api/v1/pages/{id}/review/rounds/{round}/decide", j(a.decideReviewRound))
@@ -47,10 +42,11 @@ func (a api) decideReviewRound(r *http.Request, u auth.User) (int, any, error) {
 func (a api) markCardDone(r *http.Request, u auth.User) (int, any, error) {
 	card := r.PathValue("card")
 	_, err := a.d.Live.Update(r.Context(), u.ID, r.PathValue("id"), tasks.Kind.Name, 1, func(_ int64, recs []live.Record) ([]live.Op, error) {
-		return doneOps(tasks.Load(recs), card)
+		ops, _, _, err := tasks.DoneOps(tasks.Load(recs), card)
+		return ops, err
 	})
 	switch {
-	case errors.Is(err, errNoDoneColumn):
+	case errors.Is(err, tasks.ErrNoDoneColumn):
 		return http.StatusConflict, map[string]string{"error": err.Error()}, nil
 	case errors.Is(err, live.ErrNotLive):
 		return 0, nil, pages.ErrNotFound
@@ -60,37 +56,4 @@ func (a api) markCardDone(r *http.Request, u auth.User) (int, any, error) {
 		return 0, nil, err
 	}
 	return http.StatusNoContent, nil, nil
-}
-
-func doneOps(b *tasks.Board, cardID string) ([]live.Op, error) {
-	var target *tasks.Column
-	inDone, found := false, false
-	cols := b.Columns()
-	for i, col := range cols {
-		if target == nil && col.IsDone() {
-			target = &cols[i]
-		}
-		if slices.ContainsFunc(b.Cards(col.ID), func(c tasks.Card) bool { return c.ID == cardID }) {
-			found, inDone = true, col.IsDone()
-		}
-	}
-	switch {
-	case !found:
-		return nil, pages.ErrNotFound
-	case target == nil:
-		return nil, errNoDoneColumn
-	case inDone:
-		return nil, nil
-	}
-	last := ""
-	if cards := b.Cards(target.ID); len(cards) > 0 {
-		last = cards[len(cards)-1].At
-	}
-	at, err := sheet.KeyBetween(last, "")
-	if err != nil {
-		return nil, err
-	}
-	column, _ := json.Marshal(target.ID)
-	pos, _ := json.Marshal(at)
-	return []live.Op{{Op: "patch", Coll: "cards", ID: cardID, Fields: map[string]json.RawMessage{"column": column, "at": pos}}}, nil
 }

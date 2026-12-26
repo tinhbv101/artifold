@@ -23,6 +23,7 @@
           <form method="post" action="/admin/workspaces/{{.ID}}/delete" class="space-y-5">
             <h2 class="dialog-title">{{t "workspaces.delete_workspace_0_2" .Name}}</h2>
             <p class="text-sm text-muted">{{t "workspaces.only_possible_when_workspace_has"}}</p>
+            {{with index $.WorkspaceTerms .ID}}<p class="text-sm font-medium">{{t "workspaces.terms_deleted_0" .}}</p>{{end}}
             <input type="hidden" name="csrf" value="{{$.CSRF}}">
             <div class="flex justify-end gap-2">
               <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>

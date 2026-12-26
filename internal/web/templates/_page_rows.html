@@ -51,6 +51,7 @@
 {{define "rows-part"}}
   {{range $i, $p := .Pages}}
   <li class="card-item group">
+    {{if not $.User.External}}<label class="card-pick"><input type="checkbox" id="pick-{{.ID}}" value="{{.ID}}" data-pick autocomplete="off" aria-label="{{t "bulk.pick_0" .Title}}"></label>{{end}}
     <div class="peek" aria-hidden="true" inert>
       <div class="peek-sheet">
         {{with index $.Thumbs .ID}}<img src="{{.}}" loading="lazy" decoding="async" alt="">
@@ -63,6 +64,7 @@
         {{with index $.LiveLabels .LiveKind}}<span class="kind">{{template "icon" $p.LiveKind}}{{.}}</span><span aria-hidden="true">·</span>{{end}}
         {{if and .Review (ne .Review "draft")}}<span class="badge{{if eq .Review "approved"}} badge-ok{{else}} badge-clay{{end}}">{{reviewLabel .Review}}</span>{{end}}
         {{if .Outdated}}<span class="badge badge-clay">{{t "freshness.outdated"}}</span>{{end}}
+        {{if .LockedAt}}<span class="badge">{{t "lock.locked"}}</span>{{end}}
         {{if .DeletedAt}}{{t "common.in_trash"}}
         {{else if eq .MyRole.String "owner"}}{{if .Public}}<span class="text-clay-ink">{{t "stats.public_link"}}</span>{{else if eq .TeamAccess.String "none"}}{{t "common.private"}}{{else}}<span class="text-clay-ink">{{t "common.team"}}</span>{{end}}
         {{else if .OwnerEmail}}<span class="truncate" title="{{.OwnerEmail}}">{{.OwnerEmail}}</span>{{end}}
@@ -73,6 +75,7 @@
       {{else if .Snippet}}<p class="card-snippet">{{.Snippet}}</p>{{end}}
     </div>
     {{if not .DeletedAt}}
+    {{if not $.User.External}}<div class="card-copy"><button type="button" class="btn-icon" x-on:click="open" hx-get="/a/{{.ID}}/copy" hx-target="#copy-body" hx-sync="#copy-body:replace" aria-haspopup="dialog" aria-label="{{t "copy.of_0" .Title}}" title="{{t "copy.action"}}">{{template "icon" "copy"}}</button></div>{{end}}
     <form method="post" action="/a/{{.ID}}/pin" hx-post="/a/{{.ID}}/pin" hx-swap="none" class="card-pin{{if .Pinned}} card-pin-on{{end}}">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
       <input type="hidden" name="on" value="{{if .Pinned}}0{{else}}1{{end}}">

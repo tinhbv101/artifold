@@ -11,6 +11,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"teampages/internal/auth"
 	"teampages/internal/live"
 	"teampages/internal/live/doc"
 	"teampages/internal/live/sheet"
@@ -21,6 +22,8 @@ const maxDocOps = 200
 const docReadDesc = "Read a document page's live blocks in order (id, type, text as inline Markdown), the whole document as Markdown," +
 	" comment threads per block, pending suggestions (track changes; block text and Markdown show only accepted text), and who is editing now. Images appear in the Markdown as ![alt](image:<block id>); keep that form to keep the image." +
 	" A block shared from another document comes back as a link (page, source_block), never as its text: read the source page with doc_read." +
+	" A check block may carry assignee (e-mail of the one person it is given to) and due (YYYY-MM-DD); in the Markdown they end the line: - [ ] text (@name, 2026-12-31), (@name) or (@, 2026-12-31)." +
+	" assignee_lost means that person can no longer open the page; the Markdown then names them by number, (@~12): keep it to keep them." + pollReadDesc +
 	" Any member who can view the page may read."
 
 const docWriteDesc = "Change a document page's live blocks (edit access needed); people watching see it at once under your name. Ops run in order and atomically:" +
@@ -32,6 +35,8 @@ const docWriteDesc = "Change a document page's live blocks (edit access needed);
 	" A quote with tone note|tip|warning|danger is a callout (Markdown > [!NOTE], [!TIP], [!WARNING], [!CAUTION])." +
 	" A code block takes lang, e.g. go, python, sql, json (Markdown ```go); lang mermaid is drawn as a diagram (flowchart, sequenceDiagram, erDiagram, classDiagram; ≤200 nodes) and lang math as a formula (LaTeX, ≤4000 characters, no \\def or \\newcommand)." +
 	" A heading with fold open|closed lets readers fold its section, which starts in that state (Markdown # Title <!-- fold:closed -->); every section shows in print and PDF. In an update, \"\" clears tone, lang or fold." +
+	" A check block takes assignee (one person who can view the page, by e-mail) and due (YYYY-MM-DD); that person is notified once. In an update, \"\" clears either; a change of text keeps both." +
+	" In markdown a check line may end with (@name, 2026-12-31), (@name) or (@, 2026-12-31), where name is an e-mail, the part before its @ or a full name; a name that fits nobody or several people stays as text, and \\(@ keeps any such ending as text." + pollWriteDesc +
 	" text is inline Markdown: **bold**, *italic*, `code`, [link](https://…). Read first and write only what changes; at most 200 ops per call."
 
 type DocReadIn struct {
@@ -51,7 +56,13 @@ type DocBlockOut struct {
 	Alt        string     `json:"alt,omitempty"`
 	ImageBytes int        `json:"image_bytes,omitempty"`
 	Page       string     `json:"page,omitempty" jsonschema:"embed: the page it shows"`
-	Source     string     `json:"source_block,omitempty" jsonschema:"embed: the block of page it shows, a heading with its section; read it with doc_read on page, which needs your own access"`
+	Assignee   string     `json:"assignee,omitempty" jsonschema:"check: e-mail of the person it is given to"`
+	// AssigneeLost says that the person can no longer open the page.
+	AssigneeLost bool   `json:"assignee_lost,omitempty"`
+	Due          string `json:"due,omitempty" jsonschema:"check: day, YYYY-MM-DD"`
+	Source       string `json:"source_block,omitempty" jsonschema:"embed: the block of page it shows, a heading with its section; read it with doc_read on page, which needs your own access"`
+	// Poll is set on a poll; its results only when this reader may see them.
+	Poll *DocPollOut `json:"poll,omitempty"`
 }
 
 type DocReplyOut struct {
@@ -82,31 +93,39 @@ type DocReadOut struct {
 }
 
 type DocInsert struct {
-	Type    string     `json:"type"`
-	Text    string     `json:"text,omitempty"`
-	Level   int        `json:"level,omitempty"`
-	Fold    string     `json:"fold,omitempty" jsonschema:"heading: open or closed"`
-	Tone    string     `json:"tone,omitempty" jsonschema:"quote: note, tip, warning or danger"`
-	Lang    string     `json:"lang,omitempty" jsonschema:"code: language, or mermaid or math"`
-	Checked bool       `json:"checked,omitempty"`
-	Rows    [][]string `json:"rows,omitempty"`
-	Src     string     `json:"src,omitempty"`
-	Alt     string     `json:"alt,omitempty"`
-	After   string     `json:"after,omitempty"`
-	First   bool       `json:"first,omitempty"`
+	Type     string     `json:"type"`
+	Text     string     `json:"text,omitempty"`
+	Level    int        `json:"level,omitempty"`
+	Fold     string     `json:"fold,omitempty" jsonschema:"heading: open or closed"`
+	Tone     string     `json:"tone,omitempty" jsonschema:"quote: note, tip, warning or danger"`
+	Lang     string     `json:"lang,omitempty" jsonschema:"code: language, or mermaid or math"`
+	Checked  bool       `json:"checked,omitempty"`
+	Rows     [][]string `json:"rows,omitempty"`
+	Src      string     `json:"src,omitempty"`
+	Alt      string     `json:"alt,omitempty"`
+	After    string     `json:"after,omitempty"`
+	First    bool       `json:"first,omitempty"`
+	Assignee string     `json:"assignee,omitempty" jsonschema:"check: e-mail of someone who can view the page"`
+	Due      string     `json:"due,omitempty" jsonschema:"check: day, YYYY-MM-DD"`
+	Poll     *DocPollIn `json:"poll,omitempty"`
 }
 
 type DocUpdate struct {
-	ID      string     `json:"id"`
-	Type    *string    `json:"type,omitempty"`
-	Text    *string    `json:"text,omitempty"`
-	Level   *int       `json:"level,omitempty"`
-	Fold    *string    `json:"fold,omitempty"`
-	Tone    *string    `json:"tone,omitempty"`
-	Lang    *string    `json:"lang,omitempty"`
-	Checked *bool      `json:"checked,omitempty"`
-	Rows    [][]string `json:"rows,omitempty"`
-	Alt     *string    `json:"alt,omitempty"`
+	ID       string     `json:"id"`
+	Type     *string    `json:"type,omitempty"`
+	Text     *string    `json:"text,omitempty"`
+	Level    *int       `json:"level,omitempty"`
+	Fold     *string    `json:"fold,omitempty"`
+	Tone     *string    `json:"tone,omitempty"`
+	Lang     *string    `json:"lang,omitempty"`
+	Checked  *bool      `json:"checked,omitempty"`
+	Rows     [][]string `json:"rows,omitempty"`
+	Alt      *string    `json:"alt,omitempty"`
+	Assignee *string    `json:"assignee,omitempty"`
+	Due      *string    `json:"due,omitempty"`
+	Poll     *DocPollIn `json:"poll,omitempty"`
+	// ClearVotes deletes the votes of the poll together with the change that needs it.
+	ClearVotes bool `json:"clear_votes,omitempty" jsonschema:"deletes every vote of the poll; only when the user agreed"`
 }
 
 type DocMove struct {
@@ -147,6 +166,8 @@ type DocWriteIn struct {
 	ID    string  `json:"id" jsonschema:"page id"`
 	IfSeq *int64  `json:"if_seq,omitempty" jsonschema:"refuse when the document changed after this seq (from doc_read)"`
 	Ops   []DocOp `json:"ops"`
+	// ClearVotes lets this call delete the votes of the polls it deletes or changes beyond what votes allow.
+	ClearVotes bool `json:"clear_votes,omitempty" jsonschema:"lets a delete, update or markdown replace drop the votes of a poll; only when the user agreed"`
 }
 
 type DocWriteOut struct {
@@ -177,14 +198,21 @@ func (h *handler) docRead(ctx context.Context, req *mcp.CallToolRequest, in DocR
 	}
 	d := doc.Load(v.Records)
 	blocks := d.Blocks()
+	people, err := h.docPeople(ctx, u, in.ID)
+	if err != nil {
+		return nil, DocReadOut{}, toolErr("doc_read", err)
+	}
 	out := DocReadOut{Title: v.Page.Title, Seq: v.Seq, EditorsOnline: make([]string, 0, len(v.Online)),
-		Blocks: make([]DocBlockOut, 0, len(blocks)), Markdown: doc.ToMarkdown(mcpBlocks(blocks)), Threads: []DocThreadOut{},
+		Blocks: make([]DocBlockOut, 0, len(blocks)), Markdown: doc.ToMarkdown(mcpBlocks(blocks), people...), Threads: []DocThreadOut{},
 		Suggestions: append([]doc.Suggestion{}, doc.Suggestions(blocks)...)}
 	for _, a := range v.Online {
 		out.EditorsOnline = append(out.EditorsOnline, a.Name)
 	}
 	for _, b := range blocks {
-		out.Blocks = append(out.Blocks, docBlockOut(b))
+		out.Blocks = append(out.Blocks, docBlockOut(b, people))
+	}
+	if err := h.pollResults(ctx, u.ID, in.ID, out.Blocks); err != nil {
+		return nil, DocReadOut{}, toolErr("doc_read", err)
 	}
 	for _, c := range d.Threads() {
 		th := DocThreadOut{ID: c.ID, Block: c.Block, Text: c.Text, By: c.By, At: unixTime(c.At), Resolved: c.Resolved == 1, Replies: []DocReplyOut{}}
@@ -196,8 +224,11 @@ func (h *handler) docRead(ctx context.Context, req *mcp.CallToolRequest, in DocR
 	return nil, out, nil
 }
 
-func docBlockOut(b doc.Block) DocBlockOut {
-	o := DocBlockOut{ID: b.ID, Type: b.Type, Level: b.Level, Fold: b.Fold, Tone: b.Tone, Lang: b.Lang, Checked: b.Checked == 1, Alt: b.Alt, ImageBytes: len(b.Src), Page: b.Page, Source: b.Block}
+func docBlockOut(b doc.Block, people doc.People) DocBlockOut {
+	o := DocBlockOut{ID: b.ID, Type: b.Type, Level: b.Level, Fold: b.Fold, Tone: b.Tone, Lang: b.Lang, Checked: b.Checked == 1, Alt: b.Alt, ImageBytes: len(b.Src), Page: b.Page, Source: b.Block, Poll: pollOut(b.Poll)}
+	if b.Type == "check" {
+		o.Assignee, o.AssigneeLost, o.Due = people.Ref(b.Who), b.Who != 0 && !people.Has(b.Who), b.Due
+	}
 	if b.Type == "code" {
 		o.Text = doc.PlainText(b.Runs)
 	} else {
@@ -225,13 +256,22 @@ func (h *handler) docWrite(ctx context.Context, req *mcp.CallToolRequest, in Doc
 	if err != nil {
 		return nil, DocWriteOut{}, toolErr("doc_write", err)
 	}
-	var made []string
-	seq, err := h.boards.Update(ctx, u.ID, in.ID, doc.Kind.Name, doc.MaxRecords, func(seq int64, recs []live.Record) ([]live.Op, error) {
+	people, err := h.docPeople(ctx, u, in.ID)
+	if err != nil {
+		return nil, DocWriteOut{}, liveErr("doc_write", doc.Kind.Name, err)
+	}
+	var made, cleared []string
+	for _, o := range in.Ops {
+		if o.Update != nil && o.Update.ClearVotes {
+			cleared = append(cleared, o.Update.ID)
+		}
+	}
+	seq, err := h.boards.Update(doc.ForTool(ctx, in.ClearVotes, cleared), u.ID, in.ID, doc.Kind.Name, doc.MaxRecords, func(seq int64, recs []live.Record) ([]live.Op, error) {
 		if in.IfSeq != nil && seq > *in.IfSeq {
 			return nil, &live.ConflictError{ID: "the document"}
 		}
 		d := doc.Load(recs)
-		e := &docEdit{blocks: d.Blocks(), threads: map[string]doc.Comment{}, ids: ids}
+		e := &docEdit{blocks: d.Blocks(), threads: map[string]doc.Comment{}, ids: ids, people: people}
 		for _, c := range d.Threads() {
 			e.threads[c.ID] = c
 		}
@@ -249,6 +289,9 @@ func (h *handler) docWrite(ctx context.Context, req *mcp.CallToolRequest, in Doc
 	if made == nil {
 		made = []string{}
 	}
+	if h.polls != nil && (in.ClearVotes || len(cleared) > 0) {
+		h.polls.Cleared(in.ID)
+	}
 	return nil, DocWriteOut{Seq: seq, IDs: made}, nil
 }
 
@@ -258,6 +301,28 @@ type docEdit struct {
 	ids     func() string
 	ops     []live.Op
 	made    []string
+	people  doc.People
+}
+
+func (h *handler) docPeople(ctx context.Context, u auth.User, pageID string) (doc.People, error) {
+	viewers, err := h.svc.Viewers(ctx, pageID)
+	return doc.PeopleOf(viewers, u), err
+}
+
+func (e *docEdit) assign(b *doc.Block, who, due *string) error {
+	if b.Type != "check" && (derefOr(who, "") != "" || derefOr(due, "") != "") {
+		return errors.New("chỉ khối check nhận assignee và due")
+	}
+	if who != nil {
+		b.Who = 0
+		if *who != "" {
+			if b.Who = e.people.Find(*who); b.Who == 0 {
+				return fmt.Errorf("%s không xem được trang nên không giao việc được", *who)
+			}
+		}
+	}
+	b.Due = derefOr(due, b.Due)
+	return nil
 }
 
 func (e *docEdit) index(id string) (int, error) {
@@ -354,7 +419,7 @@ func shape(b doc.Block, text string, rows [][]string) doc.Block {
 		b.Checked = 0
 	}
 	if b.Type == "table" || b.Type == "image" || b.Type == "divider" {
-		b.Runs = nil
+		b.Runs, b.Who, b.Due = nil, 0, ""
 	}
 	if b.Type != "table" {
 		b.Rows = nil
@@ -381,6 +446,15 @@ func (e *docEdit) one(o DocOp) error {
 			return err
 		}
 		b := shape(doc.Block{ID: e.ids(), Type: in.Type, Level: in.Level, Fold: in.Fold, Tone: in.Tone, Lang: in.Lang, Checked: flag(in.Checked), Src: in.Src, Alt: in.Alt}, in.Text, in.Rows)
+		if err := e.assign(&b, &in.Assignee, &in.Due); err != nil {
+			return err
+		}
+		if in.Poll != nil {
+			if b.Poll, err = e.poll(in.Poll, nil); err != nil {
+				return err
+			}
+			b.Type, b.Runs = "quote", nil
+		}
 		e.made = append(e.made, b.ID)
 		return e.place(i, b)
 	case o.Update != nil:
@@ -391,10 +465,13 @@ func (e *docEdit) one(o DocOp) error {
 		}
 		b := e.blocks[i]
 		if typ := cmp.Or(derefOr(up.Type, ""), b.Type); typ != b.Type {
-			b.Type, b.Fold, b.Tone, b.Lang = typ, "", "", ""
+			b.Type, b.Fold, b.Tone, b.Lang, b.Poll = typ, "", "", "", nil
 		}
 		b.Level = derefOr(up.Level, b.Level)
 		b.Alt = derefOr(up.Alt, b.Alt)
+		if err := e.assign(&b, up.Assignee, up.Due); err != nil {
+			return err
+		}
 		b.Fold, b.Tone, b.Lang = derefOr(up.Fold, b.Fold), derefOr(up.Tone, b.Tone), derefOr(up.Lang, b.Lang)
 		if up.Checked != nil {
 			b.Checked = flag(*up.Checked)
@@ -403,6 +480,9 @@ func (e *docEdit) one(o DocOp) error {
 			b.Runs = nil
 		}
 		b = shape(b, derefOr(up.Text, ""), up.Rows)
+		if err := e.setPoll(&b, up); err != nil {
+			return err
+		}
 		e.blocks[i] = b
 		return e.put(b)
 	case o.Delete != "":
@@ -465,6 +545,7 @@ func (e *docEdit) markdown(m DocMarkdown) error {
 		g := imageRefRe.FindStringSubmatch(line)
 		return g[1] + src[g[2]] + ")"
 	})
+	named, old, used := e.people.With(e.blocks), []doc.Block{}, map[string]bool{}
 	switch m.Mode {
 	case "replace":
 		for _, b := range e.blocks {
@@ -472,14 +553,16 @@ func (e *docEdit) markdown(m DocMarkdown) error {
 				return err
 			}
 		}
-		e.blocks = nil
+		old, e.blocks = e.blocks, nil
 	case "append":
 	default:
 		return errors.New(`mode chỉ nhận "replace" hoặc "append"`)
 	}
-	for _, b := range doc.FromMarkdown(text) {
-		b.ID = e.ids()
-		e.made = append(e.made, b.ID)
+	for _, b := range doc.FromMarkdownFor(text, named) {
+		if !keepPoll(&b, old, used, e.ids) {
+			b.ID = e.ids()
+			e.made = append(e.made, b.ID)
+		}
 		if err := e.place(len(e.blocks), b); err != nil {
 			return err
 		}

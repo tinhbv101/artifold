@@ -14,10 +14,6 @@ func TestRestoreDesignKeepsCommentsAndRetiresArtboards(t *testing.T) {
 	if err := e.write(t, set("comments", "c1", `{"board":"`+first+`","x":0,"y":0,"text":"Trước"}`)); err != nil {
 		t.Fatal(err)
 	}
-	snaps, err := e.srv.History(ctx, e.owner.ID, e.page)
-	if err != nil || len(snaps) != 1 {
-		t.Fatalf("history = %+v, %v", snaps, err)
-	}
 	if err := e.write(t,
 		set("artboards", "b2", `{"name":"Hai","kind":"web","x":2000,"y":0,"w":10,"h":10}`),
 		set("html", "b2", `{"html":"<p>2</p>"}`),
@@ -25,6 +21,10 @@ func TestRestoreDesignKeepsCommentsAndRetiresArtboards(t *testing.T) {
 		set("comments", "c2", `{"board":"`+first+`","x":0,"y":0,"text":"Sau"}`),
 	); err != nil {
 		t.Fatal(err)
+	}
+	snaps, err := e.srv.History(ctx, e.owner.ID, e.page)
+	if err != nil || len(snaps) != 1 {
+		t.Fatalf("history = %+v, %v", snaps, err)
 	}
 	if _, err := e.srv.Restore(ctx, e.owner.ID, e.page, snaps[0].ID); err != nil {
 		t.Fatalf("restore: %v", err)

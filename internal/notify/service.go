@@ -18,6 +18,7 @@ type Pages interface {
 	Viewers(ctx context.Context, pageID string) ([]auth.User, error)
 	OwnerVersion(ctx context.Context, pageID string) (owner int64, version int, err error)
 	Access(ctx context.Context, userID int64, id string) (pages.Page, error)
+	VisibleTitles(ctx context.Context, u auth.User, ids []string) (map[string]string, error)
 }
 
 // Users is satisfied by *auth.Store.

@@ -238,13 +238,17 @@ func (s *Service) Watch(key string, srcs []string) {
 	s.bound[key] = srcs
 }
 
+// Watching lists the keys that Watch bound to the source page.
+func (s *Service) Watching(pageID string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Collect(maps.Keys(s.watched[pageID]))
+}
+
 // Changed is called after any live commit: dashboards that someone read from that page get a refresh signal,
 // at most one per RefreshEvery plus one at the end of a busy window.
 func (s *Service) Changed(pageID string) {
-	s.mu.Lock()
-	dashes := slices.Collect(maps.Keys(s.watched[pageID]))
-	s.mu.Unlock()
-	for _, d := range dashes {
+	for _, d := range s.Watching(pageID) {
 		s.signal(d)
 	}
 }

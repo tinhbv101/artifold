@@ -55,7 +55,7 @@ func TestOnNewLiveVersionFiresForLivePagesOnly(t *testing.T) {
 	ctx := context.Background()
 	owner := e.user(t, "owner@example.test")
 	var got []string
-	e.svc.OnNewLiveVersion(func(id string) { got = append(got, id) })
+	e.svc.OnNewLiveVersion(func(_ context.Context, id string) { got = append(got, id) })
 	e.create(t, owner, "plain")
 	b, err := e.svc.Create(ctx, owner, "board", []File{{Path: "index.html", Data: []byte(boardShell)}})
 	if err != nil {

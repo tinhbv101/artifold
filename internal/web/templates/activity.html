@@ -4,6 +4,7 @@
     <div class="flex items-center gap-1"><h1 class="page-title">{{t "common.activity"}}</h1>{{template "help-link" "notifications"}}</div>
     <div class="flex flex-wrap items-center gap-2">
       {{if not .User.External}}<a href="/approvals" class="btn btn-ghost btn-sm">{{t "approvals.title"}}{{with .Approvals}}{{with call .}} ({{.}}){{end}}{{end}}</a>{{end}}
+      <a href="/my-work?kind=reminder" class="btn btn-ghost btn-sm">{{t "remind.list"}}</a>
       <a href="/activity/threads" class="btn btn-ghost btn-sm">{{t "common.my_feedback"}}</a>
       {{if .Activity}}
       <form method="post" action="/activity/read">
@@ -23,6 +24,7 @@
       <span class="avatar{{if .Read}} avatar-muted{{end}}" aria-hidden="true">{{printf "%.1s" $actor}}</span>
       <span class="min-w-0 flex-1">
         <span class="block text-sm{{if not .Read}} font-medium{{end}}">{{if .Text}}{{.Text}}{{else if eq .Kind "passkey"}}{{t "activity.passkey_0_added" .Ref}}{{else if eq .Kind "passkey_removed"}}{{t "activity.passkey_0_removed" .Ref}}{{else if eq .Kind "passkey_clone"}}{{t "activity.passkey_0_clone" .Ref}}{{else if eq .Kind "new_device"}}{{t "activity.new_device_0" .Ref}}{{else if .Phrase}}{{tv .Phrase $actor}}:{{else if eq .Kind "automation"}}{{t "activity.automation"}} {{slice .Ref 1}}{{if .PageTitle}} —{{end}}{{else if eq .Kind "retention"}}{{t "activity.moves_trash_0_because_has" .Ref}}{{else if eq .Kind "due"}}{{t "activity.task_yours_due_soon"}}{{else}}{{$actor}} {{if eq .Kind "mention"}}{{t "activity.mentioned"}}{{else if eq .Kind "reply"}}{{t "activity.replied_comment"}}{{else if eq .Kind "share"}}{{t "activity.shared"}}{{else if eq .Kind "review_request"}}{{t "activity.asked_review"}}{{else if eq .Kind "review_decision"}}{{t "activity.responded_review_request"}}{{else if eq .Kind "assign"}}{{t "activity.assigned_task"}}{{else if eq .Kind "suggest"}}{{t "activity.suggested_edit"}}{{else if eq .Kind "version"}}{{t "activity.published_new_version"}}{{else if eq .Kind "audience"}}{{t "activity.opened_parent_more_people"}}{{else}}{{t "activity.commented"}}{{end}}{{end}}{{if not .Text}} <span class="font-medium">{{.PageTitle}}</span>{{end}}{{if eq .Kind "share"}} {{t "activity.with_you"}}{{end}}</span>
+        {{with .Memo}}<span class="block text-sm break-words">{{.}}</span>{{end}}
         <time class="text-xs text-muted" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .CreatedAt}} UTC">{{ago .CreatedAt}}</time>
       </span>
       {{if not .Read}}<span class="size-2 shrink-0 rounded-full bg-clay" aria-hidden="true"></span><span class="sr-only">{{t "common.unread"}}</span>{{end}}
@@ -63,6 +65,7 @@
         <a href="{{.Href}}" class="flex min-w-0 flex-1 items-center gap-3">
           <span class="min-w-0 flex-1">
             <span class="block truncate text-sm font-medium">{{or .Text .PageTitle (t "activity.automatic_notification")}}</span>
+            {{with .Memo}}<span class="block text-sm break-words">{{.}}</span>{{end}}
             <time class="text-xs text-muted" datetime="{{.SnoozedUntil.Format "2006-01-02T15:04:05Z07:00"}}">{{t "activity.remind_at"}} {{.SnoozedUntil.Local.Format "15:04 02/01"}}</time>
           </span>
         </a>

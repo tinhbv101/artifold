@@ -36,6 +36,14 @@ const (
 // ErrStepClosed means the step a decision, withdrawal or reassignment was made for is no longer open.
 var ErrStepClosed = errors.New("this approval step is already closed")
 
+type sheetLocked string
+
+func (e sheetLocked) Error() string        { return string(e) }
+func (e sheetLocked) Is(target error) bool { return target == pages.ErrLocked }
+
+// ErrSheetLocked keeps a request open whose approval cannot reach the locked answer sheet; it matches pages.ErrLocked.
+const ErrSheetLocked = sheetLocked("Bảng câu trả lời đã chốt nên chưa duyệt xong được. Yêu cầu vẫn mở: hãy duyệt lại sau khi bảng được mở chốt.")
+
 // ApprovalEvent is a committed change of a request. Users are who it concerns: the people asked to decide, the
 // submitter of a closed request, or the form's owner when nobody can decide the open step.
 type ApprovalEvent struct {
@@ -112,6 +120,7 @@ type Request struct {
 	ClosedAt    *time.Time    `json:"closed_at,omitempty"`
 	Trashed     bool          `json:"form_in_trash,omitempty"`
 	Stuck       bool          `json:"stuck,omitempty"`
+	SheetLocked bool          `json:"sheet_locked,omitempty"`
 	Answers     []Answer      `json:"answers,omitempty"`
 	Steps       []RequestStep `json:"steps,omitempty"`
 	CanDecide   bool          `json:"can_decide,omitempty"`
@@ -178,6 +187,9 @@ func (s *Service) startRequest(ctx context.Context, formID string, by int64, ans
 	now := s.now().Unix()
 	var id int64
 	err = s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := pages.CheckUnlocked(ctx, tx, formID); err != nil {
+			return err
+		}
 		if err := tx.QueryRowContext(ctx, `INSERT INTO form_requests(form_id, title, submitter_id, answers, status, step, created_at, mirror_at)
 			VALUES (?1, (SELECT title FROM pages WHERE id = ?1), ?, ?, ?, 1, ?, ?) RETURNING id`,
 			formID, by, string(data), StatusRunning, now, now).Scan(&id); err != nil {
@@ -414,6 +426,11 @@ func (s *Service) Request(ctx context.Context, u auth.User, id int64) (Request, 
 	r.Stuck = r.Steps[r.Step-1].Stuck
 	r.CanWithdraw = r.SubmitterID == u.ID && r.Status == StatusRunning
 	r.CanReplace = owner && r.Status == StatusRunning
+	if r.CanDecide || r.CanReplace {
+		if _, r.SheetLocked, err = pages.FormLocks(ctx, s.db, r.FormID); err != nil {
+			return Request{}, err
+		}
+	}
 	var answers string
 	if err := s.db.QueryRowContext(ctx, `SELECT answers FROM form_requests WHERE id = ?`, id).Scan(&answers); err != nil {
 		return Request{}, err
@@ -452,14 +469,14 @@ func (s *Service) Decide(ctx context.Context, u auth.User, id int64, step int, d
 func (s *Service) decide(ctx context.Context, uid, id int64, step int, decision, note string) (bool, error) {
 	done := false
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		var status, mode, own string
+		var status, mode, own, formID string
 		var cur, steps, submitter int64
 		var allowSelf bool
-		err := tx.QueryRowContext(ctx, `SELECT r.status, r.step, r.submitter_id, s.mode, s.allow_self, a.decision,
+		err := tx.QueryRowContext(ctx, `SELECT r.status, r.step, r.submitter_id, s.mode, s.allow_self, a.decision, r.form_id,
 				(SELECT count(*) FROM form_request_steps x WHERE x.request_id = r.id)
 			FROM form_requests r JOIN form_request_steps s ON s.request_id = r.id
 			JOIN form_request_approvers a ON a.request_id = s.request_id AND a.step = s.step
-			WHERE r.id = ? AND s.step = ? AND a.user_id = ?`, id, step, uid).Scan(&status, &cur, &submitter, &mode, &allowSelf, &own, &steps)
+			WHERE r.id = ? AND s.step = ? AND a.user_id = ?`, id, step, uid).Scan(&status, &cur, &submitter, &mode, &allowSelf, &own, &formID, &steps)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			return pages.ErrForbidden
@@ -490,6 +507,11 @@ func (s *Service) decide(ctx context.Context, uid, id int64, step int, decision,
 			return nil
 		}
 		if cur == steps {
+			if _, locked, err := pages.FormLocks(ctx, tx, formID); err != nil {
+				return err
+			} else if locked {
+				return ErrSheetLocked
+			}
 			return closeRequest(ctx, tx, id, StatusApproved, now)
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE form_requests SET step = step + 1, rev = rev + 1, mirror_at = ? WHERE id = ?`, now, id)

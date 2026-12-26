@@ -1428,6 +1428,7 @@
         showBoard();
       },
       refresh: () => { if (mode) showBoard(); },
+      ask: (m) => overFrame?.el.contentWindow?.postMessage(m, '*'),
       // Only the frame that made the edit already shows it; a newer frame must reload.
       shown: (id, html, base) => { if (overFrame?.id === id && overFrame.base === base) overFrame.html = html, overFrame.view = rendered(html, d.comps()); },
       send(ops) {
@@ -1448,6 +1449,7 @@
         lead = null;
         paintFollow();
         roEl.hidden = Boolean(me?.canEdit);
+        roEl.textContent = me?.locked ? loc('Đã chốt') : loc('Chỉ xem');
         gate();
         changed(st);
         autoFit();
@@ -1465,6 +1467,7 @@
       onPresence,
       onStatus: setStatus,
       onNotice: toast,
+      onLocking: () => TX?.locking(),
       onGone: () => {
         me = live.me;
         roEl.hidden = Boolean(me?.canEdit);

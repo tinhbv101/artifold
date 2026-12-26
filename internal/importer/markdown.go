@@ -72,7 +72,7 @@ func convertMarkdown(a *archive, name string, lim Limits) ([]output, error) {
 		return nil, fail
 	}
 	md = rewriteLinks(md, dir)
-	blocks, skipped := fitBlocks(name, doc.FromMarkdown(md))
+	blocks, skipped := fitBlocks(name, doc.FromMarkdownFor(md, nil))
 	o.blocks, o.skipped = blocks, append(o.skipped, skipped...)
 	return []output{o}, nil
 }

@@ -70,7 +70,7 @@ window.Whiteboard.register((api) => {
     else if (e.key === '.' || e.key === '>') walk(1, e.key === '>');
     else if (e.key === ',' || e.key === '<') walk(-1, e.key === '<');
     else if (e.key !== 'Enter') return;
-    else if (api.canEdit() && api.tool !== 'select') place();
+    else if ((api.canEdit() || api.tool === 'comment') && api.tool !== 'select') place();
     else if (api.selection.length === 1 && api.canEdit()) api.startEdit(api.selection[0]);
     else walk(1);
     e.preventDefault();

@@ -242,8 +242,9 @@
       });
     }
 
+    const isRemark = (o) => o.coll === 'comments' && !(o.op === 'patch' && isObj(o.fields) && Object.hasOwn(o.fields, 'text'));
     function edit(input) {
-      if (!input.length || !C.me?.canEdit) return;
+      if (!input.length || !(C.me?.canEdit || (C.me?.canComment && input.every(isRemark)))) return;
       const ops = withValidSides(input);
       C.state = applyOps(C.state, ops).state;
       C.outbox.push(ops);
@@ -340,7 +341,7 @@
     }
     async function flush() {
       C.flushTimer = 0;
-      if (!C.canSend()) return; // the next hello resumes
+      if (!C.canPost()) return; // the next hello resumes
       if (checkpointing) return;
       const ops = C.outbox.take();
       if (!ops) return;
@@ -375,6 +376,12 @@
       } else if (r.status === 403) {
         // Stream already closed by the revoke, or a second 403: edit rights are gone.
         return C.revoke();
+      } else if (r.status === 409 && body.locked === true) {
+        C.revoke(true);
+        C.es?.close();
+        C.es = null;
+        C.connect();
+        return;
       } else if (r.status === 409 && body.conflict === true && Array.isArray(body.refused) && (held = C.outbox.conflict(body.refused[0]))) {
         settle(held);
       } else {
@@ -436,7 +443,7 @@
     Object.assign(C, { root, world, selLayer, tmpLayer, marq, cursorLayer, head, statusEl, roEl, people, zoomBar, view, nodes, sizes,
       peers, selected, undoStack, redoStack, base, loadedAt, measure, listeners, pluginTools, knobGestures, keyHooks, moveHooks,
       handleHooks, panels, pointHooks, emit, renderIds, renderAll, showTitle, applyRemote, editGone, paint, schedule, zoomAt, fitOnce, fit,
-      resizable, EDITABLE, boxed, elsNow, pOp, toast, edit, commit, undo, newId, orderOp, create, removeSelected, duplicate, toFront,
+      isRemark, resizable, EDITABLE, boxed, elsNow, pOp, toast, edit, commit, undo, newId, orderOp, create, removeSelected, duplicate, toFront,
       scheduleFlush, checkpoint, settle, selChanged, select, withGroups, elExtent, elBox });
   });
 })();

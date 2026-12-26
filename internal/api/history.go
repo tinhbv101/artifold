@@ -17,6 +17,8 @@ func liveFail(err error) (int, any, error) {
 		return 0, nil, pages.ErrNotFound
 	case errors.Is(err, live.ErrRate):
 		return http.StatusTooManyRequests, map[string]string{"error": err.Error()}, nil
+	case errors.Is(err, pages.ErrLocked):
+		return 0, nil, err
 	case errors.As(err, new(*live.RefusedError)):
 		return http.StatusConflict, map[string]string{"error": err.Error()}, nil
 	case errors.Is(err, live.ErrLimit):
@@ -49,9 +51,13 @@ func (a api) liveRestore(r *http.Request, u auth.User) (int, any, error) {
 	if err := dashboard.ConfirmChange(r.Context(), a.d.Live, a.d.Pages, u, r.PathValue("id"), in.Confirm, dashboard.RestoredFrom(r.Context(), a.d.Live, u, sid)); err != nil {
 		return liveFail(err)
 	}
-	seq, err := a.d.Live.Restore(r.Context(), u.ID, r.PathValue("id"), sid)
+	done, err := a.d.Live.Restore(r.Context(), u.ID, r.PathValue("id"), sid)
 	if err != nil {
 		return liveFail(err)
 	}
-	return http.StatusOK, map[string]int64{"seq": seq}, nil
+	out := map[string]any{"seq": done.Seq}
+	if len(done.Kept) > 0 {
+		out["kept_polls"] = done.Kept
+	}
+	return http.StatusOK, out, nil
 }

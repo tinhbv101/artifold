@@ -9,7 +9,7 @@ import (
 	"teampages/internal/live"
 )
 
-var draftRules = &live.DraftRules{Coll: "blocks", Clean: cleanDraft, Check: checkDraft, Merge: MergeDraft}
+var draftRules = &live.DraftRules{Coll: "blocks", Clean: cleanDraft, Check: checkDraft, Merge: MergeDraft, Held: heldPolls}
 
 var errDraftSuggestion = errors.New("bản nháp không nhận đề xuất; hãy sửa trực tiếp")
 
@@ -77,19 +77,36 @@ func preview(b Block) string {
 	return live.JoinText(parts)
 }
 
-var styles = []struct {
+type style struct {
 	name string
-	of   func(*Block) *string
-}{
-	{"tone", func(b *Block) *string { return &b.Tone }},
-	{"lang", func(b *Block) *string { return &b.Lang }},
-	{"fold", func(b *Block) *string { return &b.Fold }},
+	get  func(Block) string
+	copy func(to *Block, from Block)
+}
+
+var styles = []style{
+	{"tone", func(b Block) string { return b.Tone }, func(to *Block, from Block) { to.Tone = from.Tone }},
+	{"lang", func(b Block) string { return b.Lang }, func(to *Block, from Block) { to.Lang = from.Lang }},
+	{"fold", func(b Block) string { return b.Fold }, func(to *Block, from Block) { to.Fold = from.Fold }},
+	{"who", func(b Block) string {
+		if b.Who == 0 {
+			return ""
+		}
+		return strconv.FormatInt(b.Who, 10)
+	}, func(to *Block, from Block) { to.Who = from.Who }},
+	{"due", func(b Block) string { return b.Due }, func(to *Block, from Block) { to.Due = from.Due }},
+	{"poll", func(b Block) string {
+		if b.Poll == nil {
+			return ""
+		}
+		data, _ := Marshal(b.Poll)
+		return string(data)
+	}, func(to *Block, from Block) { to.Poll = from.Poll }},
 }
 
 func styleDiff(a, b Block) (inA, inB map[string]string) {
 	inA, inB = map[string]string{}, map[string]string{}
 	for _, f := range styles {
-		if x, y := *f.of(&a), *f.of(&b); x != y {
+		if x, y := f.get(a), f.get(b); x != y {
 			inA[f.name], inB[f.name] = x, y
 		}
 	}
@@ -106,6 +123,9 @@ type merger struct {
 }
 
 func (m *merger) set(id string, b Block) error {
+	if b.Poll != nil {
+		b.Runs = b.Poll.Runs()
+	}
 	data, err := Marshal(b)
 	if err != nil {
 		return err
@@ -220,7 +240,9 @@ func (m *merger) one(id string, base, ours, theirs map[string]Block, pick live.D
 func mergeApart(base, ours, theirs Block) (Block, bool) {
 	frame := func(b Block) string {
 		b.Runs, b.Rows = nil, nil
-		b.Tone, b.Lang, b.Fold = "", "", ""
+		for _, f := range styles {
+			f.copy(&b, Block{})
+		}
 		return content(b)
 	}
 	if hasPending(theirs) || frame(base) != frame(ours) || frame(base) != frame(theirs) {
@@ -229,12 +251,12 @@ func mergeApart(base, ours, theirs Block) (Block, bool) {
 	left, out := mergeSteps, theirs
 	var ok bool
 	for _, f := range styles {
-		b, o, t := f.of(&base), f.of(&ours), f.of(&out)
-		if *o != *b && *t != *b && *o != *t {
+		b, o, t := f.get(base), f.get(ours), f.get(theirs)
+		if o != b && t != b && o != t {
 			return Block{}, false
 		}
-		if *o != *b {
-			*t = *o
+		if o != b {
+			f.copy(&out, ours)
 		}
 	}
 	if out.Runs, ok = mergeRunsApart(base.Runs, ours.Runs, theirs.Runs, &left); !ok {
@@ -292,7 +314,7 @@ func touched(base, side []atom, m []int) []bool {
 }
 
 func (m *merger) conflict(id, kind string, bb, ob, tb Block, pick live.DraftPick) error {
-	if pick.Text != nil && textTypes[firstType(ob, tb)] {
+	if pick.Text != nil && ob.Poll == nil && tb.Poll == nil && textTypes[firstType(ob, tb)] {
 		nb := ob
 		if kind == "deleted_in_draft" {
 			nb = tb

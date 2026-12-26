@@ -22,6 +22,8 @@ func NotePath(n Note) string {
 	switch n.Kind {
 	case KindReadRequest, KindReadReminder:
 		return "/a/" + n.PageID + "#reads"
+	case KindRetentionLocked:
+		return "/a/" + n.PageID
 	case KindReviewDay:
 		return "/a/" + n.PageID + "#freshness"
 	}

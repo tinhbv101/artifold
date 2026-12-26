@@ -132,14 +132,11 @@ func (a api) enablePublicLink(r *http.Request, u auth.User) (int, any, error) {
 			return 0, nil, err
 		}
 	}
-	if err := dashboard.ConfirmLink(r.Context(), a.d.Live, a.d.Pages, u, id, in.Confirm); err != nil {
-		return 0, nil, err
-	}
-	tok, err := a.d.Pages.EnablePublicLink(r.Context(), u, id)
+	o, err := dashboard.EnableLink(r.Context(), a.d.Live, a.d.Pages, u, id, pages.LinkPatch{}, in.Confirm)
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, map[string]string{"public_url": a.publicURL(tok)}, nil
+	return http.StatusOK, map[string]string{"public_url": a.publicURL(o.Token)}, nil
 }
 
 func (a api) disablePublicLink(r *http.Request, u auth.User) (int, any, error) {
@@ -152,12 +149,17 @@ func (a api) linkOptionsJSON(o pages.LinkOptions) map[string]any {
 		d := o.ExpiresAt.In(pages.LinkZone).AddDate(0, 0, -1).Format("2006-01-02")
 		exp = &d
 	}
+	var opens *string
+	if !o.OpensAt.IsZero() {
+		at := ts(o.OpensAt)
+		opens = &at
+	}
 	var url *string
 	if o.Token != "" {
 		u := a.publicURL(o.Token)
 		url = &u
 	}
-	return map[string]any{"public_url": url, "expires": exp, "has_password": o.HasPassword, "guest_comments": o.GuestComments}
+	return map[string]any{"public_url": url, "expires": exp, "opens_at": opens, "has_password": o.HasPassword, "guest_comments": o.GuestComments}
 }
 
 func (a api) publicLinkOptions(r *http.Request, u auth.User) (int, any, error) {
@@ -171,6 +173,7 @@ func (a api) publicLinkOptions(r *http.Request, u auth.User) (int, any, error) {
 func (a api) patchPublicLink(r *http.Request, u auth.User) (int, any, error) {
 	var in struct {
 		Expires       *string `json:"expires"`
+		OpensAt       *string `json:"opens_at"`
 		Password      string  `json:"password"`
 		ClearPassword bool    `json:"clear_password"`
 		GuestComments *bool   `json:"guest_comments"`
@@ -179,11 +182,11 @@ func (a api) patchPublicLink(r *http.Request, u auth.User) (int, any, error) {
 	if err := readJSON(r, &in); err != nil {
 		return 0, nil, err
 	}
-	if err := dashboard.ConfirmLinkExpiry(r.Context(), a.d.Live, a.d.Pages, u, r.PathValue("id"), in.Expires, in.Confirm); err != nil {
+	if err := dashboard.ConfirmLinkTimes(r.Context(), a.d.Live, a.d.Pages, u, r.PathValue("id"), in.Expires, in.OpensAt, in.Confirm); err != nil {
 		return 0, nil, err
 	}
 	o, err := a.d.Pages.PatchPublicLinkOptions(r.Context(), u, r.PathValue("id"), pages.LinkPatch{
-		Expires: in.Expires, Password: in.Password, ClearPassword: in.ClearPassword, GuestComments: in.GuestComments})
+		Expires: in.Expires, OpensAt: in.OpensAt, Password: in.Password, ClearPassword: in.ClearPassword, GuestComments: in.GuestComments})
 	if err != nil {
 		return 0, nil, err
 	}

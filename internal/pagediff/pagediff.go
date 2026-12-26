@@ -34,7 +34,7 @@ func Compare(ctx context.Context, ps *pages.Service, ls *live.Server, u auth.Use
 		return Result{}, err
 	}
 	if p.LiveKind != "" {
-		return compareLive(ctx, ls, u, pageID, from, to)
+		return compareLive(ctx, ps, ls, u, pageID, from, to)
 	}
 	a, errA := version(p, from)
 	b, errB := version(p, to)
@@ -78,7 +78,7 @@ func files(ctx context.Context, ps *pages.Service, u auth.User, pageID string, v
 	return out, nil
 }
 
-func compareLive(ctx context.Context, ls *live.Server, u auth.User, pageID, from, to string) (Result, error) {
+func compareLive(ctx context.Context, ps *pages.Service, ls *live.Server, u auth.User, pageID, from, to string) (Result, error) {
 	kind, before, after, err := ls.DiffSides(ctx, u.ID, pageID, from, to)
 	if err != nil {
 		return Result{}, err
@@ -86,7 +86,11 @@ func compareLive(ctx context.Context, ls *live.Server, u auth.User, pageID, from
 	res := Result{Kind: kind, From: from, To: to}
 	switch kind {
 	case doc.Kind.Name:
-		res.Blocks = doc.Diff(before, after)
+		viewers, err := ps.Viewers(ctx, pageID)
+		if err != nil {
+			return Result{}, err
+		}
+		res.Blocks = doc.Diff(before, after, doc.PeopleOf(viewers, u)...)
 	case sheet.Kind.Name:
 		ch := sheet.Diff(before, after)
 		res.Sheet = &ch

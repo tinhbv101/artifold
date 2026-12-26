@@ -43,6 +43,12 @@ func ParseFilter(q url.Values) (ListFilter, error) {
 		}
 		f.Outdated = true
 	}
+	if v := q.Get("locked"); v != "" {
+		if v != "1" {
+			return ListFilter{}, fmt.Errorf("%w: locked %q", ErrInvalid, v)
+		}
+		f.Locked = true
+	}
 	if _, ok := tabWhere[f.Tab]; !ok {
 		return ListFilter{}, fmt.Errorf("%w: tab %q", ErrInvalid, f.Tab)
 	}
@@ -94,6 +100,9 @@ func (f ListFilter) Values() url.Values {
 	if f.Outdated {
 		v.Set("outdated", "1")
 	}
+	if f.Locked {
+		v.Set("locked", "1")
+	}
 	if !f.From.IsZero() {
 		v.Set("updated_from", f.From.Format(dateLayout))
 	}
@@ -104,7 +113,7 @@ func (f ListFilter) Values() url.Values {
 }
 
 func (f ListFilter) Narrowed() bool {
-	return f.Parent != "" || f.Kind != "" || f.Owner != "" || f.Tag != "" || f.Review != "" || f.Outdated || f.Folder > 0 || f.Workspace > 0 || !f.From.IsZero() || !f.To.IsZero()
+	return f.Parent != "" || f.Kind != "" || f.Owner != "" || f.Tag != "" || f.Review != "" || f.Outdated || f.Locked || f.Folder > 0 || f.Workspace > 0 || !f.From.IsZero() || !f.To.IsZero()
 }
 
 func (f ListFilter) where(today string) (string, []any, error) {
@@ -134,6 +143,9 @@ func (f ListFilter) where(today string) (string, []any, error) {
 	if f.Outdated {
 		sb.WriteString(` AND ` + outdatedExpr)
 		args = append(args, today)
+	}
+	if f.Locked {
+		sb.WriteString(` AND p.locked_at IS NOT NULL`)
 	}
 	if f.Workspace > 0 {
 		sb.WriteString(` AND p.workspace_id = ?`)
@@ -217,14 +229,7 @@ func normalizeTag(t string) string {
 	return strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(t), "#")))
 }
 
-func (s *Service) SetTags(ctx context.Context, u auth.User, id string, tags []string) ([]string, error) {
-	p, err := s.authorize(ctx, u, id, RoleEdit)
-	if err != nil {
-		return nil, err
-	}
-	if p.DeletedAt != nil {
-		return nil, ErrNotFound
-	}
+func cleanTags(tags []string) ([]string, error) {
 	clean := []string{}
 	for _, t := range tags {
 		t = normalizeTag(t)
@@ -240,11 +245,57 @@ func (s *Service) SetTags(ctx context.Context, u auth.User, id string, tags []st
 		return nil, fmt.Errorf("%w: at most %d tags", ErrInvalid, maxTags)
 	}
 	slices.Sort(clean)
+	return clean, nil
+}
+
+func (s *Service) SetTags(ctx context.Context, u auth.User, id string, tags []string) ([]string, error) {
+	return s.editTags(ctx, u, id, func([]string) []string { return tags })
+}
+
+// AddTag gives the page one more tag.
+func (s *Service) AddTag(ctx context.Context, u auth.User, id, tag string) error {
+	if normalizeTag(tag) == "" {
+		return errNoTag
+	}
+	_, err := s.editTags(ctx, u, id, func(now []string) []string { return append(now, tag) })
+	return err
+}
+
+// RemoveTag takes one tag off the page, if it has it.
+func (s *Service) RemoveTag(ctx context.Context, u auth.User, id, tag string) error {
+	_, err := s.editTags(ctx, u, id, func(now []string) []string {
+		return slices.DeleteFunc(now, func(t string) bool { return t == normalizeTag(tag) })
+	})
+	return err
+}
+
+var errNoTag = fmt.Errorf("%w: hãy nhập một thẻ", ErrInvalid)
+
+func (s *Service) editTags(ctx context.Context, u auth.User, id string, edit func(now []string) []string) ([]string, error) {
+	p, err := s.authorize(ctx, u, id, RoleEdit)
+	if err != nil {
+		return nil, err
+	}
+	if p.DeletedAt != nil {
+		return nil, ErrNotFound
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
+	var list string
+	if err := tx.QueryRowContext(ctx, `SELECT json_group_array(tag) FROM page_tags WHERE page_id = ?`, id).Scan(&list); err != nil {
+		return nil, err
+	}
+	var now []string
+	if err := json.Unmarshal([]byte(list), &now); err != nil {
+		return nil, err
+	}
+	clean, err := cleanTags(edit(now))
+	if err != nil {
+		return nil, err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM page_tags WHERE page_id = ?`, id); err != nil {
 		return nil, err
 	}

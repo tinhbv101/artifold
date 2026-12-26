@@ -110,9 +110,14 @@ func (s *Store) applyIn(ctx context.Context, tx *sql.Tx, pageID string, by Autho
 		return Result{}, opIDs{}, err
 	}
 
+	locked, err := lockedFor(ctx, tx, pageID, by)
+	if err != nil {
+		return Result{}, opIDs{}, err
+	}
+
 	now := s.now()
 	res := Result{Applied: []Record{}, Skipped: []string{}}
-	b := &batch{k: k, by: by, now: now, seq: seq, rows: map[key]*row{}, work: batchWork{steps: mergeBudget, follow: followBytes}, src: &storedPage{ctx, tx, pageID}}
+	b := &batch{k: k, by: by, locked: locked && by.ID != 0, now: now, seq: seq, rows: map[key]*row{}, work: batchWork{steps: mergeBudget, follow: followBytes}, src: &storedPage{ctx, tx, pageID}}
 	ids := opIDs{uid: by.ID}
 	for _, o := range ops {
 		if err := checkOpShape(o); err != nil {
@@ -125,6 +130,9 @@ func (s *Store) applyIn(ctx context.Context, tx *sql.Tx, pageID string, by Autho
 			return Result{}, opIDs{}, err
 		} else if again {
 			continue
+		}
+		if locked && !k.allowedLocked(by, o) {
+			return Result{}, opIDs{}, errLocked()
 		}
 		if o.IfSeq != nil {
 			if r, err := b.row(key{o.Coll, o.ID}); err != nil {
@@ -187,6 +195,15 @@ func (s *Store) applyIn(ctx context.Context, tx *sql.Tx, pageID string, by Autho
 	}
 
 	seq++
+	if k.Index != nil {
+		changed := make([]Record, len(order))
+		for i, rk := range order {
+			changed[i] = Record{Coll: rk.coll, ID: rk.id, Data: rows[rk].data, Seq: seq, Deleted: !rows[rk].live}
+		}
+		if res.Assigned, err = k.Index(ctx, tx, IndexBatch{PageID: pageID, By: by, Now: now, Changed: changed}); err != nil {
+			return Result{}, opIDs{}, err
+		}
+	}
 	for _, rk := range order {
 		r := rows[rk]
 		var data any // NULL for tombstones

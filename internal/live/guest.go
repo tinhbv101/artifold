@@ -69,7 +69,7 @@ func (s *Server) guestComments(w http.ResponseWriter, r *http.Request, rawTok st
 	}
 	p, err := s.pages.PublicGuestLive(r.Context(), ct.PageID, ct.LinkGen)
 	if err != nil {
-		if !errors.Is(err, pages.ErrNotFound) && !errors.Is(err, pages.ErrForbidden) && !errors.Is(err, pages.ErrLinkExpired) {
+		if !errors.Is(err, pages.ErrNotFound) && !errors.Is(err, pages.ErrForbidden) && !errors.Is(err, pages.ErrLinkExpired) && !errors.As(err, new(*pages.LinkPendingError)) {
 			log.Printf("live guest %s: %v", ct.PageID, err)
 		}
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "trang này không nhận bình luận của khách"})

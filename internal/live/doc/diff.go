@@ -19,11 +19,11 @@ type BlockChange struct {
 
 const embeddedImage = "ảnh nhúng"
 
-func blockText(b Block) string {
+func blockText(b Block, people People) string {
 	if strings.HasPrefix(b.Src, "data:") {
 		b.Src = embeddedImage
 	}
-	return strings.TrimSpace(ToMarkdown([]Block{b}))
+	return strings.TrimSpace(ToMarkdown([]Block{b}, people...))
 }
 
 func sameBlock(a, b Block) bool {
@@ -31,8 +31,8 @@ func sameBlock(a, b Block) bool {
 	return reflect.DeepEqual(a, b)
 }
 
-// Diff lists the blocks that differ between two doc states, in the order of the newer one with removed blocks where they were.
-func Diff(before, after []live.Record) []BlockChange {
+// Diff lists the blocks that differ between two doc states, naming people in tasks, in the order of the newer one with removed blocks where they were.
+func Diff(before, after []live.Record, people ...Person) []BlockChange {
 	a, b := Load(before).Blocks(), Load(after).Blocks()
 	inA, inB := map[string]Block{}, map[string]bool{}
 	for _, x := range a {
@@ -47,29 +47,29 @@ func Diff(before, after []live.Record) []BlockChange {
 		switch op {
 		case diff.Same:
 			if !sameBlock(a[i], b[j]) {
-				out = append(out, BlockChange{ID: b[j].ID, Status: "changed", Type: b[j].Type, Spans: diff.Inline(blockText(a[i]), blockText(b[j]))})
+				out = append(out, BlockChange{ID: b[j].ID, Status: "changed", Type: b[j].Type, Spans: diff.Inline(blockText(a[i], people), blockText(b[j], people))})
 			}
 			i, j = i+1, j+1
 		case diff.Del:
 			if !inB[a[i].ID] {
-				out = append(out, BlockChange{ID: a[i].ID, Status: "removed", Type: a[i].Type, Text: blockText(a[i])})
+				out = append(out, BlockChange{ID: a[i].ID, Status: "removed", Type: a[i].Type, Text: blockText(a[i], people)})
 			}
 			i++
 		case diff.Add:
-			out = append(out, added(inA, b[j]))
+			out = append(out, added(inA, b[j], people))
 			j++
 		}
 	}
 	return out
 }
 
-func added(inA map[string]Block, b Block) BlockChange {
+func added(inA map[string]Block, b Block, people People) BlockChange {
 	old, moved := inA[b.ID]
 	switch {
 	case !moved:
-		return BlockChange{ID: b.ID, Status: "added", Type: b.Type, Text: blockText(b)}
+		return BlockChange{ID: b.ID, Status: "added", Type: b.Type, Text: blockText(b, people)}
 	case sameBlock(old, b):
-		return BlockChange{ID: b.ID, Status: "moved", Type: b.Type, Text: blockText(b)}
+		return BlockChange{ID: b.ID, Status: "moved", Type: b.Type, Text: blockText(b, people)}
 	}
-	return BlockChange{ID: b.ID, Status: "moved", Type: b.Type, Spans: diff.Inline(blockText(old), blockText(b))}
+	return BlockChange{ID: b.ID, Status: "moved", Type: b.Type, Spans: diff.Inline(blockText(old, people), blockText(b, people))}
 }

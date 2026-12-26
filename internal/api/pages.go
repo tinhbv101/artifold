@@ -48,6 +48,11 @@ type pageJSON struct {
 	WorkspaceID  *int64   `json:"workspace_id"`
 	Review       string   `json:"review"`
 	Outdated     bool     `json:"outdated,omitempty"`
+	LockedAt     *string  `json:"locked_at,omitempty"`
+	LockedBy     string   `json:"locked_by,omitempty"`
+	CanLock      bool     `json:"can_lock,omitempty"`
+	CanUnlock    bool     `json:"can_unlock,omitempty"`
+	EditorsLock  bool     `json:"editors_lock,omitempty"`
 }
 
 type pageDetailJSON struct {
@@ -86,7 +91,8 @@ func visibility(p pages.Page) string {
 func (a api) pageJSON(r *http.Request, p pages.Page) pageJSON {
 	out := pageJSON{ID: p.ID, Title: p.Title, Version: p.CurrentVersion, Owner: personJSON{p.OwnerEmail, p.OwnerName},
 		Role: wireRoles[p.MyRole], Visibility: visibility(p), Pinned: p.Pinned, DeletedAt: optTS(p.DeletedAt), UpdatedAt: ts(p.UpdatedAt), Kind: p.LiveKind,
-		Snippet: p.Snippet, SnippetMatch: p.SnippetMatch, Exports: []string{}, Tags: append([]string{}, p.Tags...), Review: cmp.Or(p.Review, pages.ReviewDraft), Outdated: p.Outdated}
+		Snippet: p.Snippet, SnippetMatch: p.SnippetMatch, Exports: []string{}, Tags: append([]string{}, p.Tags...), Review: cmp.Or(p.Review, pages.ReviewDraft), Outdated: p.Outdated,
+		LockedAt: optTS(p.LockedAt), LockedBy: p.LockedBy, CanLock: p.CanLock, CanUnlock: p.CanUnlock, EditorsLock: p.EditorsLock}
 	if p.FolderID != 0 {
 		out.FolderID = &p.FolderID
 	}

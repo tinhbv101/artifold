@@ -124,7 +124,7 @@ func TestHandoverTurnsOffWhatTheOldOwnerOpened(t *testing.T) {
 	other := e.create(t, e.owner, "Khác")
 	_, err := e.svc.EnablePublicLink(e.ctx, e.owner, e.page.ID)
 	must(t, err)
-	must(t, e.svc.SetPublicLinkOptions(e.ctx, e.owner, e.page.ID, LinkUpdate{Password: "mật khẩu cũ", GuestComments: true}))
+	must(t, e.svc.SetPublicLinkOptions(e.ctx, e.owner, e.page.ID, LinkUpdate{Password: "mật khẩu cũ", GuestComments: true, OpensAt: e.clock.now().Add(time.Hour)}))
 	must(t, e.svc.SetAttachmentsPublic(e.ctx, e.owner, e.page.ID, true))
 	st, err := e.svc.WriteSite(e.ctx, e.owner, 0, SitePatch{Slug: ptr("so-tay"), Title: ptr("Sổ tay"), Home: ptr(e.page.ID), Nav: navOf(e.page.ID, other.ID), Published: ptr(true)})
 	must(t, err)
@@ -164,7 +164,7 @@ func TestHandoverTurnsOffWhatTheOldOwnerOpened(t *testing.T) {
 	}
 	_, err = e.svc.EnablePublicLink(e.ctx, e.owner, e.page.ID)
 	must(t, err)
-	if o, _ := e.svc.PublicLinkOptions(e.ctx, e.owner, e.page.ID); o.HasPassword || o.GuestComments {
+	if o, _ := e.svc.PublicLinkOptions(e.ctx, e.owner, e.page.ID); o.HasPassword || o.GuestComments || !o.OpensAt.IsZero() {
 		t.Errorf("the old link options came back: %+v", o)
 	}
 }
@@ -645,7 +645,10 @@ func TestLateOwnerRemovalsAreRefusedAfterAHandover(t *testing.T) {
 	}
 }
 
-type timedLive struct{ held time.Duration }
+type timedLive struct {
+	LiveCopier
+	held time.Duration
+}
 
 func (l *timedLive) SeedPages(context.Context, []string) error { return nil }
 

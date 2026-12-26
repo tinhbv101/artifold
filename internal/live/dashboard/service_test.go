@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +37,7 @@ type env struct {
 	dash                  string
 	mu                    sync.Mutex
 	published             []string
+	db                    *sql.DB
 }
 
 func newEnv(t *testing.T) *env {
@@ -48,7 +50,7 @@ func newEnv(t *testing.T) *env {
 	ctx := context.Background()
 	users := auth.NewStore(d, "admin@example.com", time.Hour, time.Now)
 	kinds := []live.Kind{Kind, sheet.Kind, livedb.Kind}
-	e := &env{}
+	e := &env{db: d}
 	e.ps = pages.NewService(d, users, t.TempDir(), pages.Limits{MaxFileBytes: 1 << 20, MaxVersionBytes: 1 << 20, MaxFiles: 10}, live.Markers(kinds), time.Now)
 	e.srv = live.NewServer(live.NewStore(d, time.Now), live.NewHub(), access{e.ps, users}, []byte("k"), kinds, time.Now)
 	e.svc = NewService(e.srv, func(id string) {

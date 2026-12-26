@@ -23,7 +23,7 @@ import (
 var Kind = live.Kind{Name: "db", Marker: "_rt/db@1.js", SeedFile: "db.json", Label: "Cơ sở dữ liệu",
 	Colls:    []string{"props", "rows", "views", "body", "comments"},
 	Validate: Validate, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, Guard: Guard, Targets: Targets, Import: Import, Check: CheckDeps,
-	Private: []string{"comments"}, RefColls: []string{"props", "rows"},
+	Private: []string{"comments"}, RefColls: []string{"props", "rows"}, Copy: copyRules,
 	Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 16 << 20, MaxRecordBytes: 256 << 10}}
 
 const (
@@ -291,6 +291,12 @@ func validBody(id string, d map[string]json.RawMessage) error {
 	}
 	block := maps.Clone(d)
 	delete(block, "row")
+	if d["who"] != nil || d["due"] != nil {
+		return errors.New("nội dung dòng của cơ sở dữ liệu không nhận người được giao hay hạn")
+	}
+	if _, ok := d["poll"]; ok {
+		return errors.New("nội dung dòng của cơ sở dữ liệu không nhận bình chọn")
+	}
 	if raw, ok := block["runs"]; ok {
 		var runs []map[string]json.RawMessage
 		if json.Unmarshal(raw, &runs) == nil && slices.ContainsFunc(runs, func(r map[string]json.RawMessage) bool {

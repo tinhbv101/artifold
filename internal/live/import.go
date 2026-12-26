@@ -20,14 +20,17 @@ func (s *Server) importFile(w http.ResponseWriter, r *http.Request, rawTok strin
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
-	lt, kind, canEdit, ok := s.writer(w, r, rawTok)
+	lt, may, ok := s.writer(w, r, rawTok)
 	if !ok {
 		return
 	}
-	k := s.kinds[kind]
+	k := s.kinds[may.kind]
 	switch {
-	case !canEdit:
+	case !may.canEdit:
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "bạn chỉ có quyền xem"})
+		return
+	case may.locked:
+		s.sayRefused(w, r, lt.UserID, errLocked())
 		return
 	case k.Import == nil:
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
@@ -78,7 +81,7 @@ func (s *Server) importFile(w http.ResponseWriter, r *http.Request, rawTok strin
 	})
 	switch {
 	case errors.As(err, &refused):
-		writeJSON(w, http.StatusConflict, map[string]any{"error": refused.Reason})
+		s.sayRefused(w, r, lt.UserID, refused)
 	case errors.Is(err, ErrLimit):
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": err.Error()})
 	case err != nil:

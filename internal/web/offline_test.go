@@ -206,7 +206,7 @@ func TestOfflineDocumentIsPlainEscapedHTML(t *testing.T) {
 		map[string]any{"type": "paragraph", "runs": []any{map[string]any{"t": "link", "a": "https://example.test/?a=1&b=2"}, map[string]any{"t": "bold", "b": 1}, map[string]any{"t": "both", "b": 1, "i": 1}}},
 		map[string]any{"type": "bullet", "runs": []any{map[string]any{"t": "one"}}},
 		map[string]any{"type": "bullet", "runs": []any{map[string]any{"t": "two"}}},
-		map[string]any{"type": "check", "checked": 1, "runs": []any{map[string]any{"t": "done"}}},
+		map[string]any{"type": "check", "checked": 1, "who": owner.user.ID, "due": "2026-12-31", "runs": []any{map[string]any{"t": "done"}}},
 		map[string]any{"type": "table", "rows": []any{[]any{[]any{map[string]any{"t": "<b>cell</b>"}}}}},
 		map[string]any{"type": "image", "src": pixel, "alt": `a "pixel"`},
 		map[string]any{"type": "embed", "page": hidden.ID},
@@ -234,12 +234,15 @@ func TestOfflineDocumentIsPlainEscapedHTML(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := e.db.Exec(`UPDATE users SET name = 'Người giữ việc' WHERE id = ?`, owner.user.ID); err != nil {
+		t.Fatal(err)
+	}
 	w := owner.get("/offline/a/" + p.ID)
 	body := w.Body.String()
 	if !strings.Contains(body, `class="auto-dark"`) {
 		t.Error("the copy does not follow the device's dark mode")
 	}
-	for _, want := range []string{"&lt;script&gt;alert(1)&lt;/script&gt;", `href="https://example.test/?a=1&amp;b=2"`, "&lt;b&gt;cell&lt;/b&gt;", `src="` + pixel + `"`, "a &lt; b", "kept", "&lt;img src=x"} {
+	for _, want := range []string{"&lt;script&gt;alert(1)&lt;/script&gt;", `href="https://example.test/?a=1&amp;b=2"`, "&lt;b&gt;cell&lt;/b&gt;", `src="` + pixel + `"`, "a &lt; b", "kept", `<time datetime="2026-12-31">31/12/2026</time>`, "Người giữ việc", "&lt;img src=x"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in %s", want, body)
 		}

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -19,15 +20,21 @@ type activityItem struct {
 	Href, Text string
 }
 
-// Phrase is what a note about an approval says; "" for other notes.
-func (i activityItem) Phrase() string { return notify.ApprovalText(i.Kind, i.Ref) }
+// Phrase is what a note about an approval or a reminder says; "" for other notes.
+func (i activityItem) Phrase() string {
+	return cmp.Or(notify.ApprovalText(i.Kind, i.Ref), notify.ReminderPhrase(i.Note))
+}
 
 // activityHref deep-links to the design thread, the comment panel or the page.
 func activityHref(n notify.Item) string {
 	href := "/a/" + n.PageID
 	switch {
+	case n.Kind == notify.KindReminder && n.PageID == "":
+		return "/activity"
 	case n.Kind == notify.KindOwner:
 		return notify.OwnerPath(n.Note)
+	case n.Kind == notify.KindBulk:
+		return notify.BulkPath(n.Note)
 	case notify.PasskeyText(n.Kind) != "":
 		return notify.AccountPath(n.Kind)
 	case notify.ApprovalText(n.Kind, n.Ref) != "":
@@ -40,18 +47,18 @@ func activityHref(n notify.Item) string {
 		return href + "#review"
 	case (n.Kind == notify.KindAssign || n.Kind == notify.KindDue) && strings.HasPrefix(n.Ref, "k"):
 		return href + "#card=" + n.Ref[1:]
-	case strings.HasPrefix(n.Ref, "t"):
-		return href + "#thread=" + n.Ref[1:]
-	case strings.HasPrefix(n.Ref, "c"):
-		return href + "#comments"
-	case strings.HasPrefix(n.Ref, "f"):
-		return href + "/attachments/" + n.Ref[1:]
+	case (n.Kind == notify.KindAssign || n.Kind == notify.KindDue) && strings.HasPrefix(n.Ref, "b"):
+		return href + "#block=" + n.Ref[1:]
 	}
-	return href
+	return notify.CommentPath(n.PageID, n.Ref)
 }
 
 func itemOf(n notify.Item, lang string) activityItem {
-	return activityItem{n, activityHref(n), notify.OwnerText(lang, n.Note, n.ActorName)}
+	text := cmp.Or(notify.OwnerText(lang, n.Note, n.ActorName), notify.BulkText(lang, n.Note, n.ActorName))
+	if n.Kind == notify.KindReminder && n.PageID == "" {
+		text = i18n.Phrase(lang, notify.ReminderPhrase(n.Note))
+	}
+	return activityItem{n, activityHref(n), text}
 }
 
 // unreadFunc counts lazily so fragments and JSON responses that never render the header skip the scan.

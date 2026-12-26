@@ -159,8 +159,26 @@ var migrate49 string
 //go:embed migrate_50.sql
 var migrate50 string
 
+//go:embed migrate_51.sql
+var migrate51 string
+
+//go:embed migrate_52.sql
+var migrate52 string
+
+//go:embed migrate_53.sql
+var migrate53 string
+
+//go:embed migrate_54.sql
+var migrate54 string
+
+//go:embed migrate_55.sql
+var migrate55 string
+
+//go:embed migrate_56.sql
+var migrate56 string
+
 // migrations[i] takes the database from user_version i to i+1; schema.sql stays frozen as v1.
-var migrations = []string{schema, migrate2, migrate3, migrate4, migrate5, migrate6, migrate7, migrate8, migrate9, migrate10, migrate11, migrate12, migrate13, migrate14, migrate15, migrate16, migrate17, migrate18, migrate19, migrate20, migrate21, migrate22, migrate23, migrate24, migrate25, migrate26, migrate27, migrate28, migrate29, migrate30, migrate31, migrate32, migrate33, migrate34, migrate35, migrate36, migrate37, migrate38, migrate39, migrate40, migrate41, migrate42, migrate43, migrate44, migrate45, migrate46, migrate47, migrate48, migrate49, migrate50}
+var migrations = []string{schema, migrate2, migrate3, migrate4, migrate5, migrate6, migrate7, migrate8, migrate9, migrate10, migrate11, migrate12, migrate13, migrate14, migrate15, migrate16, migrate17, migrate18, migrate19, migrate20, migrate21, migrate22, migrate23, migrate24, migrate25, migrate26, migrate27, migrate28, migrate29, migrate30, migrate31, migrate32, migrate33, migrate34, migrate35, migrate36, migrate37, migrate38, migrate39, migrate40, migrate41, migrate42, migrate43, migrate44, migrate45, migrate46, migrate47, migrate48, migrate49, migrate50, migrate51, migrate52, migrate53, migrate54, migrate55, migrate56}
 
 var schemaVersion = len(migrations)
 

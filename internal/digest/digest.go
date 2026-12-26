@@ -34,6 +34,12 @@ type Pages interface {
 	LivePageIDs(ctx context.Context, kind string) ([]string, error)
 }
 
+// Users is satisfied by *auth.Store.
+type Users interface {
+	notify.Namer
+	Admit(ctx context.Context, email string) (member, guest bool, err error)
+}
+
 // Sender delivers one encoded message; *SMTP is the real one.
 type Sender interface {
 	Send(ctx context.Context, to string, msg []byte) error
@@ -43,7 +49,7 @@ type Sender interface {
 type Options struct {
 	DB        *sql.DB
 	Pages     Pages
-	Users     notify.Namer
+	Users     Users
 	Notes     *notify.Store
 	Snapshot  func(ctx context.Context, pageID string) (int64, []live.Record, error)
 	Sender    Sender
@@ -178,6 +184,20 @@ func (s *Service) due(ctx context.Context, now time.Time) ([]subscriber, error) 
 	return out, rows.Err()
 }
 
+func (s *Service) admitted(ctx context.Context, subs []subscriber) ([]subscriber, error) {
+	var out []subscriber
+	for _, sub := range subs {
+		member, guest, err := s.o.Users.Admit(ctx, sub.email)
+		if err != nil {
+			return nil, err
+		}
+		if member || guest {
+			out = append(out, sub)
+		}
+	}
+	return out, nil
+}
+
 func (s *Service) markDone(ctx context.Context, sub subscriber, sentAt time.Time) error {
 	_, err := s.o.DB.ExecContext(ctx, `UPDATE digest_settings SET period = ?, sent_at = ? WHERE user_id = ? AND freq = ?`,
 		sub.period, sentAt.Unix(), sub.id, sub.freq)
@@ -190,6 +210,9 @@ func (s *Service) Run(ctx context.Context, now time.Time) {
 		return
 	}
 	subs, err := s.due(ctx, now)
+	if err == nil {
+		subs, err = s.admitted(ctx, subs)
+	}
 	if err != nil {
 		log.Printf("digest: list subscribers: %v", err)
 		return

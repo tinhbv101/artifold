@@ -18,7 +18,7 @@ import (
 var Kind = live.Kind{Name: "design", Marker: "_rt/design@1.js", SeedFile: "design.json", Label: "Thiết kế",
 	Colls:    []string{"meta", "artboards", "html", "components", "comments"},
 	Validate: Validate, Check: Check, Stamp: Stamp, ParseSeed: ParseSeed, Reclaim: reclaimOps,
-	Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 8 << 20, MaxRecordBytes: 1 << 20}, Private: []string{"comments"}, SoftDelete: []string{"artboards"}, Text: Text}
+	Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 8 << 20, MaxRecordBytes: 1 << 20}, Private: []string{"comments"}, SoftDelete: []string{"artboards"}, Text: Text, Copy: copyRules}
 
 // Gap is the horizontal space between artboards placed side by side.
 const Gap = 80

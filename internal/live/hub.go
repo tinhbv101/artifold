@@ -111,6 +111,32 @@ func (h *Hub) Publish(pageID string, ev Event) {
 	}
 }
 
+// PublishTo is Publish to the members only whom want picks; public viewers never get it.
+func (h *Hub) PublishTo(pageID string, ev Event, want func(uid int64) bool) {
+	for _, a := range h.Online(pageID) {
+		if want(a.ID) {
+			ev.To = a.ID
+			h.Publish(pageID, ev)
+		}
+	}
+}
+
+// PublishPublic is Publish to the public viewers only.
+func (h *Hub) PublishPublic(pageID string, ev Event) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.pages[pageID] {
+		if !c.Public {
+			continue
+		}
+		select {
+		case c.ch <- ev:
+		default:
+			h.remove(pageID, c)
+		}
+	}
+}
+
 // CloseAll ends every stream of the page; it only touches memory, so it is safe in request callbacks.
 func (h *Hub) CloseAll(pageID string) {
 	h.mu.Lock()

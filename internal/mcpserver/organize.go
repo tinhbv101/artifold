@@ -59,6 +59,8 @@ func (h *handler) addOrganizeTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{Name: "tag", Description: tagDesc}, h.tag)
 	mcp.AddTool(srv, &mcp.Tool{Name: "folders", Description: foldersDesc}, h.folders)
 	mcp.AddTool(srv, &mcp.Tool{Name: "move", Description: moveDesc}, h.move)
+	mcp.AddTool(srv, &mcp.Tool{Name: "lock", Description: lockDesc}, h.lock)
+	mcp.AddTool(srv, &mcp.Tool{Name: "copy", Description: copyDesc}, h.copyPage)
 	h.addTreeTools(srv)
 }
 
@@ -70,6 +72,9 @@ func listFilter(in ListIn, tab pages.Tab) (pages.ListFilter, error) {
 	}
 	if in.Workspace != 0 {
 		q.Set("workspace", strconv.FormatInt(in.Workspace, 10))
+	}
+	if in.Locked {
+		q.Set("locked", "1")
 	}
 	if in.Outdated {
 		q.Set("outdated", "1")

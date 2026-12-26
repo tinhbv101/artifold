@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -152,6 +153,51 @@ func (s *Service) ConfirmFreshness(ctx context.Context, u auth.User, id string) 
 	}
 	s.audit(ctx, u.ID, "freshness_confirm", id, nil)
 	return nil
+}
+
+// ReviewDayQuery picks review days; empty fields do not filter, From and To are days, both included.
+type ReviewDayQuery struct {
+	Page, From, To string
+	// Mine leaves only the days u is in charge of.
+	Mine bool
+}
+
+// ReviewDay is the planned review of a page; Mine says that u is in charge.
+type ReviewDay struct {
+	PageID, PageTitle, Day string
+	Mine                   bool
+}
+
+const (
+	maxReviewDays = 2000
+	readerOfPage  = `EXISTS (SELECT 1 FROM page_access a JOIN users m ON m.id = a.user_id WHERE a.page_id = p.id AND a.user_id = %s
+		AND (m.email = ?2 OR m.email IN (SELECT email FROM allowed_emails)))`
+)
+
+// ReviewDays lists the planned reviews of the pages u can open, the nearest day first. A guest has none.
+func (s *Service) ReviewDays(ctx context.Context, u auth.User, q ReviewDayQuery) ([]ReviewDay, error) {
+	if u.External {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT * FROM (SELECT p.id, p.title, f.due_day, CASE WHEN `+fmt.Sprintf(readerOfPage, "f.person_id")+` THEN f.person_id = ?1
+			WHEN `+fmt.Sprintf(readerOfPage, "p.owner_id")+` THEN p.owner_id = ?1 ELSE 0 END AS mine
+		FROM page_freshness f JOIN pages p ON p.id = f.page_id
+		WHERE f.due_day <> '' AND p.deleted_at IS NULL AND (?3 = '' OR p.id = ?3) AND (?4 = '' OR f.due_day >= ?4) AND (?5 = '' OR f.due_day <= ?5)
+			AND (NOT ?6 OR ?1 IN (f.person_id, p.owner_id)) AND p.id IN (SELECT page_id FROM page_access WHERE user_id = ?1))
+		WHERE mine OR NOT ?6 ORDER BY due_day, id LIMIT ?7`, u.ID, s.users.AdminEmail(), q.Page, q.From, q.To, q.Mine, maxReviewDays+1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ReviewDay
+	for rows.Next() {
+		var d ReviewDay
+		if err := rows.Scan(&d.PageID, &d.PageTitle, &d.Day, &d.Mine); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
 }
 
 type dueReview struct {

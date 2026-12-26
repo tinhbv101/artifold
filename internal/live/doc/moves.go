@@ -114,6 +114,7 @@ func errRefused(o live.Op, err error) error {
 type textBlock struct {
 	runs []Run
 	at   string
+	poll bool
 }
 
 // text returns a live text block, or nil.
@@ -122,7 +123,7 @@ func (x mover) text(id string) (*textBlock, error) {
 	if err != nil || d == nil || !textTypes[str(d["type"])] {
 		return nil, err
 	}
-	return &textBlock{joinRuns(typedRuns(d["runs"])), str(d["at"])}, nil
+	return &textBlock{joinRuns(typedRuns(d["runs"])), str(d["at"]), d["poll"] != nil}, nil
 }
 
 func (x mover) patch(id string, runs []Run) (live.Op, error) {
@@ -157,6 +158,9 @@ func (x mover) carry() (*live.Expansion, error) {
 		return &live.Expansion{Ops: []live.Op{o}}, nil
 	}
 	there, err := x.Get(o.To)
+	if err == nil && (src.poll || there["poll"] != nil) {
+		return nil, errRefused(o, errPollText)
+	}
 	if err != nil || o.ID == o.To || there != nil && !textTypes[str(there["type"])] {
 		return nil, err
 	}
@@ -244,6 +248,7 @@ func (x mover) fresh(src *textBlock, runs []Run) (live.Op, error) {
 		}
 	}
 	delete(d, "runs")
+	delete(d, "poll")
 	if d["at"], err = json.Marshal(at); err != nil {
 		return live.Op{}, err
 	}

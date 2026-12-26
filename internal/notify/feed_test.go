@@ -13,6 +13,9 @@ type fakeViewers []auth.User
 func (f fakeViewers) Access(context.Context, int64, string) (pages.Page, error) {
 	return pages.Page{}, nil
 }
+func (f fakeViewers) VisibleTitles(context.Context, auth.User, []string) (map[string]string, error) {
+	return nil, nil
+}
 func (f fakeViewers) Viewers(context.Context, string) ([]auth.User, error) { return f, nil }
 
 func TestPeopleTokensRoundTrip(t *testing.T) {

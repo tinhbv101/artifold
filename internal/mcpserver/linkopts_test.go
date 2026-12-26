@@ -21,7 +21,17 @@ func TestMCP_PublicLinkOptions(t *testing.T) {
 	if link.Expires != day || !link.HasPassword || !link.GuestComments {
 		t.Fatalf("enable without options changed them: %+v", link)
 	}
+	at := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Second).Format(time.RFC3339)
+	mustCall(t, cs, "public_link", PublicLinkIn{ID: pub.ID, Enabled: true, OpensAt: &at}, &link)
+	if link.OpensAt != at || link.Expires != day {
+		t.Fatalf("scheduled = %+v", link)
+	}
 	none := ""
+	link = PublicLinkOut{}
+	mustCall(t, cs, "public_link", PublicLinkIn{ID: pub.ID, Enabled: true, OpensAt: &none}, &link)
+	if link.OpensAt != "" || link.Expires != day {
+		t.Fatalf("opened now = %+v", link)
+	}
 	var cleared PublicLinkOut
 	mustCall(t, cs, "public_link", PublicLinkIn{ID: pub.ID, Enabled: true, Expires: &none, ClearPassword: true}, &cleared)
 	if cleared.Expires != "" || cleared.HasPassword || !cleared.GuestComments {
@@ -38,8 +48,10 @@ func TestMCP_PublicLinkBadOptionsLeaveLinkOff(t *testing.T) {
 	cs := e.session(t, key)
 	var pub PublishOut
 	mustCall(t, cs, "publish", PublishIn{Title: "T", Files: site("x")}, &pub)
-	bad := "31/12/2030"
-	for _, in := range []PublicLinkIn{{ID: pub.ID, Enabled: true, Password: "short"}, {ID: pub.ID, Enabled: true, Expires: &bad}} {
+	bad, today := "31/12/2030", time.Now().Format("2006-01-02")
+	past, after := time.Now().Add(-time.Hour).Format(time.RFC3339), time.Now().Add(72*time.Hour).Format(time.RFC3339)
+	for _, in := range []PublicLinkIn{{ID: pub.ID, Enabled: true, Password: "short"}, {ID: pub.ID, Enabled: true, Expires: &bad}, {ID: pub.ID, Enabled: true, OpensAt: &bad},
+		{ID: pub.ID, Enabled: true, OpensAt: &past}, {ID: pub.ID, Enabled: true, Expires: &today, OpensAt: &after}} {
 		if msg := call(t, cs, "public_link", in, nil); msg == "" {
 			t.Fatalf("bad options accepted: %+v", in)
 		}

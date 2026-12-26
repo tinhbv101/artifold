@@ -291,6 +291,40 @@ func (s *Service) decide(ctx context.Context, u auth.User, id string, round int,
 	return ev, tx.Commit()
 }
 
+// ReviewAsk is a review request that waits for one person's decision.
+type ReviewAsk struct {
+	PageID, PageTitle string
+	Round             int
+	Requester         string
+}
+
+const maxToReview = 500
+
+// ToReview lists the latest review requests u has not decided, on the pages u can open now, oldest first. A guest cannot decide.
+func (s *Service) ToReview(ctx context.Context, u auth.User) ([]ReviewAsk, error) {
+	if u.External {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.title, r.round, COALESCE(NULLIF(k.name, ''), k.email) FROM review_reviewers v
+		JOIN review_rounds r ON r.page_id = v.page_id AND r.round = v.round JOIN pages p ON p.id = v.page_id JOIN users k ON k.id = r.requested_by
+		WHERE v.reviewer_id = ?1 AND v.decision = ?2 AND r.round = (SELECT max(round) FROM review_rounds WHERE page_id = v.page_id)
+			AND p.deleted_at IS NULL AND p.id IN (SELECT page_id FROM page_access WHERE user_id = ?1)
+		ORDER BY r.created_at, p.id LIMIT ?3`, u.ID, DecisionPending, maxToReview)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ReviewAsk
+	for rows.Next() {
+		var a ReviewAsk
+		if err := rows.Scan(&a.PageID, &a.PageTitle, &a.Round, &a.Requester); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 // ReviewOf returns the page's review status and history for anyone who can view it.
 func (s *Service) ReviewOf(ctx context.Context, u auth.User, id string) (Review, error) {
 	p, err := s.authorize(ctx, u, id, RoleView)

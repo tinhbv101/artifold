@@ -1,6 +1,7 @@
 package livedata
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -71,13 +72,13 @@ func (s *Service) RemoveSource(ctx context.Context, u auth.User, pageID, name st
 		return err
 	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM page_data_sources WHERE page_id = ?1 AND name = ?2
-		AND EXISTS (SELECT 1 FROM pages WHERE id = ?1 AND owner_id = ?3)`, pageID, name, u.ID)
+		AND EXISTS (SELECT 1 FROM pages WHERE id = ?1 AND owner_id = ?3 AND locked_at IS NULL)`, pageID, name, u.ID)
 	if err != nil {
 		return err
 	}
 	s.cache.clear()
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return errors.Join(pages.ErrNotFound, err)
+		return cmp.Or(err, pages.CheckUnlocked(ctx, s.db, pageID), pages.ErrNotFound)
 	}
 	return nil
 }
@@ -155,14 +156,14 @@ func (s *Service) insertSource(ctx context.Context, ex execer, pageID string, sr
 	return err
 }
 
-// stillOwned stops a source resolved with a token of someone who gave the page away meanwhile.
+// stillOwned refuses a locked page, and stops a source resolved with a token of someone who gave the page away meanwhile.
 func stillOwned(ctx context.Context, tx *sql.Tx, ownerID int64, pageID string) error {
 	var ok bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pages WHERE id = ? AND owner_id = ? AND deleted_at IS NULL)`, pageID, ownerID).Scan(&ok)
 	if err == nil && !ok {
 		return pages.ErrForbidden
 	}
-	return err
+	return cmp.Or(err, pages.CheckUnlocked(ctx, tx, pageID))
 }
 
 // ownedPage allows only the owner of a page that is not in the trash.

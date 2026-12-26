@@ -28,7 +28,8 @@ var (
 
 const punct = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 
-func ToMarkdown(blocks []Block) string {
+// ToMarkdown writes blocks as Markdown; people are who a task may name, a person not among them is written by id.
+func ToMarkdown(blocks []Block, people ...Person) string {
 	var b strings.Builder
 	n := 0
 	for i, blk := range blocks {
@@ -44,7 +45,7 @@ func ToMarkdown(blocks []Block) string {
 		if n = n + 1; prev != "number" {
 			n = 1
 		}
-		b.WriteString(blockMarkdown(blk, n))
+		b.WriteString(blockMarkdown(blk, n, people))
 	}
 	if b.Len() > 0 {
 		b.WriteString("\n")
@@ -52,7 +53,10 @@ func ToMarkdown(blocks []Block) string {
 	return b.String()
 }
 
-func blockMarkdown(b Block, n int) string {
+func blockMarkdown(b Block, n int, people People) string {
+	if b.Poll != nil {
+		return pollMarkdown(b.Poll)
+	}
 	text := Inline(b.Runs)
 	switch b.Type {
 	case "heading":
@@ -66,6 +70,7 @@ func blockMarkdown(b Block, n int) string {
 	case "number":
 		return fmt.Sprintf("%d. %s", n, text)
 	case "check":
+		text = checkText(b, text, people)
 		if b.Checked == 1 {
 			return "- [x] " + text
 		}
@@ -189,7 +194,15 @@ func Inline(runs []Run) string {
 	return out.String()
 }
 
-func FromMarkdown(md string) []Block {
+// FromMarkdown reads Markdown in which a check line is only text, for pages that have no tasks in their text.
+func FromMarkdown(md string) []Block { return parseMarkdown(md, nil) }
+
+// FromMarkdownFor is FromMarkdown that also reads "(@name, 2026-12-31)" at the end of a check line, naming only people.
+func FromMarkdownFor(md string, people People) []Block {
+	return parseMarkdown(md, func(b *Block, text string) string { return readTask(b, text, people) })
+}
+
+func parseMarkdown(md string, task func(b *Block, text string) string) []Block {
 	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(md, "\r\n", "\n"), "\n"), "\n")
 	out := []Block{}
 	for i := 0; i < len(lines); {
@@ -197,14 +210,14 @@ func FromMarkdown(md string) []Block {
 			i++
 			continue
 		}
-		if b, next, ok := parseBlock(lines, i); ok {
+		if b, next, ok := parseBlock(lines, i, task); ok {
 			out = append(out, b)
 			i = next
 			continue
 		}
 		var para []string
 		for ; i < len(lines) && strings.TrimSpace(lines[i]) != ""; i++ {
-			if _, _, ok := parseBlock(lines, i); ok && len(para) > 0 {
+			if _, _, ok := parseBlock(lines, i, nil); ok && len(para) > 0 {
 				break
 			}
 			para = append(para, strings.TrimSpace(lines[i]))
@@ -214,7 +227,7 @@ func FromMarkdown(md string) []Block {
 	return out
 }
 
-func parseBlock(lines []string, i int) (Block, int, bool) {
+func parseBlock(lines []string, i int, task func(b *Block, text string) string) (Block, int, bool) {
 	t := strings.TrimSpace(lines[i])
 	switch {
 	case strings.HasPrefix(t, "```"):
@@ -242,10 +255,14 @@ func parseBlock(lines []string, i int) (Block, int, bool) {
 		return b, i + 1, true
 	}
 	if m := checkRe.FindStringSubmatch(t); m != nil {
-		b := Block{Type: "check", Runs: ParseInline(m[2])}
+		b := Block{Type: "check"}
 		if m[1] != " " {
 			b.Checked = 1
 		}
+		if task != nil {
+			m[2] = task(&b, m[2])
+		}
+		b.Runs = ParseInline(m[2])
 		return b, i + 1, true
 	}
 	if m := bulletRe.FindStringSubmatch(t); m != nil {
@@ -262,6 +279,12 @@ func parseBlock(lines []string, i int) (Block, int, bool) {
 			q = append(q, strings.TrimPrefix(l, " "))
 		}
 		b := Block{Type: "quote"}
+		if task != nil {
+			if b.Poll = readPoll(q); b.Poll != nil {
+				b.Runs = b.Poll.Runs()
+				return b, j, true
+			}
+		}
 		if m := calloutRe.FindStringSubmatch(strings.TrimSpace(q[0])); m != nil && toneOf[strings.ToUpper(m[1])] != "" {
 			b.Tone, q = toneOf[strings.ToUpper(m[1])], q[1:]
 		}
