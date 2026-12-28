@@ -86,6 +86,9 @@ func (s *Service) Compute(ctx context.Context, pageID, kind string, uid int64, p
 	if public {
 		for id, r := range out.Cards {
 			r.Title, r.Meta, r.Rebind, r.Binder, r.Linked = "", nil, false, "", nil
+			if r.Error != "" {
+				r.Error = unreadable
+			}
 			out.Cards[id] = r
 		}
 	}

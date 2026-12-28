@@ -152,6 +152,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	kinds := pageKinds
 	ps := pages.NewService(d, store, cfg.DataDir,
 		pages.Limits{MaxFileBytes: cfg.MaxFileBytes, MaxVersionBytes: cfg.MaxVersionBytes, MaxFiles: cfg.MaxVersionFiles}, live.Markers(kinds), time.Now)
+	ps.SetSeeds(live.Seeds(kinds))
 	keys := apikey.NewService(d, store, time.Now)
 	sealer, err := notion.NewSealer(cfg.SigningKey)
 	if err != nil {
@@ -397,7 +398,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	hours := timelog.New(timelog.Deps{DB: d, Live: liveSrv, People: load.People, Now: time.Now})
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Logins: auth.Providers(cfg, store), Keys: keys, Pages: ps,
-		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, ps.PublicGenValid, time.Now, content.WithAttachments(ps), content.WithFormFiles(forms),
+		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, ps.PublicGenValid, time.Now, content.WithAttachments(ps), content.WithFormFiles(forms), content.WithSeeds(live.Seeds(kinds)),
 			content.WithUserLang(func(ctx context.Context, id int64) (string, error) {
 				u, err := store.UserByID(ctx, id)
 				return u.Lang, err

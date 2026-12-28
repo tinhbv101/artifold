@@ -122,6 +122,10 @@ func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, 
 			runtimes.Serve(w, r, rt, o.viewerTheme(r, tok, askedTheme))
 			return
 		}
+		if o.hidesSeed(fileOnDisk, tok, p) {
+			http.NotFound(w, r)
+			return
+		}
 		serveFile(w, r, fileOnDisk, tok, p, o.viewerLang(r, tok))
 	})
 }

@@ -106,6 +106,7 @@ type Service struct {
 	dataDir string
 	lim     Limits
 	markers map[string]string // live kind name -> runtime marker
+	seeds   map[string]string // runtime marker -> seed file
 	now     func() time.Time
 	// onAccess is set once at startup, before serving.
 	onAccess      func(pageID string)
@@ -153,6 +154,9 @@ func NewService(db *sql.DB, users *auth.Store, dataDir string, lim Limits, marke
 }
 
 func (s *Service) Limits() Limits { return s.lim }
+
+// SetSeeds names the seed file of each runtime marker, which only editors may read; set it once at startup, before serving.
+func (s *Service) SetSeeds(byMarker map[string]string) { s.seeds = byMarker }
 
 // OnAccessChange registers fn to run after a committed change that may alter who can read a page or what it is.
 func (s *Service) OnAccessChange(fn func(pageID string)) { s.onAccess = fn }
@@ -866,7 +870,8 @@ func (s *Service) queryList(ctx context.Context, u auth.User, f ListFilter, part
 	return out, nil
 }
 
-// ReadFiles returns every file of a version; version 0 means the current one.
+// ReadFiles returns every file of a version; version 0 means the current one. Who cannot edit a live page does not get its seed files, which
+// keep text deleted since.
 func (s *Service) ReadFiles(ctx context.Context, u auth.User, id string, version int) ([]File, error) {
 	p, err := s.authorize(ctx, u, id, RoleView)
 	if err != nil {
@@ -883,7 +888,18 @@ func (s *Service) ReadFiles(ctx context.Context, u auth.User, id string, version
 	if n == 0 {
 		return nil, ErrNotFound
 	}
-	return readTree(s.versionDir(id, version))
+	files, err := readTree(s.versionDir(id, version))
+	return s.readable(p, files), err
+}
+
+// readable leaves out the seed files of a live version for who cannot edit the page.
+func (s *Service) readable(p Page, files []File) []File {
+	if p.MyRole >= RoleEdit || LiveKind(files, s.markers) == "" {
+		return files
+	}
+	return slices.DeleteFunc(files, func(f File) bool {
+		return slices.ContainsFunc(slices.Collect(maps.Values(s.seeds)), func(seed string) bool { return strings.EqualFold(f.Path, seed) })
+	})
 }
 
 // PurgeTrash permanently removes pages trashed before olderThan, rows first, then folders.

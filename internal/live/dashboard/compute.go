@@ -22,6 +22,8 @@ const (
 	MaxTableRows = 100
 )
 
+const unreadable = "Không đọc được nguồn dữ liệu"
+
 // Series is one line, bar group or pie of a chart, the shape SheetExtras.chartShapes draws.
 type Series struct {
 	Name   string     `json:"name"`
@@ -181,7 +183,7 @@ func failed(s *Source, err error) Result {
 		return Result{Error: "Nguồn không phải cơ sở dữ liệu"}
 	}
 	log.Printf("dashboard source %s: %v", s.Page, err)
-	return Result{Error: "Không đọc được nguồn dữ liệu"}
+	return Result{Error: unreadable}
 }
 
 func aggregate(fn string, nums []float64, filled int) *float64 {

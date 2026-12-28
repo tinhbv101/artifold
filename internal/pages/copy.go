@@ -116,7 +116,7 @@ func (s *Service) Copy(ctx context.Context, u auth.User, id string, in CopyInput
 	if err != nil {
 		return Page{}, err
 	}
-	files = slices.DeleteFunc(files, func(f File) bool { return seed != "" && f.Path == seed })
+	files = slices.DeleteFunc(s.readable(src, files), func(f File) bool { return seed != "" && f.Path == seed })
 	if err := s.storeVersion(ctx, newID, 1, files, func(tx *sql.Tx) error {
 		ws, err := copyPlace(ctx, tx, u, src)
 		if err != nil {

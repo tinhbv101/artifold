@@ -81,7 +81,7 @@ func (s *Server) guestComments(w http.ResponseWriter, r *http.Request, rawTok st
 		return
 	}
 	if r.Method == http.MethodGet {
-		s.listGuestComments(w, r, p.ID)
+		s.listGuestComments(w, r, p.ID, k)
 		return
 	}
 	if !s.guestAllow(ratelimit.ClientIP(r) + "|" + p.ID) {
@@ -101,8 +101,11 @@ func (s *Server) guestComments(w http.ResponseWriter, r *http.Request, rawTok st
 
 func isGuest(d map[string]json.RawMessage) bool { return string(d["guest"]) == "1" }
 
-func (s *Server) listGuestComments(w http.ResponseWriter, r *http.Request, pageID string) {
+func (s *Server) listGuestComments(w http.ResponseWriter, r *http.Request, pageID string, k Kind) {
 	_, recs, err := s.store.Snapshot(r.Context(), pageID)
+	if err == nil {
+		recs, err = k.ShownOf(recs)
+	}
 	if err != nil {
 		log.Printf("live guest list %s: %v", pageID, err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})

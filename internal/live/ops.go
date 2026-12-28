@@ -130,9 +130,14 @@ type Kind struct {
 	// Stamp runs after the merge and before Validate (old nil on create, or on a delete of a record that does not
 	// parse; merged nil on delete) and returns the object to store; its error refuses the op with its text.
 	// System edits pass Author{ID: 0}. nil: no-op.
-	Stamp      func(a Author, op Op, old, merged map[string]json.RawMessage, now time.Time) (map[string]json.RawMessage, error)
-	Private    []string // collections withheld from public-link viewers
-	Withheld   func(Record) bool
+	Stamp    func(a Author, op Op, old, merged map[string]json.RawMessage, now time.Time) (map[string]json.RawMessage, error)
+	Private  []string // collections withheld from public-link viewers
+	Withheld func(Record) bool
+	// Reveals reports a change after which Shown lets through stored records it hid before, as when a deleted tab returns. nil: none does.
+	Reveals func(w Written) bool
+	// Shown returns recs, in order, as public viewers and templates may get them: a Tombstone for what a deleted owner leaves behind, and
+	// records without such fields. read returns a collection's records as stored now; it must not change recs. nil: nothing is left behind.
+	Shown      func(read func(coll string) ([]Record, error), recs []Record) ([]Record, error)
 	SoftDelete []string
 	// Text returns the page's searchable plain text from a snapshot. nil: the page is indexed by title only.
 	Text func(recs []Record) string
@@ -222,6 +227,15 @@ func Markers(kinds []Kind) map[string]string {
 	return m
 }
 
+// Seeds maps runtime marker to seed file, for content.WithSeeds.
+func Seeds(kinds []Kind) map[string]string {
+	m := make(map[string]string, len(kinds))
+	for _, k := range kinds {
+		m[k.Marker] = k.SeedFile
+	}
+	return m
+}
+
 // Labels maps kind name to its badge text.
 func Labels(kinds []Kind) map[string]string {
 	m := make(map[string]string, len(kinds))
@@ -245,6 +259,8 @@ type Result struct {
 	// Unfollowed names the ops applied to their own record though its text was split or joined since, further than it is followed.
 	Unfollowed []string `json:"unfollowed,omitempty"`
 	Moves      []Move   `json:"-"`
+	// reveals: Kind.Reveals reported a change of the batch.
+	reveals bool
 	// Assigned are the people the batch newly names, as Kind.Index found them.
 	Assigned []Assigned `json:"-"`
 }

@@ -92,24 +92,37 @@ func (s *Server) embeds(w http.ResponseWriter, r *http.Request, rawTok string) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": statusText[http.StatusForbidden]})
 		return
 	}
-	if !ct.Render {
-		if _, status := s.authorizeTitled(r.Context(), ct.PageID, ct.UserID, ct.Public, ct.LinkGen); status != 0 {
-			writeJSON(w, status, map[string]string{"error": statusText[status]})
-			return
-		}
+	uid := ct.UserID
+	if ct.Render {
+		uid = ct.RenderFor
+	}
+	a, status := s.authorizeTitled(r.Context(), ct.PageID, uid, ct.Public, ct.LinkGen)
+	if status != 0 && !ct.Render {
+		writeJSON(w, status, map[string]string{"error": statusText[status]})
+		return
 	}
 	titles, err := s.pages.PublicEmbedTitles(r.Context(), ct.PageID)
 	var recs []Record
 	if err == nil && len(titles) > 0 {
 		_, recs, err = s.store.Snapshot(r.Context(), ct.PageID)
 	}
+	var shown []Record
+	if err == nil {
+		shown, err = s.kinds[a.kind].ShownOf(recs)
+	}
 	if err != nil {
 		log.Printf("live embeds %s: %v", ct.PageID, err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
 		return
 	}
-	for _, id := range onlyShared(recs) {
+	for _, id := range onlyShared(shown) {
 		delete(titles, id)
+	}
+	open := RecordRefs(shown)
+	for _, id := range RecordRefs(recs) {
+		if !slices.Contains(open, id) {
+			delete(titles, id)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"titles": titles})
 }

@@ -546,7 +546,7 @@ func startSSE(w http.ResponseWriter) *http.ResponseController {
 	return rc
 }
 
-// fillHello sends the changes after since when they can be replayed, else a full snapshot;
+// fillHello sends the changes after since when they can be replayed, else a full snapshot, as public viewers of a kind with Shown always get;
 // public viewers get neither's private collections.
 func (s *Server) fillHello(ctx context.Context, pageID, sinceRaw string, k Kind, public bool, h *hello) (err error) {
 	filter := func(recs []Record) []Record {
@@ -556,6 +556,9 @@ func (s *Server) fillHello(ctx context.Context, pageID, sinceRaw string, k Kind,
 		return recs
 	}
 	since, _ := strconv.ParseInt(sinceRaw, 10, 64)
+	if public && k.Shown != nil {
+		since = 0
+	}
 	defer func() {
 		if err == nil && since > 0 && !public && k.Expand != nil {
 			h.Moves, err = s.store.MovesSince(ctx, pageID, since, h.Seq)
@@ -573,6 +576,9 @@ func (s *Server) fillHello(ctx context.Context, pageID, sinceRaw string, k Kind,
 		}
 	}
 	seq, recs, err := s.store.Snapshot(ctx, pageID)
+	if err == nil && public {
+		recs, err = k.ShownOf(recs)
+	}
 	recs = filter(recs)
 	h.Seq, h.Snapshot = seq, &recs
 	return err
@@ -697,7 +703,12 @@ func (s *Server) announce(pageID string, k Kind, a Author, res Result) error {
 		return err
 	}
 	// Public viewers still get the seq when every op is private, so their seq tracking stays in step.
-	b.By, b.Ops, b.OpIDs, b.Moves = by{Name: publicName}, batchOps(k.publicBatch(res.Applied)), nil, nil
+	shown, err := s.shownBatch(pageID, k, res)
+	if err != nil {
+		log.Printf("live %s: streams closed to reload: %v", pageID, err)
+		s.hub.CloseAll(pageID)
+	}
+	b.By, b.Ops, b.OpIDs, b.Moves = by{Name: publicName}, batchOps(k.publicBatch(shown)), nil, nil
 	pub, err := json.Marshal(b)
 	if err != nil {
 		return err

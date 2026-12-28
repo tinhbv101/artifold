@@ -23,7 +23,7 @@ import (
 var Kind = live.Kind{Name: "db", Marker: "_rt/db@1.js", SeedFile: "db.json", Label: "Cơ sở dữ liệu",
 	Colls:    []string{"props", "rows", "views", "body", "comments"},
 	Validate: Validate, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, Guard: Guard, Targets: Targets, Import: Import, Check: CheckDeps,
-	Private: []string{"comments"}, RefColls: []string{"props", "rows"}, Copy: copyRules,
+	Private: []string{"comments"}, RefColls: []string{"props", "rows"}, Copy: copyRules, Reveals: reveals, Shown: shownRecords,
 	Limits: live.Limits{MaxRecords: MaxRecords, MaxBytes: 16 << 20, MaxRecordBytes: 256 << 10}}
 
 const (

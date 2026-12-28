@@ -36,6 +36,7 @@ type options struct {
 	formFiles FormFileStore
 	userLang  func(ctx context.Context, userID int64) (string, error)
 	userTheme func(ctx context.Context, userID int64) (string, error)
+	seeds     map[string]string
 }
 
 // WithUserLang looks up a member's interface language, so runtime shells load the matching catalog.

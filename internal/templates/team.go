@@ -278,6 +278,11 @@ func (t *Team) Create(ctx context.Context, u auth.User, name, title string, valu
 		}
 		files[i] = pages.File{Path: f.Path, Data: data}
 	}
+	if k, ok := t.live.Kind(tt.Kind); ok {
+		if c.Records, err = k.ShownOf(c.Records); err != nil {
+			return pages.Page{}, err
+		}
+	}
 	recs, err := fillRecords(c.Records, values)
 	if err != nil {
 		return pages.Page{}, err

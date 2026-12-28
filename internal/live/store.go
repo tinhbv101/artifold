@@ -33,6 +33,7 @@ type key struct{ coll, id string }
 type row struct {
 	data     json.RawMessage // nil when missing or deleted
 	dbSeq    int64
+	orig     json.RawMessage
 	origLen  int
 	origLive bool
 	existed  bool
@@ -221,6 +222,7 @@ func (s *Store) applyIn(ctx context.Context, tx *sql.Tx, pageID string, by Autho
 		}
 		rec := Record{Coll: rk.coll, ID: rk.id, Data: r.data, Seq: seq, Deleted: !r.live}
 		res.Applied = append(res.Applied, rec)
+		res.reveals = res.reveals || k.Reveals != nil && k.Reveals(Written{rk.coll, r.orig, r.data, r.existed})
 		if r.live && !r.existed {
 			res.Created = append(res.Created, rec)
 		}
@@ -303,6 +305,7 @@ func loadRow(ctx context.Context, tx *sql.Tx, pageID string, k key) (*row, error
 	r.existed = true
 	if !deleted && data.Valid {
 		r.data, r.origLen, r.origLive, r.live = json.RawMessage(data.String), len(data.String), true, true
+		r.orig = r.data
 	}
 	return r, nil
 }

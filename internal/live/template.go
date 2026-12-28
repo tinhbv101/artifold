@@ -20,8 +20,12 @@ func (s *Server) TemplateRecords(ctx context.Context, userID int64, pageID strin
 	if err != nil {
 		return Kind{}, nil, err
 	}
+	shown, err := k.ShownOf(v.Records)
+	if err != nil {
+		return Kind{}, nil, err
+	}
 	out := []Record{}
-	for _, r := range k.publicView(v.Records) {
+	for _, r := range k.publicView(shown) {
 		if !r.Deleted {
 			out = append(out, Record{Coll: r.Coll, ID: r.ID, Data: r.Data})
 		}

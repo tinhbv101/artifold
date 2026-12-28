@@ -462,7 +462,8 @@ func TestTeamTemplateDropsPeopleSwitchesAndLeftovers(t *testing.T) {
 	ds := e.fromBuiltin(t, "app-3-man-hinh")
 	ab := firstID(t, e, e.owner, ds.ID, "artboards")
 	patch(t, e, ds.ID, "design", "artboards", ab, `{"gone":1}`)
-	if got := create(ds)["artboards/"+ab]; !strings.Contains(got, `"gone":1`) {
-		t.Fatalf("deleted artboard came back: %s", got)
+	got := create(ds)
+	if got["artboards/"+ab] != "" || got["html/"+ab] != "" {
+		t.Fatalf("the template kept a deleted artboard: %s %s", got["artboards/"+ab], got["html/"+ab])
 	}
 }
