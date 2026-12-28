@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"teampages/internal/live"
@@ -122,7 +123,7 @@ func (s *Shared) Compute(ctx context.Context, pageID string, uid int64, public b
 		}
 		all := Load(src.Records).Blocks()
 		for _, id := range wanted[page] {
-			got := section(all, id)
+			got := section(page, all, id)
 			got.Title, got.URL = src.Page.Title, s.origin+"/a/"+page+"#block="+url.PathEscape(id)
 			out.Shared[sharedKey(page, id)] = got
 		}
@@ -135,7 +136,7 @@ func hidden(err error) bool {
 }
 
 // section is the block id, and for a heading everything up to the next heading of its level or above, as accepted text only.
-func section(all []Block, id string) SharedBlock {
+func section(page string, all []Block, id string) SharedBlock {
 	i := slices.IndexFunc(all, func(b Block) bool { return b.ID == id })
 	if i < 0 {
 		return SharedBlock{State: sharedDeleted}
@@ -152,6 +153,9 @@ func section(all []Block, id string) SharedBlock {
 			continue
 		}
 		b.At, b.Runs = "", BaseRuns(b.Runs)
+		if strings.HasPrefix(b.Newer, "#") {
+			b.Newer = page + b.Newer
+		}
 		data, err := Marshal(b)
 		if size += len(data); err != nil || size > MaxSharedBytes {
 			out.Cut = true

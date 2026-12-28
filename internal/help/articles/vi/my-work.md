@@ -10,8 +10,10 @@ Xem mọi thứ đang chờ bạn ở một chỗ, xếp theo ngày. Chỉ bạn
 - **Trang cần xác nhận**: trang có người nhờ bạn xác nhận đã đọc.
 - **Ngày xem lại** của các trang bạn phụ trách.
 - **Lời nhắc** bạn tự đặt.
+- **Lộ trình đọc** còn bước chưa xong, mỗi lộ trình một dòng.
+- **Sự kiện** hôm nay và trong tuần này mà bạn tham gia, trừ khi bạn đã chọn **Không đi**.
 
-Danh sách chỉ lấy từ các trang bạn mở được lúc này. Trang trong thùng rác không được tính.
+Ngoài sự kiện, danh sách chỉ lấy từ các trang bạn mở được lúc này. Trang trong thùng rác không được tính.
 
 ## Xem và lọc
 

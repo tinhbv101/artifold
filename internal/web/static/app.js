@@ -18,6 +18,7 @@
   // Page list layout, set before first paint like the theme.
   document.documentElement.dataset.view = localStorage.getItem("view") === "list" ? "list" : "grid";
   root.dataset.side = localStorage.getItem("side") === "fold" ? "fold" : "wide";
+  root.dataset.team = localStorage.getItem("team") === "fold" ? "fold" : "wide";
   root.dataset.details = localStorage.getItem("details") === "open" ? "open" : "closed";
 
   document.addEventListener("DOMContentLoaded", function () {
@@ -37,6 +38,19 @@
       label();
     });
     label();
+    side.querySelectorAll("[data-team-fold]").forEach(function (b) {
+      function state() { b.setAttribute("aria-expanded", String(root.dataset.team !== "fold")); }
+      b.addEventListener("click", function () {
+        root.dataset.team = root.dataset.team === "fold" ? "wide" : "fold";
+        localStorage.setItem("team", root.dataset.team);
+        state();
+      });
+      state();
+    });
+    side.querySelectorAll("nav [aria-current]").forEach(function (a) {
+      var nav = a.closest("nav");
+      nav.scrollTop = Math.max(0, a.offsetTop - nav.offsetTop + 2 * a.offsetHeight - nav.clientHeight);
+    });
     function drawer(open) {
       if (open) root.dataset.drawer = "open"; else delete root.dataset.drawer;
       document.querySelectorAll("body > :is(main, .topbar, .bottombar)").forEach(function (el) { el.inert = open; });
@@ -866,12 +880,27 @@
       return {
         loadedAt: Date.now(),
         unsent: false,
+        presenting: false,
+        presentedAt: 0,
+        putOff: false,
         init: function () {
           var self = this;
+          var PRESENT_MAX_MS = 4 * 3600000;
           var refreshMs = Number(this.$root.dataset.refreshMs);
           var check = function () {
-            if (document.visibilityState === "visible" && Date.now() - self.loadedAt > refreshMs && !self.unsent) self.reload();
+            if (document.visibilityState !== "visible" || Date.now() - self.loadedAt <= refreshMs || self.unsent) return;
+            self.putOff = self.presenting && Date.now() - self.presentedAt < PRESENT_MAX_MS;
+            if (!self.putOff) self.reload();
           };
+          window.addEventListener("message", function (e) {
+            var d = e.data, own = self.$refs.frame;
+            if (e.source !== own.contentWindow || !frameState(own).trusted || !d || d.k !== "presenting") return;
+            self.presenting = d.on === true;
+            if (self.presenting) self.$root.dataset.presenting = "";
+            else delete self.$root.dataset.presenting;
+            if (self.presenting) self.presentedAt = self.presentedAt || Date.now();
+            else if (self.putOff) check();
+          });
           // A member board keeps its stream alive on a live token; reloading would only drop it.
           if (this.$root.dataset.live === undefined) {
             document.addEventListener("visibilitychange", check);
@@ -949,8 +978,20 @@
               });
               if (canRemind) post({ k: "remind-ready" });
               loadTerms();
+              loadAway();
               thread();
             };
+            var awayURL = this.$root.dataset.away, awayAt = 0;
+            var loadAway = async function () {
+              if (!awayURL) return;
+              awayAt = Date.now();
+              try {
+                var res = await fetch(awayURL, { headers: { "X-Requested-With": "fetch" } });
+                if (res.status >= 500) return;
+                post(Object.assign({ k: "away", days: {} }, res.ok && await res.json()));
+              } catch (err) { return; }
+            };
+            if (awayURL) document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && Date.now() - awayAt >= 60000) loadAway(); });
             var termsURL = this.$root.dataset.glossary, termForm = this.$root.dataset.glossaryForm, termsAt = 0, terms = {}, termsTag = null;
             var loadTerms = async function () {
               if (!termsURL) return;
@@ -980,13 +1021,21 @@
               if (e.source !== dframe.contentWindow || !st.trusted || !d || d.k !== "lock") return;
               if ((d.on === true) !== Boolean(document.getElementById("locked"))) askLock();
             });
-            var viewsOf = null;
+            var viewsOf = null, decisionsURL = this.$root.dataset.decisions;
             window.addEventListener("message", function (e) {
               var d = e.data;
               if (e.source !== dframe.contentWindow || !st.trusted || !d || typeof d.n !== "number") return;
               var answer = function (m) { post(Object.assign({ k: d.k, n: d.n }, m)); };
               if (d.k === "page-search" && canSearch) {
                 quickPages(String(d.q || "").slice(0, 100)).then(function (list) { answer({ pages: list }); }, function () { answer({ pages: [] }); });
+              }
+              if (d.k === "decision-find" && decisionsURL) {
+                var here = new URLSearchParams(decisionsURL.split("?")[1]).get("except");
+                var links = Array.isArray(d.links) ? d.links.filter(function (l) { return l && typeof l.page === "string" && typeof l.block === "string"; }).slice(0, 50) : null;
+                if (links ? !links.length : !canSearch) return answer({ items: [] });
+                var find = links ? decisionsURL.split("?")[0] + "?" + links.map(function (l) { return "link=" + encodeURIComponent(l.page + "#" + l.block); }).join("&") : decisionsURL + "&q=" + encodeURIComponent(String(d.q || "").slice(0, 80));
+                fetch(find, { headers: { "X-Requested-With": "fetch" } }).then(function (r) { return r.ok ? r.json() : {}; })
+                  .then(function (found) { answer({ items: (found.items || []).map(function (x) { return links ? Object.assign({ here: x.page_id === here }, x) : x; }) }); }).catch(function () { answer({ items: [] }); });
               }
               if (d.k === "db-views") {
                 var who = Number.isInteger(d.who) ? d.who : 0;
@@ -1052,6 +1101,9 @@
         },
         reload: async function () {
           this.loadedAt = Date.now();
+          this.presenting = this.putOff = false;
+          delete this.$root.dataset.presenting;
+          this.presentedAt = 0;
           try {
             var url = await freshURL(ownURL(this.$root.dataset.endpoint), frameState(this.$refs.frame));
             frameState(this.$refs.frame).expect = true;

@@ -48,7 +48,7 @@ export default [
       await page.see('Đã hoàn tác.');
       await page.see('Viết hướng dẫn', { css: 'section[aria-labelledby="group-overdue"]' });
       t.equal(await columnOf(t, open, 'Viết hướng dẫn'), from);
-      t.equal(await page.eval(() => document.activeElement.getAttribute('role')), 'checkbox');
+      await page.until('the focus is back on the row', () => page.eval(() => document.activeElement.getAttribute('role') === 'checkbox'));
 
       await page.click({ css: '#work nav a', name: 'Trang cần duyệt' });
       await page.see('Biên bản họp', { css: '#work ul' });

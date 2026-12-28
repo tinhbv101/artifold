@@ -214,7 +214,7 @@ func TestSendDoesNotBlockEmit(t *testing.T) {
 	// The sender never answers until shutdown.
 	rec := &recSender{reply: func(ctx context.Context, _ Device, _ int) error { <-ctx.Done(); return ctx.Err() }}
 	w, nt, _ := newWorker(t, f, rec)
-	w.timeout = time.Hour
+	w.timeout, w.queue = time.Hour, make(chan notify.Note, 256)
 	nt.OnNew(w.Enqueue)
 	done := make(chan struct{})
 	go func() { w.Run(ctx); close(done) }()

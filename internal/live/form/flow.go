@@ -134,6 +134,9 @@ func (s *Service) SetFlow(ctx context.Context, u auth.User, formID string, f Flo
 	if err != nil {
 		return err
 	}
+	if cur.Sys.Quiz == 1 && len(f.Steps) > 0 {
+		return invalid(stepsWithQuiz)
+	}
 	if cur.Settings.Public == 1 && len(f.Steps) > 0 {
 		return invalid("biểu mẫu đang nhận câu trả lời qua liên kết công khai, hãy tắt mục đó trước khi thêm bước duyệt")
 	}

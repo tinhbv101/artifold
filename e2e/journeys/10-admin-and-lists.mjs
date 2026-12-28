@@ -10,6 +10,27 @@ const roomy = async (t, page, root) => {
 
 export default [
   {
+    name: 'Side menu: on a short window the page tree keeps its place, and the team group stays folded',
+    people: { an: 'An' },
+    async run(t) {
+      await t.html('an', 'Trang trong cây', '<p>Cây</p>');
+      const an = await t.open('an', '/', { width: 1280, height: 600 });
+      const team = { css: '#team-nav .side-link', name: 'Từ điển' }, shown = () => an.eval(() => [...document.querySelectorAll('#team-nav .side-link')].filter((a) => a.checkVisibility()).length);
+      const foot = () => an.eval(() => document.querySelector('.side-foot').getBoundingClientRect().bottom <= innerHeight);
+      t.equal([await shown() > 5, await foot()], [true, true]);
+      await an.click(team);
+      await an.at('/glossary');
+      await an.until('the current item is in view', () => an.eval(() => { const a = document.querySelector('#team-nav [aria-current]').getBoundingClientRect(), nav = document.querySelector('#sidebar > nav').getBoundingClientRect(); return a.top >= nav.top && a.bottom <= nav.bottom; }));
+      await an.click({ css: '[data-team-fold]' });
+      t.equal(await shown(), 1);
+      await an.goto('/');
+      t.equal([await shown(), await an.eval(() => document.querySelector('[data-team-fold]').getAttribute('aria-expanded'))], [0, 'false']);
+      await an.see('Trang trong cây', { css: '.page-tree' });
+      await an.click({ css: '[data-side-fold]' });
+      t.equal([await shown() > 5, await foot()], [true, true]);
+    },
+  },
+  {
     name: 'Backup check: a damaged backup warns the administrators until a good one passes',
     people: { an: 'An' },
     async run(t) {

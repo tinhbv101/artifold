@@ -26,6 +26,7 @@ import (
 	"teampages/internal/channels"
 	"teampages/internal/config"
 	"teampages/internal/content"
+	"teampages/internal/dailyreport"
 	"teampages/internal/db"
 	"teampages/internal/digest"
 	"teampages/internal/events"
@@ -33,6 +34,8 @@ import (
 	"teampages/internal/filetext"
 	"teampages/internal/forges"
 	"teampages/internal/glossary"
+	"teampages/internal/goals"
+	"teampages/internal/i18n"
 	"teampages/internal/importer"
 	"teampages/internal/live"
 	"teampages/internal/live/dashboard"
@@ -49,12 +52,17 @@ import (
 	"teampages/internal/notion"
 	"teampages/internal/pages"
 	"teampages/internal/pageviews"
+	"teampages/internal/paths"
 	"teampages/internal/push"
 	"teampages/internal/ratelimit"
 	"teampages/internal/search"
 	"teampages/internal/semantic"
+	"teampages/internal/teamevents"
 	"teampages/internal/templates"
 	"teampages/internal/thumbs"
+	"teampages/internal/timechoice"
+	"teampages/internal/timelog"
+	"teampages/internal/timeoff"
 	"teampages/internal/web"
 	"teampages/internal/webhooks"
 	"teampages/internal/workload"
@@ -70,6 +78,7 @@ const (
 	maintenanceEvery = time.Hour
 	wakeEvery        = time.Minute
 	remindEvery      = 15 * time.Second
+	goalsEvery       = 10 * time.Minute
 	// Long enough for any reconnecting client to have seen the delete.
 	tombstoneRetention = 30 * 24 * time.Hour
 	chromeCheckTimeout = 30 * time.Second
@@ -107,6 +116,12 @@ type app struct {
 	forms      *form.Service
 	files      *filetext.Worker
 	docTasks   *doc.TaskIndex
+	meets      *teamevents.Service
+	asks       *timechoice.Service
+	reports    *dailyreport.Service
+	goals      *goals.Service
+	decisions  *doc.DecisionIndex
+	paths      *paths.Service
 }
 
 // liveAccess gives the live routes page access and display names.
@@ -184,11 +199,12 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		th.EnqueueLiveNow(id)
 		forms.PageChanged(ctx, id)
 	})
-	liveSrv.OnCopied(copiedTasks(time.Now))
+	liveSrv.OnCopied(copiedPage(time.Now))
 	var autos *automations.Service
 	liveSrv.OnFormSubmit(formEvents(bus, forms.Submit))
 	liveSrv.OnFormFile(live.FormFileHandlers{Accepts: forms.AcceptsFile, Upload: forms.Upload, Drop: forms.DropFile})
 	forms.OnResponse(func(id string, actor int64, a map[string]json.RawMessage) { autos.FormResponse(id, actor, a) })
+	liveSrv.OnFormResult(func(ctx context.Context, uid int64, id string) (any, error) { return forms.OwnResult(ctx, uid, id) })
 	forms.LinkFiles(cfg.AppOrigin)
 	idx := search.NewIndexer(ps.SearchIndex(), searchRender(ps, liveStore, liveSrv.Kind), time.Now)
 	assistant := newAI(cfg, d, sealer, searchRender(ps, liveStore, liveSrv.Kind))
@@ -255,6 +271,13 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	forms.OnApproval(func(ev form.ApprovalEvent) {
 		nt.Approval(context.Background(), approvalKinds[ev.Kind], ev.PageID, ev.Request, ev.Status, ev.Actor, ev.Users)
 		approvalEvent(bus, ev)
+	})
+	forms.OnStaleKey(func(id string, editors []auth.User) {
+		for _, u := range editors {
+			if _, err := nt.Automation(context.Background(), id, 0, []int64{u.ID}, i18n.Phrase(u.Lang, staleKeyNote)); err != nil {
+				log.Printf("stale answer key %s: %v", id, err)
+			}
+		}
 	})
 	devices := push.NewStore(d, time.Now)
 	senders, providers := newPush(cfg)
@@ -332,14 +355,46 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	exp := newExport(cfg, ps, liveSrv, r)
 	exp.OnResult(mon.Recorder(monitor.KindExport))
 	ds := newDigest(cfg, d, ps, store, notes, liveStore, mon)
-	hooks, cal := newHooks(cfg, d, ps, liveSrv, liveStore, store, sealer, bus)
+	meets := teamevents.New(teamevents.Deps{DB: d, Pages: ps, Notify: notes, AdminEmail: store.AdminEmail(), Now: time.Now, Audit: al.Record, Push: func(n []notify.Note) {
+		if pw != nil {
+			pw.Enqueue(n)
+		}
+	}})
+	hooks, cal := newHooks(cfg, d, ps, liveSrv, liveStore, store, sealer, bus, meets)
 	autos = newAutomations(cfg, d, ps, liveSrv, store, nt, chans, hooks, bus)
 	fg := newForges(cfg, d, ps, liveSrv, liveStore, sealer)
 	team := templates.NewTeam(d, ps, liveSrv, time.Now)
 	bk := newBackup(cfg, d, mon)
-	load, docTasks := workload.New(d, store, time.Now), doc.NewTaskIndex(d)
-	work := agenda.New(agenda.Deps{DB: d, Pages: ps, Live: liveSrv, Tasks: docTasks, Notify: notes, Forms: forms, Now: time.Now})
+	off := timeoff.New(timeoff.Deps{DB: d, AdminEmail: store.AdminEmail(), Now: time.Now, Notify: notes, Audit: al.Record, Push: func(n []notify.Note) {
+		if pw != nil {
+			pw.Enqueue(n)
+		}
+	}})
+	aims := goals.New(goals.Deps{DB: d, Pages: ps, Live: liveSrv, Notify: notes, AdminEmail: store.AdminEmail(), Now: func() time.Time { return time.Now().In(pages.LinkZone) }, Audit: al.Record, Push: func(n []notify.Note) {
+		if pw != nil {
+			pw.Enqueue(n)
+		}
+	}})
+	asks := timechoice.New(timechoice.Deps{DB: d, Events: meets, TimeOff: off, Notify: notes, AdminEmail: store.AdminEmail(), Now: time.Now, Push: func(n []notify.Note) {
+		if pw != nil {
+			pw.Enqueue(n)
+		}
+	}})
+	reports := dailyreport.New(dailyreport.Deps{DB: d, Events: meets, TimeOff: off, Pages: ps, Live: liveSrv, Notify: notes, AdminEmail: store.AdminEmail(), Now: time.Now, Push: func(n []notify.Note) {
+		if pw != nil {
+			pw.Enqueue(n)
+		}
+	}})
+	reading := paths.New(paths.Deps{DB: d, Events: meets, Pages: ps, Notify: notes, AdminEmail: store.AdminEmail(), Now: func() time.Time { return time.Now().In(pages.LinkZone) }, Audit: al.Record, Push: func(n []notify.Note) {
+		if pw != nil {
+			pw.Enqueue(n)
+		}
+	}})
+	load, docTasks := workload.New(d, store, off, time.Now), doc.NewTaskIndex(d)
+	decided := doc.NewDecisionIndex(d, store.AdminEmail(), liveSrv)
+	work := agenda.New(agenda.Deps{DB: d, Pages: ps, Live: liveSrv, Tasks: docTasks, Notify: notes, Forms: forms, Events: meets, TimeOff: off, Paths: reading, Now: time.Now})
 	terms := glossary.New(d, ps, time.Now, al.Record)
+	hours := timelog.New(timelog.Deps{DB: d, Live: liveSrv, People: load.People, Now: time.Now})
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Logins: auth.Providers(cfg, store), Keys: keys, Pages: ps,
 		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, ps.PublicGenValid, time.Now, content.WithAttachments(ps), content.WithFormFiles(forms),
@@ -350,9 +405,9 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 				u, err := store.UserByID(ctx, id)
 				return u.Theme, err
 			})),
-		MCP: mcpserver.New(keys, ps, data, liveSrv, exp, notes, store, cfg.AppOrigin, mcpserver.WithImporter(imp), mcpserver.WithWebhooks(hooks, cal), mcpserver.WithTeamTemplates(team), mcpserver.WithAutomations(autos), mcpserver.WithForms(forms), mcpserver.WithAgenda(work), mcpserver.WithPolls(polls), mcpserver.WithGlossary(terms)),
+		MCP: mcpserver.New(keys, ps, data, liveSrv, exp, notes, store, cfg.AppOrigin, mcpserver.WithImporter(imp), mcpserver.WithGoals(aims), mcpserver.WithDecisions(decided), mcpserver.WithWebhooks(hooks, cal), mcpserver.WithTeamTemplates(team), mcpserver.WithAutomations(autos), mcpserver.WithForms(forms), mcpserver.WithAgenda(work), mcpserver.WithPolls(polls), mcpserver.WithGlossary(terms), mcpserver.WithEvents(meets), mcpserver.WithTimeChoices(asks), mcpserver.WithDailyReports(reports), mcpserver.WithTimeOff(off), mcpserver.WithTimeLog(hours), mcpserver.WithPaths(reading)),
 		API: api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes,
-			Devices: devices, Push: providers, Import: imp, Webhooks: hooks, Calendar: cal, Automations: autos, Forms: forms, Workload: load, Agenda: work, Glossary: terms}),
+			Devices: devices, Push: providers, Import: imp, Webhooks: hooks, Calendar: cal, Automations: autos, Forms: forms, Workload: load, Agenda: work, Glossary: terms, Goals: aims, Decisions: decided, Events: meets, Times: asks, Reports: reports, TimeOff: off, Hours: hours, Paths: reading}),
 		Import:     imp,
 		Data:       data,
 		Hub:        hub,
@@ -382,8 +437,16 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		Workload:      load,
 		Agenda:        work,
 		Glossary:      terms,
+		Events:        meets,
+		Times:         asks,
+		Reports:       reports,
+		TimeOff:       off,
+		Hours:         hours,
+		Goals:         aims,
+		Decisions:     decided,
+		Paths:         reading,
 	})
-	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL, mon, chans, al, bk, pv, nt, ds, hooks, moves, autos, fg, sem, forms, files, docTasks}, nil
+	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL, mon, chans, al, bk, pv, nt, ds, hooks, moves, autos, fg, sem, forms, files, docTasks, meets, asks, reports, aims, decided, reading}, nil
 }
 
 // newPush builds a sender per device platform from the configured key files; a provider that fails to load is logged and left off.
@@ -660,6 +723,12 @@ func maintain(ctx context.Context, a app, now time.Time, retention time.Duration
 	if err := a.docTasks.Purge(ctx, now.Add(-tombstoneRetention)); err != nil {
 		log.Printf("purge document tasks: %v", err)
 	}
+	if err := a.decisions.Purge(ctx, now.Add(-tombstoneRetention)); err != nil {
+		log.Printf("purge decisions: %v", err)
+	}
+	if err := a.reports.Purge(ctx); err != nil {
+		log.Printf("purge daily reports: %v", err)
+	}
 	if _, err := a.live.PurgeOpIDs(ctx, now.Add(-live.OpIDTTL)); err != nil {
 		log.Printf("purge op ids: %v", err)
 	}
@@ -722,6 +791,24 @@ func fireReminders(ctx context.Context, a app) {
 	} else if a.push != nil {
 		a.push.Enqueue(fired)
 	}
+	if err := a.meets.SendReminders(ctx); err != nil {
+		log.Printf("send event reminders: %v", err)
+	}
+	if err := a.asks.SendReminders(ctx); err != nil {
+		log.Printf("send meeting time reminders: %v", err)
+	}
+	if err := a.paths.SendReminders(ctx); err != nil {
+		log.Printf("send reading path reminders: %v", err)
+	}
+	if err := a.reports.Run(ctx); err != nil {
+		log.Printf("ask for daily reports: %v", err)
+	}
+}
+
+func runGoals(ctx context.Context, a app) {
+	if err := a.goals.Run(ctx); err != nil {
+		log.Printf("goals: %v", err)
+	}
 }
 
 func sweepAccessRequests(ctx context.Context, a app) {
@@ -748,6 +835,7 @@ func maintainLoop(ctx context.Context, a app, retention time.Duration) {
 		sweepReads(ctx, a)
 	})
 	go every(ctx, remindEvery, func() { fireReminders(ctx, a) })
+	go every(ctx, goalsEvery, func() { runGoals(ctx, a) })
 	for {
 		maintain(ctx, a, time.Now(), retention)
 		select {
@@ -831,6 +919,7 @@ func run() error {
 	go func() { errc <- srv.Serve(ln) }()
 	waitSearch := startSearch(ctx, a)
 	go indexDocTasks(ctx, a)
+	go every(ctx, decisionsEvery, func() { indexDecisions(ctx, a) })
 	pushDone := make(chan struct{})
 	go func() {
 		if a.push != nil {

@@ -34,6 +34,7 @@ type DocDraftOut struct {
 	IDs       []string             `json:"ids,omitempty" jsonschema:"write: ids of the blocks it created"`
 	Conflicts []live.DraftConflict `json:"conflicts,omitempty" jsonschema:"publish: blocks changed in the draft and the document; nothing was published"`
 	Dropped   []string             `json:"dropped,omitempty" jsonschema:"publish: blocks whose pending suggestions were dropped"`
+	DecisionNotes
 }
 
 func (h *handler) docDraft(ctx context.Context, req *mcp.CallToolRequest, in DocDraftIn) (*mcp.CallToolResult, DocDraftOut, error) {
@@ -91,8 +92,9 @@ func (h *handler) draftWrite(ctx context.Context, uid int64, in DocDraftIn, peop
 	}
 	var made []string
 	var after []doc.Block
+	var notes doc.Notes
 	seq, err := h.boards.DraftUpdate(ctx, uid, in.ID, func(recs []live.Record) ([]live.Op, error) {
-		e := &docEdit{blocks: doc.Load(recs).Blocks(), threads: map[string]doc.Comment{}, ids: ids, people: people}
+		e := &docEdit{blocks: doc.Load(recs).Blocks(), threads: map[string]doc.Comment{}, ids: ids, people: people, page: in.ID}
 		for i, o := range in.Ops {
 			if o.Comment != nil || o.Reply != nil || o.Resolve != "" || o.Accept != "" || o.Reject != "" {
 				return nil, &live.RefusedError{Reason: fmt.Sprintf("thao tác %d: bản nháp chỉ nhận thao tác trên khối", i+1)}
@@ -101,14 +103,14 @@ func (h *handler) draftWrite(ctx context.Context, uid int64, in DocDraftIn, peop
 				return nil, &live.RefusedError{Reason: fmt.Sprintf("thao tác %d: %v", i+1, err)}
 			}
 		}
-		made, after = e.made, e.blocks
+		made, after, notes = e.made, e.blocks, e.notes
 		return e.ops, nil
 	})
 	if err != nil {
 		return DocDraftOut{}, err
 	}
 	out := blocksOut(seq, after, people)
-	out.IDs = made
+	out.IDs, out.DecisionNotes = made, notesOut(notes)
 	return out, nil
 }
 

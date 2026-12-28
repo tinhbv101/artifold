@@ -1,8 +1,10 @@
 package web
 
 import (
+	"cmp"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	"teampages/internal/agenda"
@@ -49,6 +51,7 @@ type calendarView struct {
 	Prev, Next, Now        string
 	KnownZone              bool
 	OuterOnly              bool
+	CanAdd                 bool
 	ZoneSent               string
 }
 
@@ -103,7 +106,7 @@ func (h calendarHandlers) show(w http.ResponseWriter, r *http.Request) {
 		at, _ = time.Parse(dateLayout, h.d.Agenda.Today(zone))
 	}
 	cv := &calendarView{View: viewMonth, Date: at.Format(dateLayout), Kind: in.Get("kind"), Page: in.Get("page"), Mine: in.Get("mine") == "1",
-		Kinds: kindsFor(v.User, agenda.RangeKinds), Weekdays: weekdayKeys, ZoneSent: sent, KnownZone: known}
+		Kinds: kindsFor(v.User, agenda.RangeKinds), Weekdays: weekdayKeys, ZoneSent: sent, KnownZone: known, CanAdd: h.d.Events != nil && !v.User.External}
 	if in.Get("view") == viewWeek {
 		cv.View = viewWeek
 	}
@@ -118,17 +121,40 @@ func (h calendarHandlers) show(w http.ResponseWriter, r *http.Request) {
 		cv.Heading = i18n.T(v.Lang, "cal.0_to_1", from.Format(dayLayouts[v.Lang]), to.Format(dayLayouts[v.Lang]))
 	}
 	cv.Prev, cv.Next, cv.Now = cv.link(cv.View, prev.Format(dateLayout), ""), cv.link(cv.View, next.Format(dateLayout), ""), cv.link(cv.View, "", "")
-	cv.fill(from, to, at.Month(), in.Get("day"))
+	cv.fill(v.Lang, zone, from, to, at.Month(), in.Get("day"))
 	v.Calendar = cv
 	w.Header().Set("Cache-Control", "no-store")
 	render(w, "calendar", "layout", http.StatusOK, v)
 }
 
-func (v *calendarView) fill(from, to time.Time, month time.Month, picked string) {
+func (v *calendarView) fill(lang string, zone *time.Location, from, to time.Time, month time.Month, picked string) {
 	byDay := map[string][]agendaRow{}
 	v.OuterOnly = len(v.Entries) > 0
+	slices.SortStableFunc(v.Entries, func(a, b agenda.Entry) int { return cmp.Compare(awayRank(a), awayRank(b)) })
 	for _, e := range v.Entries {
-		byDay[e.Day] = append(byDay[e.Day], agendaRow{Entry: e, Fixed: true})
+		if e.Away != nil {
+			row := awayRow(lang, e)
+			for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
+				if date := d.Format(dateLayout); date >= e.Away.From && date <= e.Away.To {
+					byDay[date] = append(byDay[date], row)
+				}
+			}
+			continue
+		}
+		row := agendaRow{Entry: e, Fixed: true}
+		if e.Event == nil {
+			byDay[e.Day] = append(byDay[e.Day], row)
+			continue
+		}
+		row.When = eventWhen(lang, *e.Event, zone)
+		first, _ := time.Parse(dateLayout, e.Event.FromDay)
+		for d := first; !d.After(to) && d.Format(dateLayout) <= e.Event.ToDay; d = d.AddDate(0, 0, 1) {
+			row.Clock = ""
+			if d.Equal(first) && !e.Event.AllDay {
+				row.Clock = e.Event.Start.In(zone).Format("15:04")
+			}
+			byDay[d.Format(dateLayout)] = append(byDay[d.Format(dateLayout)], row)
+		}
 	}
 	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
 		date := d.Format(dateLayout)

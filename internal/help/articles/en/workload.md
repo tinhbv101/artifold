@@ -26,10 +26,12 @@ The table counts only task boards you can open, so other people may see other nu
 - Cards in a done column do not count.
 - Cards without a due date or an estimate are listed under **Not counted**.
 
+The line “logged” in a cell is the hours really logged that week. It shows only in your own row and for boards you own; see the article **Log time**.
+
 People who left the team still appear while they have open tasks, marked **No longer a member**.
 
 ## Weekly hours
 
-Everyone has 40 hours a week until it is changed. Change yours under **Your weekly hours** at the bottom of the screen; type 0 when you are away, or leave it empty to go back to 40. Administrators can set it for any member. A week above the limit is marked “over” with the number of extra hours.
+Everyone has 40 hours a week until it is changed. Change yours under **Your weekly hours** at the bottom of the screen; leave it empty to go back to 40. When you are away, enter it in **Time off** instead of changing this number: each working day you are away, or the team has a holiday, lowers that week's limit by a fifth. Administrators can set it for any member. A week above the limit is marked “over” with the number of extra hours.
 
 Anyone who sees your name in the table also sees this number.

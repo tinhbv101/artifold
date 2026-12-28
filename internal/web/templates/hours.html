@@ -1,0 +1,75 @@
+{{define "content"}}{{with .Hours}}{{$o := .}}
+<div class="touch-area mx-auto max-w-3xl space-y-6">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0 flex-1">
+      <div class="flex items-center gap-1"><h1 class="page-title">{{t "timelog.title"}}</h1>{{template "help-link" "time-log"}}</div>
+      <p class="mt-1 text-sm text-muted">{{t "timelog.scope"}}</p>
+    </div>
+    <a href="/hours/export.csv?week={{.Week.From}}" class="btn btn-ghost" download>{{t "view.download_csv"}}</a>
+  </div>
+  {{if and .Stop.Error (not .Week.Clock)}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm break-words text-clay-ink" role="alert">{{.Stop.Error}}</p>{{end}}
+  {{with .Week.Clock}}
+  <section class="card space-y-4" aria-labelledby="clock-title">
+    <div>
+      <h2 id="clock-title" class="text-base font-semibold">{{t "timelog.clock_running"}}</h2>
+      <p class="mt-1 text-sm break-words">{{if .Open}}<a href="/a/{{.Page}}#card={{.Card}}" class="underline">{{or .Title (t "timelog.card_gone")}}</a> · {{.Board}}{{else}}{{t "timelog.closed"}}{{end}}</p>
+      <p class="text-xs text-muted">{{t "timelog.ran_0_since_1" (hours .Ran) (clockTime .Started)}}</p>
+    </div>
+    {{with $o.Stop.Error}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm break-words text-clay-ink" role="alert">{{.}}</p>{{end}}
+    <form method="post" action="/hours/clock/stop" class="space-y-3">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="clock" value="{{.ID}}">
+      {{template "stop-fields" $o}}
+      <div class="flex flex-wrap justify-end gap-2">
+        <button class="btn btn-ghost" form="clock-discard">{{t "timelog.discard"}}</button>
+        <button class="btn btn-primary">{{t "timelog.stop"}}</button>
+      </div>
+    </form>
+    <form id="clock-discard" method="post" action="/hours/clock/discard">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="clock" value="{{.ID}}">
+    </form>
+  </section>
+  {{end}}
+  {{if .Form.ID}}
+  <form method="post" action="/hours/{{.Form.ID}}" class="card space-y-4" aria-labelledby="hour-form">
+    <h2 id="hour-form" class="text-base font-semibold">{{t "timelog.edit"}}</h2>
+    {{with .Form.Error}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm break-words text-clay-ink" role="alert">{{.}}</p>{{end}}
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    {{template "hour-fields" .}}
+    <div class="flex justify-end gap-2">
+      <a href="/hours?week={{.Week.From}}" class="btn btn-ghost">{{t "common.cancel"}}</a>
+      <button class="btn btn-primary">{{t "common.save"}}</button>
+    </div>
+  </form>
+  {{end}}
+  <section class="space-y-3" aria-labelledby="week-title">
+    {{template "hour-weeks" .}}
+    {{if .Week.Entries}}
+    <ul class="sheet" aria-labelledby="week-title">
+      {{range .Week.Entries}}
+      <li class="sheet-row flex-wrap gap-3">
+        <span class="min-w-0 flex-1 text-sm break-words">
+          <span class="block font-medium">{{if .Open}}<a href="/a/{{.Page}}#card={{.Card}}" class="underline">{{or .Title (t "timelog.card_gone")}}</a>{{else}}{{t "timelog.closed"}}{{end}}</span>
+          <span class="block text-xs text-muted">{{longDate .Day}}{{with .Board}} · {{.}}{{end}}</span>
+          {{with .Note}}<span class="block">{{.}}</span>{{end}}
+        </span>
+        <span class="text-sm whitespace-nowrap">{{t "timelog.0_hours" (hours .Hours)}}</span>
+        <span class="flex items-center gap-1">
+          <a href="/hours?edit={{.ID}}" class="btn btn-ghost btn-sm" aria-label="{{t "timelog.edit_0_of_1" (hours .Hours) (longDate .Day)}}">{{t "common.edit"}}</a>
+          <form method="post" action="/hours/{{.ID}}/delete">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="week" value="{{$o.Week.From}}">
+            <button class="btn btn-ghost btn-sm" aria-label="{{t "timelog.delete_0_of_1" (hours .Hours) (longDate .Day)}}">{{t "common.delete"}}</button>
+          </form>
+        </span>
+      </li>
+      {{end}}
+    </ul>
+    {{if .Week.More}}<p class="text-sm text-muted">{{t "timelog.more"}}</p>{{end}}
+    {{else}}<div class="empty"><p class="text-muted">{{t "timelog.empty"}}</p></div>{{end}}
+  </section>
+</div>
+{{end}}{{end}}
+
+{{define "week-total"}}{{hours .Week.Total}}{{end}}

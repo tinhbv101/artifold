@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
@@ -17,19 +18,27 @@ import (
 	"strings"
 	"time"
 
+	"teampages/internal/auth"
 	"teampages/internal/live"
 	"teampages/internal/live/tasks"
 	"teampages/internal/pages"
 	"teampages/internal/ratelimit"
+	"teampages/internal/teamevents"
 )
 
-const fetchesPerMinute = 30
+const (
+	fetchesPerMinute = 30
+	daysBack         = 30
+	daysAhead        = 330
+)
 
 var tokenRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 type Deps struct {
-	DB        *sql.DB
-	Pages     *pages.Service
+	DB    *sql.DB
+	Pages *pages.Service
+	// Events may be nil: then the feed has only cards.
+	Events    *teamevents.Service
 	Snapshot  func(ctx context.Context, pageID string) (int64, []live.Record, error)
 	AppOrigin string
 	Now       func() time.Time
@@ -124,8 +133,14 @@ func (s *Service) ServeICS(w http.ResponseWriter, r *http.Request) {
 	}
 	var name string
 	var items []Item
+	var more bool
 	if err == nil {
 		name, items, err = s.items(ctx, uid, pinned)
+	}
+	if err == nil && s.d.Events != nil {
+		var events []Item
+		events, more, err = s.eventItems(ctx, uid)
+		items = append(items, events...)
 	}
 	if errors.Is(err, pages.ErrNotFound) {
 		http.NotFound(w, r)
@@ -139,7 +154,46 @@ func (s *Service) ServeICS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	_, _ = w.Write(Render("Việc của "+name, s.d.Now(), items))
+	_, _ = w.Write(Render("Việc của "+name, note(more), s.d.Now(), items))
+}
+
+func note(more bool) string {
+	if !more {
+		return ""
+	}
+	return fmt.Sprintf("Lịch này chỉ có %d lần diễn ra của các sự kiện, ưu tiên lần sắp tới và sự kiện bạn tham gia.", teamevents.MaxListed)
+}
+
+func (s *Service) eventItems(ctx context.Context, uid int64) ([]Item, bool, error) {
+	now := s.d.Now().UTC()
+	at := func(days int) string { return now.AddDate(0, 0, days).Format(time.DateOnly) }
+	var out []Item
+	more, seen := false, map[string]bool{}
+	for _, q := range []teamevents.Query{
+		{From: at(-1), To: at(daysAhead), Mine: true}, {From: at(-1), To: at(daysAhead), SkipDeclined: true}, {From: at(-7), To: at(-1), SkipDeclined: true}, {From: at(-daysBack), To: at(-7), SkipDeclined: true},
+	} {
+		list, stopped, err := s.d.Events.List(ctx, auth.User{ID: uid}, q)
+		if err != nil {
+			return nil, false, err
+		}
+		more = more || stopped
+		if q.To == at(-1) || q.To == at(-7) {
+			slices.Reverse(list)
+		}
+		for _, e := range list {
+			uid := e.ID + "-" + strings.ReplaceAll(e.Day, "-", "") + "@" + s.host
+			if seen[uid] {
+				continue
+			}
+			if len(out) == teamevents.MaxListed {
+				more = true
+				break
+			}
+			seen[uid] = true
+			out = append(out, Item{UID: uid, Summary: e.Title, Description: e.Note, Location: e.Place, URL: s.d.AppOrigin + e.Path(), Start: e.Start, End: e.End, AllDay: e.AllDay})
+		}
+	}
+	return out, more, nil
 }
 
 func (s *Service) items(ctx context.Context, uid int64, pinned bool) (string, []Item, error) {

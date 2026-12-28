@@ -29,6 +29,7 @@
       {{if .Hooks.Run}}<li>{{t "handover.hooks_run_0_of_1" .Hooks.Run .From.Email}}</li>{{end}}
       {{if .Hooks.End}}<li>{{t "handover.hooks_end_0_of_1" .Hooks.End .From.Email}}</li>{{end}}
       <li>{{t "handover.automations"}}</li>
+      {{if .Boards}}<li>{{if .Seals}}{{t "handover.time_log_sealed"}}{{else}}{{t "handover.time_log"}}{{end}}</li>{{end}}
       <li>{{if not $h.Member}}{{if .Over}}{{t "handover.size_0_over" (bytes .Size)}}{{else}}{{t "handover.size_0_fits" (bytes .Size)}}{{end}}{{else}}{{if .Quota}}{{t "handover.storage_0_of_1" (bytes .Used) (bytes .Quota)}}{{else}}{{t "handover.storage_0" (bytes .Used)}}{{end}}{{if .Over}} <strong>{{t "handover.over"}}</strong>{{end}}{{end}}</li>
     </ul>
     <p class="text-sm font-medium">{{t "handover.undo_0" .To.Email}}</p>

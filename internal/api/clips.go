@@ -110,7 +110,8 @@ func (a api) createClip(r *http.Request, u auth.User) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	blocks := slices.DeleteFunc(doc.FromMarkdown(in.Markdown), func(b doc.Block) bool { return !slices.Contains(clipBlockTypes, b.Type) })
+	read, _ := doc.ReadNewPage(in.Markdown)
+	blocks := slices.DeleteFunc(read, func(b doc.Block) bool { return !slices.Contains(clipBlockTypes, b.Type) })
 	if len(blocks) == 0 && img == "" {
 		return 0, nil, invalid("không có nội dung để lưu")
 	}

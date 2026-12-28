@@ -56,8 +56,8 @@
     if (!root || !T || !E || !window.Live) return;
     root.classList.add('tk-on');
     const keys = { keyBetween: E.keyBetween, rekey: E.rekey };
-    let state = {}, me = null, ready = false, final = false, people = [], view = 'board', idN = 0;
-    let filter = { assignee: '', label: '', due: '' }, openId = null, panelDirty = false, pressing = false, pressEnd = 0, drag = null, pendingRender = false, menuOpen = false;
+    let state = {}, me = null, ready = false, final = false, people = [], away = { today: '', days: {} }, hours = null, view = 'board', idN = 0;
+    let filter = { assignee: '', label: '', due: '' }, openId = null, tellAway = null, panelDirty = false, pressing = false, pressEnd = 0, drag = null, pendingRender = false, menuOpen = false;
     let wantCard = location.hash.startsWith('#card=') ? decodeURIComponent(location.hash.slice(6)) : null, wantThread = null;
     let forge = {}, forgeAsked = false, repaint = false;
     const drafts = new Map();
@@ -485,7 +485,7 @@
       const c = card(openId);
       if (!c) return closePanel();
       const active = panel.contains(document.activeElement) ? document.activeElement : null;
-      if (!force && active && (active.tagName === 'TEXTAREA' || (active.tagName === 'INPUT' && active.type !== 'checkbox'))) { panelDirty = true; return; }
+      if (!force && active && (active.tagName === 'TEXTAREA' || (active.tagName === 'INPUT' && active.type !== 'checkbox'))) { panelDirty = true; tellAway?.(c); return; }
       if (pressing && !force) return void (panelDirty = true);
       panelDirty = false;
       panel.hidden = false;
@@ -527,6 +527,11 @@
       paintLinks(c, ro);
       paintForge(c, ro);
       if (member()) paintComments(c);
+      if (hours && (hours.edit || list(c.assignees).includes(me?.id))) {
+        const log = button('tk-btn', panel, loc('Ghi giờ'));
+        log.dataset.f = 'hours';
+        log.addEventListener('click', () => window.parent.postMessage({ k: 'hours', id: c.id }, '*'));
+      }
       if (!ro) {
         const del = button('tk-btn tk-danger', panel, loc('Xoá thẻ'));
         del.addEventListener('click', () => { if (confirm(loc(`Xoá thẻ “{0}”?`, c.title))) send(T.deleteCardOps(state, c.id)).then(closePanel); });
@@ -536,7 +541,7 @@
     }
 
     function paintAssignees(c, ro) {
-      const f = field(panel, loc('Người phụ trách')), cur = list(c.assignees);
+      const f = field(panel, loc('Người phụ trách')), cur = list(c.assignees), notes = new Map();
       const ids = [...new Set([...cur, ...people.map((p) => p.id)])];
       if (!ids.length) h('p', 'tk-note', f, loc('Chưa có ai.'));
       for (const id of ids) {
@@ -545,12 +550,20 @@
         Object.assign(box, { type: 'checkbox', checked: cur.includes(id), disabled: ro });
         h('span', 'tk-avatar', row, initials(person(id)?.name));
         h('span', '', row, person(id)?.name || loc('Thành viên không còn quyền xem'));
+        notes.set(id, h('span', 'tk-away', row));
         box.dataset.f = 'as:' + id;
         box.addEventListener('change', () => {
           const next = (box.checked ? [...cur, id] : cur.filter((x) => x !== id)).filter((x) => !people.length || people.some((p) => p.id === x));
           patch(c.id, { assignees: next.length ? next.slice(0, 10) : null });
         });
       }
+      tellAway = (now) => notes.forEach((note, id) => { note.textContent = awayText(now, id); });
+      tellAway(c);
+    }
+    function awayText(c, id) {
+      const col = T.findCard(cols(), c.id)?.col;
+      const gone = col && !T.isDone(col) && T.awayOn?.(away.days[id], c.start, c.due, away.today);
+      return { whole: loc('Vắng ngày hạn'), morning: loc('Vắng buổi sáng ngày hạn'), afternoon: loc('Vắng buổi chiều ngày hạn'), all: loc('Vắng suốt thời gian làm') }[gone] || '';
     }
 
     function paintLabels(c, ro) {
@@ -758,6 +771,12 @@
       const m = e.data;
       if (m.k === 'people' && Array.isArray(m.list)) {
         people = m.list.filter((p) => isObj(p) && Number.isInteger(p.id) && p.id > 0 && typeof p.name === 'string' && typeof p.token === 'string');
+        render();
+      } else if (m.k === 'away' && isObj(m.days)) {
+        away = { today: typeof m.today === 'string' ? m.today : today(), days: m.days };
+        render();
+      } else if (m.k === 'hours-ready') {
+        hours = { edit: m.edit === true };
         render();
       } else if (m.k === 'open-card' && typeof m.id === 'string' && ID.test(m.id)) {
         wantCard = m.id;

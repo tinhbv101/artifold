@@ -5,6 +5,7 @@
     <button type="button" class="btn-icon" x-on:click="close" aria-label="{{t "common.close"}}">{{template "icon-x"}}</button>
   </div>
   <p class="text-sm text-muted">{{t "save-template-dialog.copies_page_s_current_content"}} <code>{{"{{"}}{{t "common.name"}}{{"}}"}}</code> {{t "save-template-dialog.content_so_people_using_template"}}</p>
+  {{if eq .Page.LiveKind "form"}}<p class="text-sm text-muted">{{t "save-template-dialog.no_key"}}</p>{{end}}
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <label class="block">
     <span class="text-sm font-medium">{{t "save-template-dialog.template_name"}}</span>

@@ -101,7 +101,7 @@ type Server struct {
 
 	onCommit func(pageID, kind string, a Author, res Result) // set once before serving
 	onAudit  func(ctx context.Context, actorID int64, action, pageID string, details map[string]any)
-	onCopied func(ctx context.Context, tx *sql.Tx, pageID, kind string, recs []Record) error
+	onCopied func(ctx context.Context, tx *sql.Tx, from string, by int64, pageID, kind string, recs []Record) error
 
 	hist history
 
@@ -170,6 +170,8 @@ func (s *Server) ServeLive(w http.ResponseWriter, r *http.Request, rawTok, rest 
 		s.guestComments(w, r, rawTok)
 	case rest == "form-submit":
 		s.formSubmit(w, r, rawTok)
+	case rest == "form-result":
+		s.formResult(w, r, rawTok)
 	case rest == "form-file":
 		s.formFile(w, r, rawTok)
 	case rest == "form-file-drop":

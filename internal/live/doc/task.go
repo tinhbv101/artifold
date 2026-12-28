@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"teampages/internal/auth"
-	"teampages/internal/live"
 )
 
 const maxUserID = 1<<53 - 1
@@ -164,16 +163,4 @@ func readTask(b *Block, text string, people People) string {
 	}
 	b.Due = m[3]
 	return m[1]
-}
-
-func withoutPerson(r live.Record) live.Record {
-	d := rawBlock(r.Data)
-	if d["who"] == nil {
-		return r
-	}
-	delete(d, "who")
-	if data, err := json.Marshal(d); err == nil {
-		r.Data = data
-	}
-	return r
 }

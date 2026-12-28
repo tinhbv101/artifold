@@ -34,7 +34,7 @@ func NewStore(db *sql.DB, now func() time.Time) *Store {
 var knownKinds = map[string]bool{"comment": true, "mention": true, "reply": true, "share": true,
 	KindReviewRequest: true, KindReviewDecision: true, KindAssign: true, KindDue: true, KindSuggest: true, KindAutomation: true, KindRetention: true, KindVersion: true, KindAudience: true, KindPasskey: true, KindPasskeyRemoved: true, KindPasskeyClone: true, KindNewDevice: true,
 	KindApproval: true, KindApprovalResult: true, KindApprovalStuck: true, KindAccessRequest: true,
-	KindReadRequest: true, KindReadReminder: true, KindReviewDay: true, KindRetentionLocked: true, KindOwner: true, KindBulk: true}
+	KindReadRequest: true, KindReadReminder: true, KindReviewDay: true, KindRetentionLocked: true, KindOwner: true, KindBulk: true, KindEvent: true, KindTimeOff: true, KindGoal: true}
 
 // Insert stores the notes in one transaction and returns them with ID and CreatedAt set.
 func (s *Store) Insert(ctx context.Context, n []Note) ([]Note, error) {
@@ -43,7 +43,14 @@ func (s *Store) Insert(ctx context.Context, n []Note) ([]Note, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	now := s.now().Unix()
+	out, err := insertNotes(ctx, tx, n, s.now().Unix())
+	if err != nil {
+		return nil, err
+	}
+	return out, tx.Commit()
+}
+
+func insertNotes(ctx context.Context, tx *sql.Tx, n []Note, now int64) ([]Note, error) {
 	out := make([]Note, 0, len(n))
 	for _, note := range n {
 		if !knownKinds[note.Kind] {
@@ -57,7 +64,7 @@ func (s *Store) Insert(ctx context.Context, n []Note) ([]Note, error) {
 		note.CreatedAt, note.Read = time.Unix(now, 0).UTC(), false
 		out = append(out, note)
 	}
-	return out, tx.Commit()
+	return out, nil
 }
 
 // List returns the user's notes newest first; beforeID > 0 pages past that note.

@@ -118,6 +118,8 @@ prototypes, one-off tools. One Go binary, one SQLite file.
   repeating cards and the critical path.
 - **Workload** ("Khối lượng"): estimated hours of open cards per person and week, over the task boards the viewer can
   open, against each person's weekly hours.
+- **Time log** ("Ghi giờ"): hours written down per card, by hand or with one running clock per person, with a week
+  screen and CSV. Only the person and the present owner of the board see them; administrators do not.
 - **Attachments** (25 MB each) with a PDF and image viewer where comments are pinned to a region.
 - **Search in files and comments**: the text of PDF, Word, Markdown, CSV and text attachments and of comments, shown
   only to people who can open the page. PDF text needs Chrome on the server.
@@ -129,13 +131,31 @@ prototypes, one-off tools. One Go binary, one SQLite file.
   computed with the reader's own access.
 - **Document blocks and find**: callouts, folding headings, coloured code, Mermaid diagrams and formulas; find and
   replace in documents and sheets with one undo.
+- **Present a document** ("Trình chiếu"): slides made from the live document at its headings and dividers, with a
+  presenter window, on public links and sites too, and printable one slide a page.
 - **Private drafts** of documents, published back block by block with a choice where both sides changed.
 - **Inbox**: snooze a notification, follow or mute a page, and see your open threads in "Góp ý của tôi".
 - **Remind me** ("Nhắc tôi"): a private reminder about a page or a comment at a chosen time, with a note.
 - **My work** ("Việc của tôi"): cards, document tasks, review and approval requests, pages to confirm, review days and
   reminders waiting for the reader, grouped by day; cards and tasks can be ticked and undone there.
+- **Marked forms** ("Chấm điểm"): an answer key only editors can read, points and a pass mark, a limit on tries, long
+  text marked by hand, and the score in the answer sheet.
 - **Team calendar** ("Lịch"): month and week view of due dates, database dates, document tasks, review days and own
   reminders, over the pages the reader can open.
+- **Team events** ("Sự kiện"): meetings and shared days on the calendar, repeating or not, with invitations, answers and
+  reminders; for the team, a workspace or only the invited people. Also in the private calendar address.
+- **Meeting times** ("Giờ rảnh"): offer 2 to 20 times, let people say yes, if needed or no, then turn one into a team
+  event with one click; everyone sees marks for their own days away and other events, and nobody else's.
+- **Daily reports** ("Báo cáo ngày"): the same few questions to chosen people on chosen weekdays, answered on one page that
+  only they and the author see; no scores or rankings, a private document from a day or a week, answers kept for a year.
+- **Time off** ("Ngày vắng"): whole or half days members are away, without any reason, and team holidays; shown to members
+  on the calendar, taken off the weekly hours in the workload, and hinted at when someone gets a task or an invitation.
+- **Goals** ("Mục tiêu"): goals of a quarter for the team or a workspace, with key results typed by hand or read from a
+  sheet, a database or a task board with the access of the person who set them up, weekly check-ins and a daily chart.
+- **Reading paths** ("Lộ trình đọc"): up to 50 pages in order, given to people or a group with a day if needed; ticked on
+  the page itself or finished by passing its quiz. A path gives no access, and only its author and those in charge see progress.
+- **Decisions** ("Quyết định"): a block in a document with a status, a day, who decided and a link to the decision that
+  replaced it, and one searchable list over the documents the reader can open; public copies never name the person.
 - **Team glossary** ("Từ điển"): terms of the team or a workspace, lightly underlined and explained in documents for
   members only, without ever being written into the text.
 - **English and Vietnamese** interface, light and dark theme, both saved per member.
@@ -251,6 +271,14 @@ The server offers:
 - Sharing (owner only): `sharing`, `share`, `team_access`, `public_link`.
 - Comments and notifications: `comments`, `comment`, `delete_comment`, `notifications`, `mark_read`, `reminders`, `remind` (your user's own reminders), `my_work` (what waits for your user, by day).
 - Glossary: `glossary`, `glossary_write`.
+- Decisions: `decisions` (search them; write them with `doc_write`).
+- Team events: `events`, `event_write`.
+- Meeting times: `time_choices`, `time_choice_write`.
+- Daily reports: `daily_reports`, `daily_report_write`.
+- Time off and holidays: `time_off`, `time_off_write`.
+- Time log and clock: `time_log`, `time_log_write`.
+- Goals: `goals`, `goal_write`.
+- Reading paths: `paths`, `path_write`.
 - Live pages: `board_read`/`board_write` (including board comment threads), `sheet_read`/`sheet_write`, `design_read`/`design_write`, `live_history`/`live_restore`; Notion data: `set_data_sources`.
 
 Creating a webhook, changing a webhook's address or key, and changing the calendar address need a signed-in session:

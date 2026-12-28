@@ -1,0 +1,101 @@
+{{define "content"}}{{with .TimeOff}}{{$o := .}}
+<div class="touch-area mx-auto max-w-3xl space-y-6">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0 flex-1 basis-64">
+      <div class="flex items-center gap-1"><h1 class="page-title">{{t "timeoff.title"}}</h1>{{template "help-link" "time-off"}}</div>
+      <p class="mt-1 text-sm text-muted">{{t "timeoff.scope"}}</p>
+    </div>
+    <a href="/calendar?kind=away" class="btn btn-ghost">{{t "timeoff.on_calendar"}}</a>
+  </div>
+  {{if .Members}}
+  <form method="get" action="/time-off" class="card grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end" aria-label="{{t "timeoff.choose_person"}}">
+    <label class="block min-w-0 text-sm">
+      <span class="font-medium">{{t "timeoff.person"}}</span>
+      <select name="person" class="input mt-1">
+        {{range .Members}}<option value="{{.ID}}"{{if eq .ID $o.Person.ID}} selected{{end}}>{{.Name}}{{if ne .Name .Email}} ({{.Email}}){{end}}{{if .Left}} · {{t "timeoff.left"}}{{end}}</option>{{end}}
+      </select>
+    </label>
+    <div><button class="btn btn-ghost">{{t "timeoff.show"}}</button></div>
+  </form>
+  {{end}}
+  {{if .Person.Left}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink">{{t "timeoff.left_note"}}</p>{{end}}
+  {{if or .Form.ID (not .Person.Left)}}
+  <form method="post" action="/time-off{{with .Form.ID}}/{{.}}{{end}}" class="card space-y-4" aria-labelledby="off-form">
+    <h2 id="off-form" class="text-base font-semibold break-words">{{if .Form.ID}}{{t "timeoff.edit"}}{{else}}{{t "timeoff.add"}}{{end}}{{if not .Own}}: {{.Person.Name}}{{end}}</h2>
+    {{if not (or .Own .Person.Left)}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink">{{t "timeoff.will_be_told"}}</p>{{end}}
+    {{with .Form.Error}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm break-words text-clay-ink" role="alert">{{.}}</p>{{end}}
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    {{if not .Own}}<input type="hidden" name="person" value="{{.Person.ID}}">{{end}}
+    <div class="grid gap-3 text-sm sm:grid-cols-3">
+      <label class="block min-w-0"><span class="font-medium">{{t "timeoff.from"}}</span><input type="date" name="from" value="{{.Form.From}}" required class="input mt-1"></label>
+      <label class="block min-w-0"><span class="font-medium">{{t "timeoff.to"}}</span><input type="date" name="to" value="{{.Form.To}}" class="input mt-1" aria-describedby="off-hint"></label>
+      <label class="block min-w-0"><span class="font-medium">{{t "timeoff.part"}}</span>
+        <select name="part" class="input mt-1" aria-describedby="off-hint">{{range .Parts}}<option value="{{.}}"{{if eq . $o.Form.Part}} selected{{end}}>{{template "off-part" .}}</option>{{end}}</select>
+      </label>
+    </div>
+    <p id="off-hint" class="text-xs text-muted">{{t "timeoff.hint"}}</p>
+    <div class="flex justify-end gap-2">
+      {{if .Form.ID}}<a href="/time-off{{if not .Own}}?person={{.Person.ID}}{{end}}" class="btn btn-ghost">{{t "common.cancel"}}</a>{{end}}
+      <button class="btn btn-primary">{{t "common.save"}}</button>
+    </div>
+  </form>
+  {{end}}
+  <section class="space-y-3" aria-labelledby="off-coming">
+    <h2 id="off-coming" class="text-base font-semibold">{{t "timeoff.coming"}}</h2>
+    {{if .Coming}}<ul class="sheet" aria-labelledby="off-coming">{{range .Coming}}{{template "off-row" .}}{{end}}</ul>
+    {{else}}<div class="empty"><p class="text-muted">{{t "timeoff.empty"}}</p></div>{{end}}
+  </section>
+  {{if .Past}}
+  <details class="space-y-3">
+    <summary class="cursor-pointer text-sm font-medium">{{t "timeoff.past_0" (len .Past)}}</summary>
+    <ul class="sheet" aria-label="{{t "timeoff.past"}}">{{range .Past}}{{template "off-row" .}}{{end}}</ul>
+  </details>
+  {{end}}
+  <section id="holidays" class="scroll-mt-20 space-y-3" aria-labelledby="off-holidays">
+    <h2 id="off-holidays" class="text-base font-semibold">{{t "timeoff.holidays"}}</h2>
+    {{if .Holidays}}
+    <ul class="sheet" aria-labelledby="off-holidays">
+      {{range .Holidays}}
+      <li class="sheet-row flex-wrap gap-3">
+        <span class="min-w-0 flex-1 text-sm break-words"><span class="font-medium">{{.Name}}</span><span class="block text-xs text-muted">{{.When}}</span></span>
+        {{if $o.Members}}
+        <form method="post" action="/time-off/holidays/{{.ID}}/delete">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button class="btn btn-ghost btn-sm" aria-label="{{t "timeoff.delete_0" .Name}}">{{t "common.delete"}}</button>
+        </form>
+        {{end}}
+      </li>
+      {{end}}
+    </ul>
+    {{else}}<p class="text-sm text-muted">{{t "timeoff.no_holidays"}}</p>{{end}}
+    {{if .Members}}
+    <form method="post" action="/time-off/holidays" class="card space-y-4" aria-label="{{t "timeoff.add_holiday"}}">
+      <h3 class="text-sm font-semibold">{{t "timeoff.add_holiday"}}</h3>
+      {{with .Holiday.Error}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm break-words text-clay-ink" role="alert">{{.}}</p>{{end}}
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <div class="grid gap-3 text-sm sm:grid-cols-3">
+        <label class="block min-w-0"><span class="font-medium">{{t "timeoff.holiday_name"}}</span><input name="name" value="{{.Holiday.Name}}" required maxlength="80" class="input mt-1" autocomplete="off"></label>
+        <label class="block min-w-0"><span class="font-medium">{{t "timeoff.from"}}</span><input type="date" name="from" value="{{.Holiday.From}}" required class="input mt-1"></label>
+        <label class="block min-w-0"><span class="font-medium">{{t "timeoff.to"}}</span><input type="date" name="to" value="{{.Holiday.To}}" class="input mt-1"></label>
+      </div>
+      <div class="flex justify-end"><button class="btn btn-primary">{{t "timeoff.add_holiday"}}</button></div>
+    </form>
+    {{end}}
+  </section>
+</div>
+{{end}}{{end}}
+
+{{define "off-part"}}{{t (printf "timeoff.part_%s" .)}}{{end}}
+
+{{define "off-row"}}
+<li class="sheet-row flex-wrap gap-3">
+  <span class="min-w-0 flex-1 text-sm break-words"><span class="font-medium">{{.When}}</span><span class="block text-xs text-muted">{{template "off-part" .Part.String}}</span></span>
+  <span class="flex items-center gap-1">
+    <a href="/time-off?edit={{.ID}}" class="btn btn-ghost btn-sm" aria-label="{{t "timeoff.edit_0" .When}}">{{t "common.edit"}}</a>
+    <form method="post" action="/time-off/{{.ID}}/delete">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button class="btn btn-ghost btn-sm" aria-label="{{t "timeoff.delete_0" .When}}">{{t "common.delete"}}</button>
+    </form>
+  </span>
+</li>
+{{end}}

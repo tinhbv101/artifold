@@ -3,6 +3,8 @@
 {{- else if eq . "check"}}<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12.5 2.5 2.5 5-5.5"/>
 {{- else if eq . "todo"}}<path d="m4 7 1.5 1.5L8.5 5.5M4 17l1.5 1.5 3-3M12 7h8M12 17h8"/>
 {{- else if eq . "calendar"}}<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>
+{{- else if eq . "target"}}<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12h.01"/>
+{{- else if eq . "sun"}}<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>
 {{- else if eq . "book"}}<path d="M12 6.5C9.5 4.7 6.5 4.5 4 5v13.5c2.5-.5 5.5-.3 8 1.5 2.5-1.8 5.5-2 8-1.5V5c-2.5-.5-5.5-.3-8 1.5zM12 6.5V20"/>
 {{- else if eq . "chart"}}<path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/>
 {{- else if eq . "globe"}}<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17c-5-5-5-12 0-17"/>

@@ -673,8 +673,13 @@
     return d;
   }
 
+  const FACTS = ['who', 'due', 'status', 'newer'];
+  const isDecision = (b) => b.type === 'quote' && b.tone === 'decision';
+  const hasFacts = (b) => FACTS.some((k) => b[k]);
   function retype(blk, type, extra = {}) {
     const { runs: _, ...fields } = blockData(type, [], extra);
+    const next = isDecision({ type, ...extra });
+    if (isDecision(blk) !== next || (!next && (blk.status || blk.newer))) for (const k of FACTS) if (blk[k] != null) fields[k] = null;
     for (const k of ['level', 'checked', 'tone', 'lang', 'fold']) if (blk[k] !== undefined && fields[k] === undefined && !(k === 'fold' && type === 'heading' && blk.type === 'heading')) fields[k] = null;
     return { op: 'patch', coll: 'blocks', id: blk.id, fields };
   }
@@ -853,8 +858,8 @@
     const i = blocks.findIndex((b) => b.id === id);
     if (i < 0) return null;
     const blk = blocks[i];
-    const prev = blocks[i - 1], tasked = (b) => Boolean(b.who || b.due);
-    if (prev && isText(blk.type) && tasked(blk) && isText(prev.type) && !tasked(prev) && !lengthOf(prev.runs)) {
+    const prev = blocks[i - 1];
+    if (prev && isText(blk.type) && hasFacts(blk) && isText(prev.type) && !hasFacts(prev) && !lengthOf(prev.runs)) {
       const back = blk.type === 'paragraph' && prev.type === 'check' ? [retype(blk, 'check')] : [];
       return { ops: [{ op: 'delete', coll: 'blocks', id: prev.id }, ...back], focus: { id, offset: 0 } };
     }
@@ -1104,10 +1109,29 @@
     });
     return out.join('\n');
   }
-  const CALLOUT = { note: 'NOTE', tip: 'TIP', warning: 'WARNING', danger: 'CAUTION' };
+  const CALLOUT = { note: 'NOTE', tip: 'TIP', warning: 'WARNING', danger: 'CAUTION', decision: 'DECISION' };
   function headingMd(b, text) {
     const plain = text.replace(/<!-- fold:(open|closed) -->[\s\u0085]*$/, '\\$&');
     return '#'.repeat(Math.max(1, Math.min(3, b.level || 1))) + ' ' + (b.fold ? `${plain.replace(/\n/g, ' ')} <!-- fold:${b.fold} -->`.trimStart() : plain);
+  }
+  const BLANK = String.raw`\s\p{Z}\u0085\u200B-\u200D\u2060`, STOP = '@()（）,;，；、', LEADS = String.raw`*_~+#>\-`;
+  const BLANK_CH = new RegExp(`[${BLANK}]`, 'u'), LEAD_CH = new RegExp(`[${BLANK}${LEADS}]`, 'u');
+  const FACT = new RegExp(String.raw`^(?:@+[^${BLANK}${STOP}][^()（）]*|[^${BLANK}${STOP}\\${LEADS}][^${BLANK}${STOP}]*@[^${BLANK}${STOP}]+|\d{4}-\d\d-\d\d|proposed|decided|replaced(?: by [^${BLANK}]+)?)$`, 'iu');
+  function cutEnds(s, start, end = start) {
+    let i = 0, j = s.length;
+    while (i < j && start?.test(s[i])) i++;
+    while (j > i && end?.test(s[j - 1])) j--;
+    return s.slice(i, j);
+  }
+  function escapeFacts(text) {
+    const words = cutEnds(text, LEAD_CH, null), line = cutEnds(words.split('\n', 1)[0], null, LEAD_CH), closed = /[)）]$/.test(line);
+    const parts = (closed ? line.slice(0, -1) : line).split(/[,;，；、]/).slice(0, closed ? 1 : undefined);
+    return /^[(（]/.test(words) || parts.every((p) => FACT.test(cutEnds(p, BLANK_CH))) ? text.slice(0, text.length - words.length) + '\\' + words : text;
+  }
+  function decisionMd(b, text, people) {
+    const [page, block] = str(b.newer).split('#'), plain = escapeFacts(text);
+    const facts = [b.who && '@' + taskToken(b.who, people), b.due, b.status, block && `replaced by ${page && '/a/' + page}#block=${block}`].filter(Boolean);
+    return facts.length ? `(${facts.join(', ')})${plain && '\n' + plain}` : plain;
   }
   const quoteMd = (b, text) => '> ' + (CALLOUT[b.tone] ? `[!${CALLOUT[b.tone]}]${text && '\n' + text}` : text).replace(/\n/g, '\n> ');
   function codeMd(b) {
@@ -1137,7 +1161,7 @@
       case 'bullet': return '- ' + text;
       case 'number': return n + '. ' + text;
       case 'check': return (b.checked === 1 ? '- [x] ' : '- [ ] ') + checkMd(b, text, people);
-      case 'quote': return quoteMd(b, text);
+      case 'quote': return quoteMd(b, isDecision(b) ? decisionMd(b, text, people) : text);
       case 'code': return codeMd(b);
       case 'table': return tableMd(Array.isArray(b.rows) ? b.rows : []);
       case 'image': return '![' + esc(str(b.alt)) + '](' + str(b.src) + ')';
@@ -1205,6 +1229,6 @@
     isText, validHref, normalize, runsText, lengthOf, sliceRuns, concatRuns, insertText, hasMark, toggleMark, setLink,
     mergeRuns, mergeCost, mergeRows, mergeField, splitRuns, restoreRuns, matchTable, keptSpans, movedOffset, carried, heldBack, around, follow, sameRuns, withBase, typedText, moveOps, createHistory,
     accept, reject, baseRuns, suggestEdit, runView, suggestions, settleOps, tocItems, foldsOver,
-    linkQuery, pageLink, ordered, placeOps, lostBlocks, backAt, blockData, retype, split, merge, shortcut, pasteOps, domToRuns, changedIds, createSession, toMarkdown,
+    linkQuery, pageLink, ordered, placeOps, lostBlocks, backAt, blockData, retype, isDecision, hasFacts, split, merge, shortcut, pasteOps, domToRuns, changedIds, createSession, toMarkdown,
   };
 })();

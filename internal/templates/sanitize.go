@@ -63,7 +63,7 @@ func dropPeople(m map[string]json.RawMessage) {
 }
 
 func ownBlock(m map[string]json.RawMessage) {
-	delete(m, "who")
+	doc.Unbound(m)
 	var runs []doc.Run
 	if json.Unmarshal(m["runs"], &runs) != nil || runs == nil {
 		return

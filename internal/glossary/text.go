@@ -20,10 +20,13 @@ const joiner = '\u200d'
 
 var invisible = strings.NewReplacer("\u200b", "", "\u00ad", "", "\ufeff", "")
 
+// Visible drops the zero-width spaces, soft hyphens and byte order marks that a paste can bring along unseen.
+func Visible(s string) string { return invisible.Replace(s) }
+
 func hidden(r rune) bool { return !unicode.IsGraphic(r) }
 
 func cleanTerm(s string) (string, error) {
-	s = strings.Join(strings.Fields(compose(invisible.Replace(s))), " ")
+	s = strings.Join(strings.Fields(Compose(invisible.Replace(s))), " ")
 	n := len([]rune(s))
 	switch {
 	case n < 2 || n > MaxTerm:
@@ -37,7 +40,7 @@ func cleanTerm(s string) (string, error) {
 }
 
 func cleanMeaning(s string) (string, error) {
-	s = strings.TrimSpace(strings.ReplaceAll(compose(invisible.Replace(s)), "\r\n", "\n"))
+	s = strings.TrimSpace(strings.ReplaceAll(Compose(invisible.Replace(s)), "\r\n", "\n"))
 	if n := len([]rune(s)); n == 0 || n > MaxMeaning {
 		return "", i18n.Wrap(pages.ErrInvalid, "phần giải thích phải dài từ 1 đến {0} ký tự", MaxMeaning)
 	}

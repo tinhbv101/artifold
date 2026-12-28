@@ -3,6 +3,10 @@ package web
 import (
 	"slices"
 	"strings"
+
+	"teampages/internal/goals"
+	"teampages/internal/timelog"
+	"teampages/internal/timeoff"
 )
 
 type navItem struct {
@@ -20,13 +24,22 @@ var (
 		{URL: "/", Label: "nav.home", Icon: "home"},
 		{URL: "/activity", Label: "common.activity", Icon: "bell"},
 		{URL: workPath, Label: "work.title", Icon: "todo"},
-		{URL: calendarPath, Label: "cal.title", Icon: "calendar"},
-		{URL: glossaryPath, Label: "glossary.title", Icon: "book"},
 		{URL: "/approvals", Label: "approvals.title", Icon: "check"},
-		{URL: "/workload", Label: "workload.title", Icon: "chart"},
 		{URL: "/sites", Label: "nav.sites", Icon: "globe"},
 	}
-	guestNav    = mainNav[:4]
+	calendarItem = navItem{URL: calendarPath, Label: "cal.title", Icon: "calendar"}
+	teamNav      = []navItem{
+		calendarItem,
+		{URL: reportsPath, Label: "daily.title", Icon: "comment"},
+		{URL: timeoff.Path, Label: "timeoff.title", Icon: "sun"},
+		{URL: timelog.Path, Label: "timelog.title", Icon: "history"},
+		{URL: "/workload", Label: "workload.title", Icon: "chart"},
+		{URL: goals.Path, Label: "goals.title", Icon: "target"},
+		{URL: pathsPath, Label: "paths.title", Icon: "branch"},
+		{URL: decisionsPath, Label: "decisions.title", Icon: "log"},
+		{URL: glossaryPath, Label: "glossary.title", Icon: "book"},
+	}
+	guestNav    = append(slices.Clone(mainNav[:3]), calendarItem)
 	settingsNav = navSection{"common.settings", []navItem{
 		{URL: "/keys", Label: "nav.general", Icon: "sliders"},
 		{URL: "/settings/ai", Label: "common.ai_assistant", Icon: "spark"},
@@ -68,6 +81,14 @@ func (v viewData) MainNav() []navItem {
 		return marked(guestNav, v.Path)
 	}
 	return marked(mainNav, v.Path)
+}
+
+// TeamNav lists the sidebar places a team shares; guests have none.
+func (v viewData) TeamNav() []navItem {
+	if v.User.External {
+		return nil
+	}
+	return marked(teamNav, v.Path)
 }
 
 // Section is the side menu of the settings or administration page being shown, nil elsewhere.

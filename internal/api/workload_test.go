@@ -37,7 +37,7 @@ func TestWorkloadAPI(t *testing.T) {
 		t.Fatalf("out = %+v", out)
 	}
 	p := out.People[0]
-	if p.ID != 1 || p.State != "member" || *p.WeeklyHours != 40 || p.Weeks[0] != (workloadWeekJSON{out.CurrentWeek, 42.25, 42.25, 2.25}) {
+	if p.ID != 1 || p.State != "member" || *p.WeeklyHours != 40 || p.Weeks[0] != (workloadWeekJSON{out.CurrentWeek, 42.25, 42.25, 2.25, nil, 0}) {
 		t.Errorf("person = %+v", p)
 	}
 	if u := out.Unplanned[0]; u.CardID != "l" || u.PageID != "p1" || len(u.Missing) != 2 {

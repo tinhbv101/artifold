@@ -7,15 +7,21 @@ import (
 
 	"teampages/internal/live"
 	"teampages/internal/live/doc"
+	"teampages/internal/live/form"
 	"teampages/internal/live/tasks"
 	"teampages/internal/notify"
 )
 
-// copiedTasks keeps a copy from telling the person who made it about the tasks they kept: not when a card is edited later, nor
+const staleKeyNote = "Đáp án chấm điểm không còn khớp với câu hỏi. Bài gửi mới sẽ chờ chấm cho đến khi bạn sửa đáp án."
+
+// copiedPage gives a copied form its answer key when its maker may edit the source, and
+// keeps a copy from telling the person who made it about the tasks they kept: not when a card is edited later, nor
 // by a reminder of tasks already due tomorrow, which the page they come from sends.
-func copiedTasks(now func() time.Time) func(ctx context.Context, tx *sql.Tx, pageID, kind string, recs []live.Record) error {
-	return func(ctx context.Context, tx *sql.Tx, pageID, kind string, recs []live.Record) error {
+func copiedPage(now func() time.Time) func(ctx context.Context, tx *sql.Tx, from string, by int64, pageID, kind string, recs []live.Record) error {
+	return func(ctx context.Context, tx *sql.Tx, from string, by int64, pageID, kind string, recs []live.Record) error {
 		switch kind {
+		case form.Kind.Name:
+			return form.CopyKey(ctx, tx, from, by, pageID)
 		case tasks.Kind.Name:
 			due := map[string]string{}
 			for _, d := range tasks.DueSoon(recs, now()) {

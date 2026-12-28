@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"teampages/internal/auth"
@@ -36,8 +37,8 @@ type Copying struct {
 // Keeps tells whether the copy keeps uid on what is given to them.
 func (c Copying) Keeps(uid int64) bool { return c.KeepMine && uid == c.By }
 
-// OnCopied registers fn to run in the transaction that makes a copy, after its records are stored.
-func (s *Server) OnCopied(fn func(ctx context.Context, tx *sql.Tx, pageID, kind string, recs []Record) error) {
+// OnCopied registers fn to run in the transaction in which the user by makes the copy pageID of the page from, after its records are stored.
+func (s *Server) OnCopied(fn func(ctx context.Context, tx *sql.Tx, from string, by int64, pageID, kind string, recs []Record) error) {
 	s.onCopied = fn
 }
 
@@ -79,7 +80,7 @@ func (s *Server) CopyPage(ctx context.Context, u auth.User, src pages.Page, id s
 		if err != nil || s.onCopied == nil {
 			return err
 		}
-		return s.onCopied(ctx, tx, id, k.Name, recs)
+		return s.onCopied(ctx, tx, src.ID, u.ID, id, k.Name, recs)
 	}, nil
 }
 
@@ -177,6 +178,9 @@ func pointAt(data json.RawMessage, from, to string) (json.RawMessage, error) {
 		case string:
 			if v == from {
 				return to
+			}
+			if block, ok := strings.CutPrefix(v, from+"#"); ok && !strings.ContainsAny(block, " \n\t") {
+				return to + "#" + block
 			}
 			if m := pageLinkRe.FindStringSubmatch(v); m != nil && m[2] == from {
 				return m[1] + to + m[3]

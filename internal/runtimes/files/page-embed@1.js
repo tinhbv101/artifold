@@ -98,11 +98,16 @@
     const wait = h('div', 'pe-ph', box, loc('Đang tải…'));
     const msg = { k: 'embed-frame', page, name: f.getAttribute('name') };
     if (chart) msg.chart = chart;
-    ask(msg).then((d) => {
-      if (d.ok !== true) return placeholder(box, NO_ACCESS);
+    if (o.slides) msg.slides = true, box.dataset.paper = '';
+    return ask(msg).then((d) => {
+      delete box.dataset.paper;
+      if (d.ok !== true || (o.slides && d.slides !== true)) return placeholder(box, NO_ACCESS);
       wait.remove();
       f.hidden = false;
-    }, () => placeholder(box, NO_ACCESS));
+      if (!o.slides) return;
+      box.dataset.paper = loc('Trang nhúng: {0}', String(d.title || ''));
+      return new Promise((done) => f.addEventListener('load', () => { delete box.dataset.paper; done(); }));
+    }, () => { delete box.dataset.paper; placeholder(box, NO_ACCESS); });
   }
 
   function picker(o) {

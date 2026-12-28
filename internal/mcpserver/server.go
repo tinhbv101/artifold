@@ -26,8 +26,10 @@ import (
 	"teampages/internal/auth"
 	"teampages/internal/automations"
 	"teampages/internal/calfeed"
+	"teampages/internal/dailyreport"
 	"teampages/internal/export"
 	"teampages/internal/glossary"
+	"teampages/internal/goals"
 	"teampages/internal/importer"
 	"teampages/internal/live"
 	"teampages/internal/live/dashboard"
@@ -40,7 +42,12 @@ import (
 	"teampages/internal/livedata"
 	"teampages/internal/notify"
 	"teampages/internal/pages"
+	"teampages/internal/paths"
+	"teampages/internal/teamevents"
 	"teampages/internal/templates"
+	"teampages/internal/timechoice"
+	"teampages/internal/timelog"
+	"teampages/internal/timeoff"
 	"teampages/internal/webhooks"
 )
 
@@ -79,7 +86,8 @@ const pageNotes = " New pages are private; share them on the web. Pages run sand
 	" live@1.js and whiteboard@1.js load ai-bridge@1.js (the in-app AI assistant bridge), theme-swap@1.js (follows the app's light or dark theme), unsent@1.js (gives unsaved text back when the page is locked), remind@1.js (the button that reminds a person of a comment thread) themselves, so pages never include it." +
 	" tasks@1.js loads timeline@1.js, timeline@1.css and tasks-timeline@1.js, and db@1.js loads timeline@1.js and timeline@1.css (the shared timeline view), so pages never include them." +
 	" doc@1.js loads doc-draft@1.js (private drafts) itself, so pages never include it." +
-	" It also loads text-marks@1.js and doc-code@1.js (code blocks), doc-diagram@1.js (diagrams), doc-math@1.js and katex@0.19.1.min.js (formulas), doc-task@1.js (people and days on check blocks), doc-poll@1.js (polls) when a document has such a block, and doc-glossary@1.js (glossary terms) for members; pages never include them." +
+	" It also loads text-marks@1.js and doc-code@1.js (code blocks), doc-diagram@1.js (diagrams), doc-math@1.js and katex@0.19.1.min.js (formulas), doc-task@1.js (people and days on check blocks), doc-poll@1.js (polls), doc-decision@1.js (decisions) when a document has such a block, and doc-glossary@1.js (glossary terms) for members; pages never include them." +
+	" When someone presents a document, doc@1.js loads slides@1.js, doc-present@1.js and doc-present@1.css itself: a slide starts at each level 1 or 2 heading and at each divider." +
 	" doc@1.js and sheet@1.js load text-marks@1.js, text-find@1.js, text-find@1.css and doc-find@1.js or sheet-find@1.js (find and replace) themselves, so pages never include them." +
 	" attach-viewer@1.js, attach-viewer@1.css, pdfjs@6.5.438.mjs and pdfjs-worker@6.5.438.mjs belong to the attachment viewer, so pages never include them; attach files with attachment_write." +
 	" Shared runtimes are served at _rt/ (from root files; `${base}/_rt/` from nested files)." +
@@ -157,6 +165,7 @@ type PublishOut struct {
 	ID      string `json:"id" jsonschema:"page id"`
 	Version int    `json:"version" jsonschema:"version number just created"`
 	URL     string `json:"url" jsonschema:"page URL in the web app"`
+	DecisionNotes
 }
 
 type UpdateIn struct {
@@ -331,6 +340,14 @@ type handler struct {
 	forms     *form.Service
 	agenda    *agenda.Service
 	glossary  *glossary.Service
+	events    *teamevents.Service
+	times     *timechoice.Service
+	reports   *dailyreport.Service
+	timeOff   *timeoff.Service
+	hours     *timelog.Service
+	goals     *goals.Service
+	decisions *doc.DecisionIndex
+	paths     *paths.Service
 	polls     *doc.Polls
 }
 
@@ -394,12 +411,37 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 	}
 	if h.forms != nil {
 		h.addApprovalTools(srv)
+		h.addQuizTools(srv)
 	}
 	if h.agenda != nil {
 		h.addAgendaTools(srv)
 	}
 	if h.glossary != nil {
 		h.addGlossaryTools(srv)
+	}
+	if h.events != nil {
+		h.addEventTools(srv)
+	}
+	if h.times != nil {
+		h.addTimeChoiceTools(srv)
+	}
+	if h.reports != nil {
+		h.addDailyReportTools(srv)
+	}
+	if h.timeOff != nil {
+		h.addTimeOffTools(srv)
+	}
+	if h.hours != nil {
+		h.addTimeLogTools(srv)
+	}
+	if h.goals != nil {
+		h.addGoalTools(srv)
+	}
+	if h.paths != nil {
+		h.addPathTools(srv)
+	}
+	if h.decisions != nil {
+		mcp.AddTool(srv, &mcp.Tool{Name: "decisions", Description: decisionsDesc}, h.decisionList)
 	}
 	bodyCap := max(maxBodyBytes(svc.Limits()), attachmentBodyBytes)
 	if h.importer != nil {
@@ -517,7 +559,7 @@ func (h *handler) publish(ctx context.Context, req *mcp.CallToolRequest, in Publ
 	if err != nil {
 		return nil, PublishOut{}, toolErr("publish", err)
 	}
-	return nil, h.out(p), nil
+	return nil, h.out(p).noting(p, files), nil
 }
 
 func (h *handler) update(ctx context.Context, req *mcp.CallToolRequest, in UpdateIn) (*mcp.CallToolResult, PublishOut, error) {
@@ -533,7 +575,11 @@ func (h *handler) update(ctx context.Context, req *mcp.CallToolRequest, in Updat
 	if err != nil {
 		return nil, PublishOut{}, toolErr("update", err)
 	}
-	return nil, h.out(p), nil
+	out := h.out(p)
+	if v, err := h.boards.PeekPage(ctx, p); err != nil || v.Seq == 0 {
+		out = out.noting(p, files)
+	}
+	return nil, out, nil
 }
 
 func (h *handler) list(ctx context.Context, req *mcp.CallToolRequest, in ListIn) (*mcp.CallToolResult, ListOut, error) {

@@ -140,6 +140,15 @@ func (s *Service) noteLink(it notify.Item, fragment string) string {
 	if it.Kind == notify.KindBulk {
 		return s.o.AppOrigin + notify.BulkPath(it.Note)
 	}
+	if it.Kind == notify.KindEvent {
+		return s.o.AppOrigin + notify.EventPath(it.Note)
+	}
+	if it.Kind == notify.KindTimeOff {
+		return s.o.AppOrigin + notify.TimeOffPath
+	}
+	if it.Kind == notify.KindGoal {
+		return s.o.AppOrigin + notify.GoalPath
+	}
 	if notify.ApprovalText(it.Kind, it.Ref) != "" {
 		return s.o.AppOrigin + notify.NotePath(it.Note)
 	}
@@ -161,7 +170,7 @@ func noteLine(it notify.Item, lang string) (string, string) {
 	} else if id, ok := strings.CutPrefix(it.Ref, "b"); ok && id != "" {
 		task = "#block=" + url.QueryEscape(id)
 	}
-	if text := cmp.Or(notify.OwnerText(lang, it.Note, actor), notify.BulkText(lang, it.Note, actor)); text != "" {
+	if text := cmp.Or(notify.OwnerText(lang, it.Note, actor), notify.BulkText(lang, it.Note, actor), notify.EventText(lang, it.Note, actor), notify.TimeOffText(lang, it.Note, actor), notify.GoalText(lang, it.Note)); text != "" {
 		return text, ""
 	}
 	if text := notify.ReminderPhrase(it.Note); text != "" {

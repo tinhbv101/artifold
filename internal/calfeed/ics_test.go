@@ -9,7 +9,7 @@ import (
 
 func TestRenderGolden(t *testing.T) {
 	stamp := time.Date(2026, 12, 21, 14, 5, 9, 0, time.FixedZone("ICT", 7*3600))
-	got := string(Render("Việc của An", stamp, []Item{
+	got := string(Render("Việc của An", "", stamp, []Item{
 		{UID: "p1-c1@app.example.test", Date: "2026-12-24", Summary: "Họp, chuẩn bị; xong", Description: "Bảng: Dự án\\Q1\nCột: Cần làm", URL: "https://app.example.test/a/p1"},
 		{UID: "p1-c2@app.example.test", Date: "2026-12-31", Summary: "Tổng kết", URL: "https://app.example.test/a/p1"},
 	}))

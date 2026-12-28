@@ -18,15 +18,23 @@ import (
 	"teampages/internal/calfeed"
 	"teampages/internal/config"
 	"teampages/internal/content"
+	"teampages/internal/dailyreport"
 	"teampages/internal/export"
 	"teampages/internal/glossary"
+	"teampages/internal/goals"
 	"teampages/internal/importer"
 	"teampages/internal/live"
 	"teampages/internal/live/dashboard"
+	"teampages/internal/live/doc"
 	"teampages/internal/live/form"
 	"teampages/internal/notify"
 	"teampages/internal/pages"
+	"teampages/internal/paths"
 	"teampages/internal/push"
+	"teampages/internal/teamevents"
+	"teampages/internal/timechoice"
+	"teampages/internal/timelog"
+	"teampages/internal/timeoff"
 	"teampages/internal/webhooks"
 	"teampages/internal/workload"
 )
@@ -61,6 +69,22 @@ type Deps struct {
 	Agenda *agenda.Service
 	// Glossary keeps the terms explained in documents; nil turns it off.
 	Glossary *glossary.Service
+	// Events keeps the events of the team; nil turns them off.
+	Events *teamevents.Service
+	// Times asks which of several times suits people; nil turns it off.
+	Times *timechoice.Service
+	// Reports asks people a few questions on chosen days; nil turns it off.
+	Reports *dailyreport.Service
+	// TimeOff keeps the days people are away; nil turns it off.
+	TimeOff *timeoff.Service
+	// Hours keeps the time people write down for cards; nil turns it off.
+	Hours *timelog.Service
+	// Goals keeps the goals of each quarter; nil turns them off.
+	Goals *goals.Service
+	// Decisions lists the decisions of documents; nil turns it off.
+	Decisions *doc.DecisionIndex
+	// Paths keeps the reading paths; nil turns them off.
+	Paths *paths.Service
 }
 
 type api struct{ d Deps }
@@ -169,6 +193,7 @@ func New(d Deps) http.Handler {
 	}
 	if d.Forms != nil {
 		a.approvalRoutes(mux, j)
+		a.quizRoutes(mux, j)
 	}
 	if d.Workload != nil {
 		a.workloadRoutes(mux, j)
@@ -178,6 +203,30 @@ func New(d Deps) http.Handler {
 	}
 	if d.Glossary != nil {
 		a.glossaryRoutes(mux, j)
+	}
+	if d.Events != nil {
+		a.eventRoutes(mux, j)
+	}
+	if d.Times != nil {
+		a.timeChoiceRoutes(mux, j)
+	}
+	if d.Reports != nil {
+		a.dailyReportRoutes(mux, j)
+	}
+	if d.TimeOff != nil {
+		a.timeOffRoutes(mux, j)
+	}
+	if d.Hours != nil {
+		a.timeLogRoutes(mux, j)
+	}
+	if d.Goals != nil {
+		a.goalRoutes(mux, j)
+	}
+	if d.Paths != nil {
+		a.pathRoutes(mux, j)
+	}
+	if d.Decisions != nil {
+		mux.Handle("GET /api/v1/decisions", j(a.decisions))
 	}
 	a.clipRoutes(mux)
 	a.attachmentRoutes(mux, authed, j)
@@ -276,7 +325,10 @@ func (a api) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var tooBig *http.MaxBytesError
 	var grows *pages.AudienceError
 	var exposed *dashboard.PublicDataError
+	var ask *goals.AskError
 	switch {
+	case errors.As(err, &ask):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": ask.Text(reqLang(r)), "confirm": ask.Hash})
 	case errors.As(err, &exposed):
 		lang := reqLang(r)
 		msg := i18n.T(lang, "share-dialog.public_data_unconfirmed_0", exposed.Sources(lang))

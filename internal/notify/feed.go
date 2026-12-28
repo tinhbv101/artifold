@@ -59,6 +59,10 @@ func (s *Store) feed(ctx context.Context, pv Viewer, users Namer, userID int64, 
 	if err != nil {
 		return nil, 0, err
 	}
+	events, err := s.openEvents(ctx, userID, all)
+	if err != nil {
+		return nil, 0, err
+	}
 	titles := map[string]*string{} // nil = no longer viewable
 	names := map[int64]string{}
 	var items []Item
@@ -80,6 +84,11 @@ func (s *Store) feed(ctx context.Context, pv Viewer, users Namer, userID int64, 
 				continue
 			}
 			n, title = open, new(string)
+		} else if n.Kind == KindEvent {
+			if n.Ref = events[n.Ref]; n.Ref == "" {
+				continue
+			}
+			title = new(string)
 		} else if !seen {
 			p, err := pv.Access(ctx, userID, n.PageID)
 			switch {
@@ -91,7 +100,7 @@ func (s *Store) feed(ctx context.Context, pv Viewer, users Namer, userID int64, 
 			}
 			titles[n.PageID] = title
 		}
-		if title == nil && (PasskeyText(n.Kind) != "" || n.Kind == KindOwner && n.PageID == "" || n.Kind == KindAutomation && strings.HasPrefix(n.Ref, "p")) {
+		if title == nil && (PasskeyText(n.Kind) != "" || n.Kind == KindOwner && n.PageID == "" || n.Kind == KindTimeOff || n.Kind == KindGoal || n.Kind == KindAutomation && strings.HasPrefix(n.Ref, "p")) {
 			title = new(string)
 		}
 		if title == nil && n.Kind != KindReminder {

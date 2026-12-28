@@ -82,6 +82,11 @@ textarea.fm-input{resize:vertical}
 .fm-cond .fm-input{flex:1 1 120px;width:auto}
 .fm-done{padding:20px;border:1px solid var(--fm-ok);border-radius:12px;background:var(--fm-card)}
 .fm-done h2{margin:0 0 6px;color:var(--fm-ok)}
+.fm-own{padding:16px;border:1px solid var(--fm-line);border-radius:12px;background:var(--fm-card);margin:12px 0}
+.fm-own p{margin:0 0 4px}
+.fm-own-state{font-weight:600}
+.fm-right{margin:12px 0 0;padding-left:20px;display:grid;gap:12px;overflow-wrap:anywhere}
+.fm-right-q{font-weight:600}
 .fm-closed{padding:16px;border:1px solid var(--fm-line);border-radius:12px;background:var(--fm-hl)}
 .fm-toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);max-width:90vw;padding:8px 14px;border-radius:8px;background:var(--fm-ink);color:var(--fm-paper);font-size:14px;z-index:10}
 .fm-final .fm-bar{display:none}

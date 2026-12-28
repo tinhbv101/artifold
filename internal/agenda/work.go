@@ -7,6 +7,8 @@ import (
 	"teampages/internal/auth"
 	"teampages/internal/i18n"
 	"teampages/internal/pages"
+	"teampages/internal/paths"
+	"teampages/internal/teamevents"
 )
 
 // Work is My work as the JSON API and MCP give it.
@@ -14,7 +16,10 @@ type Work struct {
 	Today    string     `json:"today" jsonschema:"the current day in timezone"`
 	Timezone string     `json:"timezone"`
 	Items    []WorkItem `json:"items"`
-	Partial  bool       `json:"partial" jsonschema:"true when there was too much and the pages changed longest ago were left out"`
+	// Events stand apart from Items, whose kinds existing clients know.
+	Events  []teamevents.JSON `json:"events" jsonschema:"events of today and this week the user takes part in"`
+	Paths   []paths.JSON      `json:"paths" jsonschema:"reading paths with a step the user can open and has not done, without their steps"`
+	Partial bool              `json:"partial" jsonschema:"true when there was too much and the pages changed longest ago were left out"`
 }
 
 // WorkItem is one Entry of My work.
@@ -47,8 +52,16 @@ func (s *Service) Work(ctx context.Context, u auth.User, kind, zone, origin stri
 	if err != nil {
 		return Work{}, err
 	}
-	out := Work{Today: l.Today, Timezone: l.Zone, Items: []WorkItem{}, Partial: l.Partial}
+	out := Work{Today: l.Today, Timezone: l.Zone, Items: []WorkItem{}, Events: []teamevents.JSON{}, Paths: []paths.JSON{}, Partial: l.Partial}
 	for _, e := range l.Entries {
+		if e.Event != nil {
+			out.Events = append(out.Events, e.Event.JSON(origin))
+			continue
+		}
+		if e.Reading != nil {
+			out.Paths = append(out.Paths, e.Reading.JSON(origin))
+			continue
+		}
 		x := WorkItem{Kind: e.Kind, Group: e.Group(l.Today), Title: e.Title, PageID: e.Page, PageTitle: e.PageTitle, ID: e.ID, Day: e.Day, From: e.Detail, CanFinish: e.CanTick, Lost: e.Lost}
 		if !e.At.IsZero() {
 			x.At = e.At.UTC().Format(time.RFC3339)

@@ -1,0 +1,128 @@
+{{define "content"}}
+<div class="touch-area mx-auto max-w-3xl space-y-6">
+{{if .Quiz}}{{template "quiz-key" .}}{{else}}{{template "quiz-papers" .}}{{end}}
+</div>
+{{end}}
+
+{{define "quiz-problem"}}{{if .Error}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{.Error}}{{if .Reload}} <a href="" class="font-medium underline">{{t "quiz.reload"}}</a>{{end}}</p>{{end}}{{end}}
+
+{{define "quiz-key"}}{{$q := .Quiz}}
+<a href="/a/{{.Page.ID}}" class="back-link">{{template "icon-arrow-left"}} {{.Page.Title}}</a>
+<div>
+  <div class="flex items-center gap-1"><h1 class="page-title">{{t "quiz.title"}}</h1>{{template "help-link" "form-quiz"}}</div>
+  <p class="mt-1 text-sm text-muted">{{t "quiz.intro"}}</p>
+</div>
+{{template "quiz-problem" .}}
+{{if .OwnScript}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{t "quiz.own_script"}}</p>{{end}}
+{{if .HasSteps}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink">{{t "quiz.has_steps"}}</p>{{end}}
+{{if and $q.On $q.Stale}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{t "quiz.stale"}}</p>{{end}}
+{{if and $q.On $q.Changed}}
+<form method="post" action="/a/{{.Page.ID}}/quiz/remark" class="card flex flex-wrap items-center justify-between gap-3">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="rev" value="{{$q.Rev}}">
+  <p class="min-w-0 flex-1 text-sm">{{t "quiz.remark_text_0" $q.Changed}}</p>
+  <button class="btn btn-primary">{{t "quiz.remark_0" $q.Changed}}</button>
+</form>
+{{end}}
+{{if $q.Rev}}<p class="text-sm"><a href="/a/{{.Page.ID}}/quiz/papers" class="inline-link">{{t "quiz.waiting_0" $q.Waiting}}</a></p>{{end}}
+<form method="post" action="/a/{{.Page.ID}}/quiz" class="space-y-4">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="rev" value="{{$q.Rev}}">
+  <div class="card space-y-4">
+    <div>
+      <label class="check font-medium"><input type="checkbox" name="on" value="1"{{if $q.On}} checked{{end}}> {{t "quiz.on"}}</label>
+      <p class="mt-1 text-sm text-muted">{{t "quiz.no_steps"}}</p>
+    </div>
+    {{if $q.Conditional}}<div class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="note">
+      <p>{{t "quiz.conditional"}}</p>
+      <ul class="mt-1 break-words">{{range $q.Conditional}}<li>{{.}}</li>{{end}}</ul>
+    </div>{{end}}
+    <div class="grid gap-3 sm:grid-cols-3">
+      <label class="block min-w-0">
+        <span class="text-sm font-medium">{{t "quiz.pass"}}</span>
+        <input type="number" name="pass" value="{{if gt $q.Pass 0}}{{$q.Pass}}{{end}}" min="1" max="100" step="1" required class="input mt-1">
+      </label>
+      <label class="block min-w-0">
+        <span class="text-sm font-medium">{{t "quiz.tries"}}</span>
+        <input type="number" name="tries" value="{{if gt $q.Tries 0}}{{$q.Tries}}{{end}}" min="0" max="{{.MaxTries}}" step="1" placeholder="{{t "quiz.no_limit"}}" class="input mt-1" aria-describedby="quiz-tries">
+      </label>
+      <label class="block min-w-0">
+        <span class="text-sm font-medium">{{t "quiz.reveal"}}</span>
+        <select name="reveal" class="select mt-1 w-full" aria-describedby="quiz-reveal">
+          <option value="pass"{{if eq $q.Reveal "pass"}} selected{{end}}>{{t "quiz.reveal_pass"}}</option>
+          <option value="score"{{if eq $q.Reveal "score"}} selected{{end}}>{{t "quiz.reveal_score"}}</option>
+          <option value="answers"{{if eq $q.Reveal "answers"}} selected{{end}}>{{t "quiz.reveal_answers"}}</option>
+        </select>
+      </label>
+    </div>
+    <p id="quiz-tries" class="text-sm text-muted">{{t "quiz.tries_text"}}</p>
+    <p id="quiz-reveal" class="text-sm text-muted">{{t "quiz.reveal_text"}}</p>
+  </div>
+  {{range $f := .Questions}}
+  <fieldset class="card space-y-3">
+    <legend class="sr-only">{{.Label}}</legend>
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <p class="min-w-0 flex-1 text-sm font-medium break-words" aria-hidden="true">{{.N}}. {{.Label}}</p>
+      <label class="flex flex-none items-center gap-2 text-sm">{{t "quiz.points"}} <input type="number" name="points_{{.ID}}" value="{{.Points}}" min="1" max="100" step="1" class="input w-24" aria-label="{{t "quiz.points_of_0" .Label}}"></label>
+    </div>
+    {{if .Stale}}<p class="text-sm text-clay-ink">{{t "quiz.stale_question"}}{{range $i, $g := .Gone}}{{if $i}}, {{else}} {{t "quiz.was"}} {{end}}“{{$g}}”{{end}}</p>{{end}}
+    {{if eq .Type "longtext"}}<p class="text-sm text-muted">{{t "quiz.by_hand"}}</p>
+    {{else if eq .Type "text"}}
+    <label class="block">
+      <span class="text-sm text-muted">{{t "quiz.spellings"}}</span>
+      <textarea name="text_{{.ID}}" rows="2" class="input mt-1 h-auto py-2.5" autocomplete="off">{{.Spelling}}</textarea>
+    </label>
+    {{else if eq .Type "number"}}
+    <div class="grid gap-3 sm:grid-cols-2">
+      <label class="block min-w-0"><span class="text-sm text-muted">{{t "quiz.number"}}</span><input type="number" step="any" name="number_{{.ID}}" value="{{.Number}}" class="input mt-1"></label>
+      <label class="block min-w-0"><span class="text-sm text-muted">{{t "quiz.tolerance"}}</span><input type="number" step="any" min="0" name="tolerance_{{.ID}}" value="{{.Tolerance}}" class="input mt-1"></label>
+    </div>
+    {{else}}
+    <div class="grid justify-items-start gap-1 text-sm" role="group" aria-label="{{t "quiz.right_of_0" .Label}}">
+      {{range .Choices}}<label class="check"><input type="{{if eq $f.Type "multi"}}checkbox{{else}}radio{{end}}" name="right_{{$f.ID}}" value="{{.Text}}"{{if .On}} checked{{end}}> <span class="min-w-0 break-words">{{.Text}}</span></label>{{end}}
+    </div>
+    {{end}}
+  </fieldset>
+  {{else}}
+  <div class="empty"><p class="text-muted">{{t "quiz.none"}}</p></div>
+  {{end}}
+  {{if .Unmarkable}}<p class="text-sm text-muted">{{t "quiz.unmarkable_0" .Unmarkable}}</p>{{end}}
+  <div class="flex justify-end"><button class="btn btn-primary">{{t "quiz.save"}}</button></div>
+</form>
+{{end}}
+
+{{define "quiz-papers"}}
+<a href="/a/{{.Page.ID}}/quiz" class="back-link">{{template "icon-arrow-left"}} {{t "quiz.title"}}</a>
+<div>
+  <div class="flex items-center gap-1"><h1 class="page-title">{{t "quiz.papers"}}</h1>{{template "help-link" "form-quiz"}}</div>
+  <p class="mt-1 text-sm text-muted">{{.Page.Title}}</p>
+</div>
+{{template "quiz-problem" .}}
+<nav class="flex flex-wrap gap-2" aria-label="{{t "quiz.papers"}}">
+  <a href="/a/{{.Page.ID}}/quiz/papers" class="btn btn-sm {{if .Done}}btn-ghost{{else}}btn-primary{{end}}"{{if not .Done}} aria-current="page"{{end}}>{{t "quiz.waiting"}}</a>
+  <a href="/a/{{.Page.ID}}/quiz/papers?done=1" class="btn btn-sm {{if .Done}}btn-primary{{else}}btn-ghost{{end}}"{{if .Done}} aria-current="page"{{end}}>{{t "quiz.done"}}</a>
+</nav>
+{{range $p := .Papers}}
+<form method="post" action="/a/{{$.Page.ID}}/quiz/papers/{{.ID}}" class="card space-y-4" aria-labelledby="paper-{{.ID}}">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="rev" value="{{.Rev}}">
+  {{if $.Done}}<input type="hidden" name="done" value="1">{{end}}
+  <div class="flex flex-wrap items-center gap-2">
+    <h2 id="paper-{{.ID}}" class="text-base font-semibold">{{or .Name (t "quiz.paper_0" .ID)}}</h2>
+    <span class="badge{{if eq .Status "passed"}} badge-ok{{else if eq .Status "pending"}} badge-clay{{end}}">{{t (printf "quiz.status_%s" .Status)}}</span>
+    <time class="text-xs text-muted" datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .At}} UTC">{{ago .At}}</time>
+  </div>
+  {{range .Items}}
+  <div class="space-y-2">
+    <p class="text-xs text-muted">{{.Label}}</p>
+    <p class="text-sm break-words whitespace-pre-wrap">{{.Answer}}</p>
+    <label class="flex items-center gap-2 text-sm">{{t "quiz.points"}} <input type="number" name="got_{{.ID}}" value="{{with .Got}}{{.}}{{end}}" min="0" max="{{.Max}}" step="1" class="input w-24" aria-label="{{t "quiz.points_of_0" .Label}}"> <span class="text-muted">/ {{.Max}}</span></label>
+  </div>
+  {{else}}<p class="text-sm text-muted">{{t "quiz.waits_for_key"}}</p>{{end}}
+  {{if .Items}}<div class="flex justify-end"><button class="btn btn-primary">{{t "quiz.save_marks"}}</button></div>{{end}}
+</form>
+{{else}}
+<div class="empty"><p class="text-muted">{{if .Done}}{{t "quiz.none_done"}}{{else}}{{t "quiz.none_waiting"}}{{end}}</p></div>
+{{end}}
+{{if .More}}<p class="text-center text-sm text-muted">{{if .Done}}{{t "quiz.more_done"}}{{else}}{{t "quiz.more"}}{{end}}</p>{{end}}
+{{end}}

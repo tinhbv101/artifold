@@ -52,6 +52,7 @@ func (h workloadHandlers) show(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	v.Workload = wv
+	w.Header().Set("Cache-Control", "no-store")
 	render(w, "workload", "layout", http.StatusOK, v)
 }
 

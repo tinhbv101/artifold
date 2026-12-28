@@ -103,8 +103,8 @@ func TestEmbedFrameURLOnlyForTheAppShell(t *testing.T) {
 	e := newTestEnv(t)
 	owner := e.login(t, "owner@x.com")
 	path := "/a/" + owner.create("Đích").ID + "/frame-url?embed=1"
-	if w := owner.get(path, "X-Requested-With", "fetch"); w.Code != http.StatusOK {
-		t.Fatalf("app shell fetch = %d", w.Code)
+	if w := owner.get(path, "X-Requested-With", "fetch"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"title":"Đích"`) {
+		t.Fatalf("app shell fetch = %d %s", w.Code, w.Body.String())
 	}
 	for name, hdr := range map[string][]string{
 		"no fetch marker": nil,

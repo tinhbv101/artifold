@@ -101,6 +101,8 @@ input.tk-ptitle:hover,input.tk-ptitle:focus{border-color:var(--tk-line);backgrou
 #tasks input:is([type=checkbox],[type=radio]){flex:none;width:18px;height:18px;min-height:0;margin:3px}
 .tk-check{display:flex;align-items:center;gap:8px;margin:4px 0;cursor:pointer}
 .tk-check .tk-avatar{margin-left:0}
+.tk-away{color:var(--tk-warn);font-size:13px;font-weight:650}
+.tk-away:empty{display:none}
 .tk-x{min-width:26px;height:26px;padding:0;border:0;border-radius:6px;background:none;color:var(--tk-muted);cursor:pointer}
 .tk-x:hover{background:var(--tk-hl);color:var(--tk-ink)}
 .tk-done{text-decoration:line-through;color:var(--tk-muted)}

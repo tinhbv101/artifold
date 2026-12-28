@@ -22,6 +22,7 @@
     const w = name.trim().split(/\s+/);
     return [w[0], ...(w.length > 1 ? [w.at(-1)] : [])].map((x) => [...x][0] || '').join('').toUpperCase();
   };
+  const awayText = (part) => ['', loc('Vắng buổi sáng ngày hạn'), loc('Vắng buổi chiều ngày hạn'), loc('Vắng ngày hạn')][part] || '';
   function nameOf(who, people, elsewhere) {
     const p = people?.find((x) => x.id === who);
     return p ? p.name : people && !elsewhere ? loc('Người không còn xem được trang') : loc('Đã giao');
@@ -59,7 +60,8 @@
 
   function create(o) {
     const { h, button } = o;
-    let dialog = null, openId = null, was = null, memory = null;
+    let dialog = null, openId = null, was = null, memory = null, tellAway = null;
+    const awayOf = (who, due) => o.away?.(who, due) || 0;
     const chipOf = (id) => o.nodes.get(id)?.el.querySelector('.dc-task');
 
     function fill(chip, b, elsewhere) {
@@ -75,6 +77,11 @@
         h('span', 'dc-tkday', chip, day.text);
         chip.classList.toggle('dc-late', day.late);
         said.push(day.late ? day.text : loc('hạn {0}', day.text));
+      }
+      const away = elsewhere || b.checked === 1 ? '' : awayText(awayOf(b.who, b.due));
+      if (away) {
+        h('span', 'dc-tkaway', chip, loc('vắng'));
+        said.push(away);
       }
       return said.join(', ');
     }
@@ -104,7 +111,7 @@
         const b = o.block(id);
         if (!b || !D.isText(b.type)) continue;
         const old = n.el.querySelector('.dc-task'), names = isWho(b.who) ? nameOf(b.who, o.people()) : '';
-        const key = JSON.stringify([b.type, b.who, b.due, b.checked, names, today, can]);
+        const key = JSON.stringify([b.type, b.who, b.due, b.checked, names, today, can, awayOf(b.who, b.due)]);
         if (n.task === key) continue;
         n.task = key;
         const chip = n.el.querySelector('.dc-text') && chipFor(b), had = old && document.activeElement === old;
@@ -114,6 +121,7 @@
         if (had) chip.focus();
       }
       if (openId && !(can && o.block(openId)?.type === 'check')) close();
+      if (dialog) tellAway();
     }
 
     function close(back) {
@@ -156,6 +164,12 @@
       const day = field('input', 'dc-type dc-tkdate', loc('Hạn'));
       day.type = 'date';
       day.value = isDay(b.due) ? b.due : '';
+      const note = h('p', 'dc-tkaway', el);
+      note.setAttribute('role', 'status');
+      tellAway = () => { const text = awayText(awayOf(person.value, day.value)); if (note.textContent !== text) note.textContent = text; };
+      tellAway();
+      person.addEventListener('change', tellAway);
+      day.addEventListener('input', tellAway);
       const acts = h('div', 'dc-tkacts', el);
       if (hasTask(b)) button('dc-tb dc-tkclear', acts, loc('Bỏ người và hạn')).addEventListener('click', () => save(null, null));
       button('dc-tb', acts, loc('Huỷ')).addEventListener('click', () => close(true));

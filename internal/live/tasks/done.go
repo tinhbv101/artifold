@@ -83,3 +83,14 @@ func ReopenOps(b *Board, id, column, at string) ([]live.Op, error) {
 	}
 	return moveOps(id, column, at)
 }
+
+// DoneCount counts the cards in done columns and all cards.
+func (b *Board) DoneCount() (done, all int) {
+	for _, c := range b.columns {
+		n := len(b.cards[c.ID])
+		if all += n; c.IsDone() {
+			done += n
+		}
+	}
+	return done, all
+}

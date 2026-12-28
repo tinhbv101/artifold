@@ -1,0 +1,194 @@
+{{define "content"}}{{with .Times}}
+<div class="touch-area mx-auto max-w-3xl space-y-6"{{if .Reload}} data-zone="{{.ZoneSent}}"{{end}}>
+  {{if .Form}}{{template "times-form" $}}{{else if .One}}{{template "times-one" $}}{{else}}
+  <a href="/calendar" class="back-link">{{t "event.back"}}</a>
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0 flex-1">
+      <div class="flex items-center gap-1"><h1 class="page-title">{{t "times.title"}}</h1>{{template "help-link" "meeting-time"}}</div>
+      <p class="mt-1 text-sm text-muted">{{t "times.scope"}}</p>
+    </div>
+    <a href="/calendar/times/new" class="btn btn-primary">{{t "times.ask"}}</a>
+  </div>
+  {{if .Partial}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="status">{{t "times.partial"}}</p>{{end}}
+  {{if .List}}
+  <ul class="sheet" aria-label="{{t "times.title"}}">
+    {{range .List}}
+    <li class="sheet-row flex-wrap">
+      <div class="min-w-0 flex-1">
+        <a href="{{.Path}}" class="inline-link max-w-full break-words">{{.Title}}</a>
+        <p class="text-xs text-muted">{{with .Author}}{{.}} · {{end}}{{t "times.0_of_1" .Answered .Total}} · {{if eq .State "open"}}{{t "times.closes_0" .Closes}}{{else}}{{t "times.closed"}}{{end}}</p>
+      </div>
+      {{if eq .State "decided"}}<span class="badge badge-ok">{{t "times.state_decided"}}</span>
+      {{else if eq .State "closed"}}<span class="badge">{{t "times.state_closed"}}</span>
+      {{else if and .Asked (not .Replied)}}<span class="badge badge-clay">{{t "times.waits_for_you"}}</span>
+      {{else}}<span class="badge">{{t "times.state_open"}}</span>{{end}}
+    </li>
+    {{end}}
+  </ul>
+  {{else}}<div class="empty"><p class="text-muted">{{t "times.empty"}}</p></div>{{end}}
+  {{end}}
+</div>
+{{end}}{{end}}
+
+{{define "times-word"}}{{if .}}{{t (printf "times.answer_%s" .)}}{{else}}{{t "event.no_answer"}}{{end}}{{end}}
+
+{{define "times-one"}}{{with .Times.One}}{{$q := .}}
+<a href="/calendar/times" class="back-link">{{t "times.back"}}</a>
+<div class="space-y-1">
+  <h1 class="page-title break-words">{{.Title}}</h1>
+  <p class="text-sm">{{if eq .State "open"}}<span class="badge badge-clay">{{t "times.state_open"}}</span> {{t "times.closes_0" .Closes}}{{else if eq .State "decided"}}<span class="badge badge-ok">{{t "times.state_decided"}}</span>{{else}}<span class="badge">{{t "times.state_closed"}}</span>{{end}}</p>
+  <p class="text-sm text-muted">{{t "times.zone_0" .Zone}}{{with .OwnZone}} {{t "times.own_zone_0" .}}{{end}}</p>
+</div>
+{{with .Error}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm break-words text-clay-ink" role="alert">{{.}}</p>{{end}}
+{{if eq .State "decided"}}
+<section class="card space-y-2" aria-labelledby="chosen-title">
+  <h2 id="chosen-title" class="text-base font-semibold">{{t "times.chosen"}}</h2>
+  {{range .Slots}}{{if .Chosen}}<p class="text-sm font-medium">{{.When}}</p>{{with .OwnWhen}}<p class="text-xs text-muted">{{t "times.own_time"}} {{.}}</p>{{end}}{{end}}{{end}}
+  {{with .EventPath}}<p><a href="{{.}}" class="inline-link text-sm">{{t "times.open_event"}}</a></p>{{end}}
+</section>
+{{end}}
+<dl class="card grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[auto_1fr]">
+  {{with .Author}}<dt class="text-muted">{{t "times.author"}}</dt><dd class="break-words">{{.}} <span class="text-muted">({{t "times.author_free"}})</span></dd>{{end}}
+  {{with .Place}}<dt class="text-muted">{{t "event.place"}}</dt><dd class="min-w-0 break-words">{{.}}</dd>{{end}}
+  <dt class="text-muted">{{t "times.event_seen_by"}}</dt><dd class="break-words">{{if .Private}}{{t "times.only_those_who_come"}}{{else}}{{or .WorkspaceName (t "common.whole_team")}}{{end}}</dd>
+  {{with .Note}}<dt class="text-muted">{{t "event.note"}}</dt><dd class="min-w-0 break-words whitespace-pre-line">{{.}}</dd>{{end}}
+</dl>
+{{if and .Asked (eq .State "open")}}
+<form method="post" action="{{.Path}}/answer" class="card space-y-4" aria-labelledby="mine-title">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <div>
+    <h2 id="mine-title" class="text-base font-semibold">{{t "times.your_answer"}}</h2>
+    <p class="text-sm text-muted">{{if .Replied}}{{t "times.replied"}}{{else}}{{t "times.answer_hint"}}{{end}}</p>
+  </div>
+  <div class="divide-y divide-line">
+    {{range .Slots}}{{$s := .}}
+    <fieldset class="space-y-2 pb-3"{{if .Over}} disabled{{end}}>
+      <legend class="pt-3 text-sm"><span class="font-medium">{{.When}}</span>{{with .OwnWhen}}<span class="block text-xs text-muted">{{t "times.own_time"}} {{.}}</span>{{end}}{{if .Over}} <span class="badge">{{t "times.begun"}}</span>{{end}}{{if .Taken}}<span class="mt-1 block text-xs font-medium text-clay-ink">{{t (printf "times.taken_%s" .Taken)}}</span>{{end}}</legend>
+      <div class="grid max-w-md grid-cols-3 gap-2">
+        {{range $.Times.Words}}<label class="time-pick"><input type="radio" name="slot-{{$s.N}}" value="{{.}}" required{{if eq $s.Mine .}} checked{{end}}> {{template "times-word" .}}</label>{{end}}
+      </div>
+    </fieldset>
+    {{end}}
+  </div>
+  <p class="text-xs text-muted">{{t "times.marks_are_yours"}}</p>
+  <div class="flex justify-end"><button class="btn btn-primary">{{t "times.save_answer"}}</button></div>
+</form>
+{{end}}
+{{if and .CanDecide (eq .State "open")}}
+<section class="card space-y-4" aria-labelledby="decide-title">
+  <form method="post" action="{{.Path}}/decide" class="space-y-4">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <fieldset class="space-y-1">
+      <legend id="decide-title" class="mb-1 text-base font-semibold">{{t "times.decide"}}</legend>
+      {{range .Slots}}
+      <label class="flex min-h-11 cursor-pointer items-start gap-2 rounded-lg px-2 py-2 text-sm hover:bg-sunk">
+        <input type="radio" name="slot" value="{{.N}}" required class="mt-1"{{if .Over}} disabled{{end}}>
+        <span class="min-w-0"><span class="font-medium">{{.When}}</span>{{if .Over}} <span class="badge">{{t "times.begun"}}</span>{{end}}{{with .OwnWhen}}<span class="block text-xs text-muted">{{t "times.own_time"}} {{.}}</span>{{end}}
+          <span class="block text-xs text-muted">{{t "times.counts_0_1_2_3" .Yes .Maybe .No .Silent}}{{if .Away}} · {{t "times.0_away" .Away}}{{end}}</span></span>
+      </label>
+      {{end}}
+    </fieldset>
+    <p class="text-sm text-muted">{{t "times.decide_text"}}</p>
+    <div class="flex justify-end"><button class="btn btn-primary">{{t "times.decide_button"}}</button></div>
+  </form>
+  <div x-data="modal" class="flex justify-end border-t border-line pt-4">
+    <button type="button" class="btn btn-ghost" x-on:click="open">{{t "times.close"}}</button>
+    <dialog x-ref="dlg" class="dialog" aria-labelledby="close-title">
+      <form method="post" action="{{.Path}}/close" class="space-y-5">
+        <h2 id="close-title" class="dialog-title break-words">{{t "times.close_ask"}}</h2>
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <p class="text-sm text-muted">{{t "times.close_text"}}</p>
+        <div class="flex justify-end gap-2">
+          <button type="button" class="btn btn-ghost" x-on:click="close">{{t "event.keep"}}</button>
+          <button class="btn btn-danger">{{t "times.close"}}</button>
+        </div>
+      </form>
+    </dialog>
+  </div>
+</section>
+{{end}}
+<section class="space-y-3" aria-labelledby="all-title">
+  <h2 id="all-title" class="text-base font-semibold">{{t "times.everyone"}} · {{t "times.0_of_1" .Answered .Total}}</h2>
+  {{if .Rows}}
+  <div class="sheet overflow-x-auto focus-visible:outline-2 focus-visible:outline-clay" role="region" tabindex="0" aria-labelledby="all-title">
+    <table class="w-full border-collapse text-sm">
+      <thead>
+        <tr class="border-b border-line align-bottom">
+          <th scope="col" class="sticky left-0 z-10 min-w-28 bg-card p-3 text-left font-medium">{{t "event.people"}}</th>
+          {{range .Slots}}<th scope="col" class="min-w-32 p-3 text-left text-xs font-medium{{if .Chosen}} bg-ok-soft text-ok-ink{{end}}">{{.When}}{{if .Chosen}} <span class="block">{{t "times.chosen"}}</span>{{end}}</th>{{end}}
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Rows}}
+        <tr class="border-b border-line last:border-b-0">
+          <th scope="row" class="sticky left-0 z-10 max-w-40 truncate bg-card p-3 text-left font-medium" title="{{.Email}}">{{.Name}}</th>
+          {{range .Cells}}<td class="p-3{{if .Chosen}} bg-ok-soft{{end}}"><span class="badge{{if eq .Answer "yes"}} badge-ok{{else if eq .Answer "maybe"}} badge-clay{{end}}">{{template "times-word" .Answer}}</span>{{if .Away}} <span class="block pt-1 text-xs font-medium text-clay-ink">{{t "times.away"}}</span>{{end}}</td>{{end}}
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}<p class="text-sm text-muted">{{t "times.nobody_left"}}</p>{{end}}
+</section>
+{{end}}{{end}}
+
+{{define "times-start"}}<input type="datetime-local" name="starts" value="{{.}}" class="input" aria-label="{{t "times.start"}}">{{end}}
+
+{{define "times-form"}}{{with .Times.Form}}{{$f := .}}
+<a href="/calendar/times" class="back-link">{{t "times.back"}}</a>
+<div>
+  <div class="flex items-center gap-1"><h1 class="page-title">{{t "times.ask"}}</h1>{{template "help-link" "meeting-time"}}</div>
+  <p class="mt-1 text-sm text-muted">{{t "times.form_hint"}}</p>
+</div>
+<form method="post" action="/calendar/times" class="card space-y-5">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="once" value="{{.Once}}">
+  {{with .Error}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm break-words text-clay-ink" role="alert">{{.}}</p>{{end}}
+  <label class="block text-sm">
+    <span class="font-medium">{{t "event.name"}}</span>
+    <input name="title" value="{{.Title}}" required maxlength="{{.Limits.Title}}" class="input mt-1" autocomplete="off" autofocus>
+  </label>
+  <div class="grid gap-3 text-sm sm:grid-cols-2">
+    <label class="block min-w-0"><span class="font-medium">{{t "times.minutes"}}</span><input type="number" name="minutes" value="{{.Minutes}}" required min="{{.Limits.MinMinutes}}" max="{{.Limits.MaxMinutes}}" class="input mt-1" inputmode="numeric"></label>
+    <label class="block min-w-0"><span class="font-medium">{{t "event.zone"}}</span><input name="zone" value="{{.Zone}}" required maxlength="64" class="input mt-1" autocomplete="off" spellcheck="false"></label>
+  </div>
+  <fieldset class="space-y-2 text-sm" aria-describedby="starts-hint">
+    <legend class="font-medium">{{t "times.starts"}}</legend>
+    <p id="starts-hint" class="text-xs text-muted">{{t "times.starts_hint_0" .Limits.Days}}</p>
+    <div class="grid gap-2 sm:grid-cols-2">{{range .First}}{{template "times-start" .}}{{end}}</div>
+    <details{{if .More}} open{{end}}>
+      <summary class="cursor-pointer py-2 font-medium">{{t "times.more_starts"}}</summary>
+      <div class="grid gap-2 sm:grid-cols-2">{{range .Rest}}{{template "times-start" .}}{{end}}</div>
+    </details>
+  </fieldset>
+  {{if .Members}}
+  <fieldset class="max-h-56 space-y-1 overflow-auto text-sm">
+    <legend class="mb-2 font-medium">{{t "times.whom"}}</legend>
+    {{range .Members}}<label class="check"><input type="checkbox" name="people" value="{{.ID}}"{{if $f.Chosen .ID}} checked{{end}}> {{.Name}}{{if ne .Name .Email}} <span class="text-muted">{{.Email}}</span>{{end}}</label>{{end}}
+  </fieldset>
+  {{end}}
+  <label class="block text-sm">
+    <span class="font-medium">{{t "event.place"}}</span>
+    <input name="place" value="{{.Place}}" maxlength="{{.Limits.Place}}" class="input mt-1" autocomplete="off">
+  </label>
+  <label class="block text-sm">
+    <span class="font-medium">{{t "event.note"}}</span>
+    <textarea name="note" rows="4" maxlength="{{.Limits.Note}}" class="input mt-1 h-auto">{{.Note}}</textarea>
+  </label>
+  <label class="block text-sm">
+    <span class="font-medium">{{t "times.event_seen_by"}}</span>
+    <select name="workspace" class="input mt-1">
+      <option value="">{{t "common.whole_team"}}</option>
+      {{range .Places}}<option value="{{.ID}}"{{if eq .ID $f.Workspace}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+  </label>
+  <div class="text-sm">
+    <label class="check"><input type="checkbox" name="private" value="1"{{if .Private}} checked{{end}} aria-describedby="times-private-hint"> {{t "times.private"}}</label>
+    <p id="times-private-hint" class="text-xs text-muted">{{t "times.private_hint"}}</p>
+  </div>
+  <div class="flex justify-end gap-2">
+    <a href="/calendar/times" class="btn btn-ghost">{{t "common.cancel"}}</a>
+    <button class="btn btn-primary">{{t "times.send"}}</button>
+  </div>
+</form>
+{{end}}{{end}}

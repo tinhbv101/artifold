@@ -58,10 +58,13 @@ type HandoverPage struct {
 }
 
 // Handover is what a request would do. Pages and Stay stay empty for an administrator, who gets numbers only; Used and
-// Quota, the new owner's storage, stay 0 for anyone else. Size is the storage of the pages.
+// Quota, the new owner's storage, stay 0 for anyone else. Size is the storage of the pages. Boards counts the task boards.
+// Seals is set when an administrator gives away somebody else's pages: no owner sees the hours logged until then.
 type Handover struct {
 	From, To       auth.User
 	FromMember     bool
+	Seals          bool
+	Boards         int
 	Keep           Role
 	Pages          []HandoverPage
 	Stay           []string
@@ -295,6 +298,7 @@ func (s *Service) handoverIn(ctx context.Context, db handoverDB, u auth.User, re
 	if req.From != 0 {
 		from = req.From
 	}
+	h.Seals = from != u.ID
 	var err error
 	if h.From, h.FromMember, err = s.handoverUser(ctx, db, `id = ?1`, from); errors.Is(err, sql.ErrNoRows) {
 		return h, ErrNotFound
@@ -371,6 +375,7 @@ func (h *Handover) sum(paired []string) {
 		add(&h.Paired, p.Paired)
 		add(&h.Outside, p.outside)
 		add(&h.ReviewDays, p.review)
+		add(&h.Boards, p.LiveKind == "tasks")
 		add(&h.Stops.Links, p.Link)
 		add(&h.Stops.Files, p.Files)
 		add(&h.Stops.Sites, p.Site)
@@ -492,6 +497,8 @@ func giveAway(ctx context.Context, tx *sql.Tx, h Handover, ids string) error {
 		{`DELETE FROM retention_warnings WHERE page_id` + in, nil},
 		{`DELETE FROM form_sheets WHERE (form_id` + in + `) <> (sheet_id` + in + `)`, nil},
 		{`UPDATE page_freshness SET person_id = ?2, told_day = CASE told_id WHEN ?2 THEN told_day ELSE '' END WHERE person_id = ?3 AND page_id` + in, []any{h.To.ID, h.From.ID}},
+		{`UPDATE time_log SET sealed = 1 WHERE ?2 AND page_id` + in, []any{h.Seals}},
+		{`UPDATE time_clocks SET sealed = 1 WHERE ?2 AND page_id` + in, []any{h.Seals}},
 		{`UPDATE form_requests SET told_step = 0 WHERE status = 'running' AND form_id` + in, nil},
 		{`DELETE FROM notifications WHERE user_id = ?2 AND page_id` + in + `
 			AND kind IN ('access_request', 'approval_stuck', 'retention', 'audience', 'review_day')`, []any{h.From.ID}},

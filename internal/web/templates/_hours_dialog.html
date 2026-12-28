@@ -1,0 +1,59 @@
+{{define "hours-card"}}{{with .Hours}}{{$o := .}}{{$c := .Card}}
+<div class="space-y-5">
+  <div>
+    <h2 id="hours-title" class="dialog-title break-words">{{t "timelog.log_on_0" $c.Title}}</h2>
+    <p class="mt-1 text-sm text-muted">{{t "timelog.owner_sees"}}</p>
+  </div>
+  {{with or .Form.Error .Stop.Error}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm break-words text-clay-ink" role="alert" tabindex="-1">{{.}}</p>{{end}}
+  {{$here := false}}{{with $c.Clock}}{{if and (eq .Page $c.Page) (eq .Card $c.Card)}}{{$here = true}}{{end}}{{end}}
+  {{if $here}}
+  <form hx-post="/a/{{$c.Page}}/hours/clock" hx-target="#hours-body" class="space-y-3">
+    <p class="text-sm font-medium">{{t "timelog.ran_0_since_1" (hours $c.Clock.Ran) (clockTime $c.Clock.Started)}}</p>
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="card" value="{{$c.Card}}">
+    <input type="hidden" name="clock" value="{{$c.Clock.ID}}">
+    {{template "stop-fields" $o}}
+    <div class="flex flex-wrap justify-end gap-2">
+      <button class="btn btn-ghost btn-sm" form="clock-discard">{{t "timelog.discard"}}</button>
+      <button class="btn btn-primary btn-sm" name="act" value="stop">{{t "timelog.stop"}}</button>
+    </div>
+  </form>
+  <form id="clock-discard" hx-post="/a/{{$c.Page}}/hours/clock" hx-target="#hours-body">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="card" value="{{$c.Card}}">
+    <input type="hidden" name="clock" value="{{$c.Clock.ID}}">
+    <input type="hidden" name="act" value="discard">
+  </form>
+  {{else if $c.Clock}}<p class="text-sm">{{t "timelog.clock_elsewhere"}} <a href="/hours" class="underline">{{t "timelog.title"}}</a></p>
+  {{else}}
+  <form hx-post="/a/{{$c.Page}}/hours/clock" hx-target="#hours-body">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="card" value="{{$c.Card}}">
+    <button class="btn btn-ghost btn-sm" name="act" value="start">{{t "timelog.start"}}</button>
+  </form>
+  {{end}}
+  <form hx-post="/a/{{$c.Page}}/hours" hx-target="#hours-body" class="space-y-3 border-t border-line pt-4">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="card" value="{{$c.Card}}">
+    {{template "hour-fields" .}}
+    <div class="flex justify-end"><button class="btn btn-primary btn-sm">{{t "timelog.log"}}</button></div>
+  </form>
+  {{if $c.Entries}}
+  <section class="space-y-2" aria-labelledby="hours-mine">
+    <h3 id="hours-mine" class="text-sm font-semibold">{{t "timelog.mine_0" (hours $c.Total)}}</h3>
+    <ul class="sheet max-h-48 overflow-y-auto" aria-labelledby="hours-mine">
+      {{range $c.Entries}}<li class="sheet-row gap-3 text-sm"><span class="min-w-0 flex-1 break-words">{{longDate .Day}}{{with .Note}}<span class="block text-xs text-muted">{{.}}</span>{{end}}</span><span class="whitespace-nowrap">{{t "timelog.0_hours" (hours .Hours)}}</span></li>{{end}}
+    </ul>
+  </section>
+  {{end}}
+  <p class="text-sm"><a href="/hours" class="underline">{{t "timelog.title"}}</a></p>
+</div>
+{{end}}{{end}}
+
+{{define "hours-closed"}}{{with .Hours}}
+<div class="space-y-4">
+  <h2 id="hours-title" class="dialog-title">{{t "timelog.title"}}</h2>
+  {{with .Stop.Error}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm break-words text-clay-ink" role="alert" tabindex="-1">{{.}}</p>{{else}}<p class="text-sm" role="status">{{t "timelog.done"}}</p>{{end}}
+  <p class="text-sm">{{t "timelog.closed_text"}} <a href="/hours" class="underline">{{t "timelog.title"}}</a></p>
+</div>
+{{end}}{{end}}

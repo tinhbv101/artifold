@@ -34,6 +34,7 @@
       </nav>
     </div>
     {{if or .Query.Board .Partial}}<p class="text-sm text-muted">{{t "workload.some_boards"}}</p>{{end}}
+    <p class="text-sm text-muted">{{t "workload.logged_note"}} <a href="/hours" class="underline">{{t "timelog.title"}}</a></p>
     {{if .Rows}}
     <div class="card overflow-x-auto p-0" role="region" aria-labelledby="table-title" tabindex="0">
       <table class="w-full text-left text-sm">
@@ -50,10 +51,12 @@
             <th scope="row" class="sticky left-0 max-w-36 bg-card p-3 font-medium break-words sm:max-w-60">{{personText $p}}{{if .HasLimit}}<span class="block text-xs font-normal text-muted">{{t "workload.limit_0" (hours .Limit)}}</span>{{end}}</th>
             {{range .Cells}}
             <td class="p-3 align-top whitespace-nowrap">
-              {{if .Hours}}<a href="{{$w.CellURL $p.ID .Week}}" class="inline-block min-w-8 rounded underline"{{if $w.IsPicked $p.ID .Week}} aria-current="true"{{end}} aria-label="{{personText $p}}, {{t "workload.week_0" (shortDate .Week)}}: {{t "workload.0_hours" (hours .Hours)}}{{if .Over}}, {{t "workload.over_0_hours" (hours .Over)}}{{end}}{{if .Overdue}}, {{t "workload.late_0_hours" (hours .Overdue)}}{{end}}">{{hours .Hours}}
+              {{if .Hours}}<a href="{{$w.CellURL $p.ID .Week}}" class="inline-block min-w-8 rounded underline"{{if $w.IsPicked $p.ID .Week}} aria-current="true"{{end}} aria-label="{{personText $p}}, {{t "workload.week_0" (shortDate .Week)}}: {{t "workload.0_hours" (hours .Hours)}}{{if .Over}}, {{t "workload.over_0_hours" (hours .Over)}}{{end}}{{if .Overdue}}, {{t "workload.late_0_hours" (hours .Overdue)}}{{end}}{{if ne .Limit $p.Limit}}, {{t "workload.limit_away_0" (hours .Limit)}}{{end}}">{{hours .Hours}}
                 {{- if .Over}}<span class="block text-xs font-medium text-danger">{{t "workload.over_0" (hours .Over)}}</span>{{end}}
                 {{- if .Overdue}}<span class="block text-xs text-muted">{{t "workload.late_0" (hours .Overdue)}}</span>{{end}}</a>
               {{- else}}<span class="text-muted">0</span>{{end}}
+              {{- if ne .Limit $p.Limit}}<span class="block text-xs text-muted">{{t "workload.limit_away_0" (hours .Limit)}}</span>{{end}}
+              {{- if .Logged}}<span class="block text-xs text-muted">{{t "workload.logged_0" (hours .Logged)}}</span>{{end}}
             </td>
             {{end}}
           </tr>

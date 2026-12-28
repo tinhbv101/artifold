@@ -1,0 +1,316 @@
+{{define "content"}}{{with .Goals}}
+<div class="touch-area mx-auto max-w-3xl space-y-6">
+  {{if .Form}}{{template "goal-form" $}}{{else if .Result}}{{template "goal-result-form" $}}{{else if .Source}}{{template "goal-source-form" $}}{{else if .Goal}}{{template "goal-page" $}}{{else}}{{template "goal-list" $}}{{end}}
+</div>
+{{end}}{{end}}
+
+{{define "goal-status"}}<span class="badge{{if eq . "on_track"}} badge-ok{{else}} badge-clay{{end}}">{{t (printf "goals.status_%s" .)}}</span>{{end}}
+
+{{define "goal-progress"}}
+{{if .Progress}}<span class="flex items-center gap-2"><svg viewBox="0 0 100 2" preserveAspectRatio="none" class="h-2 w-full min-w-0 flex-1 rounded-full bg-line text-clay" role="img" aria-label="{{t "goals.progress_0" .Progress}}"><rect width="{{.Progress}}" height="2" fill="currentColor"/></svg><span class="shrink-0 text-sm tabular-nums">{{.Progress}}%</span></span>
+{{else}}<span class="text-sm text-muted">{{t "goals.no_progress"}}</span>{{end}}
+{{if .LeftOut}}<span class="block text-xs text-muted">{{t "goals.left_out_0" .LeftOut}}</span>{{end}}
+{{end}}
+
+{{define "goal-list"}}{{with .Goals}}{{$o := .}}
+<div class="flex flex-wrap items-start justify-between gap-3">
+  <div class="min-w-0 flex-1">
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "goals.title"}}</h1>{{template "help-link" "goals"}}</div>
+    <p class="mt-1 text-sm text-muted">{{t "goals.scope"}}</p>
+  </div>
+  <a href="/goals/new" class="btn btn-primary">{{t "goals.new"}}</a>
+</div>
+<nav class="flex items-center justify-between gap-2" aria-label="{{t "goals.quarters"}}">
+  {{with .Prev}}{{if .URL}}<a href="{{.URL}}" class="btn btn-ghost btn-sm" rel="prev">← {{.Label}}</a>{{else}}<span></span>{{end}}{{end}}
+  <h2 class="text-base font-semibold">{{.Period}}</h2>
+  {{with .Next}}{{if .URL}}<a href="{{.URL}}" class="btn btn-ghost btn-sm" rel="next">{{.Label}} →</a>{{else}}<span></span>{{end}}{{end}}
+</nav>
+<form method="get" action="/goals" class="card flex flex-wrap items-end gap-3" aria-label="{{t "goals.filter"}}">
+  <input type="hidden" name="quarter" value="{{.Quarter}}">
+  <label class="block min-w-0 flex-1 text-sm">
+    <span class="font-medium">{{t "goals.seen_by"}}</span>
+    <select name="workspace" class="input mt-1">
+      <option value="">{{t "goals.all"}}</option>
+      <option value="team"{{if eq .Workspace "team"}} selected{{end}}>{{t "common.whole_team"}}</option>
+      {{range .Places}}<option value="{{.ID}}"{{if eq (printf "%d" .ID) $o.Workspace}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+  </label>
+  <label class="check"><input type="checkbox" name="mine" value="1"{{if .Mine}} checked{{end}}> {{t "goals.mine"}}</label>
+  <button class="btn btn-ghost">{{t "goals.show"}}</button>
+</form>
+{{if .List}}
+<ul class="sheet" aria-label="{{t "goals.title"}}">
+  {{range .List}}
+  <li><a href="{{.Path}}" class="sheet-row flex-wrap gap-3">
+    <span class="min-w-0 flex-1 basis-56 text-sm break-words"><span class="font-medium">{{.Title}}</span>
+      <span class="block text-xs text-muted">{{or .Owner.Name (t "goals.no_owner")}} · {{or .WorkspaceName (t "common.whole_team")}}</span></span>
+    {{with .Latest}}{{template "goal-status" .Status}}{{end}}
+    <span class="block w-full sm:w-48">{{template "goal-progress" .}}</span>
+  </a></li>
+  {{end}}
+</ul>
+{{if .Partial}}<p class="text-sm text-muted">{{t "goals.partial_0" .Most}}</p>{{end}}
+{{else}}<div class="empty"><p class="text-muted">{{t "goals.empty"}}</p></div>{{end}}
+<form method="post" action="/goals/reminder" class="card flex flex-wrap items-center justify-between gap-3">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="on" value="{{if .Reminder}}0{{else}}1{{end}}">
+  <p class="min-w-0 flex-1 basis-56 text-sm text-muted">{{t "goals.reminder_hint"}}</p>
+  <button class="btn btn-ghost">{{if .Reminder}}{{t "goals.reminder_off"}}{{else}}{{t "goals.reminder_on"}}{{end}}</button>
+</form>
+{{end}}{{end}}
+
+{{define "goal-page"}}{{with .Goals.Goal}}{{$g := .}}
+<a href="/goals?quarter={{.Quarter}}" class="back-link">{{t "goals.back"}}</a>
+<div class="flex flex-wrap items-start justify-between gap-3">
+  <div class="min-w-0 flex-1 space-y-1">
+    <h1 class="page-title break-words">{{.Title}}</h1>
+    <p class="text-sm text-muted">{{.Period}}{{if .Closed}} <span class="badge">{{t "goals.closed"}}</span>{{end}}{{with .Latest}} {{template "goal-status" .Status}}{{end}}</p>
+  </div>
+  <div class="flex flex-wrap gap-2">
+    {{if .CanEdit}}<a href="{{.Path}}/edit" class="btn btn-ghost">{{t "common.edit"}}</a>{{end}}
+    {{if .CanReopen}}
+    <div x-data="modal">
+      <button type="button" class="btn btn-ghost" x-on:click="open">{{t "goals.reopen"}}</button>
+      <dialog x-ref="dlg" class="dialog" aria-labelledby="goal-reopen">
+        <form method="post" action="{{.Path}}/reopen" class="space-y-5">
+          <h2 id="goal-reopen" class="dialog-title break-words">{{t "goals.reopen_ask_0" .Title}}</h2>
+          <p class="text-sm text-muted">{{t "goals.reopen_text"}}</p>
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <div class="flex justify-end gap-2">
+            <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+            <button class="btn btn-primary">{{t "goals.reopen"}}</button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+    {{end}}
+    {{if .CanDelete}}
+    <div x-data="modal">
+      <button type="button" class="btn btn-ghost" x-on:click="open">{{t "common.delete"}}</button>
+      <dialog x-ref="dlg" class="dialog" aria-labelledby="goal-delete">
+        <form method="post" action="{{.Path}}/delete" class="space-y-5">
+          <h2 id="goal-delete" class="dialog-title break-words">{{t "goals.delete_ask_0" .Title}}</h2>
+          <p class="text-sm text-muted">{{t "goals.delete_text"}}</p>
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <div class="flex justify-end gap-2">
+            <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+            <button class="btn btn-danger">{{t "common.delete"}}</button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+    {{end}}
+  </div>
+</div>
+{{if .Closed}}<p class="text-sm text-muted">{{t "goals.closed_text"}}</p>{{else if .Past}}<p class="text-sm text-muted">{{t "goals.reopened_text"}} <time datetime="{{.ReopenedUntil.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .ReopenedUntil}} UTC" data-clock>{{when .ReopenedUntil}} UTC</time></p>{{end}}
+<div class="card space-y-4">
+  {{template "goal-progress" .}}
+  <dl class="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[auto_1fr]">
+    <dt class="text-muted">{{t "goals.owner"}}</dt><dd class="min-w-0 break-words">{{or .Owner.Name (t "goals.no_owner")}}</dd>
+    <dt class="text-muted">{{t "goals.seen_by"}}</dt><dd class="min-w-0 break-words">{{or .WorkspaceName (t "common.whole_team")}}</dd>
+    {{with .Author}}<dt class="text-muted">{{t "goals.author"}}</dt><dd class="min-w-0 break-words">{{.}}</dd>{{end}}
+    {{with .Note}}<dt class="text-muted">{{t "goals.note"}}</dt><dd class="min-w-0 break-words whitespace-pre-line">{{.}}</dd>{{end}}
+  </dl>
+</div>
+<section class="space-y-3" aria-labelledby="goal-results">
+  <div class="flex items-center justify-between gap-2">
+    <h2 id="goal-results" class="text-base font-semibold">{{t "goals.results"}}</h2>
+    {{if and .CanEdit (not .Full) (not .Past)}}<a href="{{.Path}}/results/new" class="btn btn-ghost btn-sm">{{t "goals.new_result"}}</a>{{end}}
+  </div>
+  {{range .Rows}}{{template "goal-result" .}}{{end}}
+</section>
+<section class="space-y-3" aria-labelledby="goal-checkins">
+  <h2 id="goal-checkins" class="text-base font-semibold">{{t "goals.checkins"}}</h2>
+  {{if .CanEdit}}
+  <form method="post" action="{{.Path}}/checkins" class="card space-y-4" aria-labelledby="goal-checkins">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <fieldset class="text-sm">
+      <legend class="mb-2 font-medium">{{t "goals.how"}}</legend>
+      <div class="flex flex-wrap gap-x-4 gap-y-1">{{range $.Goals.Statuses}}<label class="check"><input type="radio" name="status" value="{{.}}" required> {{t (printf "goals.status_%s" .)}}</label>{{end}}</div>
+    </fieldset>
+    <label class="block text-sm"><span class="font-medium">{{t "goals.checkin_note"}}</span><textarea name="note" rows="3" maxlength="{{$.Goals.MaxNote}}" class="input mt-1 h-auto"></textarea></label>
+    <div class="flex justify-end"><button class="btn btn-primary">{{t "goals.check_in"}}</button></div>
+  </form>
+  {{end}}
+  {{if .CheckIns}}
+  <ul class="sheet" aria-labelledby="goal-checkins">
+    {{range .CheckIns}}
+    <li class="sheet-row flex-wrap items-start gap-3">
+      <span class="min-w-0 flex-1 text-sm break-words">{{with .Note}}<span class="block whitespace-pre-line">{{.}}</span>{{end}}<span class="block text-xs text-muted">{{with .Author}}{{.}} · {{end}}<time datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .At}} UTC">{{ago .At}}</time></span></span>
+      {{template "goal-status" .Status}}
+    </li>
+    {{end}}
+  </ul>
+  {{if .MoreCheckIns}}<p class="text-sm text-muted">{{t "goals.more_checkins_0" (len .CheckIns)}}</p>{{end}}
+  {{else}}<p class="text-sm text-muted">{{t "goals.no_checkins"}}</p>{{end}}
+</section>
+{{end}}{{end}}
+
+{{define "goal-result"}}
+<article class="card space-y-3" aria-label="{{.Title}}">
+  <div class="flex flex-wrap items-start justify-between gap-2">
+    <h3 class="min-w-0 flex-1 text-sm font-semibold break-words">{{.Title}}</h3>
+    {{if .Editable}}
+    <div class="flex flex-wrap items-center gap-1">
+      <a href="{{.Path}}" class="btn btn-ghost btn-sm" aria-label="{{t "goals.edit_0" .Title}}">{{t "common.edit"}}</a>
+      {{if .Bindable}}<a href="{{.Path}}/source" class="btn btn-ghost btn-sm" aria-label="{{t "goals.take_from_page"}}: {{.Title}}">{{t "goals.take_from_page"}}</a>{{end}}
+    </div>
+    {{end}}
+  </div>
+  <p class="text-sm"><span class="text-lg font-semibold tabular-nums">{{or .Now (t "goals.no_value")}}</span> <span class="text-muted">{{t "goals.from_0_to_1" .From .To}}</span></p>
+  {{if and .Bound (not .Now)}}<p class="text-sm text-muted">{{t "goals.not_counted"}}</p>{{else}}
+  <span class="flex items-center gap-2"><svg viewBox="0 0 100 2" preserveAspectRatio="none" class="h-2 w-full min-w-0 flex-1 rounded-full bg-line text-clay" role="img" aria-label="{{t "goals.progress_0" .Progress}}"><rect width="{{.Progress}}" height="2" fill="currentColor"/></svg><span class="shrink-0 text-sm tabular-nums">{{.Progress}}%</span></span>{{end}}
+  {{with .Chart}}
+  <figure>
+    <svg viewBox="0 0 300 60" class="h-auto w-full max-w-lg text-clay" role="img" aria-label="{{.Text}}" fill="none" stroke="currentColor">
+      <line x1="4" x2="296" y1="{{.Target}}" y2="{{.Target}}" stroke-dasharray="3 3" stroke-width="0.75" opacity="0.6"/>
+      <polyline points="{{.Line}}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="{{.X}}" cy="{{.Y}}" r="2" fill="currentColor" stroke="none"/>
+    </svg>
+    <figcaption class="flex max-w-lg justify-between text-xs text-muted"><span>{{.Start}}</span><span>{{t "goals.dashed_is_target"}}</span><span>{{.End}}</span></figcaption>
+  </figure>
+  {{end}}
+  {{if .Bound}}
+  <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+    <p class="min-w-0 flex-1 basis-56 break-words text-muted">
+      {{if eq .State "stopped"}}{{if .Binder}}{{t "goals.stopped_0" .Binder}}{{else}}{{t "goals.stopped"}}{{end}}
+      {{else}}{{if .Kept}}{{t "goals.kept"}}{{else if .Ended}}{{t "goals.ended_empty"}}{{else}}{{t "goals.read_by_0" .Binder}}{{end}}
+      {{if .State}}{{t (printf "goals.state_%s" .State)}}{{if and .Now (eq .State "slow")}} {{t "goals.slow_from_0" .ReadOn}}{{end}}{{if and .Bindable .Broken}} {{t "goals.bind_again"}}{{end}}{{end}}{{end}}
+      {{if .PageID}}<span class="block">{{t "goals.source"}}: <a href="/a/{{.PageID}}" class="inline-link">{{.PageTitle}}</a>, {{.Src}}</span>{{end}}
+      {{if not .ReadAt.IsZero}}<span class="block text-xs">{{t "goals.read_at"}} <time datetime="{{.ReadAt.Format "2006-01-02T15:04:05Z07:00"}}" title="{{when .ReadAt}} UTC">{{ago .ReadAt}}</time></span>{{end}}
+    </p>
+    {{if .CanUnbind}}
+    <div x-data="modal">
+      <button type="button" class="btn btn-ghost btn-sm" x-on:click="open">{{t "goals.unbind"}}</button>
+      <dialog x-ref="dlg" class="dialog" aria-label="{{t "goals.unbind"}}">
+        <form method="post" action="{{.Path}}/unbind" class="space-y-5">
+          <h2 class="dialog-title break-words">{{t "goals.unbind_ask_0" .Title}}</h2>
+          <p class="text-sm text-muted">{{t "goals.unbind_text"}}</p>
+          <input type="hidden" name="csrf" value="{{.CSRF}}">
+          <div class="flex justify-end gap-2">
+            <button type="button" class="btn btn-ghost" x-on:click="close">{{t "common.cancel"}}</button>
+            <button class="btn btn-danger">{{t "goals.unbind"}}</button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+    {{end}}
+  </div>
+  {{else if .Editable}}
+  <form method="post" action="{{.Path}}/value" class="flex flex-wrap items-end gap-2">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="block min-w-0 flex-1 text-sm"><span class="font-medium">{{t "goals.now"}}</span><input type="number" step="any" name="value" value="{{.Typed}}" required class="input mt-1" inputmode="decimal"></label>
+    <button class="btn btn-ghost" aria-label="{{t "goals.save_0" .Title}}">{{t "common.save"}}</button>
+  </form>
+  {{end}}
+</article>
+{{end}}
+
+{{define "goal-alerts"}}
+{{with .Error}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm break-words text-clay-ink" role="alert">{{.}}</p>{{end}}
+{{end}}
+
+{{define "goal-ask"}}
+{{if .Ask}}<div class="space-y-2 rounded-xl bg-clay-soft px-3 py-3 text-sm break-words text-clay-ink" role="alert"><p class="font-semibold">{{t "goals.ask"}}</p><p>{{.Ask}}</p></div>
+<input type="hidden" name="confirm" value="{{.Confirm}}">{{end}}
+{{end}}
+
+{{define "goal-result-fields"}}
+<label class="block text-sm"><span class="font-medium">{{t "goals.result"}}</span><input name="result" value="{{.Title}}" required maxlength="{{.MaxTitle}}" class="input mt-1" autocomplete="off"></label>
+<div class="grid gap-3 text-sm sm:grid-cols-2">
+  <label class="block min-w-0"><span class="font-medium">{{t "goals.start"}}</span><input type="number" step="any" name="start" value="{{.Start}}" required{{if .Fixed}} readonly aria-describedby="goal-fixed"{{end}} class="input mt-1" inputmode="decimal"></label>
+  <label class="block min-w-0"><span class="font-medium">{{t "goals.target"}}</span><input type="number" step="any" name="target" value="{{.Target}}" required{{if .Fixed}} readonly{{end}} class="input mt-1" inputmode="decimal" aria-describedby="{{if .Fixed}}goal-fixed{{else}}goal-target-hint{{end}}"></label>
+  {{if not .Bound}}<label class="block min-w-0"><span class="font-medium">{{t "goals.now"}}</span><input type="number" step="any" name="value" value="{{.Value}}" class="input mt-1" inputmode="decimal"></label>{{if .Was}}<input type="hidden" name="was" value="{{.Was}}">{{end}}{{end}}
+  <label class="block min-w-0"><span class="font-medium">{{t "goals.unit"}}</span><input name="unit" value="{{.Unit}}" maxlength="{{.MaxUnit}}" class="input mt-1" autocomplete="off"></label>
+</div>
+{{if .Fixed}}<p id="goal-fixed" class="text-xs text-muted">{{t "goals.fixed_hint"}}</p>{{else}}<p id="goal-target-hint" class="text-xs text-muted">{{t "goals.target_hint"}}</p>{{end}}
+{{end}}
+
+{{define "goal-form"}}{{with .Goals.Form}}{{$f := .}}
+<a href="{{.Back}}" class="back-link">{{if .ID}}{{t "goals.back_to_goal"}}{{else}}{{t "goals.back"}}{{end}}</a>
+<div class="flex items-center gap-1"><h1 class="page-title">{{if .ID}}{{t "goals.edit"}}{{else}}{{t "goals.new"}}{{end}}</h1>{{template "help-link" "goals"}}</div>
+<form method="post" action="{{.Post}}" class="card space-y-5">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  {{if .ID}}<input type="hidden" name="version" value="{{.Version}}">{{end}}
+  {{with .Now}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm break-words text-clay-ink" role="alert">{{t "goals.stale_0" .}}</p>{{end}}
+  {{template "goal-alerts" .}}{{template "goal-ask" .}}
+  <label class="block text-sm"><span class="font-medium">{{t "goals.name"}}</span><input name="title" value="{{.Title}}" required maxlength="{{.MaxTitle}}" class="input mt-1" autocomplete="off"{{if not .ID}} autofocus{{end}}></label>
+  {{if .ID}}<p class="text-sm text-muted">{{.Period}}</p>{{else}}
+  <label class="block text-sm"><span class="font-medium">{{t "goals.quarter"}}</span>
+    <select name="quarter" class="input mt-1">{{range .Quarters}}<option value="{{.URL}}"{{if eq .URL $f.Quarter}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+  </label>
+  {{end}}
+  <label class="block text-sm"><span class="font-medium">{{t "goals.owner"}}</span>
+    <select name="owner" class="input mt-1">{{range .Members}}<option value="{{if .ID}}{{.ID}}{{end}}"{{if eq .ID $f.Owner}} selected{{end}}>{{or .Name (t "goals.no_owner")}}{{if ne .Name .Email}} ({{.Email}}){{end}}</option>{{end}}</select>
+  </label>
+  <label class="block text-sm"><span class="font-medium">{{t "goals.seen_by"}}</span>
+    <select name="workspace" class="input mt-1">
+      <option value="">{{t "common.whole_team"}}</option>
+      {{range .Places}}<option value="{{.ID}}"{{if eq .ID $f.Workspace}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+  </label>
+  <label class="block text-sm"><span class="font-medium">{{t "goals.note"}}</span><textarea name="note" rows="3" maxlength="{{.MaxNote}}" class="input mt-1 h-auto">{{.Note}}</textarea></label>
+  {{with .Result}}
+  <fieldset class="space-y-3">
+    <legend class="mb-2 text-base font-semibold">{{t "goals.first_result"}}</legend>
+    <p class="text-xs text-muted">{{t "goals.first_result_hint"}}</p>
+    {{template "goal-result-fields" .}}
+  </fieldset>
+  {{end}}
+  <div class="flex justify-end gap-2">
+    <a href="{{.Back}}" class="btn btn-ghost">{{t "common.cancel"}}</a>
+    <button class="btn btn-primary">{{if .Ask}}{{t "goals.agree"}}{{else}}{{t "common.save"}}{{end}}</button>
+  </div>
+</form>
+{{end}}{{end}}
+
+{{define "goal-result-form"}}{{with .Goals.Result}}
+<a href="{{.Back}}" class="back-link">{{t "goals.back_to_goal"}}</a>
+<h1 class="page-title">{{if .Saved}}{{t "goals.edit_result"}}{{else}}{{t "goals.new_result"}}{{end}}</h1>
+<form method="post" action="{{.Post}}" class="card space-y-5">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  {{template "goal-alerts" .}}
+  {{template "goal-result-fields" .}}
+  {{if .Bound}}<p class="text-sm text-muted">{{t "goals.bound_hint"}}</p>{{end}}
+  <div class="flex justify-end gap-2">
+    <a href="{{.Back}}" class="btn btn-ghost">{{t "common.cancel"}}</a>
+    <button class="btn btn-primary">{{t "common.save"}}</button>
+  </div>
+</form>
+{{if and .Saved (not .Fixed)}}
+<form method="post" action="{{.Post}}/delete" class="flex justify-end">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <button class="btn btn-danger">{{t "goals.delete_result"}}</button>
+</form>
+{{end}}
+{{end}}{{end}}
+
+{{define "goal-source-form"}}{{with .Goals.Source}}
+<a href="{{.Back}}" class="back-link">{{t "goals.back_to_goal"}}</a>
+<div>
+  <h1 class="page-title">{{t "goals.take_from_page"}}</h1>
+  <p class="mt-1 text-sm break-words text-muted">{{.Title}}</p>
+</div>
+<form method="post" action="{{.Post}}" class="card space-y-5" data-smart>
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  {{template "goal-alerts" .}}{{template "goal-ask" .}}
+  <label class="block text-sm"><span class="font-medium">{{t "goals.page"}}</span><input name="page" value="{{.Page}}" required class="input mt-1" autocomplete="off" inputmode="url" aria-describedby="goal-page-hint"></label>
+  <p id="goal-page-hint" class="-mt-3 text-xs text-muted">{{t "goals.page_hint"}}</p>
+  <label class="block text-sm"><span class="font-medium">{{t "goals.which_number"}}</span>
+    <select name="from" class="input mt-1">
+      <option value="cell">{{t "goals.from_cell"}}</option>
+      <option value="sum"{{if eq .From "sum"}} selected{{end}}>{{t "goals.from_sum"}}</option>
+      <option value="count"{{if eq .From "count"}} selected{{end}}>{{t "goals.from_count"}}</option>
+      <option value="done"{{if eq .From "done"}} selected{{end}}>{{t "goals.from_done"}}</option>
+    </select>
+  </label>
+  <label class="block text-sm" data-when="from=cell"><span class="font-medium">{{t "goals.cell"}}</span><input name="cell" value="{{.Cell}}" class="input mt-1" autocomplete="off" placeholder="B2"></label>
+  <label class="block text-sm" data-when="from=sum"><span class="font-medium">{{t "goals.column"}}</span><input name="column" value="{{.Column}}" class="input mt-1" autocomplete="off"></label>
+  <label class="block text-sm" data-when="from=sum,count"><span class="font-medium">{{t "goals.view"}}</span><input name="view" value="{{.View}}" class="input mt-1" autocomplete="off"></label>
+  <p class="text-sm text-muted">{{t "goals.source_hint"}}</p>
+  <div class="flex justify-end gap-2">
+    <a href="{{.Back}}" class="btn btn-ghost">{{t "common.cancel"}}</a>
+    <button class="btn btn-primary">{{if .Ask}}{{t "goals.agree"}}{{else}}{{t "goals.continue"}}{{end}}</button>
+  </div>
+</form>
+{{end}}{{end}}

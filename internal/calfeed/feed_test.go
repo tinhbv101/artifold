@@ -18,6 +18,7 @@ import (
 	"teampages/internal/live/tasks"
 	"teampages/internal/pages"
 	"teampages/internal/ratelimit"
+	"teampages/internal/teamevents"
 	"teampages/internal/templates"
 )
 
@@ -36,6 +37,7 @@ type env struct {
 	users *auth.Store
 	ps    *pages.Service
 	live  *live.Server
+	meets *teamevents.Service
 }
 
 func newEnv(t *testing.T) *env {
@@ -52,7 +54,10 @@ func newEnv(t *testing.T) *env {
 	srv := live.NewServer(ls, live.NewHub(), liveAccess{ps, users}, []byte("test signing key"), kinds, time.Now)
 	now := time.Date(2026, 12, 21, 1, 0, 0, 0, time.UTC)
 	svc := New(Deps{DB: d, Pages: ps, Snapshot: ls.Snapshot, AppOrigin: "https://app.example.test", Now: func() time.Time { return now }})
-	return &env{svc: svc, users: users, ps: ps, live: srv}
+	e := &env{svc: svc, users: users, ps: ps, live: srv}
+	e.meets = newMeets(e, svc.d.Now)
+	svc.d.Events = e.meets
+	return e
 }
 
 func (e *env) user(t *testing.T, email, name string) auth.User {

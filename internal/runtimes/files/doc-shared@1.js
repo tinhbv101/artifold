@@ -63,6 +63,7 @@
       if (type === 'heading') tx.setAttribute('role', 'heading'), tx.setAttribute('aria-level', String(b.level));
       o.paintRuns(tx, b.runs);
       if (type === 'check') o.task?.(b, body);
+      if (type === 'quote') o.decision?.(b, body);
     }
 
     function view(x) {
@@ -130,7 +131,7 @@
       if (shown().length) soon();
     }
     return {
-      refetch,
+      refetch, block,
       mount(box, b) {
         box.classList.add('dc-shared');
         box.setAttribute('role', 'group');

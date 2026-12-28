@@ -21,7 +21,7 @@ import (
 
 var Kind = live.Kind{Name: "form", Marker: "_rt/form@1.js", SeedFile: "form.json", Label: "Biểu mẫu",
 	Colls:    []string{"settings", "fields", "sys"},
-	Validate: Validate, Stamp: Stamp, Check: Check, ParseSeed: ParseSeed, Text: Text, Private: []string{"sys"}, OwnerOnly: OwnerOnly, Copy: copyRules,
+	Validate: Validate, Stamp: Stamp, Check: Check, ParseSeed: ParseSeed, Text: Text, Private: []string{"sys"}, OwnerOnly: OwnerOnly, Copy: copyRules, Index: followKey,
 	Limits: live.Limits{MaxRecords: MaxFields + 20, MaxBytes: 4 << 20, MaxRecordBytes: 64 << 10}}
 
 const (
@@ -41,13 +41,15 @@ const (
 	TimeKey         = "#time"
 	WhoKey          = "#who"
 	StateKey        = "#state"
+
+	renamedKey = "renamed"
 )
 
 var (
 	Types       = []string{"text", "longtext", "number", "date", "choice", "multi", "rating", "file", "heading"}
 	fieldKeys   = []string{"at", "type", "label", "help", "required", "options", "page", "show", "kinds"}
 	settingKeys = []string{"title", "description", "confirm", "public", "closed", "files"}
-	sysKeys     = []string{"sheet", "count", "tab", "head", "cols", "labels", "steps"}
+	sysKeys     = []string{"sheet", "count", "tab", "head", "cols", "labels", "steps", "quiz", "tries"}
 )
 
 type Settings struct {
@@ -77,6 +79,8 @@ type Sys struct {
 	Sheet string `json:"sheet,omitempty"`
 	Count int    `json:"count,omitempty"`
 	Steps int    `json:"steps,omitempty"`
+	Quiz  int    `json:"quiz,omitempty"`
+	Tries int    `json:"tries,omitempty"`
 	Layout
 }
 
@@ -207,6 +211,15 @@ func validSys(id string, d map[string]json.RawMessage) error {
 			return errors.New("số bước duyệt không hợp lệ")
 		}
 	}
+	if err := flag(d, "quiz"); err != nil {
+		return err
+	}
+	if raw, ok := d["tries"]; ok {
+		var n int
+		if json.Unmarshal(raw, &n) != nil || n < 0 || n > MaxTries {
+			return errors.New("số lượt làm bài không hợp lệ")
+		}
+	}
 	for _, k := range []string{"tab", "head"} {
 		if raw, ok := d[k]; ok && !live.ValidID(str(raw)) {
 			return errors.New("vị trí bảng câu trả lời không hợp lệ")
@@ -222,10 +235,13 @@ func validSys(id string, d map[string]json.RawMessage) error {
 	return nil
 }
 
-// Stamp keeps sys server-owned: only system edits may write it.
+// Stamp keeps sys server-owned: only system edits may write it. The old and new words of a renamed option are for the answer key alone.
 func Stamp(a live.Author, op live.Op, old, merged map[string]json.RawMessage, now time.Time) (map[string]json.RawMessage, error) {
 	if op.Coll == "sys" && !a.System() {
 		return nil, errors.New("chỉ máy chủ được ghi trạng thái câu trả lời")
+	}
+	if op.Coll == "fields" {
+		delete(merged, renamedKey)
 	}
 	return merged, nil
 }
@@ -242,7 +258,7 @@ func OwnerOnly(ops []live.Op) error {
 
 const publicWithSteps = "biểu mẫu có bước duyệt chỉ nhận câu trả lời của thành viên, hãy bỏ các bước duyệt trước"
 
-// Check caps the number of fields of a form and keeps approval steps and public answers from being on together.
+// Check caps the number of fields of a form and keeps public answers from being on together with approval steps or a limit on tries.
 func Check(read func(coll string) ([]live.Record, error), ops []live.Op) error {
 	if slices.ContainsFunc(ops, func(o live.Op) bool { return o.Coll == "settings" || o.Coll == "sys" }) {
 		settings, err := read("settings")
@@ -253,8 +269,12 @@ func Check(read func(coll string) ([]live.Record, error), ops []live.Op) error {
 		if err != nil {
 			return err
 		}
-		if f := Load(append(settings, sys...)); f.Settings.Public == 1 && f.Sys.Steps > 0 {
+		f := Load(append(settings, sys...))
+		if f.Settings.Public == 1 && f.Sys.Steps > 0 {
 			return errors.New(publicWithSteps)
+		}
+		if f.Settings.Public == 1 && f.Sys.Tries > 0 {
+			return errors.New(publicWithTries)
 		}
 	}
 	if !slices.ContainsFunc(ops, func(o live.Op) bool { return o.Coll == "fields" }) {

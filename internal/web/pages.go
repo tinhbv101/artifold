@@ -29,6 +29,7 @@ import (
 	"teampages/internal/live/sheet"
 	"teampages/internal/livedata"
 	"teampages/internal/pages"
+	"teampages/internal/paths"
 	"teampages/internal/templates"
 )
 
@@ -80,13 +81,13 @@ func pageSets(lang string) map[string]*template.Template {
 		"t": i18n.Func(lang), "tv": func(vi string, args ...any) string { return i18n.Phrase(lang, vi, args...) },
 		"tm":      func(text string) string { return i18n.LocalizeText(text, lang) },
 		"tvJoin":  func(vi []string) string { return i18n.PhraseList(lang, vi) },
-		"helpRef": helpRefFunc(lang),
-		"hours":   hoursText(lang), "personText": personText(lang), "shortDate": dateText(lang, shortDayLayouts), "longDate": dateText(lang, dayLayouts),
+		"helpRef": helpRefFunc(lang), "inc": func(i int) int { return i + 1 },
+		"hours": hoursText(lang), "personText": personText(lang), "shortDate": dateText(lang, shortDayLayouts), "longDate": dateText(lang, dayLayouts), "clockTime": clockText(lang),
 		"lang": func() string { return lang }}
 	base := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/_page_rows.html", "templates/_bulk.html", "templates/_organize.html", "templates/_help.html", "templates/_icons.html", "templates/_tree.html"))
 	out := map[string]*template.Template{}
 	sets := map[string][]string{
-		"login": {"login.html"}, "list": {"list.html"}, "view": {"view.html", "_review.html", "_reads.html", "_freshness.html", "_lock.html", "_reminders.html"}, "reads": {"_reads.html"},
+		"login": {"login.html"}, "list": {"list.html"}, "view": {"view.html", "_review.html", "_reads.html", "_freshness.html", "_lock.html", "_reminders.html", "_path_bar.html"}, "paths": {"paths.html", "_path_bar.html"}, "reads": {"_reads.html"},
 		"freshness": {"_freshness.html"}, "broken-links": {"broken_links.html"}, "new": {"new.html"},
 		"error": {"error.html"}, "tree": {"_tree.html"}, "admin": {"admin.html", "_passkey_dates.html"}, "keys": {"keys.html", "_key_created.html"},
 		"share": {"_share_dialog.html", "_access_requests.html"}, "versions": {"_versions_dialog.html"},
@@ -97,7 +98,8 @@ func pageSets(lang string) map[string]*template.Template {
 		"passkeys": {"passkeys.html", "_passkey_dates.html"}, "offline": {"offline.html"},
 		"devices": {"devices.html"}, "workload": {"workload.html"}, "handover": {"handover.html"},
 		"my-work": {"my-work.html", "_agenda.html", "_reminders.html"}, "calendar": {"calendar.html", "_agenda.html"},
-		"glossary": {"glossary.html"},
+		"glossary": {"glossary.html"}, "event": {"event.html"}, "timechoice": {"timechoice.html"}, "dailyreport": {"dailyreport.html"}, "timeoff": {"timeoff.html"}, "goals": {"goals.html"}, "decisions": {"decisions.html"},
+		"hours": {"hours.html", "_hours.html"}, "board-hours": {"board_hours.html", "_hours.html"}, "hours-card": {"_hours_dialog.html", "_hours.html"},
 	}
 	for name, files := range sets {
 		set := template.Must(base.Clone())
@@ -179,7 +181,8 @@ type viewData struct {
 	Unread                        func() int // header badge; call only when rendering the header
 	Approvals                     func() int // requests waiting for the user; call only when rendering
 	AnswersBlocked                bool       // the form's own script keeps approval steps from taking answers
-	FormFiles                     bool       // the page menu links to the files sent with the answers
+	QuizBlocked                   bool
+	FormFiles                     bool // the page menu links to the files sent with the answers
 	BackupAlert                   func() []string
 	Activity                      []activityItem
 	Snoozed                       []activityItem
@@ -236,7 +239,19 @@ type viewData struct {
 	Work                          *workView
 	Calendar                      *calendarView
 	Glossary                      *glossaryView
+	Event                         *eventView
+	Times                         *timesView
+	Reports                       *reportView
 	GlossaryURL                   string
+	TimeOff                       *timeOffView
+	Goals                         *goalView
+	Decisions                     *decisionView
+	DecisionsURL                  string
+	Paths                         *pathsView
+	PathBar                       *paths.Bar
+	AwayURL                       string
+	Hours                         *hourView
+	LogsHours                     bool
 	WorkspaceTerms                map[int64]int
 	Handover                      *handoverView
 	MobileChallenge               string // code_challenge of the app this sign-in is for
@@ -481,6 +496,10 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 			h.fail(w, r, err)
 			return
 		}
+		if err = h.loadPathBar(r, &v); err != nil {
+			h.fail(w, r, err)
+			return
+		}
 	}
 	if v.Comments, err = h.d.Pages.ListComments(r.Context(), v.User, p.ID); err != nil {
 		h.fail(w, r, err)
@@ -507,7 +526,18 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	if v.TrustedRuntime && p.LiveKind == doc.Kind.Name && h.d.Glossary != nil && !v.User.External {
 		v.GlossaryURL = "/a/" + p.ID + "/glossary"
 	}
+	if v.TrustedRuntime && p.LiveKind == doc.Kind.Name && h.d.Decisions != nil && !v.User.External {
+		v.DecisionsURL = decisionsPath + "/find?except=" + p.ID
+	}
+	if v.TrustedRuntime && v.CanEdit && h.showsAway(p, v.User) {
+		v.AwayURL = "/a/" + p.ID + "/away"
+	}
+	v.LogsHours = v.TrustedRuntime && h.logsHours(p, v.User)
 	if v.AnswersBlocked, err = h.answersBlocked(r, v); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if v.QuizBlocked, err = h.quizBlocked(r, v); err != nil {
 		h.fail(w, r, err)
 		return
 	}

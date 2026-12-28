@@ -72,7 +72,14 @@ func convertMarkdown(a *archive, name string, lim Limits) ([]output, error) {
 		return nil, fail
 	}
 	md = rewriteLinks(md, dir)
-	blocks, skipped := fitBlocks(name, doc.FromMarkdownFor(md, nil))
+	read, notes := doc.ReadNewPage(md)
+	for _, who := range notes.Names {
+		o.skipped = append(o.skipped, Skipped{who, "người quyết định không được ghi khi nhập"})
+	}
+	if notes.Links > 0 {
+		o.skipped = append(o.skipped, Skipped{name, fmt.Sprintf("%d liên kết đến quyết định trong cùng tệp bị bỏ", notes.Links)})
+	}
+	blocks, skipped := fitBlocks(name, read)
 	o.blocks, o.skipped = blocks, append(o.skipped, skipped...)
 	return []output{o}, nil
 }

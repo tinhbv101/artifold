@@ -9,13 +9,14 @@ import (
 	"teampages/internal/live/dashboard"
 	livedb "teampages/internal/live/db"
 	"teampages/internal/live/design"
+	"teampages/internal/live/doc"
 	"teampages/internal/live/sheet"
 	"teampages/internal/live/tasks"
 	"teampages/internal/pages"
 )
 
 // testKinds adds the sheet, the design and a fake fourth live kind beside the board.
-var testKinds = []live.Kind{live.Board, sheet.Kind, design.Kind, livedb.Kind, dashboard.Kind, tasks.Kind, {Name: "note", Marker: "_rt/note@1.js", Label: "Ghi chú"}}
+var testKinds = []live.Kind{live.Board, sheet.Kind, design.Kind, livedb.Kind, dashboard.Kind, tasks.Kind, doc.Kind, {Name: "note", Marker: "_rt/note@1.js", Label: "Ghi chú"}}
 
 // Badge, blank thumbnail, phone layout and data-live follow the kind's registry entry.
 func TestLiveKindFollowsRegistry(t *testing.T) {

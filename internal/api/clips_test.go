@@ -319,3 +319,13 @@ func TestClipIntoTrashedPageIsNotFound(t *testing.T) {
 		t.Fatalf("status %d: %s", w.Code, w.Body)
 	}
 }
+
+func TestClipOfADecisionKeepsNoNameInItsWords(t *testing.T) {
+	e := newClipEnv(t)
+	alice := e.keyClient("alice@x.com")
+	out := decode[clipOut](t, alice.do(http.MethodPost, "/api/v1/clips", map[string]any{"markdown": "> [!DECISION]\n> (@an@example.org, 2026-12-28, proposed)\n> Chữ"}), http.StatusCreated)
+	b := e.blocks(alice.id, out.ID)[1]
+	if !b.IsDecision() || b.Status != doc.Proposed || doc.PlainText(b.Runs) != "Chữ" {
+		t.Fatalf("block = %+v", b)
+	}
+}

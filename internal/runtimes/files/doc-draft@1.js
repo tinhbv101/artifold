@@ -33,13 +33,16 @@
     return { ok: r.ok, status: r.status, body: body && typeof body === 'object' ? body : {} };
   }
 
-  const TONE = { note: loc('Ghi chú'), tip: loc('Mẹo'), warning: loc('Cảnh báo'), danger: loc('Nguy hiểm') };
+  const TONE = { note: loc('Ghi chú'), tip: loc('Mẹo'), warning: loc('Cảnh báo'), danger: loc('Nguy hiểm'), decision: loc('Quyết định') };
+  const STATUS = { '': loc('Đã quyết định'), proposed: loc('Đang đề xuất'), decided: loc('Đã quyết định'), replaced: loc('Đã thay thế') };
   const FOLD = { '': loc('Không thu gọn'), open: loc('Thu gọn được, lúc đầu mở'), closed: loc('Thu gọn được, lúc đầu đóng') };
-  function styleText(style, nameOf) {
-    const { tone, lang, fold, who, due, poll } = style || {};
+  function styleText(style, nameOf, type) {
+    const { tone, lang, fold, who, due, status, newer, poll } = style || {}, decided = type === 'quote';
+    const named = (t) => (decided ? loc('Người quyết định: {0}', t) : loc('Người làm: {0}', t)), dated = (t) => (decided ? loc('Ngày: {0}', t) : loc('Hạn: {0}', t));
     return [tone === '' ? loc('Trích dẫn') : tone && loc('Khung: {0}', TONE[tone] || tone),
       lang !== undefined && loc('Ngôn ngữ: {0}', lang || loc('Chữ thường')), FOLD[fold],
-      who !== undefined && loc('Người làm: {0}', who ? nameOf(Number(who)) : loc('không có')), due !== undefined && loc('Hạn: {0}', due || loc('không có')), poll !== undefined && (poll ? loc('Bình chọn') : loc('Không phải bình chọn'))].filter(Boolean).join(' · ');
+      who !== undefined && named(who ? nameOf(Number(who)) : loc('không có')), due !== undefined && dated(due || loc('không có')),
+      status !== undefined && loc('Trạng thái: {0}', STATUS[status] || status), newer !== undefined && loc('Quyết định thay thế: {0}', newer ? loc('có') : loc('không có')), poll !== undefined && (poll ? loc('Bình chọn') : loc('Không phải bình chọn'))].filter(Boolean).join(' · ');
   }
 
   function mount(o) {
@@ -117,11 +120,11 @@
       (e.shiftKey ? items.at(-1) : items[0])?.focus();
     }
 
-    function side(parent, title, text, style) {
+    function side(parent, title, text, style, type) {
       const col = h('div', 'dc-cfside', parent);
       h('div', 'dc-by', col, title);
       h('div', 'dc-cftext', col, text || loc('(trống)'));
-      if (styleText(style, o.nameOf)) h('div', 'dc-by', col, styleText(style, o.nameOf));
+      if (styleText(style, o.nameOf, type)) h('div', 'dc-by', col, styleText(style, o.nameOf, type));
     }
 
     function openDialog(conflicts, chosen) {
@@ -139,8 +142,8 @@
         const it = h('fieldset', 'dc-cfi', list);
         h('legend', '', it, `${o.label(c.type)} — ${KIND_TEXT[c.kind] || ''}`);
         const sides = h('div', 'dc-cfsides', it);
-        side(sides, loc('Bản nháp của bạn'), c.kind === 'deleted_in_draft' ? loc('(đã xoá)') : c.ours, (c.kind === 'edit' || c.kind === 'votes') && c.ours_style);
-        side(sides, loc('Bản chung hiện tại'), c.kind === 'deleted_in_doc' || (c.kind === 'votes' && !c.theirs) ? loc('(đã xoá)') : c.theirs, (c.kind === 'edit' || c.kind === 'votes') && c.theirs_style);
+        side(sides, loc('Bản nháp của bạn'), c.kind === 'deleted_in_draft' ? loc('(đã xoá)') : c.ours, (c.kind === 'edit' || c.kind === 'votes') && c.ours_style, c.type);
+        side(sides, loc('Bản chung hiện tại'), c.kind === 'deleted_in_doc' || (c.kind === 'votes' && !c.theirs) ? loc('(đã xoá)') : c.theirs, (c.kind === 'edit' || c.kind === 'votes') && c.theirs_style, c.type);
         const area = h('textarea', 'dc-cfedit', null);
         area.value = state[i].text;
         area.setAttribute('aria-label', loc('Nội dung sửa tay'));

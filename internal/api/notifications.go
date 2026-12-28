@@ -31,7 +31,7 @@ func toNoteJSON(n notify.Item, lang string) noteJSON {
 	if text := notify.ApprovalText(n.Kind, n.Ref); text != "" {
 		n.Kind, n.Ref = notify.KindAutomation, "a"+i18n.Phrase(lang, text, n.ActorName)
 	}
-	if text := cmp.Or(notify.OwnerText(lang, n.Note, n.ActorName), notify.BulkText(lang, n.Note, n.ActorName)); text != "" {
+	if text := cmp.Or(notify.OwnerText(lang, n.Note, n.ActorName), notify.BulkText(lang, n.Note, n.ActorName), notify.EventText(lang, n.Note, n.ActorName), notify.TimeOffText(lang, n.Note, n.ActorName), notify.GoalText(lang, n.Note)); text != "" {
 		n.Kind, n.Ref = notify.KindAutomation, "p"+text
 	}
 	if text := notify.ReminderLine(lang, n); text != "" {

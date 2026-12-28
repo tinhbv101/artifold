@@ -35,6 +35,12 @@ func activityHref(n notify.Item) string {
 		return notify.OwnerPath(n.Note)
 	case n.Kind == notify.KindBulk:
 		return notify.BulkPath(n.Note)
+	case n.Kind == notify.KindEvent:
+		return notify.EventPath(n.Note)
+	case n.Kind == notify.KindTimeOff:
+		return notify.TimeOffPath
+	case n.Kind == notify.KindGoal:
+		return notify.GoalPath
 	case notify.PasskeyText(n.Kind) != "":
 		return notify.AccountPath(n.Kind)
 	case notify.ApprovalText(n.Kind, n.Ref) != "":
@@ -54,7 +60,7 @@ func activityHref(n notify.Item) string {
 }
 
 func itemOf(n notify.Item, lang string) activityItem {
-	text := cmp.Or(notify.OwnerText(lang, n.Note, n.ActorName), notify.BulkText(lang, n.Note, n.ActorName))
+	text := cmp.Or(notify.OwnerText(lang, n.Note, n.ActorName), notify.BulkText(lang, n.Note, n.ActorName), notify.EventText(lang, n.Note, n.ActorName), notify.TimeOffText(lang, n.Note, n.ActorName), notify.GoalText(lang, n.Note))
 	if n.Kind == notify.KindReminder && n.PageID == "" {
 		text = i18n.Phrase(lang, notify.ReminderPhrase(n.Note))
 	}

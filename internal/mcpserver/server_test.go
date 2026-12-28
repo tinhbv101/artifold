@@ -19,9 +19,11 @@ import (
 	"teampages/internal/apikey"
 	"teampages/internal/audit"
 	"teampages/internal/auth"
+	"teampages/internal/dailyreport"
 	"teampages/internal/db"
 	"teampages/internal/export"
 	"teampages/internal/glossary"
+	"teampages/internal/goals"
 	"teampages/internal/live"
 	"teampages/internal/live/dashboard"
 	livedb "teampages/internal/live/db"
@@ -34,8 +36,14 @@ import (
 	"teampages/internal/notify"
 	"teampages/internal/notion"
 	"teampages/internal/pages"
+	"teampages/internal/paths"
 	"teampages/internal/runtimes"
+	"teampages/internal/teamevents"
 	"teampages/internal/templates"
+	"teampages/internal/timechoice"
+	"teampages/internal/timelog"
+	"teampages/internal/timeoff"
+	"teampages/internal/workload"
 )
 
 const appOrigin = "https://app.example"
@@ -100,9 +108,15 @@ func newEnv(t *testing.T) *env {
 		},
 	})
 	notes := notify.NewStore(d, time.Now)
+	meets := teamevents.New(teamevents.Deps{DB: d, Pages: ps, Notify: notes, AdminEmail: store.AdminEmail(), Now: time.Now, Audit: audit.New(d, time.Now).Record, Push: func([]notify.Note) {}})
 	team := templates.NewTeam(d, ps, boards, time.Now)
-	work := agenda.New(agenda.Deps{DB: d, Pages: ps, Live: boards, Tasks: doc.NewTaskIndex(d), Notify: notes, Now: time.Now})
-	srv := httptest.NewServer(New(keys, ps, data, boards, exp, notes, store, appOrigin, WithTeamTemplates(team), WithAgenda(work), WithGlossary(glossary.New(d, ps, time.Now, audit.New(d, time.Now).Record))))
+	reading := paths.New(paths.Deps{DB: d, Events: meets, Pages: ps, Notify: notes, AdminEmail: store.AdminEmail(), Now: time.Now, Audit: audit.New(d, time.Now).Record, Push: func([]notify.Note) {}})
+	work := agenda.New(agenda.Deps{DB: d, Pages: ps, Live: boards, Tasks: doc.NewTaskIndex(d), Notify: notes, Events: meets, Paths: reading, Now: time.Now})
+	off := timeoff.New(timeoff.Deps{DB: d, AdminEmail: store.AdminEmail(), Now: time.Now, Notify: notes, Audit: audit.New(d, time.Now).Record, Push: func([]notify.Note) {}})
+	aims := goals.New(goals.Deps{DB: d, Pages: ps, Live: boards, Notify: notes, AdminEmail: store.AdminEmail(), Now: time.Now, Audit: audit.New(d, time.Now).Record, Push: func([]notify.Note) {}})
+	srv := httptest.NewServer(New(keys, ps, data, boards, exp, notes, store, appOrigin, WithPaths(reading), WithTimeOff(off), WithTimeLog(timelog.New(timelog.Deps{DB: d, Live: boards, People: workload.New(d, store, off, time.Now).People, Now: time.Now})), WithGoals(aims), WithDecisions(doc.NewDecisionIndex(d, store.AdminEmail(), boards)), WithTeamTemplates(team), WithAgenda(work), WithGlossary(glossary.New(d, ps, time.Now, audit.New(d, time.Now).Record)), WithEvents(meets),
+		WithDailyReports(dailyreport.New(dailyreport.Deps{DB: d, Events: meets, TimeOff: off, Pages: ps, Live: boards, Notify: notes, AdminEmail: store.AdminEmail(), Now: time.Now, Push: func([]notify.Note) {}})),
+		WithTimeChoices(timechoice.New(timechoice.Deps{DB: d, Events: meets, TimeOff: off, Notify: notes, AdminEmail: store.AdminEmail(), Now: time.Now, Push: func([]notify.Note) {}}))))
 	t.Cleanup(srv.Close)
 	return &env{db: d, srv: srv, store: store, keys: keys, pages: ps, data: data, hub: hub, live: ls, cap: fc, notes: notes, boards: boards, team: team}
 }

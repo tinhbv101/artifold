@@ -46,6 +46,7 @@ type Service struct {
 	appOrigin  string
 	onApproval func(ApprovalEvent)
 	onResponse func(formID string, by int64, answers map[string]json.RawMessage)
+	onStaleKey func(formID string, editors []auth.User)
 	onAudit    func(ctx context.Context, actorID int64, action, pageID string, details map[string]any)
 }
 
@@ -80,7 +81,7 @@ func (s *Service) Committed(ctx context.Context, pageID string, a live.Author, r
 	}()
 	for _, r := range res.Applied {
 		if r.Coll == "fields" && !a.System() {
-			if err := s.Sync(ctx, pageID); err != nil {
+			if err := errors.Join(s.Sync(ctx, pageID), s.tellStale(ctx, pageID)); err != nil {
 				log.Printf("form %s: %v", pageID, err)
 			}
 			return
@@ -112,8 +113,13 @@ func (s *Service) sync(ctx context.Context, formID string) (*Form, string, error
 	if err != nil {
 		return nil, "", err
 	}
-	shown := f.Sys.Steps
+	q, err := loadQuiz(ctx, s.db, formID)
+	if err != nil {
+		return nil, "", err
+	}
+	shown := f.Sys
 	f.Sys.Steps = len(fl.Steps)
+	f.Sys.Quiz, f.Sys.Tries = q.marks()
 	sheetID, err := s.ensureSheet(ctx, formID, owner, f)
 	if err != nil {
 		return nil, "", err
@@ -129,9 +135,12 @@ func (s *Service) sync(ctx context.Context, formID string) (*Form, string, error
 	if err != nil {
 		return nil, "", err
 	}
-	if f.Sys.Sheet != sheetID || f.Sys.Steps != shown || !sameLayout(f.Sys.Layout, lay) {
+	if f.Sys.Sheet != sheetID || f.Sys.Steps != shown.Steps || f.Sys.Quiz != shown.Quiz || f.Sys.Tries != shown.Tries || !sameLayout(f.Sys.Layout, lay) {
 		f.Sys.Sheet, f.Sys.Layout = sheetID, lay
-		if err := s.writeSys(ctx, formID, func(sys *Sys) { sys.Sheet, sys.Steps, sys.Layout = sheetID, len(fl.Steps), lay }, keepOpen); err != nil {
+		if err := s.writeSys(ctx, formID, func(sys *Sys) {
+			sys.Sheet, sys.Steps, sys.Layout = sheetID, len(fl.Steps), lay
+			sys.Quiz, sys.Tries = q.marks()
+		}, keepOpen); err != nil {
 			return nil, "", err
 		}
 	}
@@ -273,9 +282,17 @@ func (s *Service) admit(ctx context.Context, f *Form, fl Flow, by live.Submitter
 }
 
 // Submit validates one response and appends it to the form's sheet. On a form with approval steps it first stores a
-// request, so a sheet that cannot be written for a moment does not lose it.
+// request, and on one that marks its answers a result, so a sheet that cannot be written for a moment does not lose it.
+// A marked answer sent again under its id gets 200 and the first result, or 409 when the answers differ.
 func (s *Service) Submit(ctx context.Context, formID string, by live.Submitter, answers map[string]json.RawMessage) (int, any) {
 	defer s.lock(formID)()
+	if reply, err := s.sentBefore(ctx, formID, by, answers); errors.Is(err, errSentOther) {
+		return http.StatusConflict, msg(sentOther)
+	} else if err != nil {
+		return s.broke(formID, err)
+	} else if reply != nil {
+		return http.StatusOK, reply
+	}
 	if err := s.takesAnswers(ctx, formID); err != nil {
 		return s.broke(formID, err)
 	}
@@ -289,6 +306,12 @@ func (s *Service) Submit(ctx context.Context, formID string, by live.Submitter, 
 		return s.broke(formID, err)
 	}
 	who, refusal, err := s.admit(ctx, f, fl, by)
+	var quiz Quiz
+	if err == nil && refusal == "" {
+		if quiz, err = loadQuiz(ctx, s.db, formID); err == nil {
+			refusal, err = s.quizRefusal(ctx, s.db, formID, quiz, by)
+		}
+	}
 	switch {
 	case err != nil:
 		return s.broke(formID, err)
@@ -317,7 +340,20 @@ func (s *Service) Submit(ctx context.Context, formID string, by live.Submitter, 
 	if len(files) > 0 {
 		ctx = context.WithoutCancel(ctx)
 	}
-	status, reply := s.keep(ctx, formID, sheetID, by, who, f, fl, snapshotAnswers(asked, cells, files))
+	store := func(sent []Answer) (stored, error) { return stored{}, nil }
+	switch {
+	case len(fl.Steps) > 0:
+		store = func(sent []Answer) (stored, error) {
+			id, err := s.startRequest(ctx, formID, by.UserID, sent, fl)
+			return stored{"form_requests", id}, err
+		}
+	case quiz.On:
+		store = func(sent []Answer) (stored, error) {
+			id, err := s.startResult(ctx, formID, by, asked, answers, sent)
+			return stored{"form_quiz_results", id}, err
+		}
+	}
+	status, reply := s.keep(ctx, formID, sheetID, by, who, f, store, snapshotAnswers(asked, cells, files))
 	if status != http.StatusCreated {
 		if err := s.pages.ReleaseFormFiles(ctx, files); err != nil {
 			log.Printf("form submit %s: %v", formID, err)
@@ -333,17 +369,31 @@ func (s *Service) Submit(ctx context.Context, formID string, by live.Submitter, 
 	return status, reply
 }
 
-func (s *Service) keep(ctx context.Context, formID, sheetID string, by live.Submitter, who string, f *Form, fl Flow, answers []Answer) (int, any) {
-	var request int64
+type stored struct {
+	table string
+	id    int64
+}
+
+func (s *Service) keep(ctx context.Context, formID, sheetID string, by live.Submitter, who string, f *Form, store func([]Answer) (stored, error), answers []Answer) (int, any) {
+	own, err := store(answers)
+	switch {
+	case errors.Is(err, errOutOfTries):
+		return http.StatusForbidden, msg(outOfTries)
+	case errors.Is(err, errFormMoved):
+		return http.StatusConflict, msg(formMoved)
+	case err != nil:
+		return s.broke(formID, err)
+	}
+	request, result := int64(0), int64(0)
 	var lay Layout
-	var err error
-	if len(fl.Steps) > 0 {
-		if request, err = s.startRequest(ctx, formID, by.UserID, answers, fl); err != nil {
-			return s.broke(formID, err)
-		}
-		ctx = context.WithoutCancel(ctx)
+	switch {
+	case own.table == "form_requests":
+		request, ctx = own.id, context.WithoutCancel(ctx)
 		lay, err = s.mirrorOne(ctx, sheetID, f, request)
-	} else {
+	case own.id != 0:
+		result, ctx = own.id, context.WithoutCancel(ctx)
+		lay, err = s.mirrorResult(ctx, sheetID, f, result)
+	default:
 		cells := s.answerCells(answers)
 		cells[TimeKey] = "'" + s.now().In(zone).Format(sheetTime)
 		cells[WhoKey] = "'" + who
@@ -351,8 +401,8 @@ func (s *Service) keep(ctx context.Context, formID, sheetID string, by live.Subm
 	}
 	var refused *live.RefusedError
 	full := errors.Is(err, live.ErrLimit) || errors.Is(err, sheet.ErrTooMany)
-	if request != 0 && (full || errors.As(err, &refused)) {
-		if _, err := s.db.ExecContext(ctx, `DELETE FROM form_requests WHERE id = ?`, request); err != nil {
+	if own.id != 0 && (full || errors.As(err, &refused) || result != 0 && errors.Is(err, pages.ErrLocked)) {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM `+own.table+` WHERE id = ?`, own.id); err != nil {
 			log.Printf("form submit %s: %v", formID, err)
 			return http.StatusInternalServerError, msg("lỗi máy chủ")
 		}
@@ -367,7 +417,7 @@ func (s *Service) keep(ctx context.Context, formID, sheetID string, by live.Subm
 	}
 	if err != nil {
 		log.Printf("form submit %s: %v", formID, err)
-		if request == 0 {
+		if own.id == 0 {
 			return http.StatusInternalServerError, msg("lỗi máy chủ")
 		}
 	}
@@ -386,6 +436,15 @@ func (s *Service) keep(ctx context.Context, formID, sheetID string, by live.Subm
 			log.Printf("form request %d: %v", request, err)
 		} else {
 			s.ask(ctx, list[0])
+		}
+	}
+	if result != 0 {
+		q, err := loadQuiz(ctx, s.db, formID)
+		if err == nil {
+			reply["quiz"], err = s.ownResult(ctx, by.UserID, formID, q, result)
+		}
+		if err != nil {
+			log.Printf("form result %d: %v", result, err)
 		}
 	}
 	return http.StatusCreated, reply
@@ -415,7 +474,10 @@ func (s *Service) Unlocked(ctx context.Context, pageID string) {
 		return
 	}
 	if err == nil {
-		_, err = s.db.ExecContext(ctx, `UPDATE form_requests SET mirror_at = ? WHERE form_id = ? AND mirror_at IS NOT NULL`, s.now().Unix(), formID)
+		for _, table := range mirrored {
+			_, now := s.db.ExecContext(ctx, `UPDATE `+table+` SET mirror_at = ? WHERE form_id = ? AND mirror_at IS NOT NULL`, s.now().Unix(), formID)
+			err = errors.Join(err, now)
+		}
 	}
 	if err != nil {
 		log.Printf("form of %s: %v", pageID, err)

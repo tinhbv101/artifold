@@ -50,10 +50,18 @@ func (h pageHandlers) auditRows(r *http.Request, u auth.User, f audit.Filter) ([
 	if err != nil {
 		return nil, err
 	}
+	list, err := h.d.Pages.Workspaces(r.Context(), u)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]auditRow, len(entries))
 	for i, e := range entries {
 		title, open := titles[e.PageID]
-		out[i] = auditRow{e, title, auditFacts(reqLang(r), e.Details)}
+		details := e.Details
+		if e.Action == "goal_edit" {
+			details = movedGoal(reqLang(r), details, list)
+		}
+		out[i] = auditRow{e, title, auditFacts(reqLang(r), details)}
 		if e.PageID != "" && !open {
 			title, name := i18n.T(reqLang(r), factKeys["title"])+": ", i18n.T(reqLang(r), factKeys["name"])+": "
 			out[i].Facts = slices.DeleteFunc(out[i].Facts, func(f string) bool { return strings.HasPrefix(f, title) || strings.HasPrefix(f, name) })
@@ -99,6 +107,13 @@ var (
 		"request":        "audit.fact_request",
 		"steps":          "audit.fact_steps",
 		"allow_self":     "audit.fact_allow_self",
+		"questions":      "audit.fact_questions",
+		"points":         "audit.fact_points",
+		"pass":           "quiz.pass",
+		"tries":          "quiz.tries",
+		"reveal":         "quiz.reveal",
+		"answer":         "audit.fact_answer",
+		"changed":        "audit.fact_changed",
 		"added_users":    "audit.fact_added_users",
 		"added_pages":    "audit.fact_added_pages",
 		"grace_days":     "audit.fact_grace_days",
@@ -107,6 +122,7 @@ var (
 		"password":       "audit.fact_password",
 		"guest_comments": "audit.fact_guest_comments",
 		"id":             "audit.fact_id",
+		"result":         "goals.result",
 		"seq":            "audit.fact_seq",
 	}
 	factValues = map[string]string{
@@ -119,6 +135,9 @@ var (
 		"decision approved":    "audit.value_approved",
 		"decision changes":     "audit.value_changes",
 		"decision refused":     "audit.value_refused",
+		"reveal pass":          "quiz.reveal_pass",
+		"reveal score":         "quiz.reveal_score",
+		"reveal answers":       "quiz.reveal_answers",
 		"password kept":        "audit.value_kept",
 		"password set":         "audit.value_set",
 		"password cleared":     "audit.value_cleared",
@@ -130,6 +149,27 @@ var (
 	}
 	pageIDs = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f-]{27}$`)
 )
+
+func movedGoal(lang, details string, known []pages.Workspace) string {
+	var m map[string]any
+	if json.Unmarshal([]byte(details), &m) != nil {
+		return details
+	}
+	for _, k := range []string{"from", "to"} {
+		id, ok := m[k].(float64)
+		if !ok {
+			continue
+		}
+		m[k] = i18n.T(lang, "audit.workspace_0", int64(id))
+		if i := slices.IndexFunc(known, func(w pages.Workspace) bool { return w.ID == int64(id) }); i >= 0 {
+			m[k] = known[i].Name
+		} else if id == 0 {
+			m[k] = i18n.T(lang, "organize.whole_team")
+		}
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
+}
 
 func auditFacts(lang, details string) []string {
 	var m map[string]any

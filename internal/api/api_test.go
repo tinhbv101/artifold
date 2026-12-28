@@ -25,13 +25,19 @@ import (
 	"teampages/internal/db"
 	"teampages/internal/export"
 	"teampages/internal/glossary"
+	"teampages/internal/goals"
 	"teampages/internal/live"
 	"teampages/internal/live/design"
 	"teampages/internal/live/doc"
 	"teampages/internal/notify"
 	"teampages/internal/pages"
+	"teampages/internal/paths"
 	"teampages/internal/push"
+	"teampages/internal/teamevents"
 	"teampages/internal/thumbs"
+	"teampages/internal/timechoice"
+	"teampages/internal/timelog"
+	"teampages/internal/timeoff"
 	"teampages/internal/workload"
 )
 
@@ -100,9 +106,18 @@ func newEnvWith(t *testing.T, fc *fakeCapture, opts ...func(*Deps)) *env {
 		},
 	})
 	notes := notify.NewStore(d, time.Now)
+	meets := teamevents.New(teamevents.Deps{DB: d, Pages: ps, Notify: notes, AdminEmail: store.AdminEmail(), Now: time.Now, Audit: audit.New(d, time.Now).Record, Push: func([]notify.Note) {}})
 	devices := push.NewStore(d, time.Now)
-	deps := Deps{Cfg: testCfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes, Devices: devices, Workload: workload.New(d, store, time.Now),
-		Agenda: agenda.New(agenda.Deps{DB: d, Pages: ps, Live: liveSrv, Tasks: doc.NewTaskIndex(d), Notify: notes, Now: time.Now}), Glossary: glossary.New(d, ps, time.Now, audit.New(d, time.Now).Record)}
+	off := timeoff.New(timeoff.Deps{DB: d, AdminEmail: store.AdminEmail(), Now: time.Now, Notify: notes, Audit: audit.New(d, time.Now).Record, Push: func([]notify.Note) {}})
+	deps := Deps{Cfg: testCfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes, Devices: devices, Workload: workload.New(d, store, off, time.Now), TimeOff: off,
+		Decisions: doc.NewDecisionIndex(d, store.AdminEmail(), liveSrv),
+		Goals:     goals.New(goals.Deps{DB: d, Pages: ps, Live: liveSrv, Notify: notes, AdminEmail: store.AdminEmail(), Now: time.Now, Audit: audit.New(d, time.Now).Record, Push: func([]notify.Note) {}}),
+		Agenda:    agenda.New(agenda.Deps{DB: d, Pages: ps, Live: liveSrv, Tasks: doc.NewTaskIndex(d), Notify: notes, Events: meets, Now: time.Now}), Glossary: glossary.New(d, ps, time.Now, audit.New(d, time.Now).Record), Events: meets}
+	deps.Paths = paths.New(paths.Deps{DB: d, Events: meets, Pages: ps, Notify: notes, AdminEmail: store.AdminEmail(), Now: time.Now, Audit: audit.New(d, time.Now).Record, Push: func([]notify.Note) {}})
+	deps.Agenda = agenda.New(agenda.Deps{DB: d, Pages: ps, Live: liveSrv, Tasks: doc.NewTaskIndex(d), Notify: notes, Events: meets, Paths: deps.Paths, Now: time.Now})
+	deps.Hours = timelog.New(timelog.Deps{DB: d, Live: liveSrv, People: deps.Workload.People, Now: time.Now})
+	deps.Times = timechoice.New(timechoice.Deps{DB: d, Events: meets, TimeOff: off, Notify: notes, AdminEmail: store.AdminEmail(), Now: time.Now, Push: func([]notify.Note) {}})
+	deps.Reports = reportService(d, ps, meets, off, notes, store)
 	for _, o := range opts {
 		o(&deps)
 	}

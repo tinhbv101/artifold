@@ -3803,6 +3803,118 @@
     ]
    }
   },
+  "/api/v1/pages/{id}/quiz": {
+   "parameters": [
+    {"name": "id", "in": "path", "required": true, "description": "Page id of a form.", "schema": {"type": "string"}}
+   ],
+   "get": {
+    "tags": ["Pages"],
+    "operationId": "getQuiz",
+    "summary": "How a form marks its answers, with the answer key",
+    "description": "Needs edit access to the form, which guests never have: nobody else gets the answer key. An API key needs the scope full; a read key gets 403.",
+    "responses": {
+     "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/QuizState"}}}},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   },
+   "put": {
+    "tags": ["Pages"],
+    "operationId": "saveQuiz",
+    "summary": "Replace the marking settings and the answer key of a form",
+    "description": "Send back the rev that was read; 409 when the key or a question it names changed since. Answers already marked keep their result until quiz/remark.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Quiz"}}}},
+    "responses": {
+     "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/QuizState"}}}},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"},
+     "409": {"description": "The key changed since it was read, or the form or its answer sheet is locked.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/pages/{id}/quiz/remark": {
+   "parameters": [
+    {"name": "id", "in": "path", "required": true, "description": "Page id of a form.", "schema": {"type": "string"}}
+   ],
+   "post": {
+    "tags": ["Pages"],
+    "operationId": "remarkQuiz",
+    "summary": "Mark the stored answers again with the answer key of now",
+    "description": "Points given by hand are kept while the question still gives that many.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["rev"], "properties": {"rev": {"type": "integer", "description": "rev of the key the caller read."}}}}}},
+    "responses": {
+     "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "properties": {"changed": {"type": "integer", "description": "Results that changed."}}}}}},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"},
+     "409": {"description": "The key changed since it was read, or the form or its answer sheet is locked.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/pages/{id}/quiz/papers": {
+   "parameters": [
+    {"name": "id", "in": "path", "required": true, "description": "Page id of a form.", "schema": {"type": "string"}},
+    {"name": "done", "in": "query", "description": "true: the newest answers marked by hand instead of those that wait.", "schema": {"type": "boolean"}}
+   ],
+   "get": {
+    "tags": ["Pages"],
+    "operationId": "listQuizPapers",
+    "summary": "Answers that wait to be marked by hand, oldest first",
+    "description": "Needs edit access to the form; an API key needs the scope full. At most 50; more says that there are others. name is left out for a caller who may not read the answer sheet.",
+    "responses": {
+     "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "properties": {"papers": {"type": "array", "items": {"$ref": "#/components/schemas/QuizPaper"}}, "more": {"type": "boolean"}}}}}},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/pages/{id}/quiz/papers/{rid}": {
+   "parameters": [
+    {"name": "id", "in": "path", "required": true, "description": "Page id of a form.", "schema": {"type": "string"}},
+    {"name": "rid", "in": "path", "required": true, "description": "Id of the answer.", "schema": {"type": "integer"}}
+   ],
+   "put": {
+    "tags": ["Pages"],
+    "operationId": "markQuizPaper",
+    "summary": "Give points by hand to questions of one answer",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["rev", "points"], "properties": {"rev": {"type": "integer", "description": "rev of the paper the caller read."}, "points": {"type": "object", "description": "Points by question id.", "additionalProperties": {"type": "integer"}}}}}}},
+    "responses": {
+     "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "properties": {"ok": {"type": "boolean"}}}}}},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"},
+     "409": {"description": "The answer was marked since it was read, or the form or its answer sheet is locked.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/pages/{id}/quiz/mine": {
+   "parameters": [
+    {"name": "id", "in": "path", "required": true, "description": "Page id of a form.", "schema": {"type": "string"}}
+   ],
+   "get": {
+    "tags": ["Pages"],
+    "operationId": "getOwnQuizResult",
+    "summary": "The caller's own latest result and tries on a form that marks",
+    "description": "For anyone who can view the form. Holds only what the form lets people see; right is there only when the form shows the right answers, and once no try is left or the form is closed.",
+    "responses": {
+     "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/QuizOwn"}}}},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full", "read"]
+   }
+  },
   "/api/v1/approvals": {
    "get": {
     "tags": [
@@ -4796,6 +4908,1579 @@
     "responses": {
      "204": {
       "description": "Deleted"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/decisions": {
+   "get": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "listDecisions",
+    "summary": "Decisions recorded in the documents you can open now, the newest day first",
+    "description": "A decision is a callout with that tone in a document. Those in a private draft, in the trash or in a suggestion that was not accepted are left out. At most 200 come back; more says that the limit cut some off.",
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "description": "Words in the decision, at most 200 characters; accents may be left out.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "status",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "proposed",
+        "decided",
+        "replaced"
+       ]
+      }
+     },
+     {
+      "name": "page_id",
+      "in": "query",
+      "description": "Only this page. A page you cannot open gives an empty list, like one that does not exist.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "decided_by",
+      "in": "query",
+      "description": "Only decisions of this person, by id.",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 200,
+       "default": 200
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Decision"
+           }
+          },
+          "more": {
+           "type": "boolean"
+          },
+          "building": {
+           "type": "boolean",
+           "description": "True while the list is still being built and may miss some; absent otherwise."
+          }
+         },
+         "required": [
+          "items",
+          "more"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/events": {
+   "get": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "listEvents",
+    "summary": "Events of the team calendar between two days",
+    "description": "One item per occurrence, the earliest first, at most 500 and 366 days; partial is true when there are more. Only events you may see: those of the whole team, of the workspaces you belong to, and private ones you made or are invited to. Guests get 403. people is only given when one event is read.",
+    "parameters": [
+     {
+      "name": "from",
+      "in": "query",
+      "required": true,
+      "description": "First day, YYYY-MM-DD.",
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "required": true,
+      "description": "Last day, YYYY-MM-DD.",
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     },
+     {
+      "name": "timezone",
+      "in": "query",
+      "description": "The IANA time zone of from and to; the server's own when left out.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "page_id",
+      "in": "query",
+      "description": "Only events linked to this page.",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "mine",
+      "in": "query",
+      "description": "Only what you take part in and have not declined.",
+      "schema": {
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/TeamEvent"
+           }
+          },
+          "partial": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "items",
+          "partial"
+         ]
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "post": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "addEvent",
+    "summary": "Add an event and invite people",
+    "description": "Any member may add. The invited people get a notice. The author always takes part.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "allOf": [
+         {
+          "$ref": "#/components/schemas/TeamEventInput"
+         },
+         {
+          "required": [
+           "title",
+           "start",
+           "end",
+           "timezone"
+          ]
+         }
+        ]
+       },
+       "example": {
+        "title": "Họp tuần",
+        "start": "2027-01-04T09:00",
+        "end": "2027-01-04T10:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "people": [
+         "binh@example.com"
+        ],
+        "repeat": {
+         "every": "weekly",
+         "times": 10
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Added",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TeamEvent"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/events/{eid}": {
+   "parameters": [
+    {
+     "name": "eid",
+     "in": "path",
+     "required": true,
+     "description": "Event id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "getEvent",
+    "summary": "One occurrence of an event with its people",
+    "description": "An event you may not see answers like one that does not exist.",
+    "parameters": [
+     {
+      "name": "day",
+      "in": "query",
+      "description": "The occurrence planned for this day; the next one when left out.",
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TeamEvent"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "patch": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "changeEvent",
+    "summary": "Change an event",
+    "description": "Only the author, or an administrator who sees the event. A repeating event needs day and scope. Scope one changes only start and end of that occurrence. Scope following ends the series the day before and starts a new event, whose id is returned; occurrences moved or cancelled from that day on stay, unless the time or the repeat changes: then they return to the schedule and the invited people get one notice. Answers are asked again only when time, place or repeat days change.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "allOf": [
+         {
+          "$ref": "#/components/schemas/TeamEventInput"
+         },
+         {
+          "type": "object",
+          "properties": {
+           "day": {
+            "type": "string",
+            "format": "date"
+           },
+           "scope": {
+            "type": "string",
+            "enum": [
+             "one",
+             "following"
+            ]
+           }
+          }
+         }
+        ]
+       },
+       "example": {
+        "day": "2027-01-11",
+        "scope": "one",
+        "start": "2027-01-12T14:00"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Changed",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TeamEvent"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   },
+   "delete": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "cancelEvent",
+    "summary": "Cancel an event or some of its occurrences",
+    "description": "Only the author, or an administrator who sees the event. A repeating event needs day and scope. The invited people get a notice unless it is over.",
+    "parameters": [
+     {
+      "name": "day",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     },
+     {
+      "name": "scope",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "one",
+        "following"
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Cancelled"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/events/{eid}/answer": {
+   "parameters": [
+    {
+     "name": "eid",
+     "in": "path",
+     "required": true,
+     "description": "Event id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "answerEvent",
+    "summary": "Say whether you come",
+    "description": "Only invited people. The answer holds for every occurrence.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "answer": {
+          "type": "string",
+          "enum": [
+           "yes",
+           "no",
+           "maybe"
+          ]
+         }
+        },
+        "required": [
+         "answer"
+        ]
+       },
+       "example": {
+        "answer": "yes"
+       }
+      }
+     }
+    },
+    "responses": {
+     "204": {
+      "description": "Answered"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/hours": {
+   "get": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "listHours",
+    "summary": "The hours you wrote down in one week",
+    "description": "Your own entries only, newest first, at most 500, with the clock that runs now. An entry of a page you can no longer open keeps its day, hours and note; open is false and page and card are empty then. Guests get 404.",
+    "parameters": [
+     {
+      "name": "week",
+      "in": "query",
+      "description": "Any day of the week; this week when left out.",
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HoursWeek"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "post": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "addHours",
+    "summary": "Write down hours spent on a card",
+    "description": "For whoever may edit the board or is an assignee of the card; a locked page takes hours too, one in the trash does not. The owner of the board, also a later one, sees the hours and the note, except those from before an administrator handed the board over; nobody else does. A day of a person holds at most 24 hours and 50 entries, clocks included.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/HoursInput"
+       },
+       "example": {
+        "page_id": "k3v9q2m7x1ab",
+        "card_id": "c1",
+        "hours": 1.5,
+        "day": "2027-01-04",
+        "note": "Viết nháp"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Written down",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HoursEntry"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/hours/{hid}": {
+   "parameters": [
+    {
+     "name": "hid",
+     "in": "path",
+     "required": true,
+     "description": "Entry id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "patch": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "changeHours",
+    "summary": "Change one of your entries",
+    "description": "Fields left out stay as they are; page_id and card_id are ignored. It also works when the card, the page or your access to it is gone.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/HoursInput"
+       },
+       "example": {
+        "hours": 2
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Changed",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HoursEntry"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   },
+   "delete": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "deleteHours",
+    "summary": "Delete one of your entries",
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/hours/clock": {
+   "post": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "startClock",
+    "summary": "Start your clock on a card",
+    "description": "A person has one clock. When it runs on this card already it is returned; when it runs on another card the answer is 400. Only you learn that it runs.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "page_id": {
+          "type": "string"
+         },
+         "card_id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "page_id",
+         "card_id"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Running",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HoursClock"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   },
+   "delete": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "discardClock",
+    "summary": "Throw your clock away without writing hours down",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "query",
+      "required": true,
+      "description": "Clock id.",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/hours/clock/stop": {
+   "post": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "stopClock",
+    "summary": "Stop your clock and write its hours down",
+    "description": "The hours belong to the day the clock was started. A clock that ran over 12 hours or under 15 minutes is refused with 400 and keeps running until hours are given; so is one that does not fit in the 24 hours and 50 entries of its day. It also works when the card or the page is gone. Stopping the same clock again returns the same entry, or 409 with the saved entry when other hours or another note are given.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "description": "Clock id; the one that runs now when left out."
+         },
+         "hours": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 24,
+          "description": "Written down instead of what the clock ran."
+         },
+         "note": {
+          "type": "string",
+          "maxLength": 300
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Written down",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HoursEntry"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "409": {
+      "description": "The clock was stopped before with other values; nothing changed",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "error",
+          "entry"
+         ],
+         "properties": {
+          "error": {
+           "type": "string"
+          },
+          "entry": {
+           "$ref": "#/components/schemas/HoursEntry"
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/pages/{id}/hours": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Page id of a task board.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "listBoardHours",
+    "summary": "The hours of a task board by person, for its owner",
+    "description": "For the present owner of the board only. Anyone else gets 404, an administrator too, whether or not there are hours. Hours logged before an administrator handed the board over are left out.",
+    "parameters": [
+     {
+      "name": "week",
+      "in": "query",
+      "description": "Any day of the week; this week when left out.",
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HoursReport"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/paths": {
+   "get": {
+    "tags": ["Organize"],
+    "operationId": "listPaths",
+    "summary": "Reading paths you can see",
+    "description": "Your own ones first, those with the nearest day at the top, at most 200; partial is true when there are more. Guests get 404. Steps and people are only given when one path is read.",
+    "responses": {
+     "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/ReadingPath"}}, "partial": {"type": "boolean"}}, "required": ["items", "partial"]}}}},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full", "read"]
+   },
+   "post": {
+    "tags": ["Organize"],
+    "operationId": "addPath",
+    "summary": "Add a reading path",
+    "description": "Nobody is on it until you assign people. At most 200 paths an author.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReadingPathInput"}, "example": {"title": "Người mới", "steps": [{"page_id": "3f0c1d8e-0000-4000-8000-000000000000", "note": "Đọc phần đầu"}]}}}},
+    "responses": {
+     "201": {"description": "Added", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReadingPath"}}}},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/paths/{pid}": {
+   "parameters": [{"name": "pid", "in": "path", "required": true, "description": "Path id.", "schema": {"type": "string"}}],
+   "get": {
+    "tags": ["Organize"],
+    "operationId": "getPath",
+    "summary": "One reading path with its steps",
+    "description": "A path you may not see answers like one that does not exist. A step whose page you cannot open has only its id and open false, whatever the reason. The author and those in charge also get people with their progress since they were assigned, but never with a read-only key.",
+    "responses": {
+     "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReadingPath"}}}},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full", "read"]
+   },
+   "patch": {
+    "tags": ["Organize"],
+    "operationId": "changePath",
+    "summary": "Change the name, note or steps of a path",
+    "description": "The author, those in charge and administrators who see the path. steps is the whole list in its new order: a step left out goes away with its marks. With version, a path changed since then gets 400.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReadingPathInput"}, "example": {"title": "Tuần đầu", "version": 3}}}},
+    "responses": {
+     "200": {"description": "Changed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReadingPath"}}}},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   },
+   "delete": {
+    "tags": ["Organize"],
+    "operationId": "deletePath",
+    "summary": "Delete a path with everyone's progress",
+    "description": "Only the author or an administrator who sees the path. Its pages stay.",
+    "responses": {
+     "204": {"description": "Deleted"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/paths/{pid}/assign": {
+   "parameters": [{"name": "pid", "in": "path", "required": true, "description": "Path id.", "schema": {"type": "string"}}],
+   "post": {
+    "tags": ["Organize"],
+    "operationId": "assignPath",
+    "summary": "Put people on a path",
+    "description": "The author and those in charge. A path gives no access: when some people cannot open some steps, the answer has done false and names them in blocked, and nothing has changed; send it again with confirm to go on. A group is read once: who joins it later is not on the path, who leaves it goes unless they were also chosen by name. People new to the path get one notice, and one reminder the day before due when something is left. Assigning again replaces the day when one is given. At most 500 people a path, 1,000 notices in 24 hours and 10 to the same person.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
+     "people": {"type": "array", "items": {"type": "string"}, "description": "E-mail addresses of members who can see the path."},
+     "groups": {"type": "array", "items": {"type": "integer"}, "description": "Group ids."},
+     "due": {"type": "string", "format": "date", "description": "From today to 366 days ahead. Left out, those on the path already keep their day."},
+     "no_due": {"type": "boolean", "description": "Take away the day of those on the path already."},
+     "confirm": {"type": "boolean"}
+    }}, "example": {"people": ["binh@example.com"], "due": "2027-01-08"}}}},
+    "responses": {
+     "200": {"description": "Assigned, or not yet when done is false", "content": {"application/json": {"schema": {"type": "object", "properties": {
+      "done": {"type": "boolean"},
+      "added": {"type": "integer", "description": "People who were not on the path before."},
+      "left_out": {"type": "integer", "description": "Members of the groups who cannot see the path."},
+      "blocked": {"type": "array", "items": {"type": "object", "properties": {"step": {"type": "string"}, "people": {"type": "array", "items": {"type": "string"}}}, "required": ["step", "people"]}, "description": "Steps you can open and these people cannot."}
+     }, "required": ["done", "added", "left_out", "blocked"]}}}},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/paths/{pid}/unassign": {
+   "parameters": [{"name": "pid", "in": "path", "required": true, "description": "Path id.", "schema": {"type": "string"}}],
+   "post": {
+    "tags": ["Organize"],
+    "operationId": "unassignPath",
+    "summary": "Take someone off a path",
+    "description": "The author and those in charge. The person's own marks go too; nobody is told.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"email": {"type": "string"}}, "required": ["email"]}, "example": {"email": "binh@example.com"}}}},
+    "responses": {
+     "204": {"description": "Done"},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/paths/{pid}/leads": {
+   "parameters": [{"name": "pid", "in": "path", "required": true, "description": "Path id.", "schema": {"type": "string"}}],
+   "put": {
+    "tags": ["Organize"],
+    "operationId": "setPathLeads",
+    "summary": "Name who is in charge next to the author",
+    "description": "The whole list, at most 10 people who can see the path. Only the author, or an administrator once the author has left.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"people": {"type": "array", "items": {"type": "string"}, "description": "E-mail addresses."}}, "required": ["people"]}, "example": {"people": ["chi@example.com"]}}}},
+    "responses": {
+     "204": {"description": "Saved"},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/paths/{pid}/steps/{sid}/read": {
+   "parameters": [
+    {"name": "pid", "in": "path", "required": true, "description": "Path id.", "schema": {"type": "string"}},
+    {"name": "sid", "in": "path", "required": true, "description": "Step id.", "schema": {"type": "string"}}
+   ],
+   "put": {
+    "tags": ["Organize"],
+    "operationId": "readPathStep",
+    "summary": "Mark a step as read",
+    "description": "Only for people on the path. It counts on every path of yours that has the page, and stays when the page changes. A quiz step, and a page you cannot open, get 400.",
+    "responses": {
+     "204": {"description": "Marked"},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   },
+   "delete": {
+    "tags": ["Organize"],
+    "operationId": "unreadPathStep",
+    "summary": "Take your mark back",
+    "description": "On every path of yours that has the page. A read confirmation still counts.",
+    "responses": {
+     "204": {"description": "Taken back"},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/daily-reports": {
+   "get": {
+    "tags": ["Organize"],
+    "operationId": "listDailyReports",
+    "summary": "Daily reports you made or answer",
+    "description": "The running ones first, at most 200; partial is true when there are more. Nobody else sees a report, administrators neither. people and day are only given when one report is read. Guests get 404.",
+    "responses": {
+     "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DailyReport"}}, "partial": {"type": "boolean"}}, "required": ["items", "partial"]}}}},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full", "read"]
+   },
+   "post": {
+    "tags": ["Organize"],
+    "operationId": "createDailyReport",
+    "summary": "Create a daily report",
+    "description": "People are asked once on each chosen day at time, and today when that has already passed. Who is away at that hour is not asked. At most 10 running reports of yours, counting those that asked people today and were stopped, and 10 new ones in 24 hours. Sent again with the same once, it gives back the report already made.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DailyReportInput"}, "example": {"title": "Họp nhanh", "timezone": "Asia/Ho_Chi_Minh", "time": "09:00", "weekdays": ["mon", "tue", "wed", "thu", "fri"], "questions": ["Hôm qua đã làm gì?", "Hôm nay sẽ làm gì?"], "people": ["binh@example.com"]}}}},
+    "responses": {
+     "201": {"description": "Created", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DailyReport"}}}},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/daily-reports/{rid}": {
+   "parameters": [{"name": "rid", "in": "path", "required": true, "description": "Report id.", "schema": {"type": "string"}}],
+   "get": {
+    "tags": ["Organize"],
+    "operationId": "getDailyReport",
+    "summary": "Read a daily report and one day of answers",
+    "description": "The last day people were asked, or the given one. Someone added later sees the days from then on; an earlier day is not found. Answers older than a year are deleted.",
+    "parameters": [{"name": "day", "in": "query", "description": "The day to read, YYYY-MM-DD.", "schema": {"type": "string", "format": "date"}}],
+    "responses": {
+     "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DailyReport"}}}},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full", "read"]
+   },
+   "patch": {
+    "tags": ["Organize"],
+    "operationId": "updateDailyReport",
+    "summary": "Change a daily report",
+    "description": "Only the author. Fields you leave out stay. A new time or new weekdays hold at once, never asking twice a day; new questions hold from the next day on. timezone and workspace_id cannot change. people replaces the whole list; on a stopped report it is the only field that may change and can only get shorter.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DailyReportInput"}, "example": {"time": "09:30", "version": 1}}}},
+    "responses": {
+     "200": {"description": "Changed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DailyReport"}}}},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"},
+     "409": {"description": "Changed since the version you gave; read it again", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/daily-reports/{rid}/answer": {
+   "parameters": [{"name": "rid", "in": "path", "required": true, "description": "Report id.", "schema": {"type": "string"}}],
+   "put": {
+    "tags": ["Organize"],
+    "operationId": "answerDailyReport",
+    "summary": "Answer a day of a report",
+    "description": "Replaces your whole answer of that day, until the day ends in the zone of the report or the report is stopped. Another version than the stored one is refused, unless both say the same.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
+      "day": {"type": "string", "format": "date"},
+      "version": {"type": "integer", "description": "The version of your own answer as you read it, 0 for the first one."},
+      "answers": {"type": "array", "items": {"type": "string"}, "description": "Plain text of at most 1500 characters, one for each question of that day in order. Empty text skips a question, but not all of them."}
+     }, "required": ["day", "answers"]}, "example": {"day": "2026-12-28", "version": 0, "answers": ["Xong bản nháp", "Gửi duyệt"]}}}},
+    "responses": {
+     "204": {"description": "Saved"},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"},
+     "409": {"description": "Changed since the version you gave; read it again", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/daily-reports/{rid}/stop": {
+   "parameters": [{"name": "rid", "in": "path", "required": true, "description": "Report id.", "schema": {"type": "string"}}],
+   "post": {
+    "tags": ["Organize"],
+    "operationId": "stopDailyReport",
+    "summary": "Stop a daily report for good",
+    "description": "Only the author. Nobody is asked any more and no answer can be sent or changed, also for today; the answers can still be read until they are a year old.",
+    "responses": {
+     "204": {"description": "Stopped"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/daily-reports/{rid}/document": {
+   "parameters": [{"name": "rid", "in": "path", "required": true, "description": "Report id.", "schema": {"type": "string"}}],
+   "post": {
+    "tags": ["Organize"],
+    "operationId": "documentFromDailyReport",
+    "summary": "Make a document from a day or a week",
+    "description": "A new private document of yours with the answers you may see now, as plain text.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
+      "day": {"type": "string", "format": "date", "description": "Left out: the last day people were asked."},
+      "week": {"type": "boolean", "description": "The whole week of that day, Monday to Sunday."}
+     }}, "example": {"day": "2026-12-28", "week": true}}}},
+    "responses": {
+     "201": {"description": "Created", "content": {"application/json": {"schema": {"type": "object", "properties": {"id": {"type": "string"}, "url": {"type": "string"}}, "required": ["id", "url"]}}}},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/time-choices": {
+   "get": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "listTimeChoices",
+    "summary": "Questions about a meeting time you asked or were asked",
+    "description": "The open ones first, at most 200; partial is true when there are more. Nobody else sees a question. Guests get 404. people, count and taken are only given when one question is read.",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/TimeChoice"
+           }
+          },
+          "partial": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "items",
+          "partial"
+         ]
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "post": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "askTimeChoice",
+    "summary": "Ask people which of several times suits them",
+    "description": "The people asked get one notice, and one reminder a day before the last slot begins when they have not answered. Slots cannot be changed afterwards. The author counts as free at every slot. At most 20 questions in 24 hours, and 5 open ones that ask the same person; one whose slots have passed still counts for 24 hours after it was sent. Sent again with the same once, it gives back the question already asked and tells nobody again.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TimeChoiceInput"
+       },
+       "example": {
+        "title": "Họp kế hoạch",
+        "minutes": 60,
+        "timezone": "Asia/Ho_Chi_Minh",
+        "starts": [
+         "2027-01-04T09:00",
+         "2027-01-05T14:00"
+        ],
+        "people": [
+         "binh@example.com"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Asked",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TimeChoice"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/time-choices/{qid}": {
+   "parameters": [
+    {
+     "name": "qid",
+     "in": "path",
+     "required": true,
+     "description": "Question id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "getTimeChoice",
+    "summary": "One question with everyone's answers",
+    "description": "A question you may not see answers like one that does not exist.",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TimeChoice"
+        }
+       }
+      }
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   }
+  },
+  "/api/v1/time-choices/{qid}/answer": {
+   "parameters": [
+    {
+     "name": "qid",
+     "in": "path",
+     "required": true,
+     "description": "Question id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "put": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "answerTimeChoice",
+    "summary": "Say which slots suit you",
+    "description": "Only people who were asked, while the question is open. Every slot that has not begun needs an answer; a slot you leave out keeps your earlier one. The answer for a slot that has begun cannot change.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "answers": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "slot": {
+             "type": "integer"
+            },
+            "answer": {
+             "type": "string",
+             "enum": [
+              "yes",
+              "maybe",
+              "no"
+             ]
+            }
+           },
+           "required": [
+            "slot",
+            "answer"
+           ]
+          }
+         }
+        },
+        "required": [
+         "answers"
+        ]
+       },
+       "example": {
+        "answers": [
+         {
+          "slot": 1,
+          "answer": "yes"
+         },
+         {
+          "slot": 2,
+          "answer": "no"
+         }
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "204": {
+      "description": "Answered"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/time-choices/{qid}/decide": {
+   "parameters": [
+    {
+     "name": "qid",
+     "in": "path",
+     "required": true,
+     "description": "Question id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "decideTimeChoice",
+    "summary": "Choose a slot and make the event",
+    "description": "Only the author, or an administrator who was asked. The slot must not have begun. Closes the question, makes one event and invites everyone who was asked and still belongs to the team or workspace. Choosing the same slot again changes nothing; another slot gets 400.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "slot": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "slot"
+        ]
+       },
+       "example": {
+        "slot": 2
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Decided",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TimeChoice"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/time-choices/{qid}/close": {
+   "parameters": [
+    {
+     "name": "qid",
+     "in": "path",
+     "required": true,
+     "description": "Question id.",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "closeTimeChoice",
+    "summary": "End a question without choosing a time",
+    "description": "Only the author, or an administrator who was asked. Nobody gets a new notice. Closing again changes nothing; a decided question gets 400. When the author leaves the team or workspace, the question closes for good, unless an administrator who was asked can still decide.",
+    "responses": {
+     "204": {
+      "description": "Closed"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
      },
      "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -6281,7 +7966,9 @@
         "approval",
         "read",
         "review_day",
-        "reminder"
+        "reminder",
+        "event",
+        "path"
        ]
       }
      },
@@ -6374,12 +8061,28 @@
              "title"
             ]
            }
+          },
+          "events": {
+           "type": "array",
+           "description": "Events of today and this week that the caller takes part in, apart from items. Given for no kind or for kind event.",
+           "items": {
+            "$ref": "#/components/schemas/TeamEvent"
+           }
+          },
+          "paths": {
+           "type": "array",
+           "description": "Reading paths with a step the caller can open and has not done, apart from items and without their steps. Given for no kind or for kind path.",
+           "items": {
+            "$ref": "#/components/schemas/ReadingPath"
+           }
           }
          },
          "required": [
           "today",
           "timezone",
           "items",
+          "events",
+          "paths",
           "partial"
          ]
         }
@@ -6399,6 +8102,638 @@
     "x-scopes": [
      "full",
      "read"
+    ]
+   }
+  },
+  "/api/v1/goals": {
+   "get": {
+    "tags": ["Organize"],
+    "operationId": "listGoals",
+    "summary": "Goals of a quarter",
+    "description": "The oldest first, at most 200; partial is true when there are more. A goal of a workspace is listed only for its members, administrators outside it included in those who do not see it. Guests get 404. points and checkins are only given when one goal is read.",
+    "parameters": [
+     {"name": "quarter", "in": "query", "description": "Such as 2027-Q1; the running quarter in Vietnam time when left out.", "schema": {"type": "string"}},
+     {"name": "workspace_id", "in": "query", "description": "Only goals of this workspace; 0 for those of the whole team.", "schema": {"type": "integer"}},
+     {"name": "mine", "in": "query", "description": "1: only goals you are in charge of.", "schema": {"type": "string", "enum": ["1"]}}
+    ],
+    "responses": {
+     "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "properties": {
+      "quarter": {"type": "string"},
+      "items": {"type": "array", "items": {"$ref": "#/components/schemas/Goal"}},
+      "partial": {"type": "boolean"},
+      "reminder": {"type": "boolean", "description": "You asked for the weekly reminder."}
+     }, "required": ["quarter", "items", "partial", "reminder"]}}}},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full", "read"]
+   },
+   "post": {
+    "tags": ["Organize"],
+    "operationId": "addGoal",
+    "summary": "Add a goal with 1 to 10 key results",
+    "description": "For the running quarter or one of the next four; the quarter cannot change later. The numbers of the results are typed; take one from a page afterwards.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/GoalInput"}, {"type": "object", "properties": {
+      "quarter": {"type": "string", "description": "Such as 2027-Q1; the running quarter when left out."},
+      "results": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"$ref": "#/components/schemas/GoalResultInput"}}
+     }, "required": ["title", "results"]}]}}}},
+    "responses": {
+     "201": {"description": "Added", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Goal"}}}},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/goals/reminder": {
+   "put": {
+    "tags": ["Organize"],
+    "operationId": "remindOfGoals",
+    "summary": "Turn your own weekly reminder on or off",
+    "description": "At most one notice a week, from Friday 9:00 Vietnam time, when a goal of the running quarter you are in charge of has no check-in for that week.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"on": {"type": "boolean"}}, "required": ["on"]}}}},
+    "responses": {
+     "204": {"$ref": "#/components/responses/NoContent"},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/goals/{gid}": {
+   "parameters": [
+    {"name": "gid", "in": "path", "required": true, "description": "Goal id.", "schema": {"type": "string"}}
+   ],
+   "get": {
+    "tags": ["Organize"],
+    "operationId": "getGoal",
+    "summary": "One goal with its check-ins and daily numbers",
+    "description": "Numbers taken from pages are read again when they are older than a minute, unless the quarter is over. A goal you cannot see answers like one that does not exist.",
+    "responses": {
+     "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Goal"}}}},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full", "read"]
+   },
+   "patch": {
+    "tags": ["Organize"],
+    "operationId": "setGoal",
+    "summary": "Change a goal",
+    "description": "Fields left out stay as they are. The author, the person in charge or an administrator who sees the goal; nobody once the quarter is over. Giving it other readers is refused while it shows a number that somebody else took from a page for the present readers only, and answers 409 with confirm when that number is your own.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/GoalInput"}, {"type": "object", "properties": {"confirm": {"type": "string", "description": "The confirm value of a 409 answer, sent after the user agreed."}}}]}}}},
+    "responses": {
+     "200": {"description": "Saved", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Goal"}}}},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"},
+     "409": {"description": "Needs the user's agreement; nothing changed.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GoalQuestion"}}}}
+    },
+    "x-scopes": ["full"]
+   },
+   "delete": {
+    "tags": ["Organize"],
+    "operationId": "deleteGoal",
+    "summary": "Delete a goal with its results, numbers and check-ins",
+    "description": "The author, the person in charge or an administrator who sees the goal, also after its quarter.",
+    "responses": {
+     "204": {"$ref": "#/components/responses/NoContent"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/goals/{gid}/reopen": {
+   "parameters": [
+    {"name": "gid", "in": "path", "required": true, "description": "Goal id.", "schema": {"type": "string"}}
+   ],
+   "post": {
+    "tags": ["Organize"],
+    "operationId": "reopenGoal",
+    "summary": "Reopen a goal of a closed quarter for 24 hours",
+    "description": "The author or an administrator who sees the goal. Those who may change the goal can then correct typed numbers; numbers kept from pages stay and are not read again, no page can be bound, the goal cannot get other readers, results are not added or deleted, and start and target stay. A kept number can be unbound and another one typed. The first answer is 409 with the question and confirm.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"confirm": {"type": "string", "description": "The confirm value of the 409 answer, sent after the user agreed."}}}}}},
+    "responses": {
+     "200": {"description": "Open", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Goal"}}}},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"},
+     "409": {"description": "Needs the user's agreement; nothing changed.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GoalQuestion"}}}}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/goals/{gid}/checkins": {
+   "parameters": [
+    {"name": "gid", "in": "path", "required": true, "description": "Goal id.", "schema": {"type": "string"}}
+   ],
+   "post": {
+    "tags": ["Organize"],
+    "operationId": "checkInGoal",
+    "summary": "Say how a goal is going",
+    "description": "Those who may change the goal. Check-ins are kept as a list and cannot be changed.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
+     "status": {"type": "string", "enum": ["on_track", "at_risk", "off_track"]},
+     "note": {"type": "string", "maxLength": 2000}
+    }, "required": ["status"]}}}},
+    "responses": {
+     "201": {"description": "Added", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Goal"}}}},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/goals/{gid}/results": {
+   "parameters": [
+    {"name": "gid", "in": "path", "required": true, "description": "Goal id.", "schema": {"type": "string"}}
+   ],
+   "post": {
+    "tags": ["Organize"],
+    "operationId": "addGoalResult",
+    "summary": "Add a key result",
+    "description": "At most 10 in a goal. target is required and must differ from start.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GoalResultInput"}}}},
+    "responses": {
+     "201": {"description": "Added", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Goal"}}}},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/goals/{gid}/results/{kid}": {
+   "parameters": [
+    {"name": "gid", "in": "path", "required": true, "description": "Goal id.", "schema": {"type": "string"}},
+    {"name": "kid", "in": "path", "required": true, "description": "Result id.", "schema": {"type": "string"}}
+   ],
+   "patch": {
+    "tags": ["Organize"],
+    "operationId": "setGoalResult",
+    "summary": "Change a key result or its number",
+    "description": "Fields left out stay as they are. value is refused while the number is taken from a page; other changes keep the page and the person who bound it.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GoalResultInput"}}}},
+    "responses": {
+     "200": {"description": "Saved", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Goal"}}}},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   },
+   "delete": {
+    "tags": ["Organize"],
+    "operationId": "deleteGoalResult",
+    "summary": "Delete a key result",
+    "description": "The last result of a goal cannot be deleted.",
+    "responses": {
+     "204": {"$ref": "#/components/responses/NoContent"},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/goals/{gid}/results/{kid}/source": {
+   "parameters": [
+    {"name": "gid", "in": "path", "required": true, "description": "Goal id.", "schema": {"type": "string"}},
+    {"name": "kid", "in": "path", "required": true, "description": "Result id.", "schema": {"type": "string"}}
+   ],
+   "put": {
+    "tags": ["Organize"],
+    "operationId": "bindGoalResult",
+    "summary": "Take the number of a result from a page",
+    "description": "Everyone who sees the goal then sees the number and the number of each day, also people who cannot open the page, so the first answer is 409 with the question and confirm. The page is read with your access; when that ends the number stops for everyone, but what is shown when the quarter ends stays for good. The number follows the cell, column and view themselves, not their position or name, and stops when one is gone. The earlier number and daily numbers are replaced. A confirm value works once.",
+    "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {
+     "page_id": {"type": "string", "description": "A sheet, database or task board you can open. A board gives the percentage of cards in done columns and needs no other field."},
+     "cell": {"type": "string", "description": "For a sheet: one cell such as B2, or Tab!B2."},
+     "agg": {"type": "string", "enum": ["sum", "count"], "description": "For a database."},
+     "column": {"type": "string", "description": "For sum: a number column, by name or id."},
+     "view": {"type": "string", "description": "For a database: only the rows of this view, by name or id."},
+     "confirm": {"type": "string", "description": "The confirm value of the 409 answer, sent after the user agreed."}
+    }, "required": ["page_id"]}}}},
+    "responses": {
+     "200": {"description": "Bound", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Goal"}}}},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"},
+     "409": {"description": "Needs the user's agreement; nothing changed.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GoalQuestion"}}}}
+    },
+    "x-scopes": ["full"]
+   },
+   "delete": {
+    "tags": ["Organize"],
+    "operationId": "unbindGoalResult",
+    "summary": "Stop taking the number from a page",
+    "description": "Deletes the number and its daily numbers. Those who may change the goal, and until the quarter ends the person who bound it.",
+    "responses": {
+     "200": {"description": "Stopped", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Goal"}}}},
+     "400": {"$ref": "#/components/responses/BadRequest"},
+     "401": {"$ref": "#/components/responses/Unauthorized"},
+     "403": {"$ref": "#/components/responses/Forbidden"},
+     "404": {"$ref": "#/components/responses/NotFound"}
+    },
+    "x-scopes": ["full"]
+   }
+  },
+  "/api/v1/time-off": {
+   "get": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "listTimeOff",
+    "summary": "Days members are away, and the team's holidays",
+    "description": "The earliest first, at most 500; partial is true when there are more. Every member sees the days of every other member; guests have no access and are not listed. There is no reason in it. A holiday counts as a day away for everyone. Writing a card, a document task or an event never warns that someone is away.",
+    "parameters": [
+     {
+      "name": "from",
+      "in": "query",
+      "description": "First day, YYYY-MM-DD; today in the server's time zone when left out.",
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "description": "Last day, YYYY-MM-DD; open when left out.",
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     },
+     {
+      "name": "person",
+      "in": "query",
+      "description": "Only this member, by e-mail address.",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/TimeOff"
+           }
+          },
+          "holidays": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "id": {
+              "type": "integer"
+             },
+             "name": {
+              "type": "string"
+             },
+             "from": {
+              "type": "string",
+              "format": "date"
+             },
+             "to": {
+              "type": "string",
+              "format": "date"
+             }
+            },
+            "required": [
+             "id",
+             "name",
+             "from",
+             "to"
+            ]
+           }
+          },
+          "partial": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "items",
+          "holidays",
+          "partial"
+         ]
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     }
+    },
+    "x-scopes": [
+     "full",
+     "read"
+    ]
+   },
+   "post": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "addTimeOff",
+    "summary": "Add days away",
+    "description": "Your own days, or with person those of someone else: only an administrator may, it is audited and the person gets a notice. At most 366 days at a time. Adding the same days again gives the entry that is there. There is no field for a reason.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "person": {
+          "type": "string",
+          "description": "E-mail address of a member; yourself when left out."
+         },
+         "from": {
+          "type": "string",
+          "format": "date"
+         },
+         "to": {
+          "type": "string",
+          "format": "date"
+         },
+         "part": {
+          "type": "string",
+          "enum": [
+           "whole",
+           "morning",
+           "afternoon"
+          ],
+          "default": "whole"
+         }
+        },
+        "required": [
+         "from",
+         "to"
+        ]
+       },
+       "example": {
+        "from": "2027-02-05",
+        "to": "2027-02-08",
+        "part": "whole"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Added",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TimeOff"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/time-off/{oid}": {
+   "patch": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "setTimeOff",
+    "summary": "Change days away",
+    "description": "Fields left out stay as they are. Only the person or an administrator.",
+    "parameters": [
+     {
+      "name": "oid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "from": {
+          "type": "string",
+          "format": "date"
+         },
+         "to": {
+          "type": "string",
+          "format": "date"
+         },
+         "part": {
+          "type": "string",
+          "enum": [
+           "whole",
+           "morning",
+           "afternoon"
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Saved",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TimeOff"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   },
+   "delete": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "deleteTimeOff",
+    "summary": "Delete days away",
+    "description": "Only the person or an administrator.",
+    "parameters": [
+     {
+      "name": "oid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/holidays": {
+   "post": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "addHoliday",
+    "summary": "Add a holiday of the team",
+    "description": "Administrators only. It counts as days away for every member. Read holidays with GET /api/v1/time-off.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "maxLength": 80
+         },
+         "from": {
+          "type": "string",
+          "format": "date"
+         },
+         "to": {
+          "type": "string",
+          "format": "date"
+         }
+        },
+        "required": [
+         "name",
+         "from",
+         "to"
+        ]
+       },
+       "example": {
+        "name": "Tết dương lịch",
+        "from": "2027-01-01",
+        "to": "2027-01-01"
+       }
+      }
+     }
+    },
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     }
+    },
+    "x-scopes": [
+     "full"
+    ]
+   }
+  },
+  "/api/v1/holidays/{oid}": {
+   "delete": {
+    "tags": [
+     "Organize"
+    ],
+    "operationId": "deleteHoliday",
+    "summary": "Delete a holiday of the team",
+    "description": "Administrators only.",
+    "parameters": [
+     {
+      "name": "oid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "$ref": "#/components/responses/NoContent"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     }
+    },
+    "x-scopes": [
+     "full"
     ]
    }
   },
@@ -6493,6 +8828,14 @@
                 "over": {
                  "type": "number",
                  "description": "Hours above weekly_hours, from the counted boards only: 0 does not show that the person is within the limit when board is set or partial is true."
+                },
+                "limit": {
+                 "type": "number",
+                 "description": "Only when working days away lower weekly_hours that week: the hours that count instead. over is counted from it."
+                },
+                "logged": {
+                 "type": "number",
+                 "description": "Hours written down that week, in your own row and for boards you own. Left out when there are none or you may not know of them."
                 }
                },
                "required": [
@@ -7408,6 +9751,571 @@
    }
   },
   "schemas": {
+   "ReadingPathInput": {
+    "type": "object",
+    "properties": {
+     "title": {"type": "string", "maxLength": 200, "description": "Needed for a new path."},
+     "note": {"type": "string", "maxLength": 2000, "description": "Plain text."},
+     "workspace_id": {"type": "integer", "description": "Only for a new path: only members of this workspace see it; 0 for the whole team."},
+     "steps": {"type": "array", "maxItems": 50, "items": {"type": "object", "properties": {
+      "id": {"type": "string", "description": "A step that is already on the path."},
+      "page_id": {"type": "string", "description": "For a new step: a page you can open. A page can be on a path once."},
+      "note": {"type": "string", "maxLength": 2000},
+      "quiz": {"type": "boolean", "description": "Done only by passing the quiz of this form."}
+     }}},
+     "version": {"type": "integer", "description": "The version you read."}
+    }
+   },
+   "ReadingPath": {
+    "type": "object",
+    "properties": {
+     "id": {"type": "string"},
+     "title": {"type": "string"},
+     "note": {"type": "string"},
+     "workspace_id": {"type": "integer"},
+     "workspace": {"type": "string"},
+     "author": {"type": "string", "description": "Only for people on the path and those who may change it."},
+     "leads": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "email": {"type": "string"}}, "required": ["name", "email"]}},
+     "step_count": {"type": "integer"},
+     "version": {"type": "integer"},
+     "can_edit": {"type": "boolean"},
+     "can_assign": {"type": "boolean", "description": "You are the author or in charge."},
+     "assigned": {"type": "boolean", "description": "You are on this path."},
+     "due": {"type": "string", "format": "date", "description": "Your own day."},
+     "overdue": {"type": "boolean"},
+     "done": {"type": "integer", "description": "Steps you have done, of those you can open."},
+     "total": {"type": "integer", "description": "Steps you can open."},
+     "locked": {"type": "integer", "description": "Steps you cannot open, not counted in total."},
+     "steps": {"type": "array", "items": {"type": "object", "properties": {
+      "id": {"type": "string"},
+      "open": {"type": "boolean", "description": "False: you cannot open this page, and nothing else is told."},
+      "page_id": {"type": "string"},
+      "title": {"type": "string"},
+      "kind": {"type": "string"},
+      "note": {"type": "string"},
+      "quiz": {"type": "boolean"},
+      "done": {"type": "boolean"},
+      "ticked": {"type": "boolean", "description": "You marked it yourself; otherwise done comes from a read confirmation for the current version or a passed quiz."},
+      "url": {"type": "string"}
+     }, "required": ["id", "open", "done"]}},
+     "people": {"type": "array", "description": "Only for the author and those in charge, over the steps that both they and the person can open, and never with a read-only key. What someone did before they were assigned, or before the step was added or became a quiz step, counts only once they show it.", "items": {"type": "object", "properties": {
+      "name": {"type": "string"},
+      "email": {"type": "string"},
+      "due": {"type": "string", "format": "date"},
+      "overdue": {"type": "boolean"},
+      "done": {"type": "integer"},
+      "total": {"type": "integer"},
+      "left": {"type": "array", "items": {"type": "string"}},
+      "blocked": {"type": "array", "items": {"type": "string"}, "description": "Steps you can open and this person cannot."}
+     }, "required": ["name", "email", "done", "total"]}},
+     "url": {"type": "string"}
+    },
+    "required": ["id", "title", "step_count", "version", "can_edit", "can_assign", "assigned", "done", "total", "url"]
+   },
+   "DailyReportInput": {
+    "type": "object",
+    "description": "A new report needs title, timezone, time, weekdays, questions and people.",
+    "properties": {
+     "title": {"type": "string", "maxLength": 120},
+     "timezone": {"type": "string", "description": "IANA time zone; only for a new report."},
+     "time": {"type": "string", "description": "When people are asked, HH:MM in timezone."},
+     "weekdays": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}},
+     "questions": {"type": "array", "maxItems": 5, "items": {"type": "string", "maxLength": 200}},
+     "people": {"type": "array", "maxItems": 200, "items": {"type": "string", "format": "email"}, "description": "All the members to ask. The author is asked only when named here."},
+     "workspace_id": {"type": "integer", "description": "Only members of this workspace can be asked; only for a new report."},
+     "version": {"type": "integer", "description": "When changing: refuse when the report has another version by now."},
+     "once": {"type": "string", "description": "For a new report, a random word: the same report sent again with it gives back the first one."}
+    }
+   },
+   "DailyReport": {
+    "type": "object",
+    "properties": {
+     "id": {"type": "string"},
+     "title": {"type": "string"},
+     "workspace_id": {"type": "integer"},
+     "workspace": {"type": "string"},
+     "author": {"type": "string"},
+     "can_edit": {"type": "boolean", "description": "You are the author."},
+     "timezone": {"type": "string"},
+     "time": {"type": "string"},
+     "weekdays": {"type": "array", "items": {"type": "string"}},
+     "questions": {"type": "array", "items": {"type": "string"}, "description": "The questions of today."},
+     "later_questions": {"type": "array", "items": {"type": "string"}, "description": "Changed questions that hold from later_from on."},
+     "later_from": {"type": "string", "format": "date"},
+     "next": {"type": "string", "format": "date-time", "description": "When people are asked next."},
+     "stopped": {"type": "boolean"},
+     "waiting_for_you": {"type": "boolean", "description": "You were asked today and have not answered."},
+     "version": {"type": "integer"},
+     "people": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "email": {"type": "string"}}, "required": ["name", "email"]}},
+     "day": {
+      "type": "object",
+      "properties": {
+       "day": {"type": "string", "format": "date"},
+       "questions": {"type": "array", "items": {"type": "string"}, "description": "The questions as they were asked that day."},
+       "open": {"type": "boolean", "description": "Answers may still change."},
+       "ends": {"type": "string", "format": "date-time"},
+       "asked": {"type": "boolean", "description": "You belong to this day and may answer while it is open."},
+       "version": {"type": "integer", "description": "Of your own answer, 0 without one."},
+       "people": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "email": {"type": "string"}, "away": {"type": "boolean", "description": "Away at that hour and not asked."}, "answers": {"type": "array", "items": {"type": "string"}, "description": "One for each question; missing while there is no answer."}}, "required": ["name", "email"]}},
+       "previous": {"type": "string", "format": "date"},
+       "next": {"type": "string", "format": "date"}
+      },
+      "required": ["day", "questions", "open", "ends", "asked", "version", "people"]
+     },
+     "url": {"type": "string"}
+    },
+    "required": ["id", "title", "can_edit", "timezone", "time", "weekdays", "questions", "waiting_for_you", "version", "url"]
+   },
+   "TimeChoiceInput": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string"
+     },
+     "timezone": {
+      "type": "string",
+      "description": "IANA time zone such as Asia/Ho_Chi_Minh."
+     },
+     "minutes": {
+      "type": "integer",
+      "minimum": 5,
+      "maximum": 1440,
+      "description": "How long the meeting is."
+     },
+     "starts": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 20,
+      "description": "YYYY-MM-DDTHH:MM in timezone or RFC 3339, within the next 366 days.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "people": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "description": "E-mail addresses of the members to ask, without your own.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "place": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "workspace_id": {
+      "type": "integer",
+      "description": "The event is seen by the members of this workspace; 0 for the whole team."
+     },
+     "private": {
+      "type": "boolean",
+      "description": "The event is seen only by the people who take part."
+     },
+     "once": {
+      "type": "string",
+      "description": "A random word of your own. The same question sent again with it gives back the one already asked."
+     }
+    },
+    "required": [
+     "title",
+     "timezone",
+     "minutes",
+     "starts",
+     "people"
+    ]
+   },
+   "HoursInput": {
+    "type": "object",
+    "properties": {
+     "page_id": {
+      "type": "string",
+      "description": "The task board; needed for a new entry."
+     },
+     "card_id": {
+      "type": "string",
+      "description": "The card; needed for a new entry."
+     },
+     "hours": {
+      "type": "number",
+      "minimum": 0.25,
+      "maximum": 24,
+      "description": "At most two decimals; needed for a new entry."
+     },
+     "day": {
+      "type": "string",
+      "format": "date",
+      "description": "Not after today; today when left out of a new entry."
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 300
+     }
+    }
+   },
+   "HoursEntry": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "Missing in someone else's entries, which only they change."
+     },
+     "day": {
+      "type": "string",
+      "format": "date"
+     },
+     "hours": {
+      "type": "number"
+     },
+     "note": {
+      "type": "string"
+     },
+     "open": {
+      "type": "boolean",
+      "description": "False when you cannot open the board now; page and card are empty then."
+     },
+     "page_id": {
+      "type": "string"
+     },
+     "page_title": {
+      "type": "string"
+     },
+     "card_id": {
+      "type": "string"
+     },
+     "card_title": {
+      "type": "string",
+      "description": "Empty when the card was deleted."
+     }
+    },
+    "required": [
+     "day",
+     "hours",
+     "note",
+     "open",
+     "page_id",
+     "page_title",
+     "card_id",
+     "card_title"
+    ]
+   },
+   "HoursClock": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "started_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "hours": {
+      "type": "number",
+      "description": "How long it has run."
+     },
+     "needs_hours": {
+      "type": "boolean",
+      "description": "True when it ran over 12 hours or under 15 minutes: stopping it takes hours then."
+     },
+     "open": {
+      "type": "boolean"
+     },
+     "page_id": {
+      "type": "string"
+     },
+     "page_title": {
+      "type": "string"
+     },
+     "card_id": {
+      "type": "string"
+     },
+     "card_title": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "started_at",
+     "hours",
+     "needs_hours",
+     "open",
+     "page_id",
+     "page_title",
+     "card_id",
+     "card_title"
+    ]
+   },
+   "HoursWeek": {
+    "type": "object",
+    "properties": {
+     "week": {
+      "type": "string",
+      "format": "date",
+      "description": "The Monday."
+     },
+     "total": {
+      "type": "number"
+     },
+     "entries": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/HoursEntry"
+      }
+     },
+     "partial": {
+      "type": "boolean",
+      "description": "True when there are more entries than these; total counts all."
+     },
+     "clock": {
+      "$ref": "#/components/schemas/HoursClock",
+      "description": "Only while one runs."
+     }
+    },
+    "required": [
+     "week",
+     "total",
+     "entries",
+     "partial"
+    ]
+   },
+   "HoursReport": {
+    "type": "object",
+    "properties": {
+     "week": {
+      "type": "string",
+      "format": "date",
+      "description": "The Monday."
+     },
+     "page_id": {
+      "type": "string"
+     },
+     "total": {
+      "type": "number"
+     },
+     "people": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        },
+        "state": {
+         "type": "string",
+         "enum": [
+          "member",
+          "guest",
+          "former"
+         ]
+        },
+        "total": {
+         "type": "number"
+        },
+        "entries": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/HoursEntry"
+         }
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "state",
+        "total",
+        "entries"
+       ]
+      }
+     },
+     "partial": {
+      "type": "boolean",
+      "description": "True when there are more entries than these; the totals count all."
+     }
+    },
+    "required": [
+     "week",
+     "page_id",
+     "total",
+     "people",
+     "partial"
+    ]
+   },
+   "TimeChoice": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "open",
+       "decided",
+       "closed"
+      ]
+     },
+     "timezone": {
+      "type": "string",
+      "description": "The author's time zone, used for the times here."
+     },
+     "minutes": {
+      "type": "integer"
+     },
+     "slots": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "slot": {
+         "type": "integer",
+         "description": "From 1."
+        },
+        "start": {
+         "type": "string",
+         "format": "date-time"
+        },
+        "end": {
+         "type": "string",
+         "format": "date-time"
+        },
+        "over": {
+         "type": "boolean",
+         "description": "The slot has begun, so it can be neither answered nor chosen."
+        },
+        "answer": {
+         "type": "string",
+         "description": "Your own answer: yes, maybe or no."
+        },
+        "taken": {
+         "type": "string",
+         "enum": [
+          "away",
+          "busy",
+          "unknown"
+         ],
+         "description": "About you alone, when one open question is read; unknown when one of your events cannot be read. Nobody else gets it."
+        },
+        "count": {
+         "type": "object",
+         "properties": {
+          "yes": {
+           "type": "integer"
+          },
+          "maybe": {
+           "type": "integer"
+          },
+          "no": {
+           "type": "integer"
+          }
+         }
+        }
+       },
+       "required": [
+        "slot",
+        "start",
+        "end"
+       ]
+      }
+     },
+     "closes": {
+      "type": "string",
+      "format": "date-time",
+      "description": "The start of the last slot, when the question closes by itself."
+     },
+     "place": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "private": {
+      "type": "boolean"
+     },
+     "workspace_id": {
+      "type": "integer"
+     },
+     "workspace": {
+      "type": "string"
+     },
+     "author": {
+      "type": "string"
+     },
+     "asked": {
+      "type": "boolean",
+      "description": "You are among the people asked."
+     },
+     "can_decide": {
+      "type": "boolean"
+     },
+     "answered": {
+      "type": "integer"
+     },
+     "total": {
+      "type": "integer"
+     },
+     "chosen": {
+      "type": "integer",
+      "description": "The number of the chosen slot."
+     },
+     "event_id": {
+      "type": "string",
+      "description": "The event made from the chosen slot, when you can see it."
+     },
+     "people": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "email": {
+         "type": "string"
+        },
+        "answers": {
+         "type": "array",
+         "description": "One word for each slot, in order; empty while there is no answer.",
+         "items": {
+          "type": "string"
+         }
+        },
+        "away": {
+         "type": "array",
+         "description": "Slots during this person's days away; only for someone who may decide.",
+         "items": {
+          "type": "integer"
+         }
+        }
+       }
+      }
+     },
+     "url": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "state",
+     "timezone",
+     "minutes",
+     "slots",
+     "closes",
+     "asked",
+     "can_decide",
+     "answered",
+     "total",
+     "url"
+    ]
+   },
    "Error": {
     "type": "object",
     "properties": {
@@ -8246,6 +11154,70 @@
      "reviewers"
     ]
    },
+   "Quiz": {
+    "type": "object",
+    "required": ["on", "pass", "tries", "reveal", "questions", "rev"],
+    "properties": {
+     "on": {"type": "boolean"},
+     "pass": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Percent of the points needed to pass."},
+     "tries": {"type": "integer", "minimum": 0, "maximum": 20, "description": "Tries a member has; 0: no limit. A limit takes members only."},
+     "reveal": {"type": "string", "enum": ["pass", "score", "answers"], "description": "What the person sees afterwards; answers needs a limit on tries."},
+     "questions": {"type": "array", "items": {
+      "type": "object",
+      "required": ["id", "points"],
+      "properties": {
+       "id": {"type": "string"},
+       "type": {"type": "string", "enum": ["choice", "multi", "number", "text", "longtext"], "readOnly": true},
+       "points": {"type": "integer", "minimum": 1, "maximum": 100},
+       "right": {"type": "array", "items": {"type": "string"}, "description": "choice: the right option; multi: every right option; text: accepted spellings, letter case and extra spaces ignored."},
+       "number": {"type": "number"},
+       "tolerance": {"type": "number", "minimum": 0}
+      }
+     }},
+     "rev": {"type": "integer", "description": "Version of the key; 0 before it is first saved."}
+    }
+   },
+   "QuizState": {
+    "allOf": [
+     {"$ref": "#/components/schemas/Quiz"},
+     {"type": "object", "properties": {
+      "stale": {"type": "array", "items": {"type": "string"}, "description": "Questions whose key no longer fits the form; new answers wait until the key is saved again or the question is as it was."},
+      "waiting": {"type": "integer", "description": "Answers that wait to be marked."},
+      "would_change": {"type": "integer", "description": "Answers whose result quiz/remark would change."},
+      "conditional": {"type": "array", "items": {"type": "string"}, "description": "Number and title of the questions hidden behind a condition right now. A hidden question does not count in the maximum, so check them before turning marking on."}
+     }}
+    ]
+   },
+   "QuizPaper": {
+    "type": "object",
+    "properties": {
+     "id": {"type": "integer"},
+     "rev": {"type": "integer"},
+     "sent_at": {"type": "string", "format": "date-time"},
+     "name": {"type": "string"},
+     "status": {"type": "string", "enum": ["passed", "failed", "pending"]},
+     "questions": {"type": "array", "description": "What a person marks; none when only a repaired answer key is missing.", "items": {
+      "type": "object",
+      "properties": {"id": {"type": "string"}, "label": {"type": "string"}, "answer": {"type": "string"}, "max": {"type": "integer"}, "got": {"type": "integer"}}
+     }}
+    }
+   },
+   "QuizOwn": {
+    "type": "object",
+    "properties": {
+     "on": {"type": "boolean", "description": "false: the form does not mark its answers."},
+     "status": {"type": "string", "enum": ["passed", "failed", "pending"], "description": "Of the latest answer; none before the first."},
+     "passed": {"type": "boolean", "description": "One of the answers passed."},
+     "score": {"type": "integer"},
+     "max": {"type": "integer"},
+     "tries": {"type": "integer"},
+     "left": {"type": "integer"},
+     "right": {"type": "array", "items": {
+      "type": "object",
+      "properties": {"label": {"type": "string"}, "yours": {"type": "string"}, "right": {"type": "array", "items": {"type": "string"}}, "number": {"type": "number"}, "tolerance": {"type": "number"}, "max": {"type": "integer"}, "got": {"type": "integer"}}
+     }}
+    }
+   },
    "Approval": {
     "type": "object",
     "description": "A form response going through approval. Lists leave out answers and steps.",
@@ -8502,6 +11474,333 @@
      "ref",
      "created_at",
      "read"
+    ]
+   },
+   "TeamEventRepeat": {
+    "type": "object",
+    "description": "How an event comes back. It needs until or times, one of them. A monthly event falls on the last day of a month that is too short.",
+    "properties": {
+     "every": {
+      "type": "string",
+      "enum": [
+       "",
+       "daily",
+       "weekly",
+       "monthly"
+      ]
+     },
+     "on": {
+      "type": "array",
+      "description": "For weekly; the weekday of the start when left out.",
+      "items": {
+       "type": "string",
+       "enum": [
+        "sun",
+        "mon",
+        "tue",
+        "wed",
+        "thu",
+        "fri",
+        "sat"
+       ]
+      }
+     },
+     "until": {
+      "type": "string",
+      "format": "date"
+     },
+     "times": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+     }
+    },
+    "required": [
+     "every"
+    ]
+   },
+   "GoalInput": {"type": "object", "properties": {
+    "title": {"type": "string", "maxLength": 200},
+    "note": {"type": "string", "maxLength": 2000, "description": "Plain text."},
+    "workspace_id": {"type": "integer", "description": "A workspace you belong to, whose members see the goal; 0 for the whole team."},
+    "owner": {"type": "string", "description": "E-mail address of the member in charge, who must see the goal; you when left out of a new goal."}
+   }},
+   "GoalResultInput": {"type": "object", "properties": {
+    "title": {"type": "string", "maxLength": 200},
+    "unit": {"type": "string", "maxLength": 20},
+    "start": {"type": "number", "description": "0 when left out of a new result."},
+    "target": {"type": "number", "description": "May be below start, never equal to it. Numbers are rounded to 4 decimals and at most 1e15."},
+    "value": {"type": "number"}
+   }},
+   "GoalQuestion": {"type": "object", "properties": {
+    "error": {"type": "string", "description": "The question: which page the number comes from and who will see it."},
+    "confirm": {"type": "string", "description": "Send it with the same request once the user agreed."}
+   }, "required": ["error", "confirm"]},
+   "Goal": {"type": "object", "properties": {
+    "id": {"type": "string"},
+    "title": {"type": "string"},
+    "note": {"type": "string"},
+    "quarter": {"type": "string"},
+    "closed": {"type": "boolean", "description": "The quarter is over and the numbers no longer change."},
+    "reopened_until": {"type": "string", "format": "date-time", "description": "The quarter is over, but typed numbers can be changed until then."},
+    "can_reopen": {"type": "boolean"},
+    "workspace_id": {"type": "integer", "description": "Missing for a goal of the whole team."},
+    "workspace": {"type": "string"},
+    "owner": {"type": "string"},
+    "owner_email": {"type": "string"},
+    "author": {"type": "string"},
+    "progress": {"type": ["integer", "null"], "description": "Mean of the results that have a number, 0 to 100; null when none has."},
+    "left_out": {"type": "integer", "description": "Results not counted because the number they take from a page cannot be shown."},
+    "status": {"type": "string", "enum": ["on_track", "at_risk", "off_track"], "description": "Of the latest check-in."},
+    "results": {"type": "array", "items": {"$ref": "#/components/schemas/GoalResult"}},
+    "checkins": {"type": "array", "description": "The newest first, at most 100.", "items": {"type": "object", "properties": {
+     "status": {"type": "string"}, "note": {"type": "string"}, "author": {"type": "string"}, "at": {"type": "string", "format": "date-time"}
+    }, "required": ["status", "at"]}},
+    "more_checkins": {"type": "boolean"},
+    "can_edit": {"type": "boolean"},
+    "url": {"type": "string"}
+   }, "required": ["id", "title", "quarter", "closed", "progress", "results", "can_edit", "url"]},
+   "GoalResult": {"type": "object", "properties": {
+    "id": {"type": "string"},
+    "title": {"type": "string"},
+    "unit": {"type": "string"},
+    "start": {"type": "number"},
+    "target": {"type": "number"},
+    "value": {"type": ["number", "null"], "description": "Null while there is no number."},
+    "progress": {"type": ["integer", "null"]},
+    "from_page": {"type": "boolean", "description": "The number is taken from a page."},
+    "state": {"type": "string", "enum": ["none", "too_large", "cell_gone", "column_gone", "view_gone", "filter_gone", "unreadable", "stopped", "slow"], "description": "Why a number from a page is missing: no number there, one too large, the cell, column, view or what the view filters by is gone, the page cannot be read as before, or binder can no longer open the page or see the goal. With slow the page is too heavy or the server too busy, and value is the last one, from read_at."},
+    "kept": {"type": "boolean", "description": "The quarter ended with this number, which no longer depends on the page or on binder."},
+    "binder": {"type": "string", "description": "Whose access reads the page."},
+    "source": {"type": "object", "description": "Missing when you cannot open the page.", "properties": {
+     "page_id": {"type": "string"}, "page_title": {"type": "string"}, "kind": {"type": "string", "enum": ["sheet", "db", "tasks"]},
+     "cell": {"type": "string"}, "agg": {"type": "string"}, "column": {"type": "string"}, "view": {"type": "string"}
+    }, "required": ["page_id", "page_title", "kind"]},
+    "read_at": {"type": "string", "format": "date-time"},
+    "points": {"type": "array", "items": {"type": "object", "properties": {"day": {"type": "string", "format": "date"}, "value": {"type": "number"}}, "required": ["day", "value"]}},
+    "can_unbind": {"type": "boolean"}
+   }, "required": ["id", "title", "start", "target", "value", "progress", "from_page"]},
+   "TimeOff": {
+    "type": "object",
+    "description": "Days a member is away. There is no field for a reason.",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "email": {
+      "type": "string"
+     },
+     "from": {
+      "type": "string",
+      "format": "date"
+     },
+     "to": {
+      "type": "string",
+      "format": "date",
+      "description": "Last day, included."
+     },
+     "part": {
+      "type": "string",
+      "enum": [
+       "whole",
+       "morning",
+       "afternoon"
+      ],
+      "description": "The same for each of the days."
+     },
+     "can_edit": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "email",
+     "from",
+     "to",
+     "part",
+     "can_edit"
+    ]
+   },
+   "TeamEventInput": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "start": {
+      "type": "string",
+      "description": "YYYY-MM-DDTHH:MM in timezone, or RFC 3339; YYYY-MM-DD when all_day."
+     },
+     "end": {
+      "type": "string",
+      "description": "Like start; for all_day the last day, included. A change with start alone keeps the length."
+     },
+     "all_day": {
+      "type": "boolean"
+     },
+     "timezone": {
+      "type": "string",
+      "description": "IANA time zone such as Asia/Ho_Chi_Minh. A repeating event keeps its clock time there."
+     },
+     "place": {
+      "type": "string",
+      "maxLength": 300
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 4000,
+      "description": "Plain text."
+     },
+     "workspace_id": {
+      "type": "integer",
+      "description": "A workspace you belong to; 0 for the whole team."
+     },
+     "private": {
+      "type": "boolean",
+      "description": "Only the author and the invited people see that it exists."
+     },
+     "page_id": {
+      "type": "string",
+      "description": "Empty text removes the link."
+     },
+     "people": {
+      "type": "array",
+      "description": "E-mail addresses of invited members, at most 500; replaces the whole list.",
+      "items": {
+       "type": "string"
+      }
+     },
+     "repeat": {
+      "$ref": "#/components/schemas/TeamEventRepeat"
+     },
+     "remind_minutes": {
+      "type": "integer",
+      "enum": [
+       0,
+       10,
+       60,
+       1440
+      ]
+     }
+    }
+   },
+   "TeamEvent": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "day": {
+      "type": "string",
+      "format": "date",
+      "description": "Names the occurrence: the day it was planned for."
+     },
+     "title": {
+      "type": "string"
+     },
+     "start": {
+      "type": "string",
+      "description": "RFC 3339, or YYYY-MM-DD when all_day."
+     },
+     "end": {
+      "type": "string",
+      "description": "RFC 3339, or the last day when all_day."
+     },
+     "all_day": {
+      "type": "boolean"
+     },
+     "timezone": {
+      "type": "string"
+     },
+     "place": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "repeat": {
+      "$ref": "#/components/schemas/TeamEventRepeat"
+     },
+     "moved": {
+      "type": "boolean",
+      "description": "This occurrence was moved from its planned time."
+     },
+     "remind_minutes": {
+      "type": "integer"
+     },
+     "private": {
+      "type": "boolean"
+     },
+     "workspace_id": {
+      "type": "integer",
+      "description": "Missing for an event of the whole team."
+     },
+     "workspace": {
+      "type": "string"
+     },
+     "page_id": {
+      "type": "string",
+      "description": "Missing when there is none or you cannot open it."
+     },
+     "page_title": {
+      "type": "string"
+     },
+     "author": {
+      "type": "string"
+     },
+     "can_edit": {
+      "type": "boolean"
+     },
+     "invited": {
+      "type": "boolean",
+      "description": "You take part."
+     },
+     "answer": {
+      "type": "string",
+      "description": "Your own answer; missing while you have not answered."
+     },
+     "people": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "email": {
+         "type": "string"
+        },
+        "answer": {
+         "type": "string",
+         "enum": [
+          "",
+          "yes",
+          "no",
+          "maybe"
+         ]
+        }
+       }
+      }
+     },
+     "url": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "day",
+     "title",
+     "start",
+     "end",
+     "timezone",
+     "can_edit",
+     "invited",
+     "url"
     ]
    },
    "Term": {
@@ -9022,6 +12321,95 @@
      "records",
      "bytes",
      "at"
+    ]
+   },
+   "Decision": {
+    "type": "object",
+    "properties": {
+     "page_id": {
+      "type": "string"
+     },
+     "page_title": {
+      "type": "string"
+     },
+     "block_id": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string",
+      "description": "Plain text, at most 500 characters."
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "proposed",
+       "decided",
+       "replaced"
+      ]
+     },
+     "day": {
+      "type": "string",
+      "format": "date"
+     },
+     "decided_by": {
+      "type": "object",
+      "description": "Left out when nobody is named or that person can no longer open the page.",
+      "properties": {
+       "id": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "name"
+      ]
+     },
+     "decided_by_lost": {
+      "type": "boolean",
+      "description": "The person named can no longer open the page."
+     },
+     "replaced_by": {
+      "type": "object",
+      "description": "The decision that replaced it, only when you can open that one too.",
+      "properties": {
+       "page_id": {
+        "type": "string"
+       },
+       "page_title": {
+        "type": "string"
+       },
+       "block_id": {
+        "type": "string"
+       },
+       "text": {
+        "type": "string"
+       },
+       "url": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "page_id",
+       "page_title",
+       "block_id",
+       "text",
+       "url"
+      ]
+     },
+     "url": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "page_id",
+     "page_title",
+     "block_id",
+     "text",
+     "status",
+     "url"
     ]
    },
    "Diff": {

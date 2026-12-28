@@ -267,7 +267,7 @@ func publicBlock(r live.Record) live.Record {
 	if r.Coll != "blocks" {
 		return r
 	}
-	r = withoutPerson(r)
+	r = withoutPrivate(r)
 	var d map[string]json.RawMessage
 	if json.Unmarshal(r.Data, &d) != nil || d["runs"] == nil {
 		return r

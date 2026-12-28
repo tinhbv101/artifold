@@ -39,7 +39,8 @@ func joinTable() map[joint]rune {
 	return out
 }
 
-func compose(s string) string {
+// Compose joins Vietnamese letters written as a base letter and combining marks.
+func Compose(s string) string {
 	out := make([]rune, 0, len(s))
 	for _, r := range s {
 		if n := len(out); n > 0 {

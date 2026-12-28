@@ -129,7 +129,7 @@
 <a href="/a/{{.Page.ID}}" class="back-link">{{template "icon-arrow-left"}} {{.Page.Title}}</a>
 <div>
   <div class="flex items-center gap-1"><h1 class="page-title">{{t "approvals.steps"}}</h1>{{template "help-link" "form-approvals"}}</div>
-  <p class="mt-1 text-sm text-muted">{{t "approvals.steps_intro"}}</p>
+  <p class="mt-1 text-sm text-muted">{{t "approvals.steps_intro"}} {{t "approvals.no_quiz"}}</p>
 </div>
 {{if .AnswersBlocked}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{t "approvals.own_script"}}</p>{{end}}
 {{template "approval-problem" .}}

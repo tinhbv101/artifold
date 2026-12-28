@@ -22,7 +22,7 @@ func (h pageHandlers) embedFrameURL(w http.ResponseWriter, r *http.Request, p pa
 	tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: p.ID, Version: p.CurrentVersion,
 		Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), UserID: u.ID, Session: u.Session, View: true,
 		Shell: h.d.Pages.ShellVersion(p.ID, p.CurrentVersion)})
-	writeFrameURL(w, content.URL(h.d.Cfg.ContentOrigin, tok, "index.html"))
+	writeFrameJSON(w, map[string]any{"url": content.URL(h.d.Cfg.ContentOrigin, tok, "index.html"), "title": p.Title})
 }
 
 // fromAppShell reports whether r is a script request from the app's own pages, never from a content frame.

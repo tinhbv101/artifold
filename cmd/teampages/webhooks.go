@@ -16,14 +16,15 @@ import (
 	"teampages/internal/live/form"
 	"teampages/internal/notify"
 	"teampages/internal/pages"
+	"teampages/internal/teamevents"
 	"teampages/internal/webhooks"
 )
 
-func newHooks(cfg config.Config, d *sql.DB, ps *pages.Service, ls *live.Server, store *live.Store, users *auth.Store, sealer webhooks.Sealer, bus *events.Bus) (*webhooks.Service, *calfeed.Service) {
+func newHooks(cfg config.Config, d *sql.DB, ps *pages.Service, ls *live.Server, store *live.Store, users *auth.Store, sealer webhooks.Sealer, bus *events.Bus, meets *teamevents.Service) (*webhooks.Service, *calfeed.Service) {
 	hooks := webhooks.New(webhooks.Deps{DB: d, Pages: ps, Live: ls, Users: users, Sealer: sealer, Guard: outboundGuard(cfg),
 		AppOrigin: cfg.AppOrigin, Now: time.Now})
 	bus.Subscribe(hooks.Publish)
-	cal := calfeed.New(calfeed.Deps{DB: d, Pages: ps, Snapshot: store.Snapshot, AppOrigin: cfg.AppOrigin, Now: time.Now})
+	cal := calfeed.New(calfeed.Deps{DB: d, Pages: ps, Events: meets, Snapshot: store.Snapshot, AppOrigin: cfg.AppOrigin, Now: time.Now})
 	return hooks, cal
 }
 

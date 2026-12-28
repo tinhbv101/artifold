@@ -12,6 +12,8 @@ import (
 	"teampages/internal/agenda"
 	"teampages/internal/auth"
 	"teampages/internal/i18n"
+	"teampages/internal/paths"
+	"teampages/internal/teamevents"
 )
 
 const (
@@ -24,7 +26,7 @@ const (
 var (
 	guestKinds  = []string{agenda.KindCard, agenda.KindRow, agenda.KindTask, agenda.KindReminder}
 	agendaIcons = map[string]string{agenda.KindCard: "tasks", agenda.KindTask: "doc", agenda.KindRow: "db", agenda.KindReview: "comment", agenda.KindApproval: "check",
-		agenda.KindRead: "log", agenda.KindReviewDay: "history", agenda.KindReminder: "bell"}
+		agenda.KindRead: "log", agenda.KindReviewDay: "history", agenda.KindReminder: "bell", agenda.KindEvent: "calendar", agenda.KindAway: "sun", agenda.KindPath: "branch"}
 )
 
 type workHandlers struct{ pageHandlers }
@@ -39,6 +41,7 @@ type agendaRow struct {
 	agenda.Entry
 	CSRF, Filter string
 	Fixed, Focus bool
+	When, Clock  string
 	First        bool
 	Show         int
 }
@@ -82,7 +85,7 @@ func kindsFor(u auth.User, kinds []string) []string {
 
 func shown(s string) int {
 	n, _ := strconv.Atoi(s)
-	return min(max(n, workStep), agenda.MaxEntries)
+	return min(max(n, workStep), agenda.MaxEntries+teamevents.MaxListed+paths.MaxListed)
 }
 
 func (h workHandlers) show(w http.ResponseWriter, r *http.Request) {
@@ -101,7 +104,11 @@ func (h workHandlers) list(w http.ResponseWriter, r *http.Request, kind string, 
 	byGroup, left := map[string][]agendaRow{}, wv.Show
 	for _, e := range list.Entries {
 		g := e.Group(list.Today)
-		byGroup[g] = append(byGroup[g], agendaRow{Entry: e, CSRF: v.CSRF, Filter: kind, Show: wv.Show, Focus: focus != "" && focus == e.Page+"/"+e.ID})
+		row := agendaRow{Entry: e, CSRF: v.CSRF, Filter: kind, Show: wv.Show, Focus: focus != "" && focus == e.Page+"/"+e.ID}
+		if e.Event != nil {
+			row.When = eventWhen(v.Lang, *e.Event, zone)
+		}
+		byGroup[g] = append(byGroup[g], row)
 	}
 	for _, g := range agenda.Groups {
 		if rows := byGroup[g]; len(rows) > 0 {

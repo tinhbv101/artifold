@@ -43,7 +43,7 @@
     let state = {}, me = null, final = false, paused = false, liveTok = null, pageTitle = '', mode = 'edit', idN = 0;
     let page = '', fill = null, visit = '', fileN = 0;
     const drafts = {}, drawFiles = {};
-    let values = {}, errors = {}, sent = null, sending = false, addType = 'text', approval = false;
+    let values = {}, errors = {}, sent = null, sending = false, addType = 'text', approval = false, own = null, ownKey = '';
     const canEdit = () => Boolean(me?.canEdit && !final);
     const isPublic = () => Boolean(me && !(me.id > 0));
     const newId = () => `${me?.client || prefix}:${prefix}${++idN}`.slice(0, 40).replace(/[^A-Za-z0-9_.~:@+-]/g, '');
@@ -114,10 +114,11 @@
       box.type = 'checkbox';
       box.checked = s.public === 1;
       box.dataset.k = 'set-public';
-      box.disabled = info.steps > 0 && s.public !== 1;
+      const limited = info.steps > 0 || info.tries > 0;
+      box.disabled = limited && s.public !== 1;
       box.addEventListener('change', () => patchSettings({ public: box.checked ? 1 : null }));
       pub.append(loc(' Nhận câu trả lời qua liên kết công khai'));
-      if (box.disabled) h('span', '', pub, loc(' (tắt vì biểu mẫu có bước duyệt)'));
+      if (box.disabled) h('span', '', pub, info.steps > 0 ? loc(' (tắt vì biểu mẫu có bước duyệt)') : loc(' (tắt vì biểu mẫu có giới hạn số lượt)'));
       const close = button('fm-btn' + (s.closed === 1 ? ' fm-main-btn' : ''), tools, s.closed === 1 ? loc('Mở lại biểu mẫu') : loc('Đóng biểu mẫu'));
       if (fields().some((f) => f.type === 'file')) {
         const lab = h('label', 'fm-check', tools), files = h('input', '', lab);
@@ -318,7 +319,7 @@
         el.setAttribute('aria-label', loc(`Lựa chọn {0}`, j + 1));
         el.addEventListener('change', () => {
           const next = opts.map((x, k) => (k === j ? el.value : x)), to = el.value.trim();
-          if (to && !opts.includes(to)) send([{ op: 'patch', coll: 'fields', id: f.id, fields: { options: F.cleanOptions(next) } }, ...F.renameOptionOps(fields(), f.id, o, to)]);
+          if (to && !opts.includes(to)) send([{ op: 'patch', coll: 'fields', id: f.id, fields: { options: F.cleanOptions(next), renamed: [[o, to]] }, op_id: newId() }, ...F.renameOptionOps(fields(), f.id, o, to)]);
           else save(next);
         });
         const rm = button('fm-ibtn', row, '✕', loc(`Xoá lựa chọn {0}`, j + 1));
@@ -328,6 +329,47 @@
       const add = button('fm-btn', box, loc('+ Thêm lựa chọn'));
       add.disabled = opts.length >= F.LIMITS.options;
       add.addEventListener('click', () => save([...opts, F.nextOption(opts)]));
+    }
+
+    async function askOwn() {
+      const info = F.sys(state), key = info.quiz === 1 && !isPublic() && liveTok && !final ? `${set().closed}:${info.tries}` : '';
+      if (key === ownKey) return;
+      ownKey = key;
+      if (!key) {
+        own = null;
+        return render();
+      }
+      const had = own;
+      let got = null;
+      try {
+        const r = await fetch(`/t/${liveTok}/_live/form-result`);
+        if (r.ok) got = await r.json();
+      } catch (_) {
+        got = null;
+      }
+      if (key !== ownKey || own !== had || !isObj(got)) return;
+      own = got;
+      render();
+    }
+
+    function renderOwn(parent) {
+      if (!own?.on || (!own.status && !(own.tries > 0))) return;
+      const box = h('div', 'fm-own', parent);
+      const said = { passed: loc('Đạt'), failed: loc('Không đạt'), pending: loc('Chờ chấm. Mở lại trang này sau để xem kết quả.') }[own.status];
+      if (said) h('p', 'fm-own-state', box, loc(`Kết quả: {0}`, said));
+      if (own.passed && own.status !== 'passed') h('p', '', box, loc('Bạn đã đạt ở một lần làm trước.'));
+      if (Number.isInteger(own.score)) h('p', '', box, loc(`Điểm: {0}/{1}`, own.score, own.max));
+      if (own.tries > 0) h('p', '', box, own.left > 0 ? loc(`Bạn còn {0}/{1} lượt làm bài.`, own.left, own.tries) : loc(`Bạn đã dùng hết {0} lượt làm bài.`, own.tries));
+      if (!Array.isArray(own.right) || !own.right.length) return;
+      const list = h('ol', 'fm-right', box);
+      const num = (n) => n.toLocaleString('vi-VN', { maximumFractionDigits: 12 });
+      for (const q of own.right) {
+        const li = h('li', '', list);
+        h('p', 'fm-right-q', li, `${str(q.label)} (${q.got ?? '–'}/${q.max})`);
+        h('p', '', li, loc(`Bạn trả lời: {0}`, str(q.yours) || '–'));
+        const right = typeof q.number === 'number' ? num(q.number) + (q.tolerance > 0 ? ` (±${num(q.tolerance)})` : '') : (q.right || []).join(', ');
+        h('p', '', li, loc(`Đáp án đúng: {0}`, right));
+      }
     }
 
     function renderFill() {
@@ -342,7 +384,8 @@
         h('h2', '', done, loc('Đã gửi'));
         h('p', '', done, sent);
         if (approval) h('p', '', done, loc('Câu trả lời đang chờ duyệt. Theo dõi ở mục Duyệt, phần Yêu cầu của tôi.'));
-        if (!final) {
+        renderOwn(done);
+        if (!final && own?.left !== 0) {
           const again = button('fm-btn', done, loc('Gửi câu trả lời khác'));
           again.dataset.k = 'again';
           again.addEventListener('click', () => { sent = null; values = {}; errors = {}; page = ''; render(); });
@@ -350,15 +393,18 @@
         return;
       }
       if (paused) h('p', 'fm-closed fm-paused', wrap, loc('Biểu mẫu đang tạm đóng nên chưa nhận câu trả lời. Hãy quay lại sau.')).setAttribute('role', 'status');
+      renderOwn(wrap);
       if (s.closed === 1) return void h('p', 'fm-closed', wrap, loc('Biểu mẫu đã đóng, không nhận thêm câu trả lời.'));
       if (isPublic() && s.public !== 1) return void h('p', 'fm-closed', wrap, loc('Biểu mẫu này chỉ nhận câu trả lời của thành viên đã đăng nhập.'));
       if (!all.length) return void h('p', 'fm-note', wrap, loc('Biểu mẫu chưa có câu hỏi.'));
+      if (own?.left === 0) return;
       const readOnly = final || (!isPublic() && !liveTok);
       if (readOnly && !final) h('p', 'fm-closed', wrap, loc('Mở trang biểu mẫu để trả lời.'));
       const form = h('form', 'fm-form', wrap);
       form.noValidate = true;
       if (list.some((f) => f.required === 1)) h('p', 'fm-note', form, loc('Câu có dấu * là bắt buộc.'));
       if (F.sys(state).steps > 0) h('p', 'fm-note', form, loc('Câu trả lời sẽ được gửi đi duyệt.'));
+      if (F.sys(state).quiz === 1) h('p', 'fm-note', form, loc('Câu trả lời sẽ được chấm điểm.'));
       const progress = h('p', 'fm-progress', form);
       progress.id = 'fm-progress';
       progress.tabIndex = -1;
@@ -557,8 +603,9 @@
     const problem = (file) => (file.size > F.LIMITS.fileBytes ? { error: loc(`mỗi tệp tối đa {0} MB`, F.LIMITS.fileBytes >> 20) }
       : file.size === 0 ? { error: loc('tệp rỗng') } : {});
 
+    const random = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
     function secret() {
-      if (!visit) visit = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+      if (!visit) visit = random();
       return visit;
     }
     const withVisit = (body) => (isPublic() ? { ...body, visit: secret() } : body);
@@ -622,23 +669,28 @@
       else main.querySelector('.fm-error:not([hidden])')?.scrollIntoView({ block: 'center' });
     }
 
+    let attempt = { id: '', answers: '' };
     async function submitForm() {
       if (sending || final || (!isPublic() && !liveTok)) return;
       const { list } = book();
       errors = F.validate(list, values);
       if (Object.keys(errors).length) return showErrors();
+      const answers = F.answers(list, values), filled = JSON.stringify(answers);
+      if (attempt.answers !== filled) attempt = { id: random(), answers: filled };
       sending = true;
       render();
       let r = null, body = {};
       try {
-        r = await post('form-submit', () => ({ body: JSON.stringify(withVisit({ answers: F.answers(list, values) })), signal: AbortSignal.timeout(20000) }));
+        r = await post('form-submit', () => ({ body: JSON.stringify(withVisit({ id: attempt.id, answers })), signal: AbortSignal.timeout(20000) }));
         body = await r.json().catch(() => ({}));
       } catch (_) {
         r = null;
       }
       sending = false;
-      if (r?.status === 201) {
+      if (r?.status === 201 || r?.status === 200) {
+        attempt = { id: '', answers: '' };
         approval = Boolean(body.approval);
+        if (isObj(body.quiz)) own = body.quiz;
         sent = str(body.confirm) || loc('Cảm ơn bạn! Câu trả lời đã được ghi nhận.');
         values = {};
         reportDirty();
@@ -671,10 +723,11 @@
       root.classList.toggle('fm-final', final);
       state = st;
       render();
+      askOwn();
     }
     const live = window.Live.connect({
       onHello,
-      onBatch: (ops, st) => { state = st; render(); },
+      onBatch: (ops, st) => { state = st; render(); askOwn(); },
       onSettle: (refs, st) => { state = st; render(); },
       onStatus: (t) => { statusEl.textContent = t; statusEl.hidden = !t; },
       onNotice: toast,

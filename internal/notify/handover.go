@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"slices"
 
 	"teampages/internal/i18n"
 	"teampages/internal/pages"
@@ -15,11 +16,13 @@ import (
 // can open; Ref holds the words, so a page the old owner lost is still named as they knew it.
 const KindOwner = "owner"
 
-// Self means that the new owner took the pages, Other that the old owner did not give them.
+// Self means that the new owner took the pages, Other that the old owner did not give them, Tasks that a task board was
+// among them.
 type ownerRef struct {
 	New   bool                `json:"new,omitempty"`
 	Self  bool                `json:"self,omitempty"`
 	Other bool                `json:"other,omitempty"`
+	Tasks bool                `json:"tasks,omitempty"`
 	Count int                 `json:"n"`
 	Title string              `json:"title,omitempty"`
 	From  string              `json:"from,omitempty"`
@@ -31,6 +34,7 @@ type ownerRef struct {
 // Handover stores one note for the old owner and one for the new one, however many pages changed hands.
 func (s *Service) Handover(ctx context.Context, ev pages.HandoverEvent) {
 	ref := ownerRef{Self: ev.Actor.ID == ev.To.ID, Other: ev.Actor.ID != ev.From.ID, Count: len(ev.Pages), From: cmp.Or(ev.From.Name, ev.From.Email), To: cmp.Or(ev.To.Name, ev.To.Email), Stops: ev.Stops, Hooks: ev.Hooks}
+	ref.Tasks = slices.ContainsFunc(ev.Pages, func(p pages.HandoverPage) bool { return p.LiveKind == "tasks" })
 	var page string
 	if len(ev.Pages) == 1 {
 		page, ref.Title = ev.Pages[0].ID, ev.Pages[0].Title
@@ -111,6 +115,12 @@ func OwnerText(lang string, n Note, actor string) string {
 	}
 	if r.Hooks.End > 0 {
 		text += " " + i18n.Phrase(lang, "Dừng: {0} tự động hoá hoặc webhook của {1}, trừ khi người đó còn đủ quyền qua nhóm, cả team hoặc trang cha.", r.Hooks.End, r.From)
+	}
+	switch {
+	case r.Tasks && r.Other:
+		text += " " + i18n.Phrase(lang, "Bảng việc: chủ mới chỉ thấy giờ ghi từ lúc chuyển, không thấy giờ cũ; chủ cũ chỉ còn thấy giờ của mình.")
+	case r.Tasks:
+		text += " " + i18n.Phrase(lang, "Bảng việc: chủ mới thấy mọi giờ đã ghi, kể cả giờ cũ; chủ cũ chỉ còn thấy giờ của mình.")
 	}
 	return text
 }

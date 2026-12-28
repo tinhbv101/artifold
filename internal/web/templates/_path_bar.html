@@ -1,0 +1,21 @@
+{{define "path-bar"}}{{with .PathBar}}{{$b := .}}
+<nav id="path-bar" class="path-bar" aria-label="{{t "paths.bar_0" .Path.Title}}">
+  {{with .Prev}}<a href="/a/{{.PageID}}?path={{$b.Path.ID}}" class="btn-icon" rel="prev" title="{{.Title}}" aria-label="{{t "paths.prev_0" .Title}}">{{template "icon-arrow-left"}}</a>{{end}}
+  <a href="{{.Path.Path}}" class="min-w-0 flex-1 truncate text-sm hover:underline"><span class="tabular-nums text-muted">{{.N}}/{{len .Path.Steps}}</span> {{.Path.Title}}</a>
+  {{with .Others}}<a href="/paths" class="badge flex-none" title="{{t "paths.also_on_0" (len .)}}" aria-label="{{t "paths.also_on_0" (len .)}}">+{{len .}}</a>{{end}}
+  {{template "path-tick" $.BarTick}}
+  {{with .Next}}<a href="/a/{{.PageID}}?path={{$b.Path.ID}}" class="btn btn-ghost btn-sm flex-none" rel="next" title="{{.Title}}" aria-label="{{t "paths.next_0" .Title}}">{{t "paths.next"}}</a>{{end}}
+</nav>
+{{end}}{{end}}
+
+{{define "path-tick"}}
+{{if .Marked}}<span class="badge flex-none{{if .Done}} badge-ok{{end}}">{{if .Done}}{{t "paths.passed"}}{{else}}{{t "paths.quiz"}}{{end}}</span>
+{{else if and .Done (not .Ticked)}}<span class="badge badge-ok flex-none">{{t "paths.done"}}</span>
+{{else}}
+<form method="post" action="{{.Action}}/read" class="flex-none"{{if .Bar}} hx-post="{{.Action}}/read" hx-target="#path-bar" hx-swap="outerHTML"{{end}}>
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="read" value="{{if .Ticked}}0{{else}}1{{end}}">
+  {{if .Bar}}<input type="hidden" name="from" value="page">{{end}}
+  <button id="tick-{{.ID}}" class="btn btn-sm {{if .Ticked}}btn-ghost{{else}}btn-primary{{end}}" aria-pressed="{{.Ticked}}"{{if not .Bar}} aria-label="{{t "paths.read"}}: {{.Title}}"{{end}}>{{if .Ticked}}✓ {{end}}{{t "paths.read"}}</button>
+</form>
+{{end}}{{end}}

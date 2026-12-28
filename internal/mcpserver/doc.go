@@ -23,7 +23,7 @@ const docReadDesc = "Read a document page's live blocks in order (id, type, text
 	" comment threads per block, pending suggestions (track changes; block text and Markdown show only accepted text), and who is editing now. Images appear in the Markdown as ![alt](image:<block id>); keep that form to keep the image." +
 	" A block shared from another document comes back as a link (page, source_block), never as its text: read the source page with doc_read." +
 	" A check block may carry assignee (e-mail of the one person it is given to) and due (YYYY-MM-DD); in the Markdown they end the line: - [ ] text (@name, 2026-12-31), (@name) or (@, 2026-12-31)." +
-	" assignee_lost means that person can no longer open the page; the Markdown then names them by number, (@~12): keep it to keep them." + pollReadDesc +
+	" assignee_lost means that person can no longer open the page; the Markdown then names them by number, (@~12): keep it to keep them." + decisionReadDesc + pollReadDesc +
 	" Any member who can view the page may read."
 
 const docWriteDesc = "Change a document page's live blocks (edit access needed); people watching see it at once under your name. Ops run in order and atomically:" +
@@ -36,7 +36,7 @@ const docWriteDesc = "Change a document page's live blocks (edit access needed);
 	" A code block takes lang, e.g. go, python, sql, json (Markdown ```go); lang mermaid is drawn as a diagram (flowchart, sequenceDiagram, erDiagram, classDiagram; ≤200 nodes) and lang math as a formula (LaTeX, ≤4000 characters, no \\def or \\newcommand)." +
 	" A heading with fold open|closed lets readers fold its section, which starts in that state (Markdown # Title <!-- fold:closed -->); every section shows in print and PDF. In an update, \"\" clears tone, lang or fold." +
 	" A check block takes assignee (one person who can view the page, by e-mail) and due (YYYY-MM-DD); that person is notified once. In an update, \"\" clears either; a change of text keeps both." +
-	" In markdown a check line may end with (@name, 2026-12-31), (@name) or (@, 2026-12-31), where name is an e-mail, the part before its @ or a full name; a name that fits nobody or several people stays as text, and \\(@ keeps any such ending as text." + pollWriteDesc +
+	" In markdown a check line may end with (@name, 2026-12-31), (@name) or (@, 2026-12-31), where name is an e-mail, the part before its @ or a full name; a name that fits nobody or several people stays as text, and \\(@ keeps any such ending as text." + decisionWriteDesc + pollWriteDesc +
 	" text is inline Markdown: **bold**, *italic*, `code`, [link](https://…). Read first and write only what changes; at most 200 ops per call."
 
 type DocReadIn struct {
@@ -63,6 +63,12 @@ type DocBlockOut struct {
 	Source       string `json:"source_block,omitempty" jsonschema:"embed: the block of page it shows, a heading with its section; read it with doc_read on page, which needs your own access"`
 	// Poll is set on a poll; its results only when this reader may see them.
 	Poll *DocPollOut `json:"poll,omitempty"`
+	// The rest is set on a decision, a quote with that tone.
+	Status        string `json:"status,omitempty" jsonschema:"decision: proposed, decided or replaced"`
+	DecidedBy     string `json:"decided_by,omitempty" jsonschema:"decision: e-mail of the person"`
+	DecidedByLost bool   `json:"decided_by_lost,omitempty"`
+	Day           string `json:"day,omitempty" jsonschema:"decision: YYYY-MM-DD"`
+	ReplacedBy    string `json:"replaced_by,omitempty" jsonschema:"decision: the newer one, #block=<id> on this page or /a/<page>#block=<id>"`
 }
 
 type DocReplyOut struct {
@@ -97,7 +103,7 @@ type DocInsert struct {
 	Text     string     `json:"text,omitempty"`
 	Level    int        `json:"level,omitempty"`
 	Fold     string     `json:"fold,omitempty" jsonschema:"heading: open or closed"`
-	Tone     string     `json:"tone,omitempty" jsonschema:"quote: note, tip, warning or danger"`
+	Tone     string     `json:"tone,omitempty" jsonschema:"quote: note, tip, warning, danger or decision"`
 	Lang     string     `json:"lang,omitempty" jsonschema:"code: language, or mermaid or math"`
 	Checked  bool       `json:"checked,omitempty"`
 	Rows     [][]string `json:"rows,omitempty"`
@@ -108,6 +114,7 @@ type DocInsert struct {
 	Assignee string     `json:"assignee,omitempty" jsonschema:"check: e-mail of someone who can view the page"`
 	Due      string     `json:"due,omitempty" jsonschema:"check: day, YYYY-MM-DD"`
 	Poll     *DocPollIn `json:"poll,omitempty"`
+	DecisionFields
 }
 
 type DocUpdate struct {
@@ -126,6 +133,7 @@ type DocUpdate struct {
 	Poll     *DocPollIn `json:"poll,omitempty"`
 	// ClearVotes deletes the votes of the poll together with the change that needs it.
 	ClearVotes bool `json:"clear_votes,omitempty" jsonschema:"deletes every vote of the poll; only when the user agreed"`
+	DecisionFields
 }
 
 type DocMove struct {
@@ -173,6 +181,7 @@ type DocWriteIn struct {
 type DocWriteOut struct {
 	Seq int64    `json:"seq"`
 	IDs []string `json:"ids" jsonschema:"ids of the blocks and comments this call created, in op order"`
+	DecisionNotes
 }
 
 var imageRefRe = regexp.MustCompile(`(?m)^(\s*!\[.*\]\()image:([A-Za-z0-9_.~:@+-]{1,40})\)\s*$`)
@@ -229,6 +238,7 @@ func docBlockOut(b doc.Block, people doc.People) DocBlockOut {
 	if b.Type == "check" {
 		o.Assignee, o.AssigneeLost, o.Due = people.Ref(b.Who), b.Who != 0 && !people.Has(b.Who), b.Due
 	}
+	decisionOut(&o, b, people)
 	if b.Type == "code" {
 		o.Text = doc.PlainText(b.Runs)
 	} else {
@@ -261,6 +271,7 @@ func (h *handler) docWrite(ctx context.Context, req *mcp.CallToolRequest, in Doc
 		return nil, DocWriteOut{}, liveErr("doc_write", doc.Kind.Name, err)
 	}
 	var made, cleared []string
+	var notes doc.Notes
 	for _, o := range in.Ops {
 		if o.Update != nil && o.Update.ClearVotes {
 			cleared = append(cleared, o.Update.ID)
@@ -271,7 +282,7 @@ func (h *handler) docWrite(ctx context.Context, req *mcp.CallToolRequest, in Doc
 			return nil, &live.ConflictError{ID: "the document"}
 		}
 		d := doc.Load(recs)
-		e := &docEdit{blocks: d.Blocks(), threads: map[string]doc.Comment{}, ids: ids, people: people}
+		e := &docEdit{blocks: d.Blocks(), threads: map[string]doc.Comment{}, ids: ids, people: people, page: in.ID}
 		for _, c := range d.Threads() {
 			e.threads[c.ID] = c
 		}
@@ -280,7 +291,7 @@ func (h *handler) docWrite(ctx context.Context, req *mcp.CallToolRequest, in Doc
 				return nil, &live.RefusedError{Reason: fmt.Sprintf("thao tác %d: %v", i+1, err)}
 			}
 		}
-		made = e.made
+		made, notes = e.made, e.notes
 		return e.ops, nil
 	})
 	if err != nil {
@@ -292,7 +303,7 @@ func (h *handler) docWrite(ctx context.Context, req *mcp.CallToolRequest, in Doc
 	if h.polls != nil && (in.ClearVotes || len(cleared) > 0) {
 		h.polls.Cleared(in.ID)
 	}
-	return nil, DocWriteOut{Seq: seq, IDs: made}, nil
+	return nil, DocWriteOut{Seq: seq, IDs: made, DecisionNotes: notesOut(notes)}, nil
 }
 
 type docEdit struct {
@@ -302,6 +313,8 @@ type docEdit struct {
 	ops     []live.Op
 	made    []string
 	people  doc.People
+	page    string
+	notes   doc.Notes
 }
 
 func (h *handler) docPeople(ctx context.Context, u auth.User, pageID string) (doc.People, error) {
@@ -419,7 +432,8 @@ func shape(b doc.Block, text string, rows [][]string) doc.Block {
 		b.Checked = 0
 	}
 	if b.Type == "table" || b.Type == "image" || b.Type == "divider" {
-		b.Runs, b.Who, b.Due = nil, 0, ""
+		b = b.WithoutDecision()
+		b.Runs = nil
 	}
 	if b.Type != "table" {
 		b.Rows = nil
@@ -449,6 +463,9 @@ func (e *docEdit) one(o DocOp) error {
 		if err := e.assign(&b, &in.Assignee, &in.Due); err != nil {
 			return err
 		}
+		if err := e.decide(&b, in.DecisionFields); err != nil {
+			return err
+		}
 		if in.Poll != nil {
 			if b.Poll, err = e.poll(in.Poll, nil); err != nil {
 				return err
@@ -464,15 +481,22 @@ func (e *docEdit) one(o DocOp) error {
 			return err
 		}
 		b := e.blocks[i]
+		was := b.IsDecision()
 		if typ := cmp.Or(derefOr(up.Type, ""), b.Type); typ != b.Type {
 			b.Type, b.Fold, b.Tone, b.Lang, b.Poll = typ, "", "", "", nil
 		}
 		b.Level = derefOr(up.Level, b.Level)
 		b.Alt = derefOr(up.Alt, b.Alt)
+		b.Fold, b.Tone, b.Lang = derefOr(up.Fold, b.Fold), derefOr(up.Tone, b.Tone), derefOr(up.Lang, b.Lang)
+		if b.IsDecision() != was || !was && (b.Status != "" || b.Newer != "") {
+			b = b.WithoutDecision()
+		}
 		if err := e.assign(&b, up.Assignee, up.Due); err != nil {
 			return err
 		}
-		b.Fold, b.Tone, b.Lang = derefOr(up.Fold, b.Fold), derefOr(up.Tone, b.Tone), derefOr(up.Lang, b.Lang)
+		if err := e.decide(&b, up.DecisionFields); err != nil {
+			return err
+		}
 		if up.Checked != nil {
 			b.Checked = flag(*up.Checked)
 		}
@@ -558,11 +582,17 @@ func (e *docEdit) markdown(m DocMarkdown) error {
 	default:
 		return errors.New(`mode chỉ nhận "replace" hoặc "append"`)
 	}
-	for _, b := range doc.FromMarkdownFor(text, named) {
-		if !keepPoll(&b, old, used, e.ids) {
+	blocks, notes := doc.ReadMarkdown(text, named)
+	e.notes.Names = append(e.notes.Names, notes.Names...)
+	e.keepDecisions(blocks, old, used)
+	for i := range blocks {
+		if b := &blocks[i]; b.ID == "" && !keepPoll(b, old, used, e.ids) {
 			b.ID = e.ids()
 			e.made = append(e.made, b.ID)
 		}
+	}
+	e.settleLinks(blocks)
+	for _, b := range blocks {
 		if err := e.place(len(e.blocks), b); err != nil {
 			return err
 		}

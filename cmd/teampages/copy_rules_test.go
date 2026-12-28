@@ -34,17 +34,18 @@ import (
 
 var copiedTables = map[string]string{
 	"pages": "the new page", "page_versions": "version 1 of the new page", "live_stores": "made with the records", "live_records": "by the rules of the kind",
-	"doc_tasks": "made from the copied blocks", "doc_task_pages": "made from the copied blocks", "page_refs": "made by the indexer", "page_search": "made by the indexer",
+	"doc_tasks": "made from the copied blocks", "doc_task_pages": "made from the copied blocks", "doc_decisions": "made from the copied blocks", "doc_decision_pages": "made from the copied blocks", "page_refs": "made by the indexer", "page_search": "made by the indexer",
 	"form_sheets": "a new form gets its own new sheet", "audit_log": "one entry for the new page", "task_notices": "marks kept tasks as known",
 	"semantic_pages": "made by the indexer", "semantic_chunks": "made by the indexer",
+	"form_quizzes": "for whoever may edit the source",
 }
 
 var leftTables = []string{
 	"page_shares", "page_group_shares", "page_guests", "page_links", "page_link_saved", "page_pins", "page_comments", "page_guest_comments",
 	"page_data_sources", "live_snapshots", "live_drafts", "live_op_ids", "live_moves", "notifications", "page_tags", "page_visits", "page_watch",
-	"review_rounds", "review_reviewers", "read_rounds", "page_freshness", "page_views_user", "page_views_public", "form_flows", "form_requests", "form_files",
+	"review_rounds", "review_reviewers", "read_rounds", "page_freshness", "page_views_user", "page_views_public", "form_flows", "form_requests", "form_files", "form_quiz_results",
 	"site_pages", "sites", "webhooks_in", "webhooks_out", "automations", "forge_status", "forge_hooks", "retention_warnings", "attachments", "access_requests",
-	"comment_refs", "reminders", "poll_terms", "poll_votes", "poll_cleared", "glossary_terms",
+	"comment_refs", "reminders", "poll_terms", "poll_votes", "poll_cleared", "glossary_terms", "team_events", "time_log", "time_clocks", "goal_results", "path_steps",
 }
 
 func TestEveryTableThatPointsToAPageIsCopiedOrLeftOnPurpose(t *testing.T) {

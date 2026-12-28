@@ -34,6 +34,7 @@ Chủ mới tự bật lại nếu cần. Chuyển trang trở lại cũng khôn
 - Những người, nhóm và khách đang được chia sẻ.
 - Biểu mẫu và trang tính câu trả lời luôn được chuyển cùng nhau, kể cả khi một trong hai đang ở trong thùng rác.
 - Tự động hoá và webhook vẫn thuộc người đã tạo. Chúng dừng khi người đó không còn đủ quyền với trang: việc ghi vào trang cần quyền sửa, webhook gửi đi cần quyền xem. Màn hình xác nhận và thông báo ghi số quy tắc và webhook của chủ cũ đặt ngay trên các trang này; con số đó không gồm quy tắc của cả không gian làm việc và quy tắc ở trang khác có ghi vào đây.
+- Giờ mọi người đã ghi trên bảng việc. Khi bạn tự chuyển trang, chủ mới thấy các giờ đó, kể cả giờ và ghi chú cũ; chủ cũ chỉ còn thấy giờ của mình.
 
 Nếu chủ cũ đang phụ trách ngày xem lại, chủ mới thay họ. Cả hai người đều nhận thông báo và việc chuyển được ghi vào nhật ký.
 
@@ -44,5 +45,7 @@ Nếu chủ cũ đang phụ trách ngày xem lại, chủ mới thay họ. Cả 
 3. Nhập email chủ mới, xem số lượng rồi xác nhận.
 
 Mọi trang của người đó được chuyển, kể cả trang trong thùng rác. Bạn chỉ thấy số lượng, không thấy tên trang. Nếu chủ mới vượt hạn mức hoặc không thuộc không gian làm việc, màn hình báo trước nhưng bạn vẫn chuyển được.
+
+Khi bạn chuyển trang của người khác, chủ mới chỉ thấy giờ ghi trên bảng việc từ lúc chuyển. Giờ và ghi chú cũ, kể cả của đồng hồ đang chạy, chỉ còn người ghi thấy; chuyển lại cho chủ cũ cũng không hiện lại.
 
 Khoá API và Claude không chuyển chủ trang được.

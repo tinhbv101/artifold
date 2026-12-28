@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"teampages/internal/live/dashboard"
+	"teampages/internal/notify"
 	"teampages/internal/pages"
 )
 
@@ -411,7 +413,7 @@ func (h *handler) notifications(ctx context.Context, req *mcp.CallToolRequest, i
 	}
 	out := NotificationsOut{Items: make([]NotificationOut, 0, len(items)), Unread: unread}
 	for _, it := range items {
-		out.Items = append(out.Items, NotificationOut{it.ID, it.Kind, it.PageID, it.PageTitle, it.ActorName, it.Ref, rfc3339(it.CreatedAt), it.Read, it.Memo})
+		out.Items = append(out.Items, NotificationOut{it.ID, it.Kind, it.PageID, it.PageTitle, it.ActorName, cmp.Or(notify.EventText(u.Lang, it.Note, it.ActorName), notify.TimeOffText(u.Lang, it.Note, it.ActorName), notify.GoalText(u.Lang, it.Note), it.Ref), rfc3339(it.CreatedAt), it.Read, it.Memo})
 	}
 	return nil, out, nil
 }

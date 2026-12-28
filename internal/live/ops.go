@@ -176,11 +176,13 @@ type Kind struct {
 	Restored func(ctx context.Context, d *sql.DB, pageID string, cur []Record, ops []Op) ([]Op, []string, error)
 }
 
-// IndexBatch is one write as Kind.Index sees it; Changed holds the records as the batch leaves them.
+// IndexBatch is one write as Kind.Index sees it; Ops are those that were carried out, in order, and Changed holds the records as the batch
+// leaves them.
 type IndexBatch struct {
 	PageID  string
 	By      Author
 	Now     time.Time
+	Ops     []Op
 	Changed []Record
 }
 

@@ -45,6 +45,13 @@
     {{$n := 0}}{{if eq .URL "/activity"}}{{$n = $unread}}{{else if eq .URL "/approvals"}}{{$n = $waiting}}{{end}}
     <a href="{{.URL}}" class="side-link"{{if .Active}} aria-current="page"{{end}} title="{{t .Label}}"{{if $n}} aria-label="{{if eq .URL "/activity"}}{{t .Label}} {{t "layout.0_unread" $n}}{{else}}{{t "approvals.waiting_0" $n}}{{end}}"{{end}}>{{template "icon" .Icon}}<span class="side-text">{{t .Label}}</span>{{if $n}}<span class="side-count"{{if eq .URL "/activity"}} data-unread-badge{{end}} aria-hidden="true">{{if gt $n 99}}99+{{else}}{{$n}}{{end}}</span>{{end}}</a>
     {{end}}
+    {{with .TeamNav}}
+    <button type="button" class="tree-head side-text" id="side-team" data-team-fold aria-expanded="true" aria-controls="team-nav">{{t "nav.team"}}</button>
+    <div role="group" id="team-nav" aria-labelledby="side-team">
+      {{range .}}<a href="{{.URL}}" class="side-link"{{if .Active}} aria-current="page"{{end}} title="{{t .Label}}">{{template "icon" .Icon}}<span class="side-text">{{t .Label}}</span></a>
+      {{end}}
+    </div>
+    {{end}}
   </nav>
   {{template "tree-panel" .}}
   <div class="side-foot">

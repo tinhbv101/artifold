@@ -119,6 +119,7 @@ func (s *Store) applyIn(ctx context.Context, tx *sql.Tx, pageID string, by Autho
 	res := Result{Applied: []Record{}, Skipped: []string{}}
 	b := &batch{k: k, by: by, locked: locked && by.ID != 0, now: now, seq: seq, rows: map[key]*row{}, work: batchWork{steps: mergeBudget, follow: followBytes}, src: &storedPage{ctx, tx, pageID}}
 	ids := opIDs{uid: by.ID}
+	var carried []Op
 	for _, o := range ops {
 		if err := checkOpShape(o); err != nil {
 			return Result{}, opIDs{}, err
@@ -150,6 +151,7 @@ func (s *Store) applyIn(ctx context.Context, tx *sql.Tx, pageID string, by Autho
 			continue
 		}
 		ids.applied(o.OpID)
+		carried = append(carried, o)
 	}
 	rows, order := b.rows, b.order
 	for _, m := range b.moves {
@@ -200,7 +202,7 @@ func (s *Store) applyIn(ctx context.Context, tx *sql.Tx, pageID string, by Autho
 		for i, rk := range order {
 			changed[i] = Record{Coll: rk.coll, ID: rk.id, Data: rows[rk].data, Seq: seq, Deleted: !rows[rk].live}
 		}
-		if res.Assigned, err = k.Index(ctx, tx, IndexBatch{PageID: pageID, By: by, Now: now, Changed: changed}); err != nil {
+		if res.Assigned, err = k.Index(ctx, tx, IndexBatch{PageID: pageID, By: by, Now: now, Ops: carried, Changed: changed}); err != nil {
 			return Result{}, opIDs{}, err
 		}
 	}

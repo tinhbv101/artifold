@@ -10,18 +10,18 @@
   }
 
   function bridge(frame, deps) {
-    var answer = function (d, ok) {
-      if (frame.contentWindow) frame.contentWindow.postMessage({ k: "embed-frame", n: d.n, ok: ok }, "*");
+    var answer = function (d, ok, more) {
+      if (frame.contentWindow) frame.contentWindow.postMessage(Object.assign({ k: "embed-frame", n: d.n, ok: ok }, more), "*");
     };
     var onMessage = function (e) {
       var d = e.data;
       if (e.source !== frame.contentWindow || !deps.trusted() || !d || d.k !== "embed-frame" || typeof d.n !== "number") return;
       if (!valid(d)) return answer(d, false);
-      deps.fetchURL("/a/" + d.page + "/frame-url?embed=1").then(function (url) {
+      deps.fetchURL("/a/" + d.page + "/frame-url?embed=1").then(function (page) {
         var child = frame.contentWindow && frame.contentWindow.frames[d.name];
-        if (!child || typeof url !== "string") return answer(d, false);
-        child.location.replace(url.split("#")[0] + "#embed" + (d.chart ? "&chart=" + encodeURIComponent(d.chart) : ""));
-        answer(d, true);
+        if (!child || typeof page.url !== "string") return answer(d, false);
+        child.location.replace(page.url.split("#")[0] + "#embed" + (d.chart ? "&chart=" + encodeURIComponent(d.chart) : "") + (d.slides === true ? "&slides" : ""));
+        answer(d, true, d.slides === true ? { slides: true, title: page.title } : {});
       }).catch(function () { answer(d, false); });
     };
     return { onMessage: onMessage };
@@ -33,7 +33,7 @@
   async function fetchURL(path) {
     var res = await fetch(path, { headers: { "X-Requested-With": "fetch" }, credentials: "same-origin" });
     if (!res.ok) throw new Error(String(res.status));
-    return (await res.json()).url;
+    return res.json();
   }
 
   document.addEventListener("DOMContentLoaded", function () {

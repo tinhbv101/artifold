@@ -61,7 +61,7 @@ type Sender interface {
 }
 
 const (
-	queueSize = 256
+	queueSize = 4096
 	workers   = 2
 )
 
@@ -177,7 +177,13 @@ func (w *Worker) message(ctx context.Context, n notify.Note) (Message, bool, err
 		}
 		n = open
 	}
-	if n.Kind == notify.KindOwner || n.Kind == notify.KindBulk {
+	if n.Kind == notify.KindEvent {
+		open, err := w.notes.EventOpen(ctx, n)
+		if err != nil || !open {
+			return Message{}, false, err
+		}
+	}
+	if n.Kind == notify.KindOwner || n.Kind == notify.KindBulk || n.Kind == notify.KindEvent || n.Kind == notify.KindTimeOff || n.Kind == notify.KindGoal {
 		return w.ownerMessage(ctx, n)
 	}
 	if n.Kind == notify.KindReminder {
@@ -242,9 +248,12 @@ func (w *Worker) ownerMessage(ctx context.Context, n notify.Note) (Message, bool
 	if err != nil {
 		return Message{}, false, err
 	}
-	name := cmp.Or(actor.Name, actor.Email)
-	return Message{Title: "Artifold", Body: cmp.Or(notify.OwnerText(u.Lang, n, name), notify.BulkText(u.Lang, n, name)), PageID: n.PageID, Ref: "p",
-		Collapse: cmp.Or(n.PageID, n.Kind), Badge: unread, Kind: notify.KindAutomation}, true, nil
+	name, collapse := cmp.Or(actor.Name, actor.Email), cmp.Or(n.PageID, n.Kind)
+	if n.Kind == notify.KindEvent {
+		collapse += "-" + strconv.FormatInt(n.ID, 10)
+	}
+	return Message{Title: "Artifold", Body: cmp.Or(notify.OwnerText(u.Lang, n, name), notify.BulkText(u.Lang, n, name), notify.EventText(u.Lang, n, name), notify.TimeOffText(u.Lang, n, name), notify.GoalText(u.Lang, n)), PageID: n.PageID, Ref: "p",
+		Collapse: collapse, Badge: unread, Kind: notify.KindAutomation}, true, nil
 }
 
 func (w *Worker) reminderMessage(ctx context.Context, n notify.Note) (Message, bool, error) {

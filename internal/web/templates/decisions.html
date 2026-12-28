@@ -1,0 +1,64 @@
+{{define "decision-status"}}<span class="badge{{if eq . "decided"}} badge-ok{{else if eq . "proposed"}} badge-clay{{end}}">{{t (printf "decisions.status_%s" .)}}</span>{{end}}
+
+{{define "content"}}{{with .Decisions}}{{$d := .}}
+<div class="touch-area mx-auto max-w-3xl space-y-6">
+  <div class="min-w-0">
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "decisions.title"}}</h1>{{template "help-link" "decisions"}}</div>
+    <p class="mt-1 text-sm text-muted">{{t "decisions.scope"}}</p>
+  </div>
+  <form method="get" action="/decisions" class="card grid gap-3 sm:grid-cols-2 sm:items-end" role="search" aria-label="{{t "decisions.search"}}">
+    <label class="block min-w-0">
+      <span class="text-sm font-medium">{{t "decisions.search"}}</span>
+      <input type="search" name="q" value="{{.Query}}" maxlength="80" class="input mt-1" autocomplete="off">
+    </label>
+    <label class="block min-w-0">
+      <span class="text-sm font-medium">{{t "decisions.status"}}</span>
+      <select name="status" class="input mt-1">
+        <option value="">{{t "decisions.any_status"}}</option>
+        {{range .Statuses}}<option value="{{.}}"{{if eq . $d.Status}} selected{{end}}>{{t (printf "decisions.status_%s" .)}}</option>{{end}}
+      </select>
+    </label>
+    <label class="block min-w-0">
+      <span class="text-sm font-medium">{{t "decisions.who"}}</span>
+      <select name="who" class="input mt-1">
+        <option value="">{{t "decisions.anyone"}}</option>
+        {{range .People}}<option value="{{.ID}}"{{if eq .ID $d.Who}} selected{{end}}>{{.Name}}</option>{{end}}
+      </select>
+    </label>
+    <label class="block min-w-0">
+      <span class="text-sm font-medium">{{t "decisions.page"}}</span>
+      <select name="page" class="input mt-1">
+        <option value="">{{t "decisions.any_page"}}</option>
+        {{range .Pages}}<option value="{{.ID}}"{{if eq .ID $d.Page}} selected{{end}}>{{.Title}}</option>{{end}}
+      </select>
+    </label>
+    <div class="flex flex-wrap gap-2 sm:col-span-2">
+      <button class="btn btn-ghost">{{t "common.filter"}}</button>
+      {{if .Filtered}}<a href="/decisions" class="btn btn-ghost">{{t "decisions.clear"}}</a>{{end}}
+    </div>
+  </form>
+  {{if .Cut}}<p class="text-sm text-muted">{{t "decisions.cut_0" .Max}}</p>{{end}}
+  {{if .Building}}<p class="text-sm text-muted" role="status">{{t "decisions.building"}}</p>{{end}}
+  {{if .Items}}
+  <ul class="sheet" aria-label="{{t "decisions.title"}}">
+    {{range .Items}}
+    <li class="sheet-row items-start">
+      <div class="min-w-0 flex-1 space-y-1 break-words text-sm">
+        <h2 class="text-base font-semibold"><a href="{{.Path}}" class="hover:underline">{{.Text}}</a></h2>
+        <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted">
+          {{template "decision-status" .Status}}
+          {{if .On}}<time datetime="{{.Day}}">{{.On}}</time>{{end}}
+          {{if .Lost}}<span>{{t "decisions.lost"}}</span>{{else if .Name}}<span>{{.Name}}</span>{{end}}
+          <span class="min-w-0">{{.Title}}</span>
+        </p>
+        {{with .Newer}}<p class="text-muted">{{t "decisions.newer"}} <a href="{{.Path}}" class="inline-link">{{.Text}}</a></p>{{end}}
+      </div>
+    </li>
+    {{end}}
+  </ul>
+  {{if .More}}<p class="text-sm text-muted" role="status">{{t "decisions.more_0" .Max}}</p>{{end}}
+  {{else}}
+  <div class="empty"><p class="text-muted">{{if .Filtered}}{{t "decisions.no_match"}}{{else}}{{t "decisions.empty"}}{{end}}</p></div>
+  {{end}}
+</div>
+{{end}}{{end}}

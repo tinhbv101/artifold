@@ -370,3 +370,63 @@ test('the dialog opens with the focus on the chosen time', () => {
   r.click({ remind: '/reminders/7', at: '2027-01-05T03:30:00Z' });
   assert.deepEqual(r.focused, ['hour', 'pick']);
 });
+
+test('the fresh address waits while a document is presented, comes after it, and cannot be put off for ever', async () => {
+  const a = open({ endpoint: '/p/TOK/frame-url' }), hour = 3600000, start = Date.now();
+  const later = (ms) => { a.context.Date = class extends Date { static now() { return start + ms; } }; };
+  const back = async () => { a.fire('visibilitychange'); await a.tick(); return a.fetched.filter((u) => u.includes('own=1')).length; };
+  a.say({ k: 'presenting', on: true });
+  later(hour);
+  assert.equal(await back(), 0);
+  a.say({ k: 'presenting', on: false });
+  await a.tick();
+  assert.equal(await back(), 1, 'once, right after leaving');
+  a.load();
+  a.say({ k: 'presenting', on: true });
+  later(2 * hour);
+  assert.equal(await back(), 1);
+  a.say({ k: 'presenting', on: true });
+  later(5 * hour + 60000);
+  a.say({ k: 'presenting', on: true });
+  assert.equal(await back(), 2, 'four hours after the first claim');
+});
+
+test('leaving a presentation reloads nothing that was not put off, and a strange page cannot claim one', async () => {
+  const a = open({ endpoint: '/p/TOK/frame-url' }), start = Date.now();
+  a.say({ k: 'presenting', on: true });
+  a.context.Date = class extends Date { static now() { return start + 3600000; } };
+  a.say({ k: 'presenting', on: false });
+  await a.tick();
+  assert.deepEqual(a.fetched, []);
+  a.load();
+  a.say({ k: 'presenting', on: true });
+  a.fire('visibilitychange');
+  await a.tick();
+  assert.equal(a.fetched.length, 1);
+});
+
+test('a page learns who is away, again after a while elsewhere, and forgets it with the access', async () => {
+  const a = open({ live: '', away: '/a/ID/away' }), said = () => JSON.parse(JSON.stringify(a.posted.filter((m) => m.k === 'away')));
+  let answer = { ok: true, status: 200, json: async () => ({ today: '2027-01-01', days: { 2: { '2027-01-04': 3 } } }) }, now = Date.now();
+  a.context.fetch = async (u) => { a.fetched.push(u); return answer; };
+  a.context.Date = { now: () => now };
+  const back = async (ms) => { now += ms; a.fire('visibilitychange', {}); await a.tick(); };
+  await a.tick();
+  assert.deepEqual(a.fetched, ['/a/ID/away']);
+  await back(1000);
+  assert.equal(a.fetched.length, 1);
+  await back(61000);
+  assert.deepEqual(said().at(-1), { k: 'away', today: '2027-01-01', days: { 2: { '2027-01-04': 3 } } });
+  const before = said().length;
+  answer = { ok: false, status: 502 };
+  await back(61000);
+  a.context.fetch = async () => { throw new Error('offline'); };
+  await back(61000);
+  assert.equal(said().length, before, 'a hiccup changes nothing');
+  a.context.fetch = async () => ({ ok: false, status: 404 });
+  await back(61000);
+  assert.deepEqual(said().at(-1), { k: 'away', days: {} });
+  const none = open({ live: '' });
+  await none.tick();
+  assert.deepEqual([none.fetched, none.posted.filter((m) => m.k === 'away')], [[], []]);
+});

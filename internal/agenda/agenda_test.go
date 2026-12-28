@@ -19,7 +19,10 @@ import (
 	"teampages/internal/live/tasks"
 	"teampages/internal/notify"
 	"teampages/internal/pages"
+	"teampages/internal/paths"
+	"teampages/internal/teamevents"
 	"teampages/internal/templates"
+	"teampages/internal/timeoff"
 )
 
 type liveAccess struct {
@@ -40,7 +43,11 @@ type env struct {
 	ps    *pages.Service
 	live  *live.Server
 	notes *notify.Store
+	meets *teamevents.Service
+	off   *timeoff.Service
 	now   time.Time
+
+	reading *paths.Service
 }
 
 var (
@@ -62,7 +69,12 @@ func newEnv(t *testing.T) *env {
 	e.ps = pages.NewService(d, e.users, t.TempDir(), pages.Limits{MaxFileBytes: 6 << 20, MaxVersionBytes: 6 << 20, MaxFiles: 50}, live.Markers(kinds), clock)
 	e.live = live.NewServer(live.NewStore(d, clock), live.NewHub(), liveAccess{e.ps, e.users}, []byte("test signing key"), kinds, clock)
 	e.notes = notify.NewStore(d, clock)
-	e.Service = New(Deps{DB: d, Pages: e.ps, Live: e.live, Tasks: doc.NewTaskIndex(d), Notify: e.notes, Now: clock})
+	e.meets = teamevents.New(teamevents.Deps{DB: d, Pages: e.ps, Notify: e.notes, AdminEmail: "admin@example.com", Now: clock,
+		Audit: func(context.Context, int64, string, string, map[string]any) {}, Push: func([]notify.Note) {}})
+	e.off = timeoff.New(timeoff.Deps{DB: d, AdminEmail: "admin@example.com", Now: clock, Audit: func(context.Context, int64, string, string, map[string]any) {}})
+	e.reading = paths.New(paths.Deps{DB: d, Events: e.meets, Pages: e.ps, Notify: e.notes, AdminEmail: "admin@example.com", Now: clock,
+		Audit: func(context.Context, int64, string, string, map[string]any) {}, Push: func([]notify.Note) {}})
+	e.Service = New(Deps{DB: d, Pages: e.ps, Live: e.live, Tasks: doc.NewTaskIndex(d), Notify: e.notes, Events: e.meets, TimeOff: e.off, Paths: e.reading, Now: clock})
 	return e
 }
 

@@ -224,7 +224,7 @@ func validSource(typ string, raw json.RawMessage) error {
 	col := func(c string) bool { return c == "" || colRe.MatchString(c) }
 	switch s.Kind {
 	case "sheet":
-		if s.View != "" || !validRange(s.Range) {
+		if s.View != "" || !ValidRange(s.Range) {
 			return errors.New("nguồn bảng tính cần vùng dạng A1:C10 hoặc Trang!A1:C10")
 		}
 	case "db":
@@ -247,7 +247,8 @@ func validSource(typ string, raw json.RawMessage) error {
 	return nil
 }
 
-func validRange(s string) bool {
+// ValidRange reports whether s names cells of a sheet, such as B2, A1:C10 or Tab!A1:C10.
+func ValidRange(s string) bool {
 	m := rangeRe.FindStringSubmatch(s)
 	return m != nil && (m[1] == "" || sheet.ValidTabName(m[1]))
 }

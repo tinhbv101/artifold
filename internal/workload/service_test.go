@@ -17,6 +17,7 @@ import (
 	"teampages/internal/live/tasks"
 	"teampages/internal/pages"
 	"teampages/internal/templates"
+	"teampages/internal/timeoff"
 )
 
 type liveAccess struct {
@@ -31,6 +32,7 @@ func (a liveAccess) UserName(ctx context.Context, id int64) (string, error) {
 
 type env struct {
 	*Service
+	off   *timeoff.Service
 	t     *testing.T
 	users *auth.Store
 	ps    *pages.Service
@@ -51,7 +53,9 @@ func newEnv(t *testing.T) *env {
 	ps := pages.NewService(d, users, t.TempDir(), pages.Limits{MaxFileBytes: 6 << 20, MaxVersionBytes: 6 << 20, MaxFiles: 50}, live.Markers(kinds), time.Now)
 	srv := live.NewServer(live.NewStore(d, time.Now), live.NewHub(), liveAccess{ps, users}, []byte("test signing key"), kinds, time.Now)
 	now := time.Date(2026, 12, 23, 0, 30, 0, 0, time.FixedZone("ICT", 7*3600))
-	return &env{Service: New(d, users, func() time.Time { return now }), t: t, users: users, ps: ps, live: srv}
+	clock := func() time.Time { return now }
+	off := timeoff.New(timeoff.Deps{DB: d, AdminEmail: "admin@example.com", Now: clock, Audit: func(context.Context, int64, string, string, map[string]any) {}})
+	return &env{Service: New(d, users, off, clock), off: off, t: t, users: users, ps: ps, live: srv}
 }
 
 func (e *env) check(err error) {

@@ -10,8 +10,10 @@ See everything that is waiting for you in one place, ordered by day. Only you se
 - **Page to confirm**: pages somebody asked you to confirm you have read.
 - **Review day** of the pages you are in charge of.
 - **Reminder**: the ones you set yourself.
+- **Reading path** with steps you have not finished, one line a path.
+- **Event**: events of today and this week you take part in, unless you answered **Not going**.
 
-The list only uses pages you can open right now. Pages in the trash do not count.
+Events aside, the list only uses pages you can open right now. Pages in the trash do not count.
 
 ## See and filter
 

@@ -294,6 +294,9 @@ func validBody(id string, d map[string]json.RawMessage) error {
 	if d["who"] != nil || d["due"] != nil {
 		return errors.New("nội dung dòng của cơ sở dữ liệu không nhận người được giao hay hạn")
 	}
+	if d["status"] != nil || d["newer"] != nil || str(d["tone"]) == doc.DecisionTone {
+		return errors.New("nội dung dòng của cơ sở dữ liệu không nhận quyết định")
+	}
 	if _, ok := d["poll"]; ok {
 		return errors.New("nội dung dòng của cơ sở dữ liệu không nhận bình chọn")
 	}

@@ -159,7 +159,7 @@ func (s *Service) List(ctx context.Context, u auth.User) ([]Term, error) {
 
 // Search keeps the terms holding every word of q in the term, its spellings or its explanation, whatever the accents.
 func Search(list []Term, q string) []Term {
-	words := strings.Fields(pages.FoldVietnamese(compose(q)))
+	words := strings.Fields(pages.FoldVietnamese(Compose(q)))
 	out := []Term{}
 	for _, t := range list {
 		text := pages.FoldVietnamese(strings.Join(append([]string{t.Term, t.Meaning}, t.Spellings...), "\n"))

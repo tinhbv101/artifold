@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 	"teampages/internal/live"
 	"teampages/internal/live/tasks"
 	"teampages/internal/pages"
+	"teampages/internal/timeoff"
 )
 
 const (
@@ -29,6 +31,7 @@ const (
 	maxRecords = 20000
 	maxListed  = 100
 	maxShift   = 53 * 7
+	workHalves = 10
 )
 
 // States of a person: a member, a guest, someone who may no longer sign in, or nobody.
@@ -44,12 +47,13 @@ var stateOrder = []string{StateMember, StateGuest, StateFormer, StateNone}
 type Service struct {
 	db    *sql.DB
 	users *auth.Store
+	off   *timeoff.Service
 	now   func() time.Time
 }
 
 // New builds the service; now's own time zone decides which day and week it is, as for due reminders.
-func New(db *sql.DB, users *auth.Store, now func() time.Time) *Service {
-	return &Service{db: db, users: users, now: now}
+func New(db *sql.DB, users *auth.Store, off *timeoff.Service, now func() time.Time) *Service {
+	return &Service{db: db, users: users, off: off, now: now}
 }
 
 // Query chooses what to show; every field may stay empty. Week and Who pick the cell whose cards are listed.
@@ -70,9 +74,12 @@ type Person struct {
 	HasLimit bool
 }
 
+// Cell is one week of a person. Limit is the person's own, lowered by the working days they are away that week. Logged is what
+// they wrote down, as far as the viewer may know: on boards the viewer owns, and all of it in the viewer's own row. 0 also
+// stands for hours the viewer may not know of.
 type Cell struct {
-	Week                 string
-	Hours, Overdue, Over Hours
+	Week                                string
+	Hours, Overdue, Over, Limit, Logged Hours
 }
 
 type Row struct {
@@ -137,13 +144,30 @@ func (s *Service) View(ctx context.Context, u auth.User, q Query) (View, error) 
 		return View{}, err
 	}
 	v.Partial = partial
+	logged, err := s.logged(ctx, u.ID, q.Board, weeks)
+	if err != nil {
+		return View{}, err
+	}
 	filtered, _ := strconv.ParseInt(q.Person, 10, 64)
-	people, err := s.people(ctx, append(assignees(cards), u.ID, filtered))
+	people, err := s.People(ctx, append(append(assignees(cards), slices.Collect(maps.Keys(logged))...), u.ID, filtered))
 	if err != nil {
 		return View{}, err
 	}
 	v.Mine = people[u.ID].Limit
-	v.fill(cards, people, weeks, today, q)
+	away, err := s.off.Away(ctx, nil, slices.Collect(maps.Keys(people)), v.Weeks[0], dateOf(weeks[Weeks-1]+6))
+	if err != nil {
+		return View{}, err
+	}
+	team, err := s.off.TeamDays(ctx, nil, v.Weeks[0], dateOf(weeks[Weeks-1]+6))
+	if err != nil {
+		return View{}, err
+	}
+	for id := range people {
+		if away[id] == nil {
+			away[id] = team
+		}
+	}
+	v.fill(cards, people, away, logged, weeks, today, q)
 	return v, nil
 }
 
@@ -223,6 +247,37 @@ func (s *Service) cards(ctx context.Context, uid int64, board string) (out []Car
 	return out, partial, nil
 }
 
+// logged sums what people wrote down by week: the viewer's own hours, and those of others on boards the viewer owns now
+// that timelog.Board shows too.
+func (s *Service) logged(ctx context.Context, viewer int64, board string, weeks []int64) (map[int64][]Hours, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT user_id, day, hours FROM time_log WHERE user_id = ?1 AND day BETWEEN ?2 AND ?3 AND (?4 = '' OR page_id = ?4)
+		UNION ALL SELECT l.user_id, l.day, l.hours FROM pages p JOIN time_log l ON l.page_id = p.id
+		WHERE p.owner_id = ?1 AND p.deleted_at IS NULL AND p.live_kind = 'tasks' AND l.user_id <> ?1 AND l.sealed = 0 AND l.day BETWEEN ?2 AND ?3 AND (?4 = '' OR p.id = ?4)`,
+		viewer, dateOf(weeks[0]), dateOf(weeks[len(weeks)-1]+6), board)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]Hours{}
+	for rows.Next() {
+		var id int64
+		var date string
+		var h Hours
+		if err := rows.Scan(&id, &date, &h); err != nil {
+			return nil, err
+		}
+		day, ok := dayOf(date)
+		if !ok {
+			continue
+		}
+		if out[id] == nil {
+			out[id] = make([]Hours, len(weeks))
+		}
+		out[id][(day-weeks[0])/7] += h
+	}
+	return out, rows.Err()
+}
+
 func openCards(page Board, recs []live.Record) []Card {
 	b := tasks.Load(recs)
 	var out []Card
@@ -247,7 +302,8 @@ func assignees(cards []Card) []int64 {
 	return slices.Compact(ids)
 }
 
-func (s *Service) people(ctx context.Context, ids []int64) (map[int64]Person, error) {
+// People names these people and tells what they are to the team now; it does not ask who wants to know.
+func (s *Service) People(ctx context.Context, ids []int64) (map[int64]Person, error) {
 	out := map[int64]Person{0: {State: StateNone}}
 	for _, id := range ids {
 		if id != 0 {
@@ -315,7 +371,7 @@ func (q Query) wants(id int64) bool {
 	return q.Person == "" || q.Person == Unassigned && id == 0 || q.Person == strconv.FormatInt(id, 10) && id != 0
 }
 
-func (v *View) fill(cards []Card, people map[int64]Person, weeks []int64, today int64, q Query) {
+func (v *View) fill(cards []Card, people map[int64]Person, away map[int64]timeoff.Days, logged map[int64][]Hours, weeks []int64, today int64, q Query) {
 	rows, seen := map[int64]*Row{}, map[int64]bool{}
 	picked, pick := dayOf(q.Week)
 	for _, c := range cards {
@@ -353,6 +409,18 @@ func (v *View) fill(cards []Card, people map[int64]Person, weeks []int64, today 
 			v.Unplanned = append(v.Unplanned, c)
 		}
 	}
+	for id, sums := range logged {
+		seen[id] = true
+		if !q.wants(id) {
+			continue
+		}
+		if rows[id] == nil {
+			rows[id] = &Row{Person: people[id], Cells: make([]Cell, len(weeks))}
+		}
+		for j, h := range sums {
+			rows[id].Cells[j].Logged = h
+		}
+	}
 	for id, p := range people {
 		if q.wants(id) && q.Person != "" && (p.State == StateMember || p.State == StateNone) {
 			seen[id] = true
@@ -367,7 +435,8 @@ func (v *View) fill(cards []Card, people map[int64]Person, weeks []int64, today 
 			c := &r.Cells[j]
 			c.Week = v.Weeks[j]
 			if r.HasLimit {
-				c.Over = max(c.Hours-r.Limit, 0)
+				c.Limit = lowered(r.Limit, away[r.ID].Halves(c.Week, dateOf(weeks[j]+6)))
+				c.Over = max(c.Hours-c.Limit, 0)
 			}
 		}
 		v.Rows = append(v.Rows, *r)
@@ -379,6 +448,13 @@ func (v *View) fill(cards []Card, people map[int64]Person, weeks []int64, today 
 	slices.SortStableFunc(v.Items, func(a, b Item) int { return cmp.Or(strings.Compare(a.Due, b.Due), strings.Compare(a.Title, b.Title)) })
 	v.Items, v.ItemsMore = cut(v.Items)
 	v.Unplanned, v.UnplannedMore = cut(v.Unplanned)
+}
+
+func lowered(limit Hours, halvesAway int) Hours {
+	if halvesAway == 0 {
+		return limit
+	}
+	return (limit*Hours(workHalves-halvesAway) + workHalves/2) / workHalves
 }
 
 func cut[T any](list []T) ([]T, int) {
@@ -399,7 +475,7 @@ func (s *Service) Members(ctx context.Context, u auth.User) ([]Person, error) {
 	if err := json.Unmarshal([]byte(list), &ids); err != nil {
 		return nil, err
 	}
-	people, err := s.people(ctx, ids)
+	people, err := s.People(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -420,7 +496,7 @@ func (s *Service) SetHours(ctx context.Context, actor auth.User, person int64, h
 	if hours != nil && !(*hours >= 0 && *hours <= MaxHours && *hours*4 == math.Trunc(*hours*4)) {
 		return i18n.Wrap(pages.ErrInvalid, "giờ làm mỗi tuần từ 0 đến 168, theo bước 0.25")
 	}
-	people, err := s.people(ctx, []int64{person})
+	people, err := s.People(ctx, []int64{person})
 	if err != nil {
 		return err
 	}

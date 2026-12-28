@@ -224,13 +224,14 @@ func (e *lockEnv) said(err error) string {
 
 func (e *lockEnv) contentOf(id string) string {
 	e.Helper()
-	var title, version, records, files, sources string
+	var title, version, records, files, sources, key string
 	e.must(e.db.QueryRow(`SELECT title, current_version FROM pages WHERE id = ?`, id).Scan(&title, &version))
 	e.must(e.db.QueryRow(`SELECT coalesce(group_concat(coll || '/' || id || '=' || CASE WHEN deleted THEN '-' ELSE data END, x'0a'), '')
 		FROM (SELECT * FROM live_records WHERE page_id = ? AND NOT (coll = 'settings' AND id = 'sys') ORDER BY coll, id)`, id).Scan(&records))
 	e.must(e.db.QueryRow(`SELECT coalesce(group_concat(id), '') FROM attachments WHERE page_id = ?`, id).Scan(&files))
 	e.must(e.db.QueryRow(`SELECT coalesce(group_concat(name), '') FROM page_data_sources WHERE page_id = ?`, id).Scan(&sources))
-	return strings.Join([]string{title, version, records, files, sources}, "|")
+	e.must(e.db.QueryRow(`SELECT coalesce((SELECT is_on || answers FROM form_quizzes WHERE form_id = ?), '')`, id).Scan(&key))
+	return strings.Join([]string{title, version, records, files, sources, key}, "|")
 }
 
 type lockedWriter struct {
@@ -248,6 +249,17 @@ const (
 func on(kind, seed string, write func(e *lockEnv, id string) string) func(e *lockEnv) (string, func() string) {
 	return func(e *lockEnv) (string, func() string) {
 		id := e.page(kind, seed)
+		return id, func() string { return write(e, id) }
+	}
+}
+
+const quizJSON = `"on":true,"pass":50,"tries":0,"reveal":"pass","rev":0,"questions":[{"id":"f9","points":2,"right":["đúng"]}]`
+
+func quizForm(write func(e *lockEnv, id string) string) func(e *lockEnv) (string, func() string) {
+	return func(e *lockEnv) (string, func() string) {
+		id := e.page(form.Kind.Name, "")
+		e.accepted(e.live(id, "ops", `{"client":"c","ops":[{"op":"set","coll":"fields","id":"f9","data":{"type":"text","label":"Mới","at":"a9"}}]}`))
+		e.must(e.a.forms.Sync(context.Background(), id))
 		return id, func() string { return write(e, id) }
 	}
 }
@@ -354,6 +366,16 @@ var contentWriters = []lockedWriter{
 	})},
 	{"API card done", []string{"internal/api/quickactions.go markCardDone"}, on(tasks.Kind.Name, tasksSeed, func(e *lockEnv, id string) string {
 		return e.api("POST", "/api/v1/pages/"+id+"/tasks/cards/card1/done", "")
+	})},
+
+	{"web answer key", []string{"internal/web/quiz.go save"}, quizForm(func(e *lockEnv, id string) string {
+		return e.post("/a/"+id+"/quiz", url.Values{"on": {"1"}, "pass": {"50"}, "reveal": {"pass"}, "rev": {"0"}, "points_f9": {"2"}, "text_f9": {"đúng"}})
+	})},
+	{"API answer key", []string{"internal/api/quiz.go saveQuiz"}, quizForm(func(e *lockEnv, id string) string {
+		return e.api("PUT", "/api/v1/pages/"+id+"/quiz", `{`+quizJSON+`}`)
+	})},
+	{"MCP answer key", []string{"internal/mcpserver/quiz.go quizWrite"}, quizForm(func(e *lockEnv, id string) string {
+		return e.tool("quiz_write", `{"id":"`+id+`",`+quizJSON+`}`)
 	})},
 
 	{"MCP update", []string{"internal/mcpserver/server.go update"}, on("", "", func(e *lockEnv, id string) string {
@@ -537,6 +559,11 @@ func TestPinnedCommentsGoOnWhileThePageIsLocked(t *testing.T) {
 
 var writersTestedElsewhere = map[string]string{
 	"internal/web/approvals.go saveSteps":        "cmd/teampages/lock_test.go TestAnAnswerTakenBeforeTheFormWasLockedIsStillFinished",
+	"internal/web/quiz.go remark":                "cmd/teampages/quiz_test.go TestQuizOnALockedFormOrSheet",
+	"internal/web/quiz.go mark":                  "cmd/teampages/quiz_test.go TestQuizOnALockedFormOrSheet",
+	"internal/api/quiz.go remarkQuiz":            "cmd/teampages/quiz_test.go TestQuizOnALockedFormOrSheet",
+	"internal/api/quiz.go markQuiz":              "cmd/teampages/quiz_test.go TestQuizOnALockedFormOrSheet",
+	"internal/mcpserver/quiz.go quizMark":        "cmd/teampages/quiz_test.go TestQuizOnALockedFormOrSheet",
 	"internal/web/datasources.go addDataSource":  "internal/livedata/lock_test.go TestDataSourcesOfALockedPageStay",
 	"internal/live/form/service.go appendRow":    "cmd/teampages/lock_test.go TestALockedFormOrSheetTakesNoAnswers",
 	"internal/live/form/mirror.go writeState":    "cmd/teampages/lock_test.go TestAnApprovalWaitsForItsLockedSheet",
@@ -564,6 +591,7 @@ var writersLetThrough = map[string]string{
 	"internal/importer/service.go fixLinks":        "fills a page it has just made",
 	"internal/templates/team.go Create":            "fills a page it has just made",
 	"internal/live/copy.go CopyPage":               "fills a page it has just made",
+	"internal/dailyreport/document.go makePage":    "fills a page it has just made",
 	"internal/live/guest.go addGuestComment":       "a comment",
 	"internal/web/audit.go exportAll":              "writes a zip, not a page",
 	"internal/live/board.go commitSeed":            "stores what the version already shows",
@@ -582,6 +610,7 @@ var writersGoThrough = map[string]string{
 	"internal/live/edit.go lockedEdit":   "every live write ends in applyIn, which reads the lock",
 	"internal/live/http.go commit":       "every live write ends in applyIn, which reads the lock",
 	"internal/live/http.go lockedCommit": "every live write ends in applyIn, which reads the lock",
+	"internal/live/together.go Together": "every live write ends in applyIn, which reads the lock",
 	"internal/live/board.go Write":       "the way the board writers above take",
 	"internal/live/edit.go editOnce":     "the way the API, MCP and history writers above take",
 	"internal/live/edit.go EditAsSystem": "the way the background writers above take",
@@ -618,13 +647,14 @@ func TestEveryContentWriterIsRefusedOnALockedPage(t *testing.T) {
 }
 
 var (
-	writerNames = []string{"NewVersion", "RestoreVersion", "AddAttachment", "DeleteAttachment", "AddSource", "RemoveSource", "SetSources", "SetFlow",
+	writerNames = []string{"NewVersion", "RestoreVersion", "AddAttachment", "DeleteAttachment", "AddSource", "RemoveSource", "SetSources", "SetFlow", "SaveQuiz", "MarkPaper", "MarkAgain",
 		"EditAsSystem", "EditAsBot", "Maintain", "DraftPublish", "commitIfSeq", "applyIn", "commit", "commitAllowed", "SeedIfEmpty"}
 	writerArgs  = map[string][]int{"Rename": {4}, "Update": {6}, "Write": {4}, "Restore": {4}, "Fill": {4}, "Apply": {7}, "edit": {6}}
-	contentSQL  = regexp.MustCompile(`(?:INSERT\s+INTO|INSERT\s+OR\s+\w+\s+INTO|DELETE\s+FROM|UPDATE)\s+(live_records|page_versions|attachments|page_data_sources|form_flows)\b|UPDATE\s+pages\s+SET\s(?:[^W]|W[^H])*?\b(?:title|current_version|live_kind)\s*=`)
+	contentSQL  = regexp.MustCompile(`(?:INSERT\s+INTO|INSERT\s+OR\s+\w+\s+INTO|DELETE\s+FROM|UPDATE)\s+(live_records|page_versions|attachments|page_data_sources|form_flows|form_quizzes)\b|UPDATE\s+pages\s+SET\s(?:[^W]|W[^H])*?\b(?:title|current_version|live_kind)\s*=`)
 	contentCode = []string{
 		"internal/live/store.go applyIn", "internal/live/store.go PurgeTombstones", "internal/livedata/sources.go RemoveSource",
 		"internal/livedata/sources.go replaceSources", "internal/livedata/sources.go insertSource", "internal/live/form/flow.go SetFlow",
+		"internal/live/form/quiz_key.go storeKey", "internal/live/form/quiz_key.go followKey", "internal/live/form/quiz_key.go CopyKey", "internal/live/form/quiz_key.go tellStale",
 		"internal/pages/service.go NewVersion", "internal/pages/service.go insertVersion", "internal/pages/service.go Rename",
 		"internal/pages/attachments.go AddAttachment", "internal/pages/attachments.go DeleteAttachment", "internal/pages/handover.go giveAway",
 	}

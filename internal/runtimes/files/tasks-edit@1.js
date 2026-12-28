@@ -265,7 +265,19 @@
     return ops;
   }
 
+  const MAX_AWAY = 400, HALVES = ['', 'morning', 'afternoon', 'whole'];
+  function awayOn(days, start, due, today) {
+    if (!isObj(days) || !dateOf(due) || due < today) return '';
+    if (HALVES[days[due]]) return HALVES[days[due]];
+    if (!dateOf(start) || start > due) return '';
+    const span = [];
+    for (let d = start > today ? start : today; d <= due; d = addDays(d, 1)) if (span.push(d) > MAX_AWAY) return '';
+    const work = span.filter((d) => new Date(d).getUTCDay() % 6 !== 0);
+    return (work.length ? work : span).every((d) => days[d] === 3) ? 'all' : '';
+  }
+
   window.TasksEdit = {
+    awayOn,
     timelineItems, timelineFields, deleteCardOps,
     ordered, findCard, moveCardOps, stepOps, moveColumnOps, newColumnOps, newCardOps, monthGrid, dueState, filterCards,
     addDays, localToday, parseInline, inlineMd, validHref, pageId, isDone, doneOps, forgeLink, forgeBadge,

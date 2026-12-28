@@ -246,8 +246,8 @@ func (g goneTasks) take(r taskRow) string {
 }
 
 type namedTask struct {
-	block, text string
-	who         int64
+	block, text, words string
+	who                int64
 }
 
 func namedIn(ops []live.Op) []namedTask {
@@ -262,7 +262,7 @@ func namedIn(ops []live.Op) []namedTask {
 			_ = json.Unmarshal(raw, &b.Who)
 		}
 		if b.Who > 0 {
-			out = append(out, namedTask{o.Names(), taskText(b.Runs), b.Who})
+			out = append(out, namedTask{o.Names(), taskText(b.Runs), decisionWords(b.Runs), b.Who})
 		}
 	}
 	return out
@@ -273,8 +273,9 @@ func newAssignees(ctx context.Context, db *sql.DB, pageID string, ops []live.Op)
 	for _, n := range namedIn(ops) {
 		var known bool
 		if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM doc_tasks WHERE page_id = ? AND (who = ? OR last_who = ?) AND (block_id = ? OR text = ? AND text <> ''))
+			OR EXISTS (SELECT 1 FROM doc_decisions WHERE page_id = ? AND who = ? AND (block_id = ? OR text = ? AND text <> ''))
 			OR EXISTS (SELECT 1 FROM live_records WHERE page_id = ? AND coll = 'blocks' AND id = ? AND deleted = 0 AND CASE WHEN json_valid(data) THEN json_extract(data, '$.who') END = ?)`,
-			pageID, n.who, n.who, n.block, n.text, pageID, n.block, n.who).Scan(&known); err != nil {
+			pageID, n.who, n.who, n.block, n.text, pageID, n.who, n.block, n.words, pageID, n.block, n.who).Scan(&known); err != nil {
 			return nil, err
 		}
 		if !known {

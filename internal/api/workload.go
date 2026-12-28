@@ -8,10 +8,12 @@ import (
 )
 
 type workloadWeekJSON struct {
-	Week    string  `json:"week"`
-	Hours   float64 `json:"hours"`
-	Overdue float64 `json:"overdue"`
-	Over    float64 `json:"over"`
+	Week    string   `json:"week"`
+	Hours   float64  `json:"hours"`
+	Overdue float64  `json:"overdue"`
+	Over    float64  `json:"over"`
+	Limit   *float64 `json:"limit,omitempty"`
+	Logged  float64  `json:"logged,omitempty"`
 }
 
 type workloadPersonJSON struct {
@@ -57,7 +59,12 @@ func (a api) workload(r *http.Request, u auth.User) (int, any, error) {
 			x.WeeklyHours = &h
 		}
 		for _, c := range p.Cells {
-			x.Weeks = append(x.Weeks, workloadWeekJSON{c.Week, c.Hours.Float(), c.Overdue.Float(), c.Over.Float()})
+			var limit *float64
+			if c.Limit != p.Limit {
+				h := c.Limit.Float()
+				limit = &h
+			}
+			x.Weeks = append(x.Weeks, workloadWeekJSON{c.Week, c.Hours.Float(), c.Overdue.Float(), c.Over.Float(), limit, c.Logged.Float()})
 		}
 		out.People = append(out.People, x)
 	}

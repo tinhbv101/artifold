@@ -18,20 +18,28 @@ import (
 	"teampages/internal/calfeed"
 	"teampages/internal/channels"
 	"teampages/internal/config"
+	"teampages/internal/dailyreport"
 	"teampages/internal/digest"
 	"teampages/internal/export"
 	"teampages/internal/forges"
 	"teampages/internal/glossary"
+	"teampages/internal/goals"
 	"teampages/internal/importer"
 	"teampages/internal/live"
+	"teampages/internal/live/doc"
 	"teampages/internal/live/form"
 	"teampages/internal/livedata"
 	"teampages/internal/monitor"
 	"teampages/internal/notify"
 	"teampages/internal/pages"
 	"teampages/internal/pageviews"
+	"teampages/internal/paths"
 	"teampages/internal/semantic"
+	"teampages/internal/teamevents"
 	"teampages/internal/templates"
+	"teampages/internal/timechoice"
+	"teampages/internal/timelog"
+	"teampages/internal/timeoff"
 	"teampages/internal/webhooks"
 	"teampages/internal/workload"
 )
@@ -94,6 +102,22 @@ type Deps struct {
 	Agenda *agenda.Service
 	// Glossary keeps the terms explained in documents; nil turns it off.
 	Glossary *glossary.Service
+	// Events keeps the events of the team; nil turns them off.
+	Events *teamevents.Service
+	// Times asks which of several times suits people; nil turns it off. It needs Events.
+	Times *timechoice.Service
+	// Reports asks people a few questions on chosen days; nil turns it off. It needs Events and Glossary.
+	Reports *dailyreport.Service
+	// TimeOff keeps the days people are away; nil turns it off.
+	TimeOff *timeoff.Service
+	// Hours keeps the time people write down for cards; nil turns it off.
+	Hours *timelog.Service
+	// Goals keeps the goals of each quarter; nil turns them off.
+	Goals *goals.Service
+	// Decisions lists the decisions of documents; nil turns it off.
+	Decisions *doc.DecisionIndex
+	// Paths keeps the reading paths; nil turns them off. It needs Events and Glossary.
+	Paths *paths.Service
 }
 
 func hostOf(origin string) string {
@@ -354,6 +378,7 @@ func appMux(deps Deps) http.Handler {
 	}
 	if deps.Forms != nil {
 		approvalHandlers{ph}.routes(mux, read, write)
+		quizHandlers{ph}.routes(mux, read, write)
 		formFileHandlers{ph}.routes(mux, read)
 	}
 	if deps.Workload != nil {
@@ -365,6 +390,30 @@ func appMux(deps Deps) http.Handler {
 	}
 	if deps.Glossary != nil {
 		glossaryHandlers{ph}.routes(mux, read, write)
+	}
+	if deps.Events != nil {
+		eventHandlers{ph}.routes(mux, read, write)
+	}
+	if deps.Times != nil {
+		timesHandlers{ph}.routes(mux, read, write)
+	}
+	if deps.Reports != nil {
+		reportHandlers{ph}.routes(mux, read, writeN)
+	}
+	if deps.TimeOff != nil {
+		timeOffHandlers{ph}.routes(mux, read, write)
+	}
+	if deps.Hours != nil {
+		hourHandlers{ph}.routes(mux, read, write)
+	}
+	if deps.Goals != nil {
+		goalHandlers{ph}.routes(mux, read, write)
+	}
+	if deps.Paths != nil {
+		pathHandlers{ph}.routes(mux, read, write, writeN)
+	}
+	if deps.Decisions != nil {
+		decisionHandlers{ph}.routes(mux, read)
 	}
 	if deps.API != nil {
 		mux.Handle("/api/v1/", deps.API)

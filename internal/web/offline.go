@@ -74,6 +74,9 @@ type offlineNode struct {
 	Lang  string
 	Open  bool
 	Nodes []offlineNode
+	// Status and Day are the facts of a decision.
+	Status string
+	Day    time.Time
 }
 
 type offlineItem struct {
@@ -235,7 +238,7 @@ func (h offlineHandlers) picture(p pages.Page) (template.URL, error) {
 	return template.URL("data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(b)), nil
 }
 
-var offlineTones = map[string]string{"note": "Ghi chú", "tip": "Mẹo", "warning": "Cảnh báo", "danger": "Nguy hiểm"}
+var offlineTones = map[string]string{"note": "Ghi chú", "tip": "Mẹo", "warning": "Cảnh báo", "danger": "Nguy hiểm", doc.DecisionTone: "Quyết định"}
 
 func offlineNodes(blocks []doc.Block, names map[int64]string) []offlineNode {
 	var out []offlineNode
@@ -265,6 +268,11 @@ func offlineNodes(blocks []doc.Block, names map[int64]string) []offlineNode {
 				continue
 			}
 			n.Items = []offlineItem{item}
+		case "quote":
+			if b.IsDecision() {
+				n.Status = b.StatusNow()
+				n.Day, _ = time.Parse(time.DateOnly, b.Due)
+			}
 		case "image":
 			if live.ValidImageSrc(b.Src) {
 				n.Src = template.URL(b.Src)

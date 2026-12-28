@@ -19,6 +19,9 @@ import (
 	"teampages/internal/live/tasks"
 	"teampages/internal/notify"
 	"teampages/internal/pages"
+	"teampages/internal/paths"
+	"teampages/internal/teamevents"
+	"teampages/internal/timeoff"
 )
 
 // Kinds of entries.
@@ -31,6 +34,9 @@ const (
 	KindRead      = "read"
 	KindReviewDay = "review_day"
 	KindReminder  = "reminder"
+	KindEvent     = "event"
+	KindAway      = "away"
+	KindPath      = "path"
 )
 
 // Groups of My work, by day.
@@ -54,12 +60,12 @@ const (
 
 var (
 	// MineKinds are the kinds of My work and RangeKinds those of the calendar, in display order.
-	MineKinds  = []string{KindCard, KindTask, KindReview, KindApproval, KindRead, KindReviewDay, KindReminder}
-	RangeKinds = []string{KindCard, KindRow, KindTask, KindReviewDay, KindReminder}
+	MineKinds  = []string{KindCard, KindTask, KindReview, KindApproval, KindRead, KindReviewDay, KindReminder, KindEvent, KindPath}
+	RangeKinds = []string{KindEvent, KindCard, KindRow, KindTask, KindReviewDay, KindReminder, KindAway}
 	// Groups are the groups of My work in display order.
 	Groups = []string{GroupOverdue, GroupToday, GroupWeek, GroupLater, GroupNone}
 
-	kindOrder   = []string{KindCard, KindTask, KindRow, KindReview, KindApproval, KindRead, KindReviewDay, KindReminder}
+	kindOrder   = []string{KindEvent, KindCard, KindTask, KindRow, KindReview, KindApproval, KindRead, KindReviewDay, KindReminder, KindAway, KindPath}
 	sourceKinds = map[string]string{"tasks": KindCard, "db": KindRow, "doc": KindTask}
 )
 
@@ -71,6 +77,12 @@ type Deps struct {
 	Notify *notify.Store
 	// Forms may be nil: then nothing waits for approval.
 	Forms *form.Service
+	// Events may be nil: then there are no team events.
+	Events *teamevents.Service
+	// TimeOff may be nil: then nobody is shown as away.
+	TimeOff *timeoff.Service
+	// Paths may be nil: then there are no reading paths.
+	Paths *paths.Service
 	Now   func() time.Time
 }
 
@@ -78,8 +90,8 @@ type Service struct{ d Deps }
 
 func New(d Deps) *Service { return &Service{d} }
 
-// Entry is one thing that waits for a person or has a day. Day is YYYY-MM-DD or empty; only a reminder has an instant, At.
-// Detail is the date property of a row, or who asks. A reminder with Lost is about a page that can no longer be opened.
+// Entry is one thing that waits for a person or has a day. Day is YYYY-MM-DD or empty; only a reminder and an event at a time have an instant, At.
+// An event has Event, and lasts from Day to Event.ToDay. Detail is the date property of a row, or who asks. A reminder with Lost is about a page that can no longer be opened.
 type Entry struct {
 	Kind, Page, PageTitle string
 	ID, Title, Detail     string
@@ -88,6 +100,11 @@ type Entry struct {
 	Note, Ref             string
 	Mine, Done, CanTick   bool
 	Lost                  bool
+	Event                 *teamevents.Event
+	// Away lasts from Day to Away.To; for a holiday of the team its UserID is 0.
+	Away *timeoff.Entry
+	// Reading is a reading path with steps left; its Detail is how many are done.
+	Reading *paths.Path
 }
 
 // PageRef is a page a list can be narrowed to.
@@ -173,7 +190,7 @@ func (s *Service) waiting(ctx context.Context, u auth.User, kind string, zone *t
 		return List{}, i18n.Wrap(pages.ErrInvalid, "loại việc không hợp lệ")
 	}
 	c := collector{s: s, u: u, kind: kind, zone: zone, waiting: true, own: true}
-	parts := []func(context.Context) error{c.requests, c.reviewDays, c.reminders}
+	parts := []func(context.Context) error{c.requests, c.reviewDays, c.reminders, c.events, c.readingPaths}
 	if !byKey {
 		parts = append(parts, c.reads)
 	}
@@ -193,7 +210,11 @@ func (s *Service) Range(ctx context.Context, u auth.User, q Range) (List, error)
 		}
 		c.offer(PageRef{p.ID, p.Title})
 	}
-	return c.run(ctx, c.reviewDays, c.reminders)
+	list, err := c.run(ctx, c.reviewDays, c.reminders, c.events)
+	if err != nil {
+		return List{}, err
+	}
+	return s.withAway(ctx, u, q, list)
 }
 
 type collector struct {
@@ -227,9 +248,22 @@ func (c *collector) run(ctx context.Context, parts ...func(context.Context) erro
 	if c.own {
 		slices.SortStableFunc(c.list.Entries, byDay)
 	}
+	var events []Entry
+	if c.waiting {
+		var rest []Entry
+		for _, e := range c.list.Entries {
+			if e.Kind == KindEvent || e.Kind == KindPath {
+				events = append(events, e)
+			} else {
+				rest = append(rest, e)
+			}
+		}
+		c.list.Entries = rest
+	}
 	if len(c.list.Entries) > MaxEntries {
 		c.list.Entries, c.list.Partial = c.list.Entries[:MaxEntries], true
 	}
+	c.list.Entries = append(c.list.Entries, events...)
 	for _, e := range c.list.Entries {
 		if e.Page != "" {
 			c.offer(PageRef{e.Page, e.PageTitle})
@@ -306,6 +340,33 @@ func (c *collector) reminders(ctx context.Context) error {
 			c.add(e)
 		}
 	}
+	return err
+}
+
+func (c *collector) events(ctx context.Context) error {
+	if !c.wants(KindEvent) || c.s.d.Events == nil {
+		return nil
+	}
+	today := c.s.Today(c.zone)
+	q := teamevents.Query{From: c.from, To: c.to, Zone: c.zone, Page: c.page, Mine: c.own}
+	if c.waiting {
+		q.From, q.To = today, Sunday(today)
+	}
+	list, more, err := c.s.d.Events.List(ctx, c.u, q)
+	for _, ev := range list {
+		e := Entry{Kind: KindEvent, Page: ev.PageID, PageTitle: ev.PageTitle, ID: ev.ID, Title: ev.Title, Detail: ev.Place, Day: ev.FromDay, Path: ev.Path(), Mine: ev.Invited, Event: &ev}
+		if !ev.AllDay {
+			e.At = ev.Start
+		}
+		if c.waiting {
+			if ev.Over(c.s.d.Now()) {
+				continue
+			}
+			e.Day = max(e.Day, today)
+		}
+		c.add(e)
+	}
+	c.list.Partial = c.list.Partial || more
 	return err
 }
 

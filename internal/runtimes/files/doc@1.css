@@ -45,6 +45,8 @@ button.dc-task:focus-visible{outline:2px solid var(--dc-clay);outline-offset:1px
 .dc-tkname{overflow:hidden;text-overflow:ellipsis}
 .dc-late{border-color:var(--tp-danger)}
 .dc-late .dc-tkday{color:var(--tp-danger);font-weight:650}
+.dc-tkaway{margin:0;color:var(--tp-warn);font-weight:650}
+.dc-tkaway:empty{display:none}
 .dc-tkadd{border-style:dashed;opacity:0}
 .dc-block:hover .dc-tkadd,.dc-block:focus-within .dc-tkadd{opacity:1}
 @media (hover:hover) and (min-width:641px){.dc-tkbtn{display:none}}
@@ -84,7 +86,19 @@ button.dc-task:focus-visible{outline:2px solid var(--dc-clay);outline-offset:1px
 .dc-callout>.dc-body>.dc-text,.dc-callout>.dc-body>.ds-text{padding:0;border-left:0;color:var(--dc-ink)}
 .dc-tone{display:flex;align-items:center;gap:6px;color:var(--dc-tone);font-size:14px;font-weight:650;user-select:none}
 .dc-toneicon{display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--dc-tone);color:var(--dc-card);font-size:12px;line-height:1}
-.dc-tone-note{--dc-tone:var(--tp-sel)}.dc-tone-tip{--dc-tone:var(--tp-ok)}.dc-tone-warning{--dc-tone:var(--tp-warn)}.dc-tone-danger{--dc-tone:var(--tp-danger)}
+.dc-tone-note{--dc-tone:var(--tp-sel)}.dc-tone-tip{--dc-tone:var(--tp-ok)}.dc-tone-warning{--dc-tone:var(--tp-warn)}.dc-tone-danger{--dc-tone:var(--tp-danger)}.dc-tone-decision{--dc-tone:var(--dc-clay)}
+.dc-dec{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:0;font-size:13px;line-height:1.4;user-select:none;-webkit-user-select:none}
+.dc-decfacts{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 10px;min-width:0;min-height:26px;padding:0;border:0;background:none;color:var(--dc-muted);font:inherit;text-align:left}
+button.dc-decfacts{cursor:pointer;border-radius:6px}
+button.dc-decfacts:hover{color:var(--dc-ink);text-decoration:underline}
+button.dc-decfacts:focus-visible,.dc-declink:focus-visible{outline:2px solid var(--dc-clay);outline-offset:1px}
+.dc-decst{color:var(--dc-ink);font-weight:650}
+.dc-decst-replaced{color:var(--dc-muted)}
+.dc-decwho{overflow-wrap:anywhere}
+.dc-declink{min-height:26px;padding:0;border:0;background:none;color:var(--dc-clay);font:inherit;text-align:left;text-decoration:underline;overflow-wrap:anywhere;cursor:pointer}
+.dc-decnow{margin:0;color:var(--dc-ink);font-size:14px;overflow-wrap:anywhere}
+.dc-decnext[hidden]{display:none}
+.dc-decnext .dc-tb{align-self:flex-start}
 .dc-fold{flex:none;width:28px;height:28px;margin-top:.25em;padding:0;border:0;border-radius:6px;background:none;color:var(--dc-muted);cursor:pointer}
 .dc-fold::before{content:"";display:block;width:0;height:0;margin:auto;border:5px solid transparent;border-left:7px solid currentColor;border-right:0;transition:transform .12s}
 .dc-fold[aria-expanded=true]::before{transform:rotate(90deg)}
@@ -188,7 +202,8 @@ border:1px solid var(--dc-line);border-radius:12px;background:var(--dc-card);box
 .dc-check>.dc-body>.dc-text,.dc-check>.dc-body>.ds-text{flex-basis:calc(100% - 34px)}
 .dc-task{margin-left:26px}
 .dc-tkadd{display:none}
-.dc-tkfield .dc-type,.dc-tkacts .dc-tb{height:40px}
+.dc-tkfield .dc-type,.dc-tkacts .dc-tb,.dc-decnext .dc-tb{height:40px}
+button.dc-decfacts,.dc-declink{min-height:40px}
 .dc-tkfield .dc-type{font-size:16px}
 .dc-pollrow .dc-type{height:40px;font-size:16px}
 .dc-pollfoot .dc-tb,.dc-pollrow .dc-tb,.dc-polldlg>.dc-tb{height:40px}
@@ -196,6 +211,7 @@ border:1px solid var(--dc-line);border-radius:12px;background:var(--dc-card);box
 .dc-block{padding-left:34px}
 .dc-panel{top:auto;left:8px;right:8px;width:auto;height:60vh}
 }
+.dc-plain :is(.dc-bar,.dc-gut,.dc-who,.dc-panel,.dc-task,.dc-decwho,.dc-declink,.dc-pollnames){display:none!important}
 .dc-final .dc-bar,.dc-final .dc-gut,.dc-final .dc-who{display:none!important}
 @media print{
 html,body,#doc.dc-on{background:#fff;color:#000}
@@ -203,7 +219,7 @@ html,body,#doc.dc-on{background:#fff;color:#000}
 .dc-page{max-width:none;padding:0}
 .dc-block{padding-left:0;break-inside:avoid}
 #doc .dc-block[hidden]{display:flex!important;content-visibility:visible!important}
-.dc-codehead,.dc-fold,.dc-tkadd,.dc-tkdlg{display:none}
+.dc-codehead,.dc-fold,.dc-tkadd,.dc-tkdlg,.dc-tkaway{display:none}
 .dc-pollfoot .dc-tb{display:none}
 .dc-pollbar span{print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .dc-callout>.dc-body,.dc-toneicon{print-color-adjust:exact;-webkit-print-color-adjust:exact}

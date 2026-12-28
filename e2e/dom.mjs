@@ -36,7 +36,13 @@ export function aim(q, fx, fy, again) {
   const x = Math.min(Math.max(box.left + box.width * fx, 1), innerWidth - 1), y = Math.min(Math.max(box.top + box.height * fy, 1), innerHeight - 1);
   const top = document.elementFromPoint(x, y);
   const label = top?.closest('label');
-  const covered = !(top && (el === top || el.contains(top) || top.contains(el) && !top.matches('dialog,body,html') || label && label.control === el || el.closest('label')?.contains(top)));
+  let clipped = false;
+  for (let n = el; n.parentElement && getComputedStyle(n).position !== 'fixed'; n = n.parentElement) {
+    const p = n.parentElement, r = p.getBoundingClientRect();
+    if (p === top) break;
+    clipped ||= getComputedStyle(p).overflow !== 'visible' && (x < r.left || x > r.right || y < r.top || y > r.bottom);
+  }
+  const covered = clipped || !(top && (el === top || el.contains(top) || top.contains(el) && !top.matches('dialog,body,html') || label && label.control === el || el.closest('label')?.contains(top)));
   if (covered && !again) {
     el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
     return this.aim(q, fx, fy, true);

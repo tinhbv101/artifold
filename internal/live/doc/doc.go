@@ -69,6 +69,10 @@ type Block struct {
 	// Who is the user a check block is assigned to and Due its day (YYYY-MM-DD); another text type only carries them along.
 	Who int64  `json:"who,omitempty"`
 	Due string `json:"due,omitempty"`
+	// Status and Newer belong to a decision, a quote with that tone; Newer is the decision that replaced it, "#block" here or "page#block".
+	// Who and Due are who decided and the day. Another text type only carries them along.
+	Status string `json:"status,omitempty"`
+	Newer  string `json:"newer,omitempty"`
 	// Poll makes a text block a poll, whatever its type; Runs then follow from it.
 	Poll *Poll `json:"poll,omitempty"`
 }
@@ -89,7 +93,7 @@ type Comment struct {
 var (
 	textTypes   = map[string]bool{"heading": true, "paragraph": true, "bullet": true, "number": true, "check": true, "quote": true, "code": true}
 	fieldsOf    = map[string][]string{"heading": {"level", "runs"}, "check": {"checked", "runs"}, "table": {"rows"}, "image": {"src", "alt"}, "divider": nil, "embed": {"page", "chart", "block"}, "toc": nil}
-	styleFields = map[string]*regexp.Regexp{"tone": regexp.MustCompile(`^(note|tip|warning|danger)$`), "lang": regexp.MustCompile(`^[a-z0-9][a-z0-9+#._-]{0,29}$`), "fold": regexp.MustCompile(`^(open|closed)$`)}
+	styleFields = map[string]*regexp.Regexp{"tone": regexp.MustCompile(`^(note|tip|warning|danger|decision)$`), "status": regexp.MustCompile(`^(proposed|decided|replaced)$`), "newer": newerRe, "lang": regexp.MustCompile(`^[a-z0-9][a-z0-9+#._-]{0,29}$`), "fold": regexp.MustCompile(`^(open|closed)$`)}
 	runKeys     = map[string]bool{"t": true, "b": true, "i": true, "c": true, "a": true}
 	comKeys     = map[string]bool{"block": true, "text": true, "parent": true, "resolved": true, "gone": true, "by": true, "uid": true, "at": true, "guest": true, "re": true}
 )
@@ -297,6 +301,9 @@ func Stamp(a live.Author, op live.Op, old, merged map[string]json.RawMessage, no
 		if op.Moved {
 			return merged, nil
 		}
+		if !a.Restore {
+			merged = apartFromTasks(op, old, merged)
+		}
 		return stampBlock(a, old, merged, now)
 	}
 	if op.Coll != "comments" {
@@ -396,7 +403,7 @@ func Text(recs []live.Record) string {
 	return live.JoinText(parts)
 }
 
-func ParseSeed(b []byte) ([]live.Op, error) {
+func readSeed(b []byte) ([]Block, Notes) {
 	var file struct {
 		Markdown string `json:"markdown"`
 	}
@@ -406,7 +413,17 @@ func ParseSeed(b []byte) ([]live.Op, error) {
 			file.Markdown = ""
 		}
 	}
-	blocks := FromMarkdownFor(file.Markdown, nil)
+	return ReadNewPage(file.Markdown)
+}
+
+// SeedNotes says what a new page leaves out of its seed file b.
+func SeedNotes(b []byte) Notes {
+	_, notes := readSeed(b)
+	return notes
+}
+
+func ParseSeed(b []byte) ([]live.Op, error) {
+	blocks, _ := readSeed(b)
 	if len(blocks) == 0 {
 		blocks = []Block{{Type: "paragraph"}}
 	}

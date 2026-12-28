@@ -17,7 +17,7 @@ function shell({ trusted = true, url = TOKEN_URL, children = ['pe-0123456789abcd
   const frame = { contentWindow };
   const b = window.TPEmbeds.bridge(frame, {
     trusted: () => trusted,
-    fetchURL: async (path) => { fetched.push(path); if (url === null) throw new Error('403'); return url; },
+    fetchURL: async (path) => { fetched.push(path); if (url === null) throw new Error('403'); return { url, title: 'Đích' }; },
   });
   const send = async (data, source = contentWindow) => { b.onMessage({ source, data }); await new Promise((r) => setTimeout(r, 0)); };
   return { send, posted, fetched, navigated };
@@ -63,4 +63,14 @@ test('embeds.js: a missing child frame answers ok:false', async () => {
   await s.send({ k: 'embed-frame', n: 5, page: PAGE, name: 'pe-0123456789abcdef' });
   assert.deepEqual(s.navigated, []);
   assert.deepEqual(s.posted, [{ k: 'embed-frame', n: 5, ok: false }]);
+});
+
+test('embeds.js: an embed on a slide starts plain, and only there the frame learns the title', async () => {
+  const s = shell();
+  await s.send({ k: 'embed-frame', n: 6, page: PAGE, name: 'pe-0123456789abcdef', chart: 'c1', slides: true });
+  assert.deepEqual(s.navigated, [{ name: 'pe-0123456789abcdef', u: TOKEN_URL + '#embed&chart=c1&slides' }]);
+  assert.deepEqual(s.posted, [{ k: 'embed-frame', n: 6, ok: true, slides: true, title: 'Đích' }]);
+  const none = shell({ url: null });
+  await none.send({ k: 'embed-frame', n: 7, page: PAGE, name: 'pe-0123456789abcdef', slides: true });
+  assert.deepEqual(none.posted, [{ k: 'embed-frame', n: 7, ok: false }]);
 });

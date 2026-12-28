@@ -8,14 +8,14 @@
   const TYPES = [['paragraph', loc('Đoạn văn')], ['h1', loc('Tiêu đề 1')], ['h2', loc('Tiêu đề 2')], ['h3', loc('Tiêu đề 3')], ['bullet', loc('Danh sách')],
     ['number', loc('Danh sách số')], ['check', loc('Việc cần làm')], ['quote', loc('Trích dẫn')], ['code', loc('Mã')], ['poll', loc('Bình chọn')]];
   const LABEL = { heading: loc('Tiêu đề'), paragraph: loc('Đoạn văn'), bullet: loc('Mục danh sách'), number: loc('Mục danh sách số'), check: loc('Việc cần làm'), quote: loc('Trích dẫn'), code: loc('Khối mã'), poll: loc('Bình chọn') };
-  const TONES = { note: ['i', loc('Ghi chú')], tip: ['★', loc('Mẹo')], warning: ['!', loc('Cảnh báo')], danger: ['✕', loc('Nguy hiểm')] };
-  TYPES.splice(-2, 0, ...Object.entries(TONES).map(([k, [, label]]) => ['q-' + k, loc('Khung: {0}', label)]));
+  const TONES = { note: ['i', loc('Ghi chú')], tip: ['★', loc('Mẹo')], warning: ['!', loc('Cảnh báo')], danger: ['✕', loc('Nguy hiểm')], decision: ['✓', loc('Quyết định')] };
+  TYPES.splice(-2, 0, ...Object.entries(TONES).map(([k, [, label]]) => ['q-' + k, k === 'decision' ? label : loc('Khung: {0}', label)]));
   const FOLDS = [['', loc('Không thu gọn')], ['open', loc('Thu gọn được, lúc đầu mở')], ['closed', loc('Thu gọn được, lúc đầu đóng')]];
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const str = (v) => (typeof v === 'string' ? v : '');
   const SELF = document.currentScript?.src || '';
-  const EMBEDDED = /^#embed(&|$)/.test(globalThis.location?.hash || '');
-  const FIND_FILES = ['text-marks@1.js', 'text-find@1.js', 'doc-find@1.js'], FIND_AHEAD_MS = 10 * 60000;
+  const EMBEDDED = /^#embed(&|$)/.test(globalThis.location?.hash || ''), ON_SLIDE = /^#embed&(.*&)?slides(&|$)/.test(globalThis.location?.hash || '');
+  const FIND_FILES = ['text-marks@1.js', 'text-find@1.js', 'doc-find@1.js'], AHEAD_MS = 10 * 60000;
   const CHART_ID = /^[A-Za-z0-9_.~:@+-]{1,40}$/;
 
   function h(tag, cls, parent, text) {
@@ -81,7 +81,7 @@
     }
     return n;
   }
-  const paintRuns = (el, runs) => el.replaceChildren(...D.normalize(runs).map(runNode));
+  const paintRuns = (el, runs) => el.replaceChildren(...D.normalize(ON_SLIDE ? D.baseRuns(runs) : runs).map(runNode));
 
   function offsetIn(el, node, off) {
     const r = document.createRange();
@@ -127,6 +127,7 @@
 
   function init() {
     const root = document.getElementById('doc');
+    root?.classList.toggle('dc-plain', ON_SLIDE);
     if (!root || !D || !E) return;
     root.classList.add('dc-on');
     let state = {}, me = null, ready = false, final = false, focusId = null, idN = 0, panelBlock = null, people = [], peopleKnown = false, lastSel = null;
@@ -182,6 +183,8 @@
     const sgList = button('dc-tb', side, loc('Đề xuất (0)'), loc('Danh sách đề xuất'));
     sgBtn.setAttribute('aria-pressed', 'false');
     sgBtn.hidden = sgList.hidden = true;
+    const deckBtn = window.Live.icon(button('dc-tb', side, '', loc('Trình chiếu')), 'present');
+    deckBtn.hidden = true;
     const findBtn = window.Live.icon(button('dc-tb', side, '', loc('Tìm trong trang (Ctrl+F)')), 'search');
     findBtn.hidden = !SELF;
     const mdBtn = window.Live.icon(button('dc-tb', side, '', loc('Tải về dạng Markdown')), 'download');
@@ -455,7 +458,11 @@
         alt.setAttribute('aria-label', loc('Mô tả ảnh'));
       } else if (b.alt) h('div', 'dc-cap', body, b.alt);
     }
-    function buildToc(body) {
+    function goHeading(id) {
+      reveal(id, { own: true });
+      nodes.get(id)?.el.scrollIntoView({ block: 'start', behavior: glide() });
+    }
+    function buildToc(body, go = goHeading) {
       const nav = h('nav', 'dc-toc', body), items = D.tocItems(blocks());
       nav.setAttribute('aria-label', loc('Mục lục'));
       h('strong', '', nav, loc('Mục lục'));
@@ -466,8 +473,7 @@
         a.href = '#h-' + it.id;
         a.addEventListener('click', (e) => {
           e.preventDefault();
-          reveal(it.id, { own: true });
-          nodes.get(it.id)?.el.scrollIntoView({ block: 'start', behavior: glide() });
+          go(it.id);
         });
       }
     }
@@ -477,12 +483,18 @@
       if (window.PageEmbed) window.PageEmbed.mount(box, { page: b.page, chart: str(b.chart), member: member() && !EMBEDDED });
     }
     let shared = null;
+    const sharers = [];
+    function shareUI(own) {
+      const ui = window.DocShared.create({ h, paintRuns, imgSrc: IMG_SRC, token: () => live.liveToken, unsent: () => live.outbox.unsent(),
+        mode: () => (!member() || EMBEDDED ? 'none' : drafting ? 'draft' : 'live'), callout, poll: buildPoll, focusPoll: (pk, box) => pollUI.focus(pk, box), decision: viewDecision, ...own });
+      sharers.push(ui);
+      return ui;
+    }
     function loadShared() {
       const s = document.createElement('script');
       s.src = new URL('doc-shared@1.js', SELF).href;
       s.addEventListener('load', () => {
-        shared = window.DocShared.create({ h, paintRuns, imgSrc: IMG_SRC, token: () => live.liveToken, unsent: () => live.outbox.unsent(),
-          mode: () => (!member() || EMBEDDED ? 'none' : drafting ? 'draft' : 'live'), callout, task: (b, body) => (taskUI ? taskUI.view(b, body) : (b.who || b.due) && loadTask()), painted: () => { decorate(); findUI?.changed(); }, poll: buildPoll, focusPoll: (pk, box) => pollUI.focus(pk, box) });
+        shared = shareUI({ task: (b, body) => (taskUI ? taskUI.view(b, body) : (b.who || b.due) && loadTask()), painted: () => { decorate(); findUI?.changed(); } });
         render(state, true);
       });
       document.head.append(s);
@@ -670,8 +682,8 @@
         return null;
       }
       const bs = D.ordered(live.state), nid = newId();
-      const { type, level, checked, tone, lang, fold, who, due } = was;
-      send(D.placeOps(bs, D.backAt(bs, was.at, after), { type, ...(level ? { level } : {}), ...(checked ? { checked } : {}), ...(tone ? { tone } : {}), ...(lang ? { lang } : {}), ...(fold ? { fold } : {}), ...(who ? { who } : {}), ...(due ? { due } : {}), ...typed }, nid, keys), false);
+      const { type, level, checked, tone, lang, fold, who, due, status, newer } = was;
+      send(D.placeOps(bs, D.backAt(bs, was.at, after), { type, ...(level ? { level } : {}), ...(checked ? { checked } : {}), ...(tone ? { tone } : {}), ...(lang ? { lang } : {}), ...(fold ? { fold } : {}), ...(who ? { who } : {}), ...(due ? { due } : {}), ...(status ? { status } : {}), ...(newer ? { newer } : {}), ...typed }, nid, keys), false);
       if (offset !== null) reveal(nid, { source: true }), select(textEl(nid), offset);
       toast(loc('Khối bạn đang sửa vừa bị người khác xoá. Phần bạn vừa gõ được giữ lại trong một khối mới.'), 6000);
       return nid;
@@ -735,6 +747,7 @@
       }
       decorate();
       paintTasks();
+      paintDecisions();
       applyFolds();
       if (pick && !nodes.has(pick.id)) closePick();
       if (landing) {
@@ -748,9 +761,44 @@
       if (panelBlock) paintPanel();
       paintSuggest();
       findUI?.changed();
+      paintDeck();
     }
 
-    let taskUI = null;
+    let deck = null;
+    const canPresent = () => Boolean(SELF) && !EMBEDDED && !drafting && !final;
+    function paintDeck() {
+      deckBtn.hidden = !canPresent() || !blocks().length;
+      if (canPresent()) deck?.changed();
+      else deck?.close();
+    }
+    const styles = new Map();
+    function loadStyle(file) {
+      if (!styles.has(file)) styles.set(file, new Promise((ok, fail) => {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = new URL(file, SELF).href;
+        link.onload = ok;
+        link.onerror = () => { link.remove(); styles.delete(file); fail(new Error(file)); };
+        document.head.append(link);
+      }));
+      return styles.get(file);
+    }
+    let deckReady = null;
+    function loadDeck() {
+      const files = ['slides@1.js', 'doc-present@1.js', ...(window.DocShared ? [] : ['doc-shared@1.js'])];
+      return deckReady ??= Promise.all([loadStyle('doc-present@1.css'), loadDecision(), ...files.map(loadScript)]).then(() => {
+        deck = window.DocPresent.create({ h, button, root, blocks, toast, paintRuns, shared: shareUI, poll: buildPoll, decision: viewDecision, embed: (box, b) => window.PageEmbed?.mount(box, { page: b.page, chart: str(b.chart), member: member(), slides: true }),
+          member, toc: buildToc, load: loadScript, closed: () => deckBtn.focus() });
+      }, () => { deckReady = null; });
+    }
+    if (SELF) setTimeout(() => { if (!EMBEDDED && !final) loadDeck(); }, AHEAD_MS);
+    deckBtn.addEventListener('click', async () => {
+      await loadDeck();
+      if (!deck) toast(loc('Không tải được phần trình chiếu. Hãy tải lại trang.'));
+      else if (canPresent()) deck.open();
+    });
+
+    let taskUI = null, awayDays = {};
     const canGive = () => canEdit() && !suggesting();
     function paintTasks() {
       if (!taskUI) return void (blocks().some((b) => b.type === 'check') && loadTask());
@@ -765,11 +813,42 @@
     function loadTask() {
       if (!SELF || scripts.has('doc-task@1.js')) return scripts.get('doc-task@1.js');
       return loadScript('doc-task@1.js').then(() => {
-        taskUI = window.DocTask.create({ h, button, root, nodes, block, canEdit: canGive, people: () => (peopleKnown ? people : null),
+        taskUI = window.DocTask.create({ h, button, root, nodes, block, canEdit: canGive, people: () => (peopleKnown ? people : null), away: (who, due) => (canGive() && awayDays[who]?.[due]) || 0,
           patch: (id, fields) => { flushAll(); send([{ op: 'patch', coll: 'blocks', id, fields }]); } });
         render(state, true);
         syncTools();
       }, () => toast(loc('Không tải được phần giao việc. Hãy tải lại trang.')));
+    }
+
+    let decisionUI = null, decisionsShared = false;
+    function paintDecisions() {
+      if (!decisionUI) return void (blocks().some(D.isDecision) && loadDecision());
+      const outer = painting;
+      painting = true;
+      try {
+        decisionUI.paint();
+      } finally {
+        painting = outer;
+      }
+    }
+    function viewDecision(b, body, unnamed) {
+      if (decisionUI) return decisionUI.view(b, body, unnamed);
+      if (!D.isDecision(b)) return;
+      decisionsShared = true;
+      loadDecision();
+    }
+    function loadDecision() {
+      if (!SELF || scripts.has('doc-decision@1.js')) return scripts.get('doc-decision@1.js');
+      return loadScript('doc-decision@1.js').then(() => {
+        decisionUI = window.DocDecision.create({ h, button, root, nodes, block, blocks, canEdit: canGive, member: () => member() && !EMBEDDED, people: () => (peopleKnown ? people : null),
+          changed: () => render(state, decisionsShared), go: (id) => { wantBlock = id; goBlock(); },
+          patch: (id, fields) => { flushAll(); send([{ op: 'patch', coll: 'blocks', id, fields }]); } });
+        render(state, decisionsShared);
+      }, () => toast(loc('Không tải được phần quyết định. Hãy tải lại trang.')));
+    }
+    function retyped(was, op) {
+      if (was.type === 'check' && (was.who || was.due) && op.fields?.type && D.isDecision(op.fields)) toast(loc('Dòng này thành quyết định nên người làm và hạn đã được bỏ. Nhấn Ctrl+Z để lấy lại.'), 6000);
+      if (D.isDecision(was) && D.hasFacts(was) && op.fields?.type && !D.isDecision(op.fields)) toast(loc('Khối này không còn là quyết định nên người, ngày và trạng thái đã được bỏ. Nhấn Ctrl+Z để lấy lại.'), 6000);
     }
 
     function decorate() {
@@ -820,7 +899,7 @@
       if (findUI) findUI.show();
       else findLost = true, toast(loc('Không tải được phần tìm kiếm. Hãy tải lại trang.'));
     }
-    if (SELF) setTimeout(loadFind, FIND_AHEAD_MS);
+    if (SELF) setTimeout(loadFind, AHEAD_MS);
     findBtn.addEventListener('pointerdown', (e) => e.preventDefault());
     findBtn.addEventListener('click', openFind);
     document.addEventListener('keydown', (e) => {
@@ -954,9 +1033,9 @@
       if (b.type === 'code') return void document.execCommand('insertText', false, '\n');
       session.flush(id);
       let runs = D.normalize(block(id).runs);
-      if (c.start === c.end && c.start === 0 && runs.length && b.type === 'check' && (b.who || b.due)) {
+      if (c.start === c.end && c.start === 0 && runs.length && (D.isDecision(b) || (b.type === 'check' && (b.who || b.due)))) {
         const bs = blocks();
-        return apply(D.placeOps(bs, bs.findIndex((x) => x.id === id), { type: 'check' }, newId(), keys), { id, offset: 0 });
+        return apply(D.placeOps(bs, bs.findIndex((x) => x.id === id), { type: b.type === 'check' ? 'check' : 'paragraph' }, newId(), keys), { id, offset: 0 });
       }
       const cut = c.end > c.start;
       if (cut) runs = D.concatRuns(D.sliceRuns(runs, 0, c.start), D.sliceRuns(runs, c.end));
@@ -971,13 +1050,14 @@
       if (prev && isShut(prev.id) && r?.ops.some((o) => o.id === prev.id || o.to === prev.id)) return reveal(prev.id);
       if (!r) return;
       apply(r.ops, r.focus);
+      retyped(was, r.ops[0]);
       if (r.ops[0].op === 'join' && (was.who || was.due)) toast(loc('Dòng vừa gộp không còn người làm và hạn của nó. Nhấn Ctrl+Z để lấy lại.'), 6000);
     }
     function deleteBeforeTask(id) {
       if (D.lengthOf(D.domToRuns(textEl(id)))) return false;
       flushAll();
       const bs = blocks(), next = bs[bs.findIndex((b) => b.id === id) + 1];
-      if (!next?.who && !next?.due) return false;
+      if (!next || !D.hasFacts(next)) return false;
       const r = D.merge(bs, next.id);
       if (r?.ops[0].op !== 'delete') return false;
       if (isShut(next.id)) reveal(next.id);
@@ -1114,9 +1194,9 @@
       altTimers.set(id, setTimeout(() => send([{ op: 'patch', coll: 'blocks', id, fields: { alt: inp.value.slice(0, 300) } }]), 400));
     }
     function pasteTask(id, html, text) {
-      const task = taskUI?.paste(html, text, id);
+      const task = taskUI?.paste(html, text, id) || decisionUI?.paste(html, text, id);
       if (!task) return false;
-      if (task.lost) toast(loc('Người được giao không xem được trang này nên dòng vừa dán không giao cho ai.'), 6000);
+      if (task.lost) toast(task.fields.tone ? loc('Người quyết định không xem được trang này nên khối vừa dán không ghi tên.') : loc('Người được giao không xem được trang này nên dòng vừa dán không giao cho ai.'), 6000);
       apply([{ op: 'patch', coll: 'blocks', id, fields: task.fields }], { id, offset: text.length });
       return true;
     }
@@ -1125,8 +1205,9 @@
         const id = blockOf(e.target), tx = e.target.closest?.('.dc-text');
         if (!id || !tx || !canGive()) return;
         session.flush(id);
-        if (!taskUI?.copy(e, id, caretIn(tx)) || type === 'copy') return;
-        apply([{ op: 'patch', coll: 'blocks', id, fields: { runs: [], who: null, due: null } }], { id, offset: 0 });
+        const c = caretIn(tx), decided = Boolean(decisionUI?.copy(e, id, c));
+        if (!(decided || taskUI?.copy(e, id, c)) || type === 'copy') return;
+        apply([{ op: 'patch', coll: 'blocks', id, fields: { runs: [], who: null, due: null, ...(decided ? { status: null, newer: null } : {}) } }], { id, offset: 0 });
       });
     }
     list.addEventListener('paste', (e) => {
@@ -1139,9 +1220,10 @@
       if (!canEdit()) return;
       if (tx.classList.contains('dc-text')) {
         const html = e.clipboardData.getData('text/html') || '';
-        if (SELF && !taskUI && html.includes('data-doc-task=')) {
+        const load = !SELF ? null : !taskUI && html.includes('data-doc-task=') ? loadTask : !decisionUI && html.includes('data-doc-decision=') ? loadDecision : null;
+        if (load) {
           const put = () => { if (!pasteTask(id, html, text)) document.execCommand('insertText', false, text); };
-          return void loadTask().then(put, put);
+          return void load().then(put, put);
         }
         if (pasteTask(id, html, text)) return;
       }
@@ -1167,6 +1249,7 @@
       }
       if (act === 'comments') openPanel(id);
       else if (act === 'task') taskUI?.open(id);
+      else if (act === 'decision') decisionUI?.open(id);
       else if (act === 'fold') setFold(id, !folds.get(id));
       else if (act === 'delete') apply([{ op: 'delete', coll: 'blocks', id }]);
       else tableAct(id, act);
@@ -1247,7 +1330,9 @@
       session.flush(b.id);
       if (v === 'poll') return void turnIntoPoll(b.id);
       const cur = block(b.id), extra = h1 ? { level: Number(h1[1]) } : tone ? { tone } : v === 'check' && cur.checked === 1 ? { checked: 1 } : {};
-      apply([D.retype(cur, h1 ? 'heading' : tone ? 'quote' : v, extra)], { id: b.id, offset: D.lengthOf(cur.runs) });
+      const op = D.retype(cur, h1 ? 'heading' : tone ? 'quote' : v, extra);
+      apply([op], { id: b.id, offset: D.lengthOf(cur.runs) });
+      retyped(cur, op);
     });
     foldSel.addEventListener('change', () => {
       const b = lastSel && block(lastSel.id), fold = foldSel.value;
@@ -1491,6 +1576,10 @@
         if (ready) goBlock();
       } else if (e.data.k === 'glossary' && Array.isArray(e.data.terms)) gloss(e.data.on === true, e.data.terms);
       else if (e.data.k === 'glossary-close') glossUI?.dismiss();
+      else if (e.data.k === 'away' && isObj(e.data.days)) {
+        awayDays = e.data.days;
+        if (ready && taskUI) paintTasks();
+      }
     });
 
     let glossUI = null, glossed = null, glossLoading = false;
@@ -1535,7 +1624,7 @@
       syncMode();
       if (!session.composing) flushAll();
       render(live.state, true);
-      shared?.refetch();
+      for (const x of sharers) x.refetch();
       pollUI?.refetch();
       loadDraftUI();
       if (wantThread) goThread(wantThread);
@@ -1567,10 +1656,10 @@
         onBatch: (ops, st) => (ready ? render(st) : null),
         onSettle: (refs, st) => {
           if (ready) render(st);
-          shared?.settle();
+          for (const x of sharers) x.settle();
           pollUI?.settle();
         },
-        events: { computed: () => shared?.refetch(), polls: () => pollUI?.changed() },
+        events: { computed: () => sharers.forEach((x) => x.refetch()), polls: () => pollUI?.changed() },
         onPresence,
         onStatus: setStatus,
         onNotice: toast,
@@ -1580,10 +1669,10 @@
           const typed = session.composing || [...nodes.keys()].some(hasPending);
           flushAll();
           syncMode();
-          shared?.clear();
+          for (const x of sharers) x.clear();
           pollUI?.clear();
           render(live.state, true);
-          shared?.refetch();
+          for (const x of sharers) x.refetch();
           pollUI?.refetch();
           if (typed && !me?.locked) toast(loc('Bạn không còn quyền sửa — các thay đổi chưa lưu đã bị huỷ'));
         },

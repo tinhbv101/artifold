@@ -94,6 +94,8 @@ var styles = []style{
 		return strconv.FormatInt(b.Who, 10)
 	}, func(to *Block, from Block) { to.Who = from.Who }},
 	{"due", func(b Block) string { return b.Due }, func(to *Block, from Block) { to.Due = from.Due }},
+	{"status", func(b Block) string { return b.Status }, func(to *Block, from Block) { to.Status = from.Status }},
+	{"newer", func(b Block) string { return b.Newer }, func(to *Block, from Block) { to.Newer = from.Newer }},
 	{"poll", func(b Block) string {
 		if b.Poll == nil {
 			return ""

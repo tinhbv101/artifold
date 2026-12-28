@@ -39,6 +39,7 @@ func TestNavMarksWhereThePersonIs(t *testing.T) {
 		{member, "/approvals/4", "/approvals", ""},
 		{member, "/sites/2", "/sites", ""},
 		{member, "/glossary", "/glossary", ""},
+		{member, "/goals/x/edit", "/goals", ""},
 		{member, "/keys", "", "/keys"},
 		{member, "/settings/forges", "", "/settings/forges"},
 		{member, "/automations/3", "", "/automations"},
@@ -50,7 +51,7 @@ func TestNavMarksWhereThePersonIs(t *testing.T) {
 		{guest, "/", "/", ""},
 	} {
 		v := viewData{User: c.user, Path: c.path, PasskeysOn: true}
-		if got := strings.Join(active(v.MainNav()), " "); got != c.main {
+		if got := strings.Join(active(append(v.MainNav(), v.TeamNav()...)), " "); got != c.main {
 			t.Errorf("%s: main nav marks %q, want %q", c.path, got, c.main)
 		}
 		got := ""
@@ -68,6 +69,19 @@ func TestNavShowsGuestsOnlyWhatTheyCanOpen(t *testing.T) {
 	if got := urls(v.MainNav()); !slices.Equal(got, []string{"/", "/activity", "/my-work", "/calendar"}) {
 		t.Errorf("guest nav = %v", got)
 	}
+	if got := urls(v.TeamNav()); len(got) != 0 {
+		t.Errorf("guest team nav = %v", got)
+	}
+}
+
+func TestMembersFindTeamPlacesTogether(t *testing.T) {
+	v := viewData{User: auth.User{ID: 1}, Path: "/calendar"}
+	if got := urls(v.TeamNav()); !slices.Equal(got, []string{"/calendar", "/daily-reports", "/time-off", "/hours", "/workload", "/goals", "/paths", "/decisions", "/glossary"}) {
+		t.Errorf("team nav = %v", got)
+	}
+	if got := urls(v.MainNav()); slices.Contains(got, "/calendar") {
+		t.Errorf("the calendar is listed twice: %v", got)
+	}
 }
 
 func TestEveryPlaceOfTheOldMenusIsStillLinked(t *testing.T) {
@@ -76,7 +90,7 @@ func TestEveryPlaceOfTheOldMenusIsStillLinked(t *testing.T) {
 	home := admin.get("/").Body.String()
 	settings, administration := admin.get("/keys").Body.String(), admin.get("/admin/whitelist").Body.String()
 	for body, links := range map[string]string{
-		home:           "/ /activity /my-work /calendar /approvals /workload /sites /keys /admin/whitelist /help /new",
+		home:           "/ /activity /my-work /calendar /approvals /time-off /hours /workload /glossary /sites /keys /admin/whitelist /help /new",
 		settings:       "/keys /settings/ai /settings/forges /settings/webhooks /automations /settings/devices /handover /broken-links",
 		administration: "/admin/whitelist /admin/groups /admin/workspaces /admin/guests /admin/storage /admin/channels /admin/audit /admin/status",
 	} {

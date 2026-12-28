@@ -21,8 +21,9 @@ var (
 	foldRe     = regexp.MustCompile(`^(?:(.*)\s)?<!-- fold:(open|closed) -->$`)
 	notFoldRe  = regexp.MustCompile(`<!-- fold:(open|closed) -->[\s\p{Z}\x{85}]*$`)
 	backticks  = regexp.MustCompile("`+")
-	calloutOf  = map[string]string{"note": "NOTE", "tip": "TIP", "warning": "WARNING", "danger": "CAUTION"}
-	toneOf     = map[string]string{"NOTE": "note", "IMPORTANT": "note", "TIP": "tip", "WARNING": "warning", "CAUTION": "danger", "DANGER": "danger"}
+	calloutOf  = map[string]string{"note": "NOTE", "tip": "TIP", "warning": "WARNING", "danger": "CAUTION", DecisionTone: "DECISION"}
+	toneOf     = map[string]string{"NOTE": "note", "IMPORTANT": "note", "TIP": "tip", "WARNING": "warning", "CAUTION": "danger", "DANGER": "danger", "DECISION": DecisionTone}
+	decisionRe = regexp.MustCompile(`(?is)^\s*\[!DECISION\][^\S\n]+(\S.*)$`)
 	listTypes  = map[string]bool{"bullet": true, "number": true, "check": true}
 )
 
@@ -77,6 +78,9 @@ func blockMarkdown(b Block, n int, people People) string {
 		return "- [ ] " + text
 	case "quote":
 		if name := calloutOf[b.Tone]; name != "" {
+			if b.Tone == DecisionTone {
+				text = decisionText(b, text, people)
+			}
 			if text != "" {
 				text = "\n" + text
 			}
@@ -197,9 +201,29 @@ func Inline(runs []Run) string {
 // FromMarkdown reads Markdown in which a check line is only text, for pages that have no tasks in their text.
 func FromMarkdown(md string) []Block { return parseMarkdown(md, nil) }
 
-// FromMarkdownFor is FromMarkdown that also reads "(@name, 2026-12-31)" at the end of a check line, naming only people.
+// FromMarkdownFor is FromMarkdown that also reads "(@name, 2026-12-31)" at the end of a check line, polls and decisions, naming only people.
 func FromMarkdownFor(md string, people People) []Block {
-	return parseMarkdown(md, func(b *Block, text string) string { return readTask(b, text, people) })
+	blocks, _ := ReadMarkdown(md, people)
+	return blocks
+}
+
+// ReadMarkdown is FromMarkdownFor that also tells which names in the facts of decisions it could not record.
+func ReadMarkdown(md string, people People) ([]Block, Notes) {
+	var notes Notes
+	blocks := parseMarkdown(md, func(b *Block, text string) string {
+		if b.Type == "quote" {
+			return readFacts(b, text, people, &notes)
+		}
+		return readTask(b, text, people)
+	})
+	return blocks, notes
+}
+
+// ReadNewPage reads the Markdown of a page whose blocks get new ids: links to a block of the same page are dropped and counted.
+func ReadNewPage(md string) ([]Block, Notes) {
+	blocks, notes := ReadMarkdown(md, nil)
+	dropOwnLinks(blocks, &notes)
+	return blocks, notes
 }
 
 func parseMarkdown(md string, task func(b *Block, text string) string) []Block {
@@ -285,10 +309,19 @@ func parseBlock(lines []string, i int, task func(b *Block, text string) string) 
 				return b, j, true
 			}
 		}
-		if m := calloutRe.FindStringSubmatch(strings.TrimSpace(q[0])); m != nil && toneOf[strings.ToUpper(m[1])] != "" {
-			b.Tone, q = toneOf[strings.ToUpper(m[1])], q[1:]
+		if m := calloutRe.FindStringSubmatch(strings.TrimSpace(q[0])); m != nil {
+			if tone := toneOf[strings.ToUpper(m[1])]; tone != "" && (tone != DecisionTone || task != nil) {
+				b.Tone, q = tone, q[1:]
+			}
 		}
-		b.Runs = ParseInline(strings.Join(q, "\n"))
+		text := strings.Join(q, "\n")
+		if m := decisionRe.FindStringSubmatch(text); m != nil && task != nil {
+			b.Tone, text = DecisionTone, m[1]
+		}
+		if b.Tone == DecisionTone {
+			text = task(&b, text)
+		}
+		b.Runs = ParseInline(text)
 		return b, j, true
 	}
 	if strings.HasPrefix(t, "|") && i+1 < len(lines) && tableSepRe.MatchString(strings.TrimSpace(lines[i+1])) {

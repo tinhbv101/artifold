@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net/http"
@@ -29,11 +30,27 @@ func (a api) keyAuth(w http.ResponseWriter, r *http.Request, key string, next ht
 		return true
 	}
 	if !scopeAllows(scope, r) {
-		writeError(w, http.StatusForbidden, "this API key's scope does not allow this request")
+		why := "this API key's scope does not allow this request"
+		if scope == apikey.ScopeRead && readsQuizKey(r.URL.Path) {
+			why = "this API key is read-only; the answer key and other people's answers need a key with write access"
+		}
+		writeError(w, http.StatusForbidden, why)
 		return true
 	}
-	next.ServeHTTP(w, r.WithContext(auth.WithUser(r.Context(), u, "")))
+	ctx := context.WithValue(r.Context(), readKey{}, scope == apikey.ScopeRead)
+	next.ServeHTTP(w, r.WithContext(auth.WithUser(ctx, u, "")))
 	return true
+}
+
+type readKey struct{}
+
+func readOnlyKey(r *http.Request) bool {
+	only, _ := r.Context().Value(readKey{}).(bool)
+	return only
+}
+
+func readsQuizKey(path string) bool {
+	return strings.HasPrefix(path, "/api/v1/pages/") && (strings.HasSuffix(path, "/quiz") || strings.HasSuffix(path, "/quiz/papers"))
 }
 
 // sessionOnly are requests no API key may make: they manage keys or the team, or hand out something that keeps working
@@ -62,7 +79,7 @@ func scopeAllows(scope string, r *http.Request) bool {
 	case apikey.ScopeFull:
 		return true
 	case apikey.ScopeRead:
-		return r.Method == http.MethodGet || r.Method == http.MethodHead
+		return (r.Method == http.MethodGet || r.Method == http.MethodHead) && !readsQuizKey(p)
 	case apikey.ScopeClips:
 		return p == "/api/v1/clips" || strings.HasPrefix(p, "/api/v1/clips/")
 	}

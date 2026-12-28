@@ -19,8 +19,8 @@
     {{if .Path}}<a href="{{.Path}}" class="block text-sm font-medium break-words hover:underline{{if .Done}} text-muted line-through{{end}}">{{or .Title (t "work.untitled")}}</a>
     {{- else}}<span class="block text-sm font-medium break-words text-muted">{{template "agenda-name" .}}</span>{{end}}
     <span class="block text-xs break-words text-muted">{{template "agenda-kind" .Kind}}{{if .Done}} · {{t "work.finished"}}{{end}}
-      {{- if and .Lost .Note}} · {{t "remind.lost"}}{{end}}{{if ne .PageTitle .Title}} · {{.PageTitle}}{{end}}{{with .Detail}} · {{.}}{{end}}
-      {{- if eq .Kind "reminder"}}{{if .Ref}} · {{t "remind.about_comment"}}{{end}} · {{template "clock" .At}}{{else if .Day}} · {{longDate .Day}}{{end}}</span>
+      {{- if and .Lost .Note}} · {{t "remind.lost"}}{{end}}{{if and .PageTitle (ne .PageTitle .Title)}} · {{.PageTitle}}{{end}}{{with .Detail}} · {{.}}{{end}}
+      {{- if eq .Kind "reminder"}}{{if .Ref}} · {{t "remind.about_comment"}}{{end}} · {{template "clock" .At}}{{else if .When}} · {{.When}}{{else if .Day}} · {{longDate .Day}}{{end}}</span>
   </span>
   {{if and (eq .Kind "reminder") (not .Fixed)}}{{$name := or .PageTitle (t "remind.lost")}}
   <span class="flex items-center gap-1">

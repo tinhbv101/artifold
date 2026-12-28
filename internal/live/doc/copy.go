@@ -8,7 +8,7 @@ import (
 
 var copyRules = &live.CopyRules{
 	Takes: map[string][]string{"blocks": {"at", "type", "level", "runs", "checked", "rows", "src", "alt", "page", "chart", "block",
-		"tone", "lang", "fold", "who", "due", "poll"}},
+		"tone", "lang", "fold", "who", "due", "status", "newer", "poll"}},
 	Leaves: []string{"comments"},
 	Clean:  cleanCopy,
 }

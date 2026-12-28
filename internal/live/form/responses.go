@@ -26,7 +26,7 @@ type Layout struct {
 }
 
 // Heads lists the response columns of a form: time, who, each question in order, then the approval state once the form
-// has had approval steps.
+// has had approval steps, and the score once its answers have been marked.
 func (f *Form) Heads() []Head {
 	out := []Head{{TimeKey, "Thời gian"}, {WhoKey, "Người gửi"}}
 	for _, fl := range f.Fields {
@@ -36,6 +36,9 @@ func (f *Form) Heads() []Head {
 	}
 	if f.Sys.Steps > 0 || f.Sys.Cols[StateKey] != "" {
 		out = append(out, Head{StateKey, "Trạng thái duyệt"})
+	}
+	if f.Sys.Quiz == 1 || f.Sys.Cols[ScoreKey] != "" {
+		out = append(out, Head{ScoreKey, "Điểm"}, Head{MaxKey, "Điểm tối đa"}, Head{ResultKey, "Kết quả"})
 	}
 	return out
 }

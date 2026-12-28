@@ -250,7 +250,7 @@ func TestTheScreensWithAHundredBoards(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	for path, stopped := range map[string]string{"/my-work": "hãy mở thẳng trang đó", "/calendar?mine=1": "Hãy lọc theo trang", "/calendar": "Hãy lọc theo trang"} {
+	for path, stopped := range map[string]string{"/my-work": "hãy mở thẳng trang đó", "/calendar?mine=1": "lọc theo trang để xem đủ", "/calendar": "lọc theo trang để xem đủ"} {
 		has(t, path+" with 101 boards", an.get(path).Body.String(), stopped)
 	}
 	if _, err := e.db.Exec(`UPDATE pages SET deleted_at = 1 WHERE title = 'Bảng 0'`); err != nil {

@@ -8,9 +8,30 @@ import (
 
 const maxOctets = 75
 
-// Item is one all-day event; Date is YYYY-MM-DD.
+// Item is one event: all day on Date, YYYY-MM-DD, or without a Date from Start to End, which are midnights UTC when AllDay.
 type Item struct {
 	UID, Date, Summary, Description, URL string
+	Location                             string
+	Start, End                           time.Time
+	AllDay                               bool
+}
+
+const (
+	icsDay  = "20060102"
+	icsTime = "20060102T150405Z"
+)
+
+func (it Item) span() (from, to string, ok bool) {
+	if it.Date != "" {
+		day, err := time.Parse(time.DateOnly, it.Date)
+		it.Start, it.End, it.AllDay, ok = day, day.AddDate(0, 0, 1), true, err == nil
+	} else {
+		ok = !it.Start.IsZero()
+	}
+	if it.AllDay {
+		return "DTSTART;VALUE=DATE:" + it.Start.Format(icsDay), "DTEND;VALUE=DATE:" + it.End.Format(icsDay), ok
+	}
+	return "DTSTART:" + it.Start.UTC().Format(icsTime), "DTEND:" + it.End.UTC().Format(icsTime), ok
 }
 
 var escaper = strings.NewReplacer(`\`, `\\`, ";", `\;`, ",", `\,`, "\r\n", `\n`, "\n", `\n`, "\r", `\n`)
@@ -36,21 +57,27 @@ func fold(line string) string {
 	return b.String()
 }
 
-// Render writes an RFC 5545 calendar of all-day events; stamp becomes every event's DTSTAMP in UTC.
-func Render(name string, stamp time.Time, items []Item) []byte {
+// Render writes an RFC 5545 calendar; note may describe it, and stamp becomes every event's DTSTAMP in UTC.
+func Render(name, note string, stamp time.Time, items []Item) []byte {
 	var b strings.Builder
-	for _, l := range []string{"BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Artifold//Lich viec//VI", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:" + escape(name)} {
+	head := []string{"BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Artifold//Lich viec//VI", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:" + escape(name)}
+	if note != "" {
+		head = append(head, "X-WR-CALDESC:"+escape(note))
+	}
+	for _, l := range head {
 		b.WriteString(fold(l))
 	}
-	dtstamp := stamp.UTC().Format("20060102T150405Z")
+	dtstamp := stamp.UTC().Format(icsTime)
 	for _, it := range items {
-		day, err := time.Parse(time.DateOnly, it.Date)
-		if err != nil {
+		from, to, ok := it.span()
+		if !ok {
 			continue
 		}
 		lines := []string{"BEGIN:VEVENT", "UID:" + escape(it.UID), "DTSTAMP:" + dtstamp,
-			"DTSTART;VALUE=DATE:" + day.Format("20060102"), "DTEND;VALUE=DATE:" + day.AddDate(0, 0, 1).Format("20060102"),
-			"SUMMARY:" + escape(it.Summary)}
+			from, to, "SUMMARY:" + escape(it.Summary)}
+		if it.Location != "" {
+			lines = append(lines, "LOCATION:"+escape(it.Location))
+		}
 		if it.Description != "" {
 			lines = append(lines, "DESCRIPTION:"+escape(it.Description))
 		}

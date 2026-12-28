@@ -145,3 +145,27 @@ test('the picker lists other choices, names the active one and stays inside a ph
   p.key({ key: 'Enter', preventDefault() {} });
   assert.equal(picked.id, 'b1');
 });
+
+test('an embed on a slide stays hidden until the app says it is plain, and has a line for paper until it is loaded', async () => {
+  const e = env(), host = new (e.root.constructor)('div');
+  let done = false;
+  e.PE.mount(host, { page: PAGE, member: true, slides: true }).then(() => { done = true; });
+  const [frame] = all(host, (n) => n.tagName === 'IFRAME');
+  assert.equal(e.sent[0].slides, true);
+  assert.equal(host.dataset.paper, '');
+  e.reply({ k: 'embed-frame', n: e.sent[0].n, ok: true, slides: true, title: 'Kế hoạch' });
+  await e.tick(0);
+  assert.equal(frame.hidden, false);
+  assert.equal(host.dataset.paper, 'Trang nhúng: Kế hoạch');
+  assert.equal(done, false);
+  frame.fire('load');
+  await e.tick(0);
+  assert.equal(host.dataset.paper, undefined);
+  assert.equal(done, true);
+
+  const old = new (e.root.constructor)('div');
+  e.PE.mount(old, { page: PAGE, member: true, slides: true });
+  e.reply({ k: 'embed-frame', n: e.sent[1].n, ok: true });
+  await e.tick(0);
+  assert.equal(all(old, (n) => n.tagName === 'IFRAME').length, 0, 'an app that does not know slides shows no frame');
+});

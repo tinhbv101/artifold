@@ -196,6 +196,37 @@ func TestOfflineCopyLeavesNoTrace(t *testing.T) {
 	}
 }
 
+func TestAnOfflineDecisionHasItsStatusAndDayButNeverThePerson(t *testing.T) {
+	e := newOfflineEnv(t, nil)
+	owner := e.login(t, "owner@x.com")
+	p := owner.createKind("Biên bản", doc.Kind, "")
+	facts := `"who":` + strconv.FormatInt(owner.user.ID, 10) + `,"due":"2026-12-31","status":"replaced","newer":"0a1b2c3d-0000-4000-8000-00000000000a#zz"`
+	_, err := e.live.Update(t.Context(), owner.user.ID, p.ID, doc.Kind.Name, 20, func(int64, []live.Record) ([]live.Op, error) {
+		return []live.Op{
+			{Op: "set", Coll: "blocks", ID: "d1", Data: json.RawMessage(`{"at":"a1","type":"quote","tone":"decision","runs":[{"t":"Hai máy"}],` + facts + `}`)},
+			{Op: "set", Coll: "blocks", ID: "d2", Data: json.RawMessage(`{"at":"a2","type":"quote","tone":"decision","runs":[{"t":"Một máy"}]}`)},
+			{Op: "set", Coll: "blocks", ID: "d3", Data: json.RawMessage(`{"at":"a3","type":"quote","tone":"note","runs":[{"t":"Khác"}],"status":"proposed"}`)},
+		}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Exec(`UPDATE users SET name = 'Người chốt việc' WHERE id = ?`, owner.user.ID); err != nil {
+		t.Fatal(err)
+	}
+	body := owner.get("/offline/a/" + p.ID).Body.String()
+	for _, want := range []string{"<strong>Quyết định</strong>", "(Đã thay thế, <time datetime=\"2026-12-31\">31/12/2026</time>)", "(Đã quyết định)", "Hai máy"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %q in %s", want, body)
+		}
+	}
+	for _, bad := range []string{"Người chốt việc", "0a1b2c3d", "Đề xuất"} {
+		if strings.Contains(body, bad) {
+			t.Errorf("the copy holds %q", bad)
+		}
+	}
+}
+
 func TestOfflineDocumentIsPlainEscapedHTML(t *testing.T) {
 	e := newOfflineEnv(t, nil)
 	owner := e.login(t, "owner@x.com")

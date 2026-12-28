@@ -1,0 +1,27 @@
+{{define "hour-weeks"}}{{$from := or .Week.From .Board.From}}
+<div class="flex flex-wrap items-center justify-between gap-2">
+  <h2 id="week-title" class="text-base font-semibold">{{t "timelog.week_0_to_1" (longDate $from) (longDate (or .Week.To .Board.To))}} · {{template "week-total" .}} {{t "timelog.hours_unit"}}</h2>
+  <nav class="flex flex-wrap gap-2" aria-label="{{t "workload.weeks"}}">
+    <a href="{{.Prev}}" class="btn btn-ghost btn-sm">{{t "timelog.week_before"}}</a>
+    <a href="{{.Path}}" class="btn btn-ghost btn-sm">{{t "workload.this_week"}}</a>
+    <a href="{{.Next}}" class="btn btn-ghost btn-sm">{{t "timelog.week_after"}}</a>
+  </nav>
+</div>
+{{end}}
+
+{{define "hour-fields"}}
+<div class="grid gap-3 text-sm sm:grid-cols-2">
+  <label class="block min-w-0"><span class="font-medium">{{t "timelog.hours"}}</span><input name="hours" value="{{.Form.Hours}}" required inputmode="decimal" maxlength="8" class="input mt-1" autocomplete="off" aria-describedby="hour-hint" data-hours-first></label>
+  <label class="block min-w-0"><span class="font-medium">{{t "timelog.day"}}</span><input type="date" name="day" value="{{or .Form.Day .Today}}" max="{{.Today}}" required class="input mt-1"></label>
+  <label class="block min-w-0 sm:col-span-2"><span class="font-medium">{{t "timelog.note"}}</span><input name="note" value="{{.Form.Note}}" maxlength="300" class="input mt-1" autocomplete="off" aria-describedby="hour-hint"></label>
+</div>
+<p id="hour-hint" class="text-xs text-muted">{{t "timelog.hint"}}</p>
+{{end}}
+
+{{define "stop-fields"}}{{$clock := or .Week.Clock .Card.Clock}}
+<div class="grid gap-3 text-sm sm:grid-cols-2">
+  <label class="block min-w-0"><span class="font-medium">{{t "timelog.hours"}}{{if not $clock.Long}} ({{t "timelog.optional"}}){{end}}</span><input name="hours" value="{{.Stop.Hours}}" inputmode="decimal" maxlength="8" class="input mt-1" autocomplete="off" aria-describedby="stop-hint"></label>
+  <label class="block min-w-0"><span class="font-medium">{{t "timelog.note"}}</span><input name="note" value="{{.Stop.Note}}" maxlength="300" class="input mt-1" autocomplete="off" aria-describedby="stop-hint"></label>
+</div>
+<p id="stop-hint" class="text-xs text-muted">{{if $clock.Long}}{{t "timelog.asks"}}{{else}}{{t "timelog.stop_hint"}}{{end}}</p>
+{{end}}

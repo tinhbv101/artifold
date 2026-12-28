@@ -26,10 +26,12 @@ Bảng chỉ tính các bảng việc bạn mở được, nên người khác c
 - Thẻ trong cột hoàn thành không được tính.
 - Thẻ thiếu hạn chót hoặc ước lượng nằm ở mục **Chưa tính được**.
 
+Dòng “đã ghi” trong một ô là số giờ thật đã ghi trong tuần đó. Nó chỉ hiện ở hàng của bạn và ở các bảng bạn làm chủ; xem bài **Ghi giờ**.
+
 Người đã rời nhóm vẫn hiện nếu còn việc đang mở, với ghi chú **Không còn là thành viên**.
 
 ## Giờ làm mỗi tuần
 
-Mỗi người có 40 giờ một tuần khi chưa đặt. Đổi số này ở **Giờ làm mỗi tuần của bạn** cuối màn hình; nhập 0 khi bạn vắng, để trống để về 40. Quản trị viên đặt được cho mọi thành viên. Tuần vượt mức được ghi “quá” kèm số giờ vượt.
+Mỗi người có 40 giờ một tuần khi chưa đặt. Đổi số này ở **Giờ làm mỗi tuần của bạn** cuối màn hình; để trống để về 40. Khi bạn vắng, hãy nhập ở **Ngày vắng** thay vì đổi số này: mỗi ngày làm việc bạn vắng, hoặc đội nghỉ, tự làm mức của tuần đó giảm một phần năm. Quản trị viên đặt được cho mọi thành viên. Tuần vượt mức được ghi “quá” kèm số giờ vượt.
 
 Ai thấy tên bạn trong bảng cũng thấy số giờ này.

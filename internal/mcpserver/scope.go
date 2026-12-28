@@ -16,7 +16,7 @@ var readTools = map[string]bool{
 	"groups": true, "workspaces": true, "automations": true, "export": true,
 	"board_read": true, "sheet_read": true, "design_read": true, "doc_read": true, "db_read": true,
 	"form_read": true, "tasks_read": true, "dashboard_read": true,
-	"page_tree": true, "attachments": true, "approvals": true, "my_work": true, "glossary": true,
+	"page_tree": true, "attachments": true, "approvals": true, "quiz_read": true, "my_work": true, "glossary": true, "events": true, "time_choices": true, "daily_reports": true, "time_off": true, "time_log": true, "goals": true, "decisions": true, "paths": true,
 }
 
 func readOnlyKey(req mcp.Request) bool {

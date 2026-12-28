@@ -172,6 +172,9 @@ func indexBlocks(ctx context.Context, tx *sql.Tx, b live.IndexBatch) ([]live.Ass
 	if err := guardVotes(ctx, tx, b); err != nil {
 		return nil, err
 	}
+	if err := indexDecisions(ctx, tx, b); err != nil {
+		return nil, err
+	}
 	return indexTasks(ctx, tx, b)
 }
 

@@ -115,7 +115,7 @@ export function docPage(opts = {}) {
     createTreeWalker: () => ({ nextNode: () => null }), execCommand: opts.execCommand || (() => true) });
   Object.assign(ctx, { self: env.window, getSelection: () => ({ rangeCount: 0, toString: () => '', removeAllRanges() {}, addRange() {}, setBaseAndExtent() {} }), NodeFilter: { SHOW_TEXT: 4 }, Element: El, navigator: opts.navigator || {},
     URL: class extends URL { static createObjectURL = () => 'blob:x'; static revokeObjectURL() {} } });
-  const run = (f) => vm.runInContext(read(f, opts.dir), ctx, { filename: f });
+  const run = (f) => vm.runInContext((opts.edit || ((_, src) => src))(f, read(f, opts.dir)), ctx, { filename: f });
   head.insertBefore = function (n) {
     this.childNodes.push(n);
     n.parentNode = this;

@@ -218,6 +218,9 @@
   .badge-ok {
     @apply bg-ok-soft text-ok-ink;
   }
+  .time-pick {
+    @apply flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-control bg-card px-2 text-center text-sm hover:bg-sunk has-checked:border-clay has-checked:bg-clay-soft has-checked:text-clay-ink has-disabled:cursor-not-allowed has-disabled:opacity-50;
+  }
   .tick {
     @apply relative size-5 shrink-0 cursor-pointer rounded-md border border-control bg-card transition-colors after:absolute after:-inset-2.5 hover:border-clay hover:bg-clay-soft;
   }
@@ -707,6 +710,18 @@
   .side-count {
     @apply ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-clay px-1.5 text-[11px] leading-none font-semibold text-on-clay;
   }
+  .sidebar > nav {
+    @apply min-h-0 overflow-y-auto;
+  }
+  .sidebar > .tree-panel {
+    flex: 1 0 11rem;
+  }
+  .sidebar > .tree-panel:has(> .tree-body[hidden]) {
+    flex: none;
+  }
+  [data-team="fold"] #team-nav > :not([aria-current]) {
+    display: none;
+  }
   .side-foot {
     @apply mt-auto border-t border-line pt-2;
   }
@@ -751,6 +766,9 @@
     }
     .sidebar > * {
       flex-shrink: 0;
+    }
+    .sidebar > nav {
+      overflow: visible;
     }
     .sidebar > .tree-panel {
       flex-shrink: 1;
@@ -815,6 +833,9 @@
     [data-side="fold"] :is(.side-text, .tree-panel, .side-head .brand) {
       display: none;
     }
+    [data-side="fold"] #team-nav > .side-link {
+      display: flex;
+    }
     [data-side="fold"] .side-head {
       @apply justify-center pl-0;
     }
@@ -856,6 +877,12 @@
   }
   .view-frame {
     @apply overflow-hidden rounded-xl border border-line bg-card;
+  }
+  .path-bar {
+    @apply flex min-h-11 flex-none items-center gap-2 border-b border-line px-2 print:hidden;
+  }
+  [data-presenting] .path-bar {
+    @apply hidden;
   }
   .view-frame iframe {
     display: block;

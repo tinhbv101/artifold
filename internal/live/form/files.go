@@ -83,6 +83,12 @@ func (s *Service) fileQuestion(ctx context.Context, formID string, by live.Submi
 		return broke(err)
 	}
 	_, reason, err := s.admit(ctx, f, fl, by)
+	if err == nil && reason == "" {
+		var q Quiz
+		if q, err = loadQuiz(ctx, s.db, formID); err == nil {
+			reason, err = s.quizRefusal(ctx, s.db, formID, q, by)
+		}
+	}
 	if err != nil {
 		return broke(err)
 	}
@@ -393,6 +399,13 @@ func (s *Service) filesInUse(ctx context.Context, formID string, ids []string) (
 			return nil, err
 		}
 		find(answers)
+	}
+	waiting, err := s.texts(ctx, `SELECT sent FROM form_quiz_results WHERE form_id = ? AND sent <> ''`, formID)
+	if err != nil {
+		return nil, err
+	}
+	for _, sent := range waiting {
+		find([]byte(sent))
 	}
 	_, sheetID, err := s.linkedSheet(ctx, formID)
 	if errors.Is(err, pages.ErrNotFound) {

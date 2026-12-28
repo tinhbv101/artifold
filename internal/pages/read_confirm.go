@@ -111,6 +111,10 @@ const readChangedAt = `max(r.changed_at,
 
 const latestRound = `r.round = (SELECT max(n.round) FROM read_rounds n WHERE n.page_id = r.page_id)`
 
+// ReadStands is the SQL condition on read_rounds r that a confirmation still counts: it answers the latest request, and the
+// page has not changed since.
+const ReadStands = latestRound + ` AND ` + readChangedAt + ` = 0`
+
 const pageReaders = `SELECT a.user_id FROM page_access a JOIN users m ON m.id = a.user_id
 	WHERE a.page_id = ? AND (m.email = ? OR m.email IN (SELECT email FROM allowed_emails))`
 

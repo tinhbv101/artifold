@@ -1,0 +1,32 @@
+{{define "content"}}{{with .Hours}}
+<div class="touch-area mx-auto max-w-3xl space-y-6">
+  <div>
+    <a href="/a/{{.Board.Page}}" class="text-sm underline">{{.Board.Title}}</a>
+    <div class="flex items-center gap-1"><h1 class="page-title">{{t "timelog.of_board"}}</h1>{{template "help-link" "time-log"}}</div>
+    <p class="mt-1 text-sm text-muted">{{t "timelog.owner_scope"}}</p>
+  </div>
+  <section class="space-y-6" aria-labelledby="week-title">
+    {{template "hour-weeks" .}}
+    {{range $i, $p := .Board.People}}
+    <section class="space-y-3" aria-labelledby="person-{{$i}}">
+      <h3 id="person-{{$i}}" class="flex flex-wrap justify-between gap-2 text-sm font-semibold"><span class="break-words">{{personText .Person}}</span><span>{{t "timelog.0_hours" (hours .Total)}}</span></h3>
+      <ul class="sheet" aria-labelledby="person-{{$i}}">
+        {{range .Entries}}
+        <li class="sheet-row gap-3">
+          <span class="min-w-0 flex-1 text-sm break-words">
+            <span class="block font-medium">{{if .Title}}<a href="/a/{{.Page}}#card={{.Card}}" class="underline">{{.Title}}</a>{{else}}{{t "timelog.card_gone"}}{{end}}</span>
+            <span class="block text-xs text-muted">{{longDate .Day}}</span>
+            {{with .Note}}<span class="block">{{.}}</span>{{end}}
+          </span>
+          <span class="text-sm whitespace-nowrap">{{t "timelog.0_hours" (hours .Hours)}}</span>
+        </li>
+        {{end}}
+      </ul>
+    </section>
+    {{else}}<div class="empty"><p class="text-muted">{{t "timelog.nobody"}}</p></div>{{end}}
+    {{if .Board.More}}<p class="text-sm text-muted">{{t "timelog.more"}}</p>{{end}}
+  </section>
+</div>
+{{end}}{{end}}
+
+{{define "week-total"}}{{hours .Board.Total}}{{end}}

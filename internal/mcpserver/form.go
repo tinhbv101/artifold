@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -25,7 +26,8 @@ const formReadDesc = "Read a form page: its settings (title, description, thank-
 const formWriteDesc = "Change a form page (edit access needed); people watching see it at once. Ops run in order and atomically:" +
 	" {settings:{title?, description?, confirm?, public?: bool, closed?: bool, files?: bool}}," +
 	" {add_field:{type, label, help?, required?, options?, page?, show?, kinds?, after?: field id | first?: true}} (default: last)," +
-	" {update_field:{id, type?, label?, help?, required?, options?, page?, show?, kinds?}} (a given list replaces the old one; show with an empty if removes the condition), {move_field:{id, after?|first?}}, {delete_field:id}." +
+	" {update_field:{id, type?, label?, help?, required?, options?, rename_option?: {from, to}, page?, show?, kinds?}} (a given list replaces the old one; show with an empty if removes the condition;" +
+	" rename an option with rename_option, not options, so that conditions and the answer key of a quiz follow), {move_field:{id, after?|first?}}, {delete_field:id}." +
 	" Types: text, longtext, number, date, choice (options), multi (options), rating (1–5), file (up to 5 files of 10 MB), heading (a section title, no answer; page:true starts a new page there)." +
 	" show:{if:[{q: id of an earlier question, op, v}], any?: 1} shows a question or heading only when all (any:1: one) of up to 5 conditions hold;" +
 	" op: is, not, has (contains: text, or one option of multi), gt, lt (numbers, ratings, dates), set (is answered, no v); an unanswered or hidden question meets none." +
@@ -90,15 +92,21 @@ type FormFieldIn struct {
 }
 
 type FormFieldUpdate struct {
-	ID       string     `json:"id"`
-	Type     *string    `json:"type,omitempty"`
-	Label    *string    `json:"label,omitempty"`
-	Help     *string    `json:"help,omitempty"`
-	Required *bool      `json:"required,omitempty"`
-	Options  []string   `json:"options,omitempty"`
-	Page     *bool      `json:"page,omitempty" jsonschema:"on a heading: starts a new page"`
-	Show     *form.Show `json:"show,omitempty" jsonschema:"shown only when these conditions on earlier questions hold"`
-	Kinds    []string   `json:"kinds,omitempty" jsonschema:"file questions: the accepted kinds among pdf, image, doc, text, zip; left out on a new question means all"`
+	ID       string      `json:"id"`
+	Type     *string     `json:"type,omitempty"`
+	Label    *string     `json:"label,omitempty"`
+	Help     *string     `json:"help,omitempty"`
+	Required *bool       `json:"required,omitempty"`
+	Options  []string    `json:"options,omitempty"`
+	Rename   *FormRename `json:"rename_option,omitempty" jsonschema:"rename one option; conditions and the answer key follow"`
+	Page     *bool       `json:"page,omitempty" jsonschema:"on a heading: starts a new page"`
+	Show     *form.Show  `json:"show,omitempty" jsonschema:"shown only when these conditions on earlier questions hold"`
+	Kinds    []string    `json:"kinds,omitempty" jsonschema:"file questions: the accepted kinds among pdf, image, doc, text, zip; left out on a new question means all"`
+}
+
+type FormRename struct {
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 type FormMove struct {
@@ -172,7 +180,7 @@ func (h *handler) formWrite(ctx context.Context, req *mcp.CallToolRequest, in Fo
 		if in.IfSeq != nil && seq > *in.IfSeq {
 			return nil, &live.ConflictError{ID: "the form"}
 		}
-		e := &formEdit{f: form.Load(recs), ids: ids, touched: map[string]bool{}, settings: map[string]json.RawMessage{}}
+		e := &formEdit{f: form.Load(recs), ids: ids, touched: map[string]bool{}, settings: map[string]json.RawMessage{}, renamed: map[string][][2]string{}}
 		for i, o := range in.Ops {
 			if err := e.one(o); err != nil {
 				return nil, &live.RefusedError{Reason: fmt.Sprintf("thao tác %d: %v", i+1, err)}
@@ -197,6 +205,32 @@ type formEdit struct {
 	touched  map[string]bool
 	deleted  []string
 	made     []string
+	renamed  map[string][][2]string
+}
+
+func (e *formEdit) rename(i int, r FormRename) error {
+	f, to := &e.f.Fields[i], strings.TrimSpace(r.To)
+	at := slices.Index(f.Options, r.From)
+	if at < 0 || to == "" || slices.Contains(f.Options, to) {
+		return errors.New("rename_option cần một lựa chọn đang có và một tên mới chưa dùng")
+	}
+	f.Options = slices.Clone(f.Options)
+	f.Options[at] = to
+	e.renamed[f.ID] = append(e.renamed[f.ID], [2]string{r.From, to})
+	for j := range e.f.Fields {
+		d := &e.f.Fields[j]
+		if d.Show == nil {
+			continue
+		}
+		show := form.Show{Any: d.Show.Any, If: slices.Clone(d.Show.If)}
+		for k, c := range show.If {
+			if c.Q == f.ID && c.V == any(r.From) {
+				show.If[k].V, e.touched[d.ID] = to, true
+			}
+		}
+		d.Show = &show
+	}
+	return nil
 }
 
 func (e *formEdit) index(id string) (int, error) {
@@ -279,6 +313,11 @@ func (e *formEdit) update(up FormFieldUpdate) error {
 	if up.Options != nil {
 		f.Options = up.Options
 	}
+	if up.Rename != nil {
+		if err := e.rename(i, *up.Rename); err != nil {
+			return err
+		}
+	}
 	if f.Type != "choice" && f.Type != "multi" {
 		f.Options = nil
 	}
@@ -349,7 +388,10 @@ func (e *formEdit) flush() ([]live.Op, error) {
 		if !e.touched[f.ID] {
 			continue
 		}
-		data, err := json.Marshal(f)
+		data, err := json.Marshal(struct {
+			form.Field
+			Renamed [][2]string `json:"renamed,omitempty"`
+		}{f, e.renamed[f.ID]})
 		if err != nil {
 			return nil, err
 		}
