@@ -64,7 +64,7 @@ func (e *env) exposedPages(t *testing.T) []MetaItem {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := exposed(context.Background(), e.srv, p)
+	got, err := exposed(context.Background(), e.srv, p, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,17 +387,17 @@ func TestRestoreShowsNamesTheDataOfSeveralDashboards(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids := []string{e.dash, other, "khong-co"}
-	if ask, err := RestoreShows(ctx, e.srv, e.ps, e.owner, ids...); ask != nil || err != nil {
+	if ask, err := RestoreShows(ctx, e.srv, e.ps, e.owner, nil, ids...); ask != nil || err != nil {
 		t.Fatalf("nothing is in the trash, got %+v, %v", ask, err)
 	}
 	if err := errors.Join(e.ps.Delete(ctx, e.owner, e.dash), e.ps.Delete(ctx, e.owner, other)); err != nil {
 		t.Fatal(err)
 	}
-	ask, err := RestoreShows(ctx, e.srv, e.ps, e.owner, ids...)
+	ask, err := RestoreShows(ctx, e.srv, e.ps, e.owner, nil, ids...)
 	if err != nil || ask == nil || !slices.Equal(ask.Titles, []string{"Sổ quỹ"}) {
 		t.Fatalf("question = %+v, %v", ask, err)
 	}
-	if got, err := RestoreShows(ctx, e.srv, e.ps, e.viewer, ids...); got != nil || err != nil {
+	if got, err := RestoreShows(ctx, e.srv, e.ps, e.viewer, nil, ids...); got != nil || err != nil {
 		t.Errorf("someone else learns %+v, %v", got, err)
 	}
 	var none *PublicDataError

@@ -156,7 +156,7 @@ type RestoreIn struct {
 }
 
 func (h *handler) addManageTools(srv *mcp.Server) {
-	mcp.AddTool(srv, &mcp.Tool{Name: "restore", Description: "Bring a page you own back from the trash. Its public link stays off. When access inherited in the page tree would come back too, or when a published site would show the data of a dashboard with public data on again, it fails with a confirm code; call again with that code once the user agrees."}, h.restore)
+	mcp.AddTool(srv, &mcp.Tool{Name: "restore", Description: "Bring a page you own back from the trash. Its public link stays off. When access inherited in the page tree would come back too, or when visitors would see the page on a published site or its data on a public dashboard again, it fails with a confirm code; call again with that code once the user agrees."}, h.restore)
 	mcp.AddTool(srv, &mcp.Tool{Name: "rename", Description: "Change a page's title (edit access needed); no new version is made."}, h.rename)
 	mcp.AddTool(srv, &mcp.Tool{Name: "versions", Description: "List a page's versions, newest first."}, h.versions)
 	mcp.AddTool(srv, &mcp.Tool{Name: "restore_version", Description: "Publish a copy of an older version as the new current version (edit access needed)."}, h.restoreVersion)

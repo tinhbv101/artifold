@@ -291,7 +291,7 @@ func (h bulkHandlers) planRestore(ctx context.Context, lang string, u auth.User,
 	if err != nil {
 		return nil, nil, err
 	}
-	data, err := dashboard.RestoreShows(ctx, h.d.Live, h.d.Pages, u, ids...)
+	data, err := dashboard.RestoreShows(ctx, h.d.Live, h.d.Pages, u, allowed, ids...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -309,13 +309,7 @@ func (h bulkHandlers) planRestore(ctx context.Context, lang string, u auth.User,
 	ask := &bulkQuestion{Title: i18n.T(lang, "tree.widen_access"), Pages: []string{}}
 	parts := []string{"restore", strings.Join(ids, ",")}
 	if data != nil {
-		var names []string
-		for _, p := range todo {
-			if slices.Contains(data.Dashboards(), p.ID) {
-				names = append(names, "“"+p.Title+"”")
-			}
-		}
-		ask.Title, ask.Message = i18n.T(lang, "sites.restore_shows_data"), i18n.T(lang, "bulk.ask_public", strings.Join(names, ", "), data.Sources(lang))
+		ask.Title, ask.Message = i18n.T(lang, "sites.restore_shows_data"), data.RestoreText(lang)
 		parts = append(parts, data.Hash)
 	}
 	if allowed != nil {

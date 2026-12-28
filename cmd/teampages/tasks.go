@@ -23,7 +23,7 @@ func notifyAssignments(ctx context.Context, nt *notify.Service, ls *live.Store, 
 			touched[r.ID] = true
 		}
 	}
-	if len(touched) == 0 || a.ID == 0 {
+	if len(touched) == 0 {
 		return
 	}
 	_, recs, err := ls.Snapshot(ctx, pageID)
@@ -37,6 +37,14 @@ func notifyAssignments(ctx context.Context, nt *notify.Service, ls *live.Store, 
 		cards[id] = current[id]
 	}
 	nt.TaskAssignees(ctx, pageID, a, cards)
+}
+
+func knowRepeated(ctx context.Context, nt *notify.Service, pageID string, applied []live.Record) {
+	next := slices.DeleteFunc(slices.Clone(applied), func(r live.Record) bool {
+		var c tasks.Card
+		return r.Deleted || r.Coll != "cards" || json.Unmarshal(r.Data, &c) != nil || c.From == "" || c.Recur == nil
+	})
+	nt.CardsKnown(ctx, pageID, tasks.Assigned(next))
 }
 
 func remindDue(ctx context.Context, a app, now time.Time) {

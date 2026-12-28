@@ -264,6 +264,33 @@ func (s *Service) OnPublishedSite(ctx context.Context, id string) (bool, error) 
 	return listed, err
 }
 
+// VisitorPage is a page that visitors can open, now or once its link opens.
+type VisitorPage struct {
+	ID    string
+	Owner int64
+}
+
+// VisitorPages lists the pages of a live kind that a public link or a published site of their owner shows.
+func (s *Service) VisitorPages(ctx context.Context, kind string) ([]VisitorPage, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.owner_id FROM pages p WHERE p.live_kind = ? AND p.deleted_at IS NULL
+		AND (EXISTS (SELECT 1 FROM page_links l WHERE l.page_id = p.id AND (l.expires_at IS NULL OR l.expires_at > ?))
+			OR EXISTS (SELECT 1 FROM site_pages e JOIN sites st ON st.id = e.site_id WHERE e.page_id = p.id AND st.published = 1 AND st.owner_id = p.owner_id))
+		ORDER BY p.id`, kind, s.now().Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []VisitorPage
+	for rows.Next() {
+		var p VisitorPage
+		if err := rows.Scan(&p.ID, &p.Owner); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // SitePagesOpened lists the pages the change would newly serve to visitors, as the patch names them.
 func (s *Service) SitePagesOpened(ctx context.Context, u auth.User, id int64, p SitePatch) ([]string, error) {
 	var cur Site

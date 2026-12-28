@@ -322,15 +322,21 @@ func TestBulkRestoreAsksAboutPublicData(t *testing.T) {
 	}
 
 	ids = an.bulk("trash", []string{dash.ID, fund.ID}).Done
-	part := an.bulk("restore", ids)
-	if part.Code != http.StatusOK || !slices.Equal(part.Done, []string{fund.ID}) || !slices.Equal(part.Rest, []string{dash.ID}) || len(part.Failed) != 0 || part.Ask == nil || !strings.Contains(part.Ask.Message, "Sổ quỹ") || !strings.Contains(part.Message, "“Tuần này”") {
-		t.Fatalf("with its source also in the trash = %+v", part)
+	both := an.bulk("restore", ids)
+	if both.Code != http.StatusConflict || !strings.Contains(both.Message, "“Sổ quỹ”") || !strings.Contains(both.Message, "“Tuần này”") || len(e.inTrash(t, an)) != 2 {
+		t.Fatalf("with its source also in the trash = %+v", both)
 	}
-	if in := e.inTrash(t, an); !slices.Equal(in, []string{"Tuần này"}) {
-		t.Fatalf("waiting for the answer: %v", in)
+	if back := an.bulk("restore", ids, "confirm", both.Confirm); back.Code != http.StatusOK || len(back.Done) != 2 || len(back.Rest) != 0 {
+		t.Errorf("one answer for both = %+v", back)
 	}
-	if back := an.bulk("restore", part.Rest, "confirm", part.Ask.Confirm); back.Code != http.StatusOK || !slices.Equal(back.Done, part.Rest) {
-		t.Errorf("the dashboard = %+v", back)
+
+	ids = an.bulk("trash", []string{fund.ID, plain.ID}).Done
+	source := an.bulk("restore", ids)
+	if source.Code != http.StatusConflict || !strings.Contains(source.Message, "“Sổ quỹ”") || !strings.Contains(source.Message, "“Tuần này”") || len(e.inTrash(t, an)) != 2 {
+		t.Fatalf("the source of a public dashboard = %+v", source)
+	}
+	if back := an.bulk("restore", ids, "confirm", source.Confirm); back.Code != http.StatusOK || len(back.Done) != 2 {
+		t.Errorf("the source = %+v", back)
 	}
 }
 

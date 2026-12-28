@@ -24,7 +24,7 @@ Trang nào không làm được thì Artifold nêu tên và lý do, các trang c
 
 Trang con có thể kế thừa quyền từ trang cha. Nếu việc chia sẻ hoặc khôi phục làm thêm người mở được những trang khác, Artifold liệt kê các trang đó và hỏi một lần. Chưa trang nào thay đổi cho tới khi bạn bấm **Vẫn tiếp tục**.
 
-Khi khôi phục bảng điều khiển đang hiển thị dữ liệu công khai trên một trang web đã xuất bản, Artifold cũng ghi tên các trang nguồn và hỏi trước. Nếu trang nguồn nằm trong cùng lần khôi phục, các trang khác trở lại trước, còn bảng điều khiển được nêu tên và chờ bạn xác nhận.
+Artifold cũng hỏi một lần khi khôi phục làm khách xem lại được trang trên một trang web đã xuất bản, hoặc số liệu trên một bảng điều khiển công khai. Câu hỏi ghi tên các trang đó.
 
 ## Trang con và thùng rác
 

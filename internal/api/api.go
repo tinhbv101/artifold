@@ -280,6 +280,9 @@ func (a api) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &exposed):
 		lang := reqLang(r)
 		msg := i18n.T(lang, "share-dialog.public_data_unconfirmed_0", exposed.Sources(lang))
+		if exposed.Restore {
+			msg = exposed.RestoreText(lang)
+		}
 		if g := exposed.Audience; g != nil {
 			msg += " " + i18n.T(lang, "tree.gives_0_people_1_pages", g.Users, g.Pages)
 		}

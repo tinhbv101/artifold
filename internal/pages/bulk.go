@@ -47,6 +47,11 @@ func (e *AudienceError) PageIDs() []string {
 	return slices.Compact(out)
 }
 
+// Includes tells whether the user would gain access to the page, or a higher role on it.
+func (e *AudienceError) Includes(page string, user int64) bool {
+	return e != nil && e.gains[grantKey{page, user}] > 0
+}
+
 // Allows returns g, what a change would open, unless all of it is part of e.
 func (e *AudienceError) Allows(g *AudienceError) error {
 	if g == nil {

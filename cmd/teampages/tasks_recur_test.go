@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
+	"teampages/internal/auth"
 	"teampages/internal/live"
 	"teampages/internal/live/tasks"
+	"teampages/internal/notify"
 	"teampages/internal/pages"
 )
 
@@ -87,6 +90,87 @@ func TestCompletingARecurringCardCreatesTheNextOnce(t *testing.T) {
 	}
 	if next := successors("k3"); len(next) != 1 || next[0].Due != "2026-12-22" {
 		t.Fatalf("marking the column done gave %+v", next)
+	}
+}
+
+func TestTheNextCardOfARepeatingOneTellsNobodyTheyWereAssigned(t *testing.T) {
+	a, _ := newTestApp(t)
+	ctx := context.Background()
+	member := func(email string) auth.User {
+		if err := a.store.AddAllowed(ctx, email); err != nil {
+			t.Fatal(err)
+		}
+		u, err := a.store.UpsertUser(ctx, email, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	owner, mate, late := member("owner@example.com"), member("mate@example.com"), member("late@example.com")
+	p, err := a.pages.Create(ctx, owner, "Việc", []pages.File{{Path: "index.html", Data: []byte(`<script src="_rt/tasks@1.js"></script>`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []auth.User{mate, late} {
+		if err := a.pages.SetShare(ctx, owner, p.ID, u.Email, pages.RoleEdit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(ops ...live.Op) {
+		t.Helper()
+		if _, err := a.liveSrv.Update(ctx, owner.ID, p.ID, tasks.Kind.Name, 10, func(int64, []live.Record) ([]live.Op, error) { return ops, nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	patch := func(id, fields string) live.Op {
+		var f map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(fields), &f); err != nil {
+			t.Fatal(err)
+		}
+		return live.Op{Op: "patch", Coll: "cards", ID: id, Fields: f}
+	}
+	told := func(u auth.User) int {
+		t.Helper()
+		items, _, err := a.notify.Feed(ctx, a.pages, a.store, u.ID, 0, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, it := range items {
+			if it.Kind == notify.KindAssign {
+				n++
+			}
+		}
+		return n
+	}
+	wait := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(3 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal(what)
+			}
+		}
+	}
+	write(live.Op{Op: "set", Coll: "cards", ID: "k1", Data: json.RawMessage(fmt.Sprintf(`{"column":"col1","at":"a0","title":"Họp","assignees":[%d,%d],"due":"2026-12-21","recur":{"every":"daily","interval":1}}`, owner.ID, mate.ID))})
+	wait("the first card tells the co-assignee", func() bool { return told(mate) == 1 })
+	write(patch("k1", `{"column":"col3"}`))
+	next := ""
+	wait("no next card", func() bool {
+		_, recs, err := a.live.Snapshot(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := tasks.Load(recs)
+		for _, c := range b.Cards("col1") {
+			next = c.ID
+		}
+		return next != ""
+	})
+	write(patch(next, `{"title":"Họp nhóm"}`))
+	write(patch(next, fmt.Sprintf(`{"assignees":[%d,%d,%d]}`, owner.ID, mate.ID, late.ID)))
+	wait("someone added to the next card is told", func() bool { return told(late) == 1 })
+	if n := told(mate); n != 1 {
+		t.Errorf("the co-assignee was told %d times, want only for the first card", n)
 	}
 }
 

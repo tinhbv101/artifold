@@ -16,6 +16,6 @@ Anyone who can edit the page can rename it.
 1. Click **More actions** and choose **Move to trash**. Only the page owner can.
 2. To get it back, open the **Trash** tab on the page list and click **Restore**.
 
-If the page is a dashboard that shows public data and is in a published site, Artifold names the source pages whose data will show and asks first.
+If restoring lets visitors see something again, Artifold says what and asks first. This happens when the page is in a published site, or when a public dashboard takes its data from the page.
 
 Pages in the trash are deleted for good after a time set by your administrator, 30 days by default.

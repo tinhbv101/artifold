@@ -100,7 +100,7 @@ func (s *Service) nameTakeovers(ctx context.Context, uid int64, d *Dashboard, re
 			continue
 		}
 		c.By = uid
-		from, err := sourcesOf(ctx, s.srv, uid, []Card{c})
+		from, err := sourcesOf(ctx, s.srv, uid, []Card{c}, nil)
 		if err != nil {
 			return err
 		}

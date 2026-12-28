@@ -48,6 +48,15 @@ func (s *Service) TaskAssignees(ctx context.Context, pageID string, a live.Autho
 	}
 }
 
+// CardsKnown records who has each card without telling them, so a later edit does not count as giving it to them.
+func (s *Service) CardsKnown(ctx context.Context, pageID string, cards map[string][]int64) {
+	for card, ids := range cards {
+		if _, err := s.store.syncAssignees(ctx, pageID, card, ids); err != nil {
+			log.Printf("record assignees %s/%s: %v", pageID, card, err)
+		}
+	}
+}
+
 // DocTasks notifies the people a batch newly gave a task to in a document.
 func (s *Service) DocTasks(ctx context.Context, pageID string, a live.Author, given []live.Assigned) {
 	viewers, err := s.pages.Viewers(ctx, pageID)

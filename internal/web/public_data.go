@@ -16,7 +16,7 @@ func (h pageHandlers) askExposed(w http.ResponseWriter, r *http.Request, e *dash
 	case e.Change:
 		a.Exposed, a.Dialog = i18n.T(lang, "history-dialog.restore_shows_data_0", e.Sources(lang)), "history"
 	case e.Restore:
-		a.Title, a.Exposed = "sites.restore_shows_data", i18n.T(lang, "sites.restore_shows_data_0", e.Sources(lang))
+		a.Title, a.Exposed = "sites.restore_shows_data", e.RestoreText(lang)
 		if g := e.Audience; g != nil {
 			a.Users, a.Pages = g.Users, g.Pages
 		}

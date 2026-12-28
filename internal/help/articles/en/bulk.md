@@ -24,7 +24,7 @@ Artifold names each page it could not change and why. The other pages are still 
 
 A subpage can inherit access from its parent page. If sharing or restoring lets more people open other pages, Artifold lists those pages and asks once. Nothing changes until you press **Continue anyway**.
 
-Before it restores a dashboard that shows public data on a published site, Artifold also names the source pages and asks. If a source page is part of the same restore, the other pages come back first, and the dashboard is named and waits for you to confirm.
+Artifold also asks once when restoring lets visitors see pages of a published site again, or data on a public dashboard. The question names those pages.
 
 ## Subpages and the trash
 

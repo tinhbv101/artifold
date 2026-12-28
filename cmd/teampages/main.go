@@ -289,7 +289,11 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		}
 		if kind == tasks.Kind.Name {
 			moves.Committed(id, a, res.Applied)
-			go notifyAssignments(context.Background(), nt, liveStore, id, a, res.Applied)
+			if a.ID == 0 {
+				knowRepeated(context.Background(), nt, id, res.Applied)
+			} else {
+				go notifyAssignments(context.Background(), nt, liveStore, id, a, res.Applied)
+			}
 			recurAfter(liveSrv, ps, id, res.Applied)
 		}
 		if kind == form.Kind.Name {

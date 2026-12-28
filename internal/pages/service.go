@@ -307,20 +307,9 @@ func (s *Service) Get(ctx context.Context, u auth.User, id string) (Page, error)
 
 // Access is Get by user id for token holders; a de-whitelisted user or a trashed page gives ErrNotFound.
 func (s *Service) Access(ctx context.Context, userID int64, pageID string) (Page, error) {
-	u, err := s.users.UserByID(ctx, userID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Page{}, ErrNotFound
-	}
+	u, err := s.admitted(ctx, userID)
 	if err != nil {
 		return Page{}, err
-	}
-	// Tokens outlive whitelist removal and guest invites, so re-check them on every use.
-	member, guest, err := s.users.Admit(ctx, u.Email)
-	if err != nil {
-		return Page{}, err
-	}
-	if !member && !guest {
-		return Page{}, ErrNotFound
 	}
 	p, err := s.authorize(ctx, u, pageID, RoleView)
 	if err != nil {
@@ -330,6 +319,52 @@ func (s *Service) Access(ctx context.Context, userID int64, pageID string) (Page
 		return Page{}, ErrNotFound
 	}
 	return p, nil
+}
+
+func (s *Service) admitted(ctx context.Context, userID int64) (auth.User, error) {
+	u, err := s.users.UserByID(ctx, userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return auth.User{}, ErrNotFound
+	}
+	if err != nil {
+		return auth.User{}, err
+	}
+	// Tokens outlive whitelist removal and guest invites, so re-check them on every use.
+	member, guest, err := s.users.Admit(ctx, u.Email)
+	if err != nil {
+		return auth.User{}, err
+	}
+	if !member && !guest {
+		return auth.User{}, ErrNotFound
+	}
+	return u, nil
+}
+
+// Untrashed returns what reading the records of a page takes, without any access check; ErrNotFound when it is in the trash.
+func (s *Service) Untrashed(ctx context.Context, id string) (Page, error) {
+	p := Page{ID: id}
+	err := s.db.QueryRowContext(ctx, `SELECT title, owner_id, live_kind, current_version FROM pages WHERE id = ? AND deleted_at IS NULL`, id).
+		Scan(&p.Title, &p.OwnerID, &p.LiveKind, &p.CurrentVersion)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Page{}, ErrNotFound
+	}
+	return p, err
+}
+
+// AccessRestored tells whether the user may view the page once it is out of the trash.
+func (s *Service) AccessRestored(ctx context.Context, userID int64, pageID string) (bool, error) {
+	_, err := s.admitted(ctx, userID)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return false, err
+	}
+	admitted := err == nil
+	may, err := s.prepared(ctx, `SELECT EXISTS (SELECT 1 FROM page_access WHERE page_id = ? AND user_id = ? AND (? OR via IN ('guest', 'guest_view')))`)
+	if err != nil {
+		return false, err
+	}
+	var ok bool
+	err = may.QueryRowContext(ctx, pageID, userID, admitted).Scan(&ok)
+	return ok, err
 }
 
 // Viewers lists whitelisted users and admitted guests who can view an untrashed page, as page_access decides.

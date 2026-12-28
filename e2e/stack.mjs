@@ -53,7 +53,7 @@ export async function startStack(people, settings = {}) {
     const port = await freePort();
     stack.app = `http://localhost:${port}`;
     const env = {
-      PATH: process.env.PATH, HOME: dir, TMPDIR: dir, TZ: process.env.TZ ?? '',
+      PATH: process.env.PATH, HOME: dir, TMPDIR: dir, ...(process.env.TZ ? { TZ: process.env.TZ } : {}),
       TP_APP_ORIGIN: stack.app, TP_CONTENT_ORIGIN: `http://127.0.0.1:${port}`, TP_LISTEN_ADDR: `127.0.0.1:${port}`, TP_DATA_DIR: data, TP_ADMIN_EMAIL: ADMIN,
       TP_GOOGLE_CLIENT_ID: 'e2e', TP_GOOGLE_CLIENT_SECRET: 'e2e', TP_SIGNING_KEY: '5e'.repeat(32), TP_AI_ALLOW_PRIVATE: '1', SSL_CERT_FILE: join(dir, 'cert.pem'),
       ...settings,
