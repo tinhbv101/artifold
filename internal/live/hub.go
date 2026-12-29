@@ -111,6 +111,18 @@ func (h *Hub) Publish(pageID string, ev Event) {
 	}
 }
 
+// HasPublic reports whether a public viewer has the page open.
+func (h *Hub) HasPublic(pageID string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.pages[pageID] {
+		if c.Public {
+			return true
+		}
+	}
+	return false
+}
+
 // PublishTo is Publish to the members only whom want picks; public viewers never get it.
 func (h *Hub) PublishTo(pageID string, ev Event, want func(uid int64) bool) {
 	for _, a := range h.Online(pageID) {

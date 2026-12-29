@@ -135,6 +135,8 @@ type Kind struct {
 	Withheld func(Record) bool
 	// Reveals reports a change after which Shown lets through stored records it hid before, as when a deleted tab returns. nil: none does.
 	Reveals func(w Written) bool
+	// Beside names the collections public viewers get again with a change, as when a new row brings back an object whose range was empty.
+	Beside func(w Written) []string
 	// Shown returns recs, in order, as public viewers and templates may get them: a Tombstone for what a deleted owner leaves behind, and
 	// records without such fields. read returns a collection's records as stored now; it must not change recs. nil: nothing is left behind.
 	Shown      func(read func(coll string) ([]Record, error), recs []Record) ([]Record, error)
@@ -147,6 +149,9 @@ type Kind struct {
 	// Binds lists the pages a member's batch newly points records at, given the committed records; the writer must be
 	// able to view each, the page owner included. Restores and template copies skip it. nil: no check.
 	Binds func(read func(coll string) ([]Record, error), ops []Op) ([]string, error)
+	// Settle rewrites a member's batch before it is checked and stored; read returns a collection of the page and page all records of another
+	// one, as committed, or none when a may not view it. nil: stored as sent.
+	Settle func(a Author, read, page func(name string) ([]Record, error), ops []Op) ([]Op, error)
 	// Guard checks a member's batch before the store transaction, so canView may read the database; system edits and
 	// restores skip it. nil: no check.
 	Guard func(ops []Op, canView func(uid int64) (bool, error)) error
@@ -261,6 +266,8 @@ type Result struct {
 	Moves      []Move   `json:"-"`
 	// reveals: Kind.Reveals reported a change of the batch.
 	reveals bool
+	// beside are the collections Kind.Beside named.
+	beside []string
 	// Assigned are the people the batch newly names, as Kind.Index found them.
 	Assigned []Assigned `json:"-"`
 }

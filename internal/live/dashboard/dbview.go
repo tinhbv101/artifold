@@ -3,6 +3,7 @@ package dashboard
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -59,7 +60,14 @@ func dbCard(c Card, recs []live.Record, resolve livedb.Resolver, names func(int6
 	for _, p := range t.props {
 		meta.Props = append(meta.Props, MetaItem{ID: p.ID, Name: p.Name, Type: p.Type})
 	}
-	r, err := t.card(c, d.Views())
+	view, err := viewOf(c.Source, d.Views())
+	if err == nil {
+		err = filtersRead(d, view, resolve)
+	}
+	var r Result
+	if err == nil {
+		r, err = t.card(c, view)
+	}
 	if err != nil {
 		r = Result{Error: err.Error()}
 	}
@@ -67,12 +75,8 @@ func dbCard(c Card, recs []live.Record, resolve livedb.Resolver, names func(int6
 	return r, linkedPages(c, d)
 }
 
-func (t dbTable) card(c Card, views []livedb.View) (Result, error) {
+func (t dbTable) card(c Card, view livedb.View) (Result, error) {
 	s := c.Source
-	view, err := viewOf(s, views)
-	if err != nil {
-		return Result{}, err
-	}
 	order := t.query(view)
 	switch c.Type {
 	case "kpi":
@@ -92,6 +96,39 @@ func viewOf(s *Source, views []livedb.View) (livedb.View, error) {
 		return livedb.View{}, fmt.Errorf("dạng xem không còn")
 	}
 	return views[i], nil
+}
+
+var errFilter = errors.New("bộ lọc của dạng xem dùng một cột không còn đọc được")
+
+// filtersRead refuses a view that filters on something no longer there, which would let in rows the filter kept out.
+func filtersRead(d *livedb.DB, view livedb.View, resolve livedb.Resolver) error {
+	for _, f := range view.Filters {
+		if f.Prop == "title" {
+			continue
+		}
+		p, ok := d.Prop(f.Prop)
+		if !ok {
+			return errFilter
+		}
+		if p.Type != "rollup" {
+			continue
+		}
+		if p.Rollup == nil {
+			return errFilter
+		}
+		rel, ok := d.Prop(p.Rollup.Rel)
+		if !ok || rel.Type != "relation" {
+			return errFilter
+		}
+		recs, err := resolve(rel.Target)
+		if err != nil {
+			return errFilter
+		}
+		if _, ok := livedb.Load(recs).Prop(p.Rollup.Prop); !ok && p.Rollup.Fn != "count" {
+			return errFilter
+		}
+	}
+	return nil
 }
 
 // linkedPages lists the other databases whose values the card draws: the targets of the relation and rollup columns it

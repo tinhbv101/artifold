@@ -35,6 +35,7 @@ const dashboardWriteDesc = "Change a dashboard page (edit access needed); people
 	" source: {page: sheet or database page id, kind: sheet|db, range: \"A1:C10\" or \"Tab!A1:C10\" (sheet), view: view id from db_read (db; omit for all rows)," +
 	" agg: sum|avg|count|min|max (kpi only), col: column letter (sheet) or property id or \"title\" (db) that agg reads — none: every cell (sheet) or a row count (db)," +
 	" chart: bar|line|pie (chart only), label: category column, series: up to 8 value columns}." +
+	" A sheet card keeps its cells when rows, columns or tabs around them change, and dashboard_read gives their addresses of now." +
 	" Sheet ranges: first column = labels and first row = headers for charts when the range has several columns; first row = table head."
 
 type DashboardReadIn struct {
@@ -130,7 +131,19 @@ func (h *handler) dashboardRead(ctx context.Context, req *mcp.CallToolRequest, i
 	}
 	defer release()
 	out.Data = dashboard.Compute(ctx, dashboard.MemberReader(ctx, h.boards, u.ID), d, nil)
+	for i, c := range out.Cards {
+		out.Cards[i].Source = readable(c.Source, out.Data[c.ID])
+	}
 	return nil, out, nil
+}
+
+// readable is a card's source as its reader should see it: the addresses of now, or the stored source with its pin when those are not
+// known, so that writing it back changes nothing.
+func readable(s *dashboard.Source, r dashboard.Result) *dashboard.Source {
+	if s != nil && r.Meta != nil && r.Meta.Now != nil {
+		return r.Meta.Now
+	}
+	return s
 }
 
 func (h *handler) dashboardWrite(ctx context.Context, req *mcp.CallToolRequest, in DashboardWriteIn) (*mcp.CallToolResult, DashboardWriteOut, error) {

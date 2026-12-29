@@ -1,7 +1,11 @@
 package i18n
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http/httptest"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -35,6 +39,31 @@ func TestCatalogsHaveTheSameKeys(t *testing.T) {
 	for k := range server[EN] {
 		if _, ok := server[VI][k]; !ok {
 			t.Errorf("key %q is in en.json but not vi.json", k)
+		}
+	}
+}
+
+func TestCatalogsHaveNoKeyTwice(t *testing.T) {
+	files, err := filepath.Glob("*.json")
+	if err != nil || len(files) < 6 {
+		t.Fatalf("catalogs = %v %v", files, err)
+	}
+	for _, f := range files {
+		dec, seen := json.NewDecoder(strings.NewReader(read(t, f))), map[string]bool{}
+		if _, err := dec.Token(); err != nil {
+			t.Fatal(err)
+		}
+		for dec.More() {
+			key, err := dec.Token()
+			var value string
+			if err = errors.Join(err, dec.Decode(&value)); err != nil {
+				t.Fatalf("%s: %v", f, err)
+			}
+			if k := key.(string); seen[k] {
+				t.Errorf("%s has %q twice", f, k)
+			} else {
+				seen[k] = true
+			}
 		}
 	}
 }

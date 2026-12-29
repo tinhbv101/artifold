@@ -329,3 +329,14 @@ func TestClipOfADecisionKeepsNoNameInItsWords(t *testing.T) {
 		t.Fatalf("block = %+v", b)
 	}
 }
+
+func TestClipListsTheNamesItLeavesOut(t *testing.T) {
+	e := newClipEnv(t)
+	alice := e.keyClient("alice@x.com")
+	out := decode[struct {
+		Names []string `json:"names_not_recorded"`
+	}](t, alice.do(http.MethodPost, "/api/v1/clips", map[string]any{"markdown": "- [ ] Gọi khách (@khach, 2026-12-31)"}), http.StatusCreated)
+	if len(out.Names) != 1 || !strings.Contains(out.Names[0], "khach") {
+		t.Fatalf("names = %q", out.Names)
+	}
+}

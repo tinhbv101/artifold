@@ -205,7 +205,6 @@
  "giờ nhắc không hợp lệ": "the reminder time is not valid",
  "giờ nhắc đã qua, hãy chọn giờ khác": "that time has passed, choose another one",
  "chỉ đặt lời nhắc trong vòng {0} năm tới": "a reminder can be at most {0} years ahead",
- "ghi chú dài tối đa {0} ký tự": "a note can have at most {0} characters",
  "không còn bình luận này trên trang": "this comment is no longer on the page",
  "bạn đã có {0} lời nhắc đang chờ, hãy xoá bớt": "you already have {0} open reminders, delete some first",
  "lời nhắc này đã được gửi hoặc đã xoá": "this reminder was already sent or deleted",

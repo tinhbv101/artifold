@@ -5,8 +5,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"teampages/internal/apikey"
 	"teampages/internal/live/dashboard"
+	"teampages/internal/live/sheet"
 	"teampages/internal/pages"
 )
 
@@ -65,6 +68,38 @@ func TestDashboardReadWrite(t *testing.T) {
 	if !rd.Data[w.IDs[1]].Denied || rd.Data[w.IDs[1]].Value != nil {
 		t.Fatalf("viewer kpi = %+v", rd.Data[w.IDs[1]])
 	}
+
+	sheetWrite := func(ops ...sheet.A1Op) {
+		t.Helper()
+		mustCall(t, os, "sheet_write", SheetWriteIn{ID: src.ID, Ops: ops}, nil)
+	}
+	sheetWrite(sheet.A1Op{InsertRows: &sheet.Span{At: 1, Count: 1}}, sheet.A1Op{Set: "A1", Input: 100})
+	read := func(s *mcp.ClientSession) (*dashboard.Source, dashboard.Result) {
+		t.Helper()
+		var rd DashboardReadOut
+		mustCall(t, s, "dashboard_read", DashboardReadIn{ID: dash.ID}, &rd)
+		for _, c := range rd.Cards {
+			if c.ID == w.IDs[1] {
+				return c.Source, rd.Data[c.ID]
+			}
+		}
+		t.Fatal("no card")
+		return nil, dashboard.Result{}
+	}
+	seen, data := read(es)
+	if seen.Range != "A2:A3" || seen.At == nil || seen.At.Range != "A2:A3" || data.Value == nil || *data.Value != 10 {
+		t.Fatalf("after a new first row = %+v %+v", seen, data)
+	}
+	must(e.pages.RemoveShare(ctx, owner, dash.ID, "viewer@example.com"))
+	must(e.pages.SetShare(ctx, owner, dash.ID, "viewer@example.com", pages.RoleEdit))
+	for _, s := range []*mcp.ClientSession{es, vs} {
+		same, _ := read(s)
+		mustCall(t, s, "dashboard_write", DashboardWriteIn{ID: dash.ID, Ops: []DashboardOp{{UpdateCard: &DashboardCardUpdate{ID: w.IDs[1], DashboardCardIn: DashboardCardIn{Source: same}}}}}, nil)
+		if _, data := read(es); data.Value == nil || *data.Value != 10 {
+			t.Fatalf("after writing back the source as read = %+v", data)
+		}
+	}
+	must(e.pages.SetShare(ctx, owner, dash.ID, "viewer@example.com", pages.RoleView))
 
 	yes := true
 	if msg := call(t, es, "dashboard_write", DashboardWriteIn{ID: dash.ID, Ops: []DashboardOp{{Settings: &DashboardSettingsIn{PublicData: &yes}}}}, nil); !strings.Contains(msg, "chủ bảng điều khiển") {

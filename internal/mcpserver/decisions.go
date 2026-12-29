@@ -86,7 +86,7 @@ func (e *docEdit) decide(b *doc.Block, f DecisionFields) error {
 // DecisionNotes tells what a write left out of the decisions in its Markdown.
 type DecisionNotes struct {
 	LinksRemoved     int      `json:"links_removed,omitempty" jsonschema:"replaced_by links in the Markdown that were dropped because they point to no decision of this page any more"`
-	NamesNotRecorded []string `json:"names_not_recorded,omitempty" jsonschema:"names after > [!DECISION] that fit nobody who can view the page; they were left out"`
+	NamesNotRecorded []string `json:"names_not_recorded,omitempty" jsonschema:"names after > [!DECISION], or at the end of a check line of a new page, that fit nobody who can view the page; they were left out"`
 }
 
 func notesOut(n doc.Notes) DecisionNotes { return DecisionNotes{n.Links, n.Names} }

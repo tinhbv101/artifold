@@ -164,3 +164,36 @@ func readTask(b *Block, text string, people People) string {
 	b.Due = m[3]
 	return m[1]
 }
+
+// newTask is readTask for a page that knows no people yet: a name is listed in notes instead of staying as text.
+func newTask(b *Block, text string, notes *Notes) string {
+	at := notTaskRe.FindStringIndex(text)
+	if at == nil || at[0] > 0 && text[at[0]-1] == '\\' {
+		return text
+	}
+	inner, _ := strings.CutSuffix(strings.TrimFunc(text[at[0]+1:], isBlankChar), ")")
+	var names, rest []string
+	due := ""
+	for _, part := range strings.Split(inner, ",") {
+		part = strings.TrimFunc(part, isBlankChar)
+		name, named := strings.CutPrefix(part, "@")
+		switch {
+		case named && name != "":
+			names = append(names, name)
+		case named || part == "":
+		case due == "" && validDay(part):
+			due = part
+		default:
+			rest = append(rest, part)
+		}
+	}
+	if len(names) == 0 {
+		return readTask(b, text, nil)
+	}
+	b.Due, notes.Names = due, append(notes.Names, names...)
+	text = strings.TrimRightFunc(text[:at[0]], isBlankChar)
+	if len(rest) > 0 {
+		text = strings.TrimLeft(text+" ("+strings.Join(rest, ", ")+")", " ")
+	}
+	return text
+}

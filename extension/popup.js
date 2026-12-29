@@ -109,6 +109,7 @@
         a.textContent = "Mở trang";
         done.append(a);
       }
+      if (out.names_not_recorded?.length) done.append(" Không ghi tên người: " + out.names_not_recorded.join(", "));
       say(done);
     } catch (err) {
       say(err.message || "Không lưu được", true);

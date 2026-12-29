@@ -3,6 +3,7 @@ package live
 import (
 	"context"
 	"errors"
+	"log"
 	"strings"
 
 	"teampages/internal/pages"
@@ -88,27 +89,57 @@ func (s *Server) guardTargets(ctx context.Context, k Kind, a Author, ops []Op) e
 	return nil
 }
 
-func (s *Server) binds(ctx context.Context, pageID string, k Kind, a Author, ops []Op) error {
+func (s *Server) binds(ctx context.Context, pageID string, k Kind, a Author, ops []Op) ([]pages.Page, error) {
 	if a.System() || k.Binds == nil {
-		return nil
+		return nil, nil
 	}
 	ids, err := k.Binds(func(coll string) ([]Record, error) { return s.store.collection(ctx, pageID, coll) }, ops)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if a.Scripted && len(ids) > 0 {
-		return &RefusedError{Reason: scriptedReason}
+		return nil, &RefusedError{Reason: scriptedReason}
 	}
+	sources := make([]pages.Page, 0, len(ids))
 	for _, id := range ids {
 		p, err := s.pages.Access(ctx, a.ID, id)
 		if err != nil && !errors.Is(err, pages.ErrNotFound) && !errors.Is(err, pages.ErrForbidden) {
-			return err
+			return nil, err
 		}
 		if err != nil || p.DeletedAt != nil {
-			return &RefusedError{Reason: "bạn không xem được trang nguồn này"}
+			return nil, &RefusedError{Reason: "bạn không xem được trang nguồn này"}
+		}
+		sources = append(sources, p)
+	}
+	return sources, nil
+}
+
+// seedSources stores the first content of never-opened pages the batch points at, so the records it names stay the same ones when a new
+// version comes; the caller holds writeMu.
+func (s *Server) seedSources(ctx context.Context, sources []pages.Page) {
+	for _, p := range sources {
+		if err := s.seedLocked(ctx, s.kinds[p.LiveKind], p.ID, p.CurrentVersion); err != nil {
+			log.Printf("live seed %s: %v", p.ID, err)
 		}
 	}
-	return nil
+}
+
+func (s *Server) settle(ctx context.Context, pageID string, k Kind, a Author, ops []Op) ([]Op, error) {
+	if a.System() || k.Settle == nil {
+		return ops, nil
+	}
+	return k.Settle(a, func(coll string) ([]Record, error) { return s.store.collection(ctx, pageID, coll) },
+		func(id string) ([]Record, error) {
+			p, err := s.pages.Access(ctx, a.ID, id)
+			if err != nil {
+				return nil, nil
+			}
+			if !a.Upkeep {
+				s.seedSources(ctx, []pages.Page{p})
+			}
+			_, recs, err := s.store.Snapshot(ctx, id)
+			return recs, err
+		}, ops)
 }
 
 // protected runs the kind's Protected check on committed records; the caller holds writeMu, so no protection lands in between.

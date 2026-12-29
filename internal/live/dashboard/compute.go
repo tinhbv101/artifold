@@ -30,10 +30,12 @@ type Series struct {
 	Values []*float64 `json:"values"`
 }
 
+// Meta helps an editor of the card. Now is a sheet source with the addresses its cells have now.
 type Meta struct {
 	Tabs  []string   `json:"tabs,omitempty"`
 	Views []MetaItem `json:"views,omitempty"`
 	Props []MetaItem `json:"props,omitempty"`
+	Now   *Source    `json:"now,omitempty"`
 }
 
 type MetaItem struct {
@@ -93,14 +95,24 @@ func (d *Data) sheetCard(ctx context.Context, c Card) (Result, error) {
 	if r, ok := d.cards[string(key)]; ok {
 		return r, nil
 	}
-	if d.book == nil {
-		d.book = sheet.NewBook(sheet.Load(d.records), d.now)
-	}
-	r := sheetCard(ctx, c, d.book)
+	r := sheetCard(ctx, c, d.loadBook())
 	if r.Error == "" {
 		d.cards[string(key)] = r
 	}
 	return r, nil
+}
+
+func (d *Data) loadBook() *sheet.Book {
+	if d.book == nil {
+		d.book = sheet.NewBook(sheet.Load(d.records), d.now)
+	}
+	return d.book
+}
+
+func (d *Data) sheet() *sheet.Book {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.loadBook()
 }
 
 var errBinder = errors.New("binder lost access")
@@ -298,15 +310,22 @@ func sheetCard(ctx context.Context, c Card, book *sheet.Book) Result {
 	for _, t := range book.Tabs() {
 		meta.Tabs = append(meta.Tabs, t.Name)
 	}
+	src, err := c.Source.placed(book.Grid())
+	if err != nil {
+		return Result{Error: err.Error(), Meta: meta}
+	}
+	if c.Source.At != nil {
+		meta.Now = &src
+	}
 	var r Result
-	if g, err := readGrid(ctx, book, c.Source.Range); err != nil {
+	if g, err := readGrid(ctx, book, src.Range); err != nil {
 		r = Result{Error: err.Error()}
 	} else if g.cut && c.Type != "table" {
 		r = Result{Error: fmt.Sprintf("vùng quá lớn, tối đa %d ô", sheet.MaxReadCells)}
 	} else if c.Type == "kpi" {
-		r = sheetKPI(g, c.Source)
+		r = sheetKPI(g, &src)
 	} else if c.Type == "chart" {
-		r = sheetChart(g, c.Source)
+		r = sheetChart(g, &src)
 	} else {
 		r = sheetTable(g)
 	}

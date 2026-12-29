@@ -191,3 +191,21 @@ test('a callout in a row body shows its tone in words', async () => {
   assert.deepEqual(host.querySelectorAll('.db-tone').map((n) => n.textContent), ['Cảnh báo']);
   assert.equal(host.querySelector('.db-btext').textContent, 'Coi chừng');
 });
+
+test('a link to a row or a comment that comes before the data opens the row once the data is there', async () => {
+  const files = ['live@1.js', 'sheet-engine@1.js', 'doc-edit@1.js', 'db-edit@1.js', 'db-body@1.js', 'db-ui@1.js', 'db@1.js'].map(read);
+  for (const [message, title] of [[{ k: 'open-card', id: 'r2' }, 'alpha'], [{ k: 'open-thread', id: 'k2' }, 'Beta'], [{ k: 'open-thread', id: 'nope' }, null]]) {
+    const e = boot(files, 'db', { fetch: async () => ({ ok: true, status: 200, json: async () => ({ seq: 2 }) }) });
+    const parent = { postMessage() {} };
+    e.window.parent = parent;
+    const st = { ...sample(), comments: { k1: { row: 'r3', text: 'một', by: 1, name: 'An', ts: 1 }, k2: { parent: 'k1', text: 'hai', by: 1, name: 'An', ts: 2 } } };
+    const snapshot = Object.entries(st).flatMap(([coll, m]) => Object.entries(m).map(([id, data]) => ({ coll, id, seq: 1, data })));
+    const hello = () => e.streams.at(-1).emit('hello', { seq: 1, me: { id: 1, name: 'An', canEdit: true, client: 'c' }, snapshot, liveToken: 'lt' });
+    const shown = () => { let v = null; walk(e.root, (n) => { if (n.classList?.contains('db-ptitle')) v = n.value; }); return v; };
+    e.emit('message', { source: parent, data: message });
+    assert.equal(shown(), null);
+    hello();
+    await e.tick(300);
+    assert.equal(shown(), title);
+  }
+});

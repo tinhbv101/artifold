@@ -460,3 +460,39 @@ func TestSharedBlocksAreLimitedPerPersonAcrossPages(t *testing.T) {
 		t.Errorf("someone else is limited too: %v", err)
 	}
 }
+
+func TestSharedBlockOfANeverOpenedDocumentStaysTheSameBlock(t *testing.T) {
+	e := newSharedEnv(t)
+	files := func(md string) []pages.File {
+		seed, _ := json.Marshal(map[string]string{"markdown": md})
+		return templates.Shell(doc.Kind.Name, "Chua mo", seed)
+	}
+	fresh := e.page(t, e.owner, "Chua mo", files("mot\n\nhai")...)
+	e.must(t, e.write(t, e.owner, e.host.ID, sharedOp("x1", "a5", fresh.ID, "b2")))
+	if _, err := e.a.pages.NewVersion(e.ctx, e.owner, fresh.ID, 1, files("BI MAT\n\nkhac\n\nmot\n\nhai"), nil); err != nil {
+		t.Fatal(err)
+	}
+	_, out := e.resolve(t, e.ownerSess, e.host.ID)
+	if got := texts(out.Shared[fresh.ID+"#b2"]); got != "paragraph:hai" {
+		t.Errorf("the shared block became %q", got)
+	}
+
+	drafted := e.page(t, e.owner, "Chua mo", files("mot\n\nhai")...)
+	if _, err := e.a.liveSrv.DraftStart(e.ctx, e.owner.ID, e.host.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.a.liveSrv.DraftWrite(e.ctx, e.owner.ID, e.host.ID, []live.Op{sharedOp("x3", "a7", drafted.ID, "b2")}); err != nil {
+		t.Fatal(err)
+	}
+	if seq, _, err := e.a.live.Snapshot(e.ctx, drafted.ID); err != nil || seq == 0 {
+		t.Errorf("a block shared in a draft does not store its document: seq %d, %v", seq, err)
+	}
+
+	other := e.page(t, e.owner, "Chua mo", files("mot\n\nhai")...)
+	if err := e.write(t, e.outsider, e.host.ID, sharedOp("x2", "a6", other.ID, "b2")); err == nil {
+		t.Fatal("bound a document the writer cannot open")
+	}
+	if seq, _, err := e.a.live.Snapshot(e.ctx, other.ID); err != nil || seq != 0 {
+		t.Errorf("a refused share stored the document: seq %d, %v", seq, err)
+	}
+}

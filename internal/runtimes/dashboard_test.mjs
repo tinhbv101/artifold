@@ -347,3 +347,29 @@ test('dashboard: the moved card keeps keyboard focus after the grid re-renders',
   await e.tick(500);
   assert.equal(focused.at(-1)?.dataset.id, 'a');
 });
+
+test('dashboard: the card editor shows where the cells stand now and sends the pin that goes with them', async () => {
+  const pin = (range) => ({ tab: 't1', r0: 'r1', r1: 'r8', c0: 'c2', c1: 'c2', cols: {}, page: SRC, range });
+  const stored = { page: SRC, kind: 'sheet', range: 'B2:B9', agg: 'sum', at: pin('B2:B9') };
+  const now = { page: SRC, kind: 'sheet', range: 'Thu!C5:C12', agg: 'sum', at: pin('Thu!C5:C12') };
+  const other = '99999999-2222-3333-4444-555555555555';
+  const snapshot = SNAP.map((r) => (r.id === 'a' ? { ...r, data: { ...r.data, source: stored } } : r));
+  for (const [a, shown] of [[{ value: 1, meta: { now } }, now], [{ error: 'mất' }, stored]]) {
+    for (const [name, value, want] of [
+      ['title', 'Tên mới', undefined],
+      ['agg', 'max', { ...shown, agg: 'max' }],
+      ['range', 'C9', { ...shown, range: 'C9' }],
+      ['page', other, { page: other, kind: 'sheet', range: shown.range, agg: 'sum' }],
+    ]) {
+      const e = env(editor, { snapshot, data: { ...DATA, cards: { ...DATA.cards, a } } });
+      await e.tick(500);
+      open(e, 'a');
+      assert.equal(input(e, 'range').value, shown.range);
+      input(e, name).value = value;
+      press(e, 'save');
+      await e.tick(500);
+      const [op] = plain(sent(e));
+      assert.deepEqual(op.fields.source, want, name);
+    }
+  }
+});

@@ -248,3 +248,43 @@ func TestTextSortsInVietnameseOrder(t *testing.T) {
 		t.Errorf("order = %v, want %v", words, want)
 	}
 }
+
+func TestAFilterOnALostColumnStopsTheCard(t *testing.T) {
+	target := "99999999-2222-3333-4444-555555555555"
+	recs := append(dbRecs(t),
+		live.Record{Coll: "props", ID: "rel", Data: json.RawMessage(`{"at":"x","name":"Dự án","type":"relation","target":"` + target + `"}`)},
+		live.Record{Coll: "props", ID: "roll", Data: json.RawMessage(`{"at":"y","name":"Tổng","type":"rollup","rollup":{"rel":"rel","prop":"cost","fn":"sum"}}`)})
+	linked := []live.Record{{Coll: "props", ID: "cost", Data: json.RawMessage(`{"at":"a0","name":"Giá","type":"number"}`)}}
+	open := func(string) ([]live.Record, error) { return linked, nil }
+	shut := func(string) ([]live.Record, error) { return nil, pages.ErrForbidden }
+	without := func(recs []live.Record, id string) []live.Record {
+		return slices.DeleteFunc(slices.Clone(recs), func(r live.Record) bool { return r.ID == id })
+	}
+	view := func(prop, op string) live.Record {
+		return live.Record{Coll: "views", ID: "vt", Data: json.RawMessage(`{"at":"zz","name":"t","type":"table","filters":[{"prop":"` + prop + `","op":"` + op + `","val":"o2"}]}`)}
+	}
+	for _, c := range []struct {
+		name    string
+		recs    []live.Record
+		resolve livedb.Resolver
+		prop    string
+		stops   bool
+	}{
+		{"column there", recs, open, "p1", false},
+		{"column deleted", without(recs, "p1"), open, "p1", true},
+		{"title", recs, open, "title", false},
+		{"rollup", recs, open, "roll", false},
+		{"relation of the rollup deleted", without(recs, "rel"), open, "roll", true},
+		{"linked database closed", recs, shut, "roll", true},
+		{"linked column deleted", recs, func(string) ([]live.Record, error) { return without(linked, "cost"), nil }, "roll", true},
+	} {
+		for _, op := range []string{"eq", "neq", "empty"} {
+			for _, k := range []Card{card("kpi", Source{Kind: "db", View: "vt", Agg: "count"}), card("chart", Source{Kind: "db", View: "vt", Chart: "bar", Series: []string{"p2"}}), card("table", Source{Kind: "db", View: "vt"})} {
+				r, _ := dbCard(k, append(slices.Clone(c.recs), view(c.prop, op)), c.resolve, nil)
+				if c.stops != (r.Error != "") || c.stops && (r.Value != nil || r.Rows != nil || r.Series != nil) {
+					t.Errorf("%s, %s, %s = %+v", c.name, op, k.Type, r)
+				}
+			}
+		}
+	}
+}

@@ -57,6 +57,11 @@ func lockedComment(old, data json.RawMessage) error {
 	return nil
 }
 
+// Naming returns the records of coll, on every page of kind, whose data holds id.
+func (s *Server) Naming(ctx context.Context, kind, coll, id string) ([]json.RawMessage, error) {
+	return s.store.naming(ctx, kind, coll, id)
+}
+
 // Maintain is EditAsSystem for upkeep that does not change what a page says, such as compaction; a locked page takes it too.
 func (s *Server) Maintain(ctx context.Context, pageID, kind string, maxOps int, fn EditFunc) (int64, error) {
 	k, ok := s.kinds[kind]

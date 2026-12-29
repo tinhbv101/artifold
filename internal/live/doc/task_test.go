@@ -122,16 +122,29 @@ func TestTaskMarkdownLeavesOrdinaryTextAlone(t *testing.T) {
 	}
 }
 
-func TestSeedKeepsTheDayAndLeavesThePersonAsText(t *testing.T) {
-	ops, err := ParseSeed([]byte(`{"markdown":"- [ ] Gọi (@, 2026-12-31)\n- [ ] Viết (@an, 2026-12-31)"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s := string(ops[0].Data); !strings.Contains(s, `"due":"2026-12-31"`) || strings.Contains(s, "@") {
-		t.Errorf("day only = %s", s)
-	}
-	if s := string(ops[1].Data); strings.Contains(s, `"due"`) || strings.Contains(s, `"who"`) || !strings.Contains(s, "(@an, 2026-12-31)") {
-		t.Errorf("a named person = %s", s)
+func TestNewPageKeepsTheDayAndNeverTheName(t *testing.T) {
+	for _, c := range []struct{ line, text, due, name string }{
+		{"Gọi (@, 2026-12-31)", "Gọi", "2026-12-31", ""},
+		{"Gọi (@an, 2026-12-31)", "Gọi", "2026-12-31", "an"},
+		{"Gọi (@an@example.com)", "Gọi", "", "an@example.com"},
+		{"Gọi (@Nguyễn An , 2026-12-31) ", "Gọi", "2026-12-31", "Nguyễn An"},
+		{"Gọi (@an, 2026-02-30)", "Gọi (2026-02-30)", "", "an"},
+		{"Gọi (@an, gấp, 2026-12-31)", "Gọi (gấp)", "2026-12-31", "an"},
+		{"Gọi (@an, @binh)", "Gọi", "", "an|binh"},
+		{"Gọi(@an)", "Gọi", "", "an"},
+		{"(@an)", "", "", "an"},
+		{"Gọi (@)", "Gọi (@)", "", ""},
+		{`Gọi \(@an)`, "Gọi (@an)", "", ""},
+		{"Gọi (@an) sau", "Gọi (@an) sau", "", ""},
+		{"Gọi", "Gọi", "", ""},
+	} {
+		blocks, notes := ReadNewPage("- [ ] " + c.line)
+		if len(blocks) != 1 {
+			t.Fatalf("%q = %+v", c.line, blocks)
+		}
+		if b := blocks[0]; b.Type != "check" || b.Who != 0 || PlainText(b.Runs) != c.text || b.Due != c.due || strings.Join(notes.Names, "|") != c.name {
+			t.Errorf("%q = %q due %q names %v", c.line, PlainText(b.Runs), b.Due, notes.Names)
+		}
 	}
 }
 

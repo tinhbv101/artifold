@@ -74,7 +74,7 @@ func convertMarkdown(a *archive, name string, lim Limits) ([]output, error) {
 	md = rewriteLinks(md, dir)
 	read, notes := doc.ReadNewPage(md)
 	for _, who := range notes.Names {
-		o.skipped = append(o.skipped, Skipped{who, "người quyết định không được ghi khi nhập"})
+		o.skipped = append(o.skipped, Skipped{who, "người được nêu tên không được ghi khi nhập"})
 	}
 	if notes.Links > 0 {
 		o.skipped = append(o.skipped, Skipped{name, fmt.Sprintf("%d liên kết đến quyết định trong cùng tệp bị bỏ", notes.Links)})

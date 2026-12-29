@@ -672,8 +672,16 @@ func (s *Server) commit(ctx context.Context, pageID string, a Author, ops []Op, 
 
 // commitAllowed is commit for a batch whose owner-only ops were checked under the same writeMu.
 func (s *Server) commitAllowed(ctx context.Context, pageID string, a Author, ops []Op, k Kind, maxOps int) (Result, error) {
-	if err := errors.Join(s.protected(ctx, pageID, k, a, ops), s.binds(ctx, pageID, k, a, ops)); err != nil {
+	ops, err := s.settle(ctx, pageID, k, a, ops)
+	if err != nil {
 		return Result{}, err
+	}
+	sources, err := s.binds(ctx, pageID, k, a, ops)
+	if err := errors.Join(s.protected(ctx, pageID, k, a, ops), err); err != nil {
+		return Result{}, err
+	}
+	if !a.Upkeep {
+		s.seedSources(ctx, sources)
 	}
 	res, err := s.store.apply(ctx, pageID, a, ops, k, maxOps)
 	if err != nil {

@@ -25,7 +25,7 @@ import (
 
 var Kind = live.Kind{Name: "dashboard", Marker: "_rt/dashboard@1.js", SeedFile: "dashboard.json", Label: "Bảng điều khiển",
 	Colls:    []string{"cards", "settings"},
-	Validate: Validate, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, OwnerOnly: OwnerOnly, Binds: Binds, PublicRecord: PublicRecord, Copy: copyRules,
+	Validate: Validate, Stamp: Stamp, ParseSeed: ParseSeed, Text: Text, OwnerOnly: OwnerOnly, Binds: Binds, Settle: Settle, PublicRecord: PublicRecord, Copy: copyRules,
 	Limits: live.Limits{MaxRecords: MaxCards + 10, MaxBytes: 2 << 20, MaxRecordBytes: 32 << 10}}
 
 const (
@@ -44,12 +44,15 @@ var (
 	Aggs     = []string{"sum", "avg", "count", "min", "max"}
 	Charts   = []string{"bar", "line", "pie"}
 	cardKeys = []string{"type", "x", "y", "w", "h", "title", "source", "body", "by"}
-	srcKeys  = []string{"page", "kind", "range", "view", "agg", "col", "chart", "label", "series"}
+	srcKeys  = []string{"page", "kind", "range", "view", "agg", "col", "chart", "label", "series", "at"}
+	pinKeys  = []string{"tab", "r0", "r1", "c0", "c1", "or", "oc", "cols", "page", "range"}
 	cellRe   = `[A-Za-z]{1,3}[0-9]{1,7}`
 	rangeRe  = regexp.MustCompile(`^(?:([^!]+)!)?(` + cellRe + `(?::` + cellRe + `)?)$`)
 	colRe    = regexp.MustCompile(`^[A-Za-z]{1,3}$`)
 )
 
+// Source is where a card's numbers come from. At, on a sheet, pins the cells that Range, Col, Label and Series named when they were
+// chosen; those then only say where the cells stood.
 type Source struct {
 	Page   string   `json:"page"`
 	Kind   string   `json:"kind"`
@@ -60,6 +63,7 @@ type Source struct {
 	Chart  string   `json:"chart,omitempty"`
 	Label  string   `json:"label,omitempty"`
 	Series []string `json:"series,omitempty"`
+	At     *Pin     `json:"at,omitempty" jsonschema:"which cells the addresses stood for when read; send it back as read, also when you change some of them, and leave it out in a new source"`
 }
 
 type Card struct {
@@ -229,11 +233,14 @@ func validSource(typ string, raw json.RawMessage) error {
 		}
 	case "db":
 		col = func(c string) bool { return c == "" || c == "title" || live.ValidID(c) }
-		if s.Range != "" || (s.View != "" && !live.ValidID(s.View)) {
+		if s.Range != "" || s.At != nil || (s.View != "" && !live.ValidID(s.View)) {
 			return errors.New("nguồn cơ sở dữ liệu chỉ chọn theo dạng xem")
 		}
 	default:
 		return errors.New("nguồn chỉ là bảng tính hoặc cơ sở dữ liệu")
+	}
+	if err := validPin(m["at"]); err != nil {
+		return err
 	}
 	if !col(s.Col) || !col(s.Label) || len(s.Series) > MaxSeries || slices.ContainsFunc(s.Series, func(c string) bool { return c == "" || !col(c) }) {
 		return errors.New("cột của nguồn không hợp lệ")
@@ -243,6 +250,29 @@ func validSource(typ string, raw json.RawMessage) error {
 	}
 	if (typ == "chart") != (s.Chart != "") || (s.Chart != "" && !slices.Contains(Charts, s.Chart)) {
 		return errors.New("thẻ biểu đồ cần kiểu bar, line hoặc pie")
+	}
+	return nil
+}
+
+func validPin(raw json.RawMessage) error {
+	if raw == nil {
+		return nil
+	}
+	bad := errors.New("vị trí ghim của vùng không hợp lệ")
+	var m map[string]json.RawMessage
+	var p *Pin
+	if json.Unmarshal(raw, &m) != nil || json.Unmarshal(raw, &p) != nil || p == nil || onlyKeys(m, pinKeys) != nil || !live.ValidID(p.Tab) || len(p.Cols) > MaxSeries+2 || !live.ValidID(p.Page) || !ValidRange(p.Range) || min(p.OverR, p.OverC) < 0 {
+		return bad
+	}
+	for _, id := range []string{p.R0, p.R1, p.C0, p.C1} {
+		if !live.ValidID(id) {
+			return bad
+		}
+	}
+	for letters, id := range p.Cols {
+		if !colRe.MatchString(letters) || !live.ValidID(id) {
+			return bad
+		}
 	}
 	return nil
 }

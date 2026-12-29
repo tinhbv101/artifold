@@ -100,7 +100,7 @@
 
     function meta(poll, r) {
       const shows = { now: loc('kết quả hiện ngay'), closed: loc('kết quả hiện sau khi đóng') }[poll.show] || loc('kết quả hiện sau khi bạn bỏ phiếu');
-      return [poll.multi === 1 ? loc('Chọn được nhiều') : loc('Chọn một'), poll.anon === 1 ? loc('ẩn danh') : loc('hiện tên người chọn'), shows,
+      return [poll.multi === 1 ? loc('Chọn được nhiều') : loc('Chọn được một'), poll.anon === 1 ? loc('ẩn danh') : loc('hiện tên người chọn'), shows,
         poll.public === 1 && loc('người xem công khai cũng thấy'), r?.edited && loc('Đã sửa sau khi có phiếu'),
         r?.cleared > 0 && loc('Phiếu đã được xoá ngày {0}', dayText(r.cleared))].filter(Boolean).join(' · ');
     }

@@ -587,6 +587,7 @@ var writersLetThrough = map[string]string{
 	"internal/live/db/compact.go Compact":          "drops orphans, says nothing new",
 	"internal/live/doc/compact.go Compact":         "drops orphans, says nothing new",
 	"internal/live/board_comments.go CompactBoard": "drops orphans, says nothing new",
+	"internal/live/dashboard/pin.go pin":           "notes which cells a card already shows",
 	"internal/ai/comments.go ReplyInThread":        "a comment",
 	"internal/importer/service.go fixLinks":        "fills a page it has just made",
 	"internal/templates/team.go Create":            "fills a page it has just made",

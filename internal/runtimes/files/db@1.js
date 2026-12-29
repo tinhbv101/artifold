@@ -32,7 +32,7 @@
     const base = location.pathname.split('/').slice(0, 3).join('/');
     const prefix = Math.random().toString(36).slice(2, 8);
     let state = {}, me = null, final = false, ready = false, people = [], idN = 0, liveTok = null, selfPage = '';
-    let viewId = null, personal = [], overrides = {}, month = null, focus = { r: 0, c: 0 }, editing = null, drag = null, pending = false, repaint = false;
+    let viewId = null, personal = [], overrides = {}, month = null, focus = { r: 0, c: 0 }, editing = null, drag = null, pending = false, repaint = false, wanted = null;
     const refs = new Map(), loading = new Set();
     const canEdit = () => Boolean(me?.canEdit && !final);
     const member = () => Boolean(me && me.id > 0 && !final);
@@ -554,6 +554,15 @@
       if (canEdit()) button('db-add', main, loc('+ Dòng mới')).addEventListener('click', () => addRow());
     }
 
+    function goWanted() {
+      if (!wanted) return;
+      const { k, id } = wanted;
+      wanted = null;
+      if (k === 'open-card') return void ui.open(id);
+      const c = isObj(state.comments) ? state.comments[id] : null;
+      const root = c?.parent && isObj(state.comments[c.parent]) ? state.comments[c.parent] : c;
+      if (root?.row) ui.open(root.row);
+    }
     addEventListener('message', (e) => {
       if (e.source !== window.parent || window.parent === window || !isObj(e.data)) return;
       const d = e.data;
@@ -561,11 +570,9 @@
         people = d.list.filter((p) => isObj(p) && Number.isInteger(p.id) && p.id > 0 && typeof p.name === 'string');
         if (!viewsLoaded) loadPersonal();
         render();
-      } else if (d.k === 'open-card' && typeof d.id === 'string' && ID.test(d.id) && ready) ui.open(d.id);
-      else if (d.k === 'open-thread' && typeof d.id === 'string' && ID.test(d.id) && ready) {
-        const c = isObj(state.comments) ? state.comments[d.id] : null;
-        const root = c?.parent && isObj(state.comments[c.parent]) ? state.comments[c.parent] : c;
-        if (root?.row) ui.open(root.row);
+      } else if ((d.k === 'open-card' || d.k === 'open-thread') && typeof d.id === 'string' && ID.test(d.id)) {
+        wanted = d;
+        if (ready) goWanted();
       }
     });
 
@@ -586,6 +593,7 @@
       render();
       const want = location.hash.startsWith('#card=') ? decodeURIComponent(location.hash.slice(6)) : null;
       if (want && m().alive.has(want)) ui.open(want);
+      goWanted();
     }
     const live = window.Live.connect({
       onHello,

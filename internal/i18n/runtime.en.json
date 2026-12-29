@@ -1554,7 +1554,7 @@
  "Bình chọn cần ít nhất {0} lựa chọn.": "A poll needs at least {0} options.",
  "Các lựa chọn phải khác nhau.": "The options must be different.",
  "Không gửi được. Hãy thử lại.": "Could not send. Try again.",
- "Chọn một": "Choose one",
+ "Chọn được một": "Choose one",
  "Chọn được nhiều": "Choose several",
  "ẩn danh": "anonymous",
  "hiện tên người chọn": "names are shown",

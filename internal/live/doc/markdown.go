@@ -219,9 +219,16 @@ func ReadMarkdown(md string, people People) ([]Block, Notes) {
 	return blocks, notes
 }
 
-// ReadNewPage reads the Markdown of a page whose blocks get new ids: links to a block of the same page are dropped and counted.
+// ReadNewPage reads the Markdown of a page whose blocks get new ids and that knows no people yet: links to a block of the same page are
+// dropped and counted, names of decisions and tasks are dropped and listed.
 func ReadNewPage(md string) ([]Block, Notes) {
-	blocks, notes := ReadMarkdown(md, nil)
+	var notes Notes
+	blocks := parseMarkdown(md, func(b *Block, text string) string {
+		if b.Type == "quote" {
+			return readFacts(b, text, nil, &notes)
+		}
+		return newTask(b, text, &notes)
+	})
 	dropOwnLinks(blocks, &notes)
 	return blocks, notes
 }

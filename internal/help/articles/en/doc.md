@@ -24,7 +24,7 @@ Write together, with headings, lists, tables, images and a table of contents.
 - A task that is not done after its day says **Overdue**. If the person can no longer view the page, the line says **Someone who can no longer view the page**.
 - When you split a line, the new one is assigned to nobody; when you join two, the person and day of the upper line stay, and Artifold tells you if the lower line lost its own. Cutting and pasting a whole line inside the document keeps both; on another page the person stays only if they can view that page.
 - People who open a public link see the tick and the day, never a name.
-- In Markdown the person and the day end the line: `- [ ] Call the client (@lan, 2026-12-31)`, only a person: `(@lan)`, only a day: `(@, 2026-12-31)`. The name is the first part of the e-mail address, or all of it. If it is not clear who is meant, it stays as text. When you import a Markdown file as a new page, the day is kept and the name stays as text.
+- In Markdown the person and the day end the line: `- [ ] Call the client (@lan, 2026-12-31)`, only a person: `(@lan)`, only a day: `(@, 2026-12-31)`. The name is the first part of the e-mail address, or all of it. If it is not clear who is meant, it stays as text. When you import a Markdown file as a new page, the day is kept and the name is left out; Artifold lists those names so you can assign them again.
 
 ## When several people write
 

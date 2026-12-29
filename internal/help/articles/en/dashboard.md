@@ -11,6 +11,11 @@ Bring figures from several sheets and databases into one page. They update when 
 
 Drag a card to move or resize it.
 
+## When the source sheet changes
+
+- Adding or deleting rows or columns, or moving tabs, around the chosen range leaves the card on the same cells. **Edit** shows the address the range has now.
+- When the whole range or a chosen column is deleted, or the view filters on a column that is gone, the card shows an error instead of counting other data. Choose the range again, or fix the filter in the database.
+
 ## Who sees the data
 
 People only see cards whose source they can view. Other cards show **No access**.

@@ -166,12 +166,16 @@ func (s *Server) applyDraft(ctx context.Context, uid int64, pageID string, k Kin
 	if err != nil {
 		return Result{}, err
 	}
-	if err := errors.Join(s.guard(ctx, pageID, k, a, ops), s.binds(ctx, pageID, k, a, ops)); err != nil {
+	sources, err := s.binds(ctx, pageID, k, a, ops)
+	if err := errors.Join(s.guard(ctx, pageID, k, a, ops), err); err != nil {
 		return Result{}, err
 	}
 	if err := s.quota(ctx, pageID, a, ops); err != nil {
 		return Result{}, err
 	}
+	s.writeMu.Lock()
+	s.seedSources(ctx, sources)
+	s.writeMu.Unlock()
 	return s.store.writeDraft(ctx, pageID, a, ops, k, s.now())
 }
 

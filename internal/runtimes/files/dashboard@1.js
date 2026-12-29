@@ -210,7 +210,7 @@
     root.classList.add('dbd-on');
     const base = location.pathname.split('/').slice(0, 3).join('/');
     const picked = new Map();
-    let state = {}, me = null, data = null, editing = null, drag = null, fetchTimer = 0, uid = 0, focusId = null, rendering = false;
+    let state = {}, me = null, data = null, editing = null, opened = null, drag = null, fetchTimer = 0, uid = 0, focusId = null, rendering = false;
     const bar = h('div', 'dbd-bar', root), tools = h('div', 'dbd-tools', bar), status = h('span', 'dbd-status', bar);
     status.setAttribute('role', 'status');
     status.hidden = true;
@@ -421,10 +421,11 @@
     function paintEditor(over) {
       const c = cards().find((x) => x.id === editing);
       if (!c || !canEdit()) return closeEditor();
-      const s = isObj(c.source) ? c.source : {};
-      const stored = { type: c.type, title: c.title || '', md: toMd(c.body), page: s.page || '', kind: s.kind || 'sheet', range: s.range || '', view: s.view || '',
-        agg: s.agg || 'sum', col: s.col || '', chart: s.chart || 'bar', label: s.label || '', series: (s.series || []).join(', ') }, v = { ...stored, ...over };
       const meta = data?.cards?.[c.id]?.meta;
+      const s = { ...(isObj(c.source) ? c.source : {}), ...(isObj(meta?.now) ? meta.now : {}) };
+      const stored = over ? opened : { type: c.type, title: c.title || '', md: toMd(c.body), page: s.page || '', kind: s.kind || 'sheet', range: s.range || '', view: s.view || '',
+        agg: s.agg || 'sum', col: s.col || '', chart: s.chart || 'bar', label: s.label || '', series: (s.series || []).join(', '), at: s.at }, v = { ...stored, ...over };
+      opened = stored;
       panel.hidden = false;
       panel.replaceChildren();
       h('h2', 'dbd-ptitle', panel, loc('Sửa thẻ'));
@@ -478,6 +479,7 @@
         const before = state.cards[c.id], now = read(), after = cardFrom(before, now);
         const same = SOURCE_FIELDS.every((k) => now[k] === stored[k]);
         if (same && isObj(before.source)) after.source = before.source;
+        else if (after.source && after.source.kind === 'sheet' && stored.at?.page === after.source.page) after.source.at = stored.at;
         if (!same && after.source && !mayConnect(after.source.page)) return;
         closeEditor();
         send(editOps(c.id, before, after));

@@ -18,10 +18,34 @@ const GoneRetention = 30 * 24 * time.Hour
 // Compact drops old unreferenced gone records and re-keys long keys, as one batch by no user; it returns the seq.
 func Compact(ctx context.Context, srv *live.Server, pageID string, now time.Time) (int64, error) {
 	cut := now.Add(-GoneRetention).Unix()
+	cards, err := srv.Naming(ctx, "dashboard", "cards", pageID)
+	if err != nil {
+		return 0, err
+	}
 	return srv.Maintain(ctx, pageID, Kind.Name, MaxRecords+1, func(_ int64, recs []live.Record) ([]live.Op, error) {
 		// Re-keying moves every row under open editors' feet; a later pass does it when nobody edits.
-		return compactOps(recs, cut, len(srv.Editors(pageID)) == 0, map[string]bool{}), nil
+		return compactOps(recs, cut, len(srv.Editors(pageID)) == 0, pinnedBy(cards, pageID)), nil
 	})
+}
+
+// pinnedBy are the rows and columns the dashboard cards pin on the sheet.
+func pinnedBy(cards []json.RawMessage, pageID string) map[string]bool {
+	refs := map[string]bool{}
+	for _, data := range cards {
+		var c struct {
+			Source struct {
+				Page string `json:"page"`
+				At   Pin    `json:"at"`
+			} `json:"source"`
+		}
+		if json.Unmarshal(data, &c) != nil || c.Source.Page != pageID {
+			continue
+		}
+		for _, id := range []string{c.Source.At.R0, c.Source.At.R1, c.Source.At.C0, c.Source.At.C1} {
+			refs[id] = true
+		}
+	}
+	return refs
 }
 
 type crec struct {

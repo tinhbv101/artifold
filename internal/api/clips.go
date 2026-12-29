@@ -110,7 +110,7 @@ func (a api) createClip(r *http.Request, u auth.User) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	read, _ := doc.ReadNewPage(in.Markdown)
+	read, notes := doc.ReadNewPage(in.Markdown)
 	blocks := slices.DeleteFunc(read, func(b doc.Block) bool { return !slices.Contains(clipBlockTypes, b.Type) })
 	if len(blocks) == 0 && img == "" {
 		return 0, nil, invalid("không có nội dung để lưu")
@@ -155,7 +155,11 @@ func (a api) createClip(r *http.Request, u auth.User) (int, any, error) {
 		}
 		return 0, nil, liveClipErr(err)
 	}
-	return http.StatusCreated, map[string]string{"id": id, "kind": kind, "url": a.d.Cfg.AppOrigin + "/a/" + id}, nil
+	out := map[string]any{"id": id, "kind": kind, "url": a.d.Cfg.AppOrigin + "/a/" + id}
+	if len(notes.Names) > 0 {
+		out["names_not_recorded"] = notes.Names
+	}
+	return http.StatusCreated, out, nil
 }
 
 func clipTitle(s string) string {

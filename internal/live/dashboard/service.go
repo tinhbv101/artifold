@@ -77,7 +77,9 @@ func (s *Service) Compute(ctx context.Context, pageID, kind string, uid int64, p
 		return nil, err
 	}
 	defer release()
-	out.Cards = Compute(ctx, memberReader(ctx, s.srv, uid, s.source), d, s.nameOf(ctx))
+	read := memberReader(ctx, s.srv, uid, s.source)
+	out.Cards = Compute(ctx, read, d, s.nameOf(ctx))
+	s.pin(ctx, pageID, d, read)
 	if d.Public && !public {
 		if err := s.nameTakeovers(ctx, uid, d, out.Cards); err != nil {
 			return nil, err

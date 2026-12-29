@@ -51,6 +51,9 @@ func NewBook(g *Grid, now time.Time) *Book { return &Book{g: g, now: now} }
 // Tabs lists the workbook's tabs as Grid.Tabs does.
 func (b *Book) Tabs() []Tab { return b.g.Tabs() }
 
+// Grid is the workbook the book reads.
+func (b *Book) Grid() *Grid { return b.g }
+
 func (b *Book) values(ctx context.Context) (map[CellKey]Value, error) {
 	if b.vals != nil {
 		return b.vals, nil

@@ -66,6 +66,17 @@ func (s *Server) shownBatch(pageID string, k Kind, res Result) ([]Record, error)
 			return nil, err
 		}
 		recs = append(all, slices.DeleteFunc(slices.Clone(res.Applied), func(r Record) bool { return !r.Deleted })...)
+	} else if len(res.beside) > 0 && s.hub.HasPublic(pageID) {
+		recs = slices.Clone(res.Applied)
+		for _, coll := range slices.Compact(slices.Sorted(slices.Values(res.beside))) {
+			more, err := s.store.collection(ctx, pageID, coll)
+			if err != nil {
+				return nil, err
+			}
+			recs = append(recs, slices.DeleteFunc(more, func(r Record) bool {
+				return slices.ContainsFunc(res.Applied, func(a Record) bool { return a.Coll == r.Coll && a.ID == r.ID })
+			})...)
+		}
 	}
 	return k.Shown(func(coll string) ([]Record, error) { return s.store.collection(ctx, pageID, coll) }, recs)
 }
@@ -80,6 +91,13 @@ type Written struct {
 // Returned reports whether a record that was deleted or marked gone is back.
 func (w Written) Returned() bool {
 	return w.Existed && w.New != nil && !marked(w.New) && (w.Old == nil || marked(w.Old))
+}
+
+// Placed reports whether the record came, went or stands elsewhere in its order.
+func (w Written) Placed() bool {
+	was, _ := parseObject(w.Old)
+	is, _ := parseObject(w.New)
+	return (w.Old == nil) != (w.New == nil) || string(was["at"]) != string(is["at"]) || string(was["gone"]) != string(is["gone"])
 }
 
 func marked(data json.RawMessage) bool {

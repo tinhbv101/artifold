@@ -2,6 +2,7 @@ package sheet
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 
 	"teampages/internal/live"
@@ -57,6 +58,14 @@ func shownRecords(read func(coll string) ([]live.Record, error), recs []live.Rec
 
 func reveals(w live.Written) bool {
 	return (w.Coll == "tabs" || w.Coll == "cols" || w.Coll == "rows") && w.Returned()
+}
+
+// beside sends lists and colour rules again when rows or columns change, for their range may have cells again or none any more.
+func beside(w live.Written) []string {
+	if (w.Coll == "rows" || w.Coll == "cols") && w.Placed() {
+		return slices.Collect(maps.Keys(ranged))
+	}
+	return nil
 }
 
 // ranged are the objects nobody sees once their range is gone; a chart or a pivot then still shows its title.

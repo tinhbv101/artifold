@@ -11,6 +11,11 @@ Gom số liệu từ nhiều bảng tính và cơ sở dữ liệu vào một tr
 
 Kéo thẻ để đổi chỗ và đổi cỡ.
 
+## Khi bảng nguồn thay đổi
+
+- Thêm, xoá dòng hay cột, hoặc dời trang tính quanh vùng đã chọn thì thẻ vẫn đọc đúng các ô đó. **Sửa** cho thấy địa chỉ hiện tại của vùng.
+- Khi cả vùng hoặc một cột đã chọn bị xoá, hay chế độ xem lọc theo một cột không còn, thẻ báo lỗi thay vì tính trên dữ liệu khác. Hãy chọn lại vùng, hoặc sửa bộ lọc trong cơ sở dữ liệu.
+
 ## Ai thấy số liệu
 
 Mỗi người chỉ thấy thẻ có nguồn mà họ xem được. Thẻ khác hiện **Không có quyền**.

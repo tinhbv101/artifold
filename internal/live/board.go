@@ -229,12 +229,16 @@ func isNumber(raw json.RawMessage) bool {
 // SeedIfEmpty loads a never-written store from the version's root seed file as one batch by whoever published
 // that version; only the owner's seed sets what the kind keeps for owners.
 func (s *Server) SeedIfEmpty(ctx context.Context, k Kind, pageID string, version int) error {
-	if k.ParseSeed == nil {
-		return nil
-	}
 	// One hold of the lock for check and apply, so concurrent opens seed once.
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+	return s.seedLocked(ctx, k, pageID, version)
+}
+
+func (s *Server) seedLocked(ctx context.Context, k Kind, pageID string, version int) error {
+	if k.ParseSeed == nil {
+		return nil
+	}
 	seq, err := s.store.Seq(ctx, pageID)
 	sk := seedKey{pageID, version}
 	if err != nil || seq > 0 || s.seedFailed[sk] {

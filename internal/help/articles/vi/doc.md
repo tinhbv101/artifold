@@ -24,7 +24,7 @@ Viết cùng nhau: tiêu đề, danh sách, bảng, ảnh và mục lục.
 - Việc chưa xong mà đã qua ngày hạn có chữ **Quá hạn**. Nếu người được giao không còn xem được trang, dòng việc hiện **Người không còn xem được trang**.
 - Tách một dòng thì dòng mới chưa giao cho ai; gộp hai dòng thì giữ người và hạn của dòng trên, và Artifold báo cho bạn nếu dòng dưới mất người hoặc hạn. Cắt và dán cả dòng trong tài liệu vẫn giữ người và hạn; dán sang trang khác thì chỉ giữ người nếu họ xem được trang đó.
 - Người mở liên kết công khai chỉ thấy dấu xong và ngày hạn, không thấy tên.
-- Trong Markdown, người và hạn đứng cuối dòng: `- [ ] Gọi khách (@lan, 2026-12-31)`, chỉ người: `(@lan)`, chỉ hạn: `(@, 2026-12-31)`. Tên là phần đầu của e-mail hoặc cả e-mail. Nếu không rõ là ai, phần đó được giữ nguyên thành chữ. Khi nhập tệp Markdown thành trang mới, hạn được giữ còn tên ở lại thành chữ.
+- Trong Markdown, người và hạn đứng cuối dòng: `- [ ] Gọi khách (@lan, 2026-12-31)`, chỉ người: `(@lan)`, chỉ hạn: `(@, 2026-12-31)`. Tên là phần đầu của e-mail hoặc cả e-mail. Nếu không rõ là ai, phần đó được giữ nguyên thành chữ. Khi nhập tệp Markdown thành trang mới, hạn được giữ còn tên bị bỏ; Artifold liệt kê các tên đó để bạn giao lại.
 
 ## Khi nhiều người cùng viết
 

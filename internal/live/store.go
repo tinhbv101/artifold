@@ -222,7 +222,11 @@ func (s *Store) applyIn(ctx context.Context, tx *sql.Tx, pageID string, by Autho
 		}
 		rec := Record{Coll: rk.coll, ID: rk.id, Data: r.data, Seq: seq, Deleted: !r.live}
 		res.Applied = append(res.Applied, rec)
-		res.reveals = res.reveals || k.Reveals != nil && k.Reveals(Written{rk.coll, r.orig, r.data, r.existed})
+		w := Written{rk.coll, r.orig, r.data, r.existed}
+		res.reveals = res.reveals || k.Reveals != nil && k.Reveals(w)
+		if k.Beside != nil {
+			res.beside = append(res.beside, k.Beside(w)...)
+		}
 		if r.live && !r.existed {
 			res.Created = append(res.Created, rec)
 		}
@@ -432,6 +436,24 @@ func applyOp(r *row, o Op, k Kind, by Author, now time.Time, work *batchWork) er
 	}
 	r.data, r.live = b, true
 	return nil
+}
+
+func (s *Store) naming(ctx context.Context, kind, coll, id string) ([]json.RawMessage, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT r.data FROM pages p JOIN live_records r ON r.page_id = p.id
+		WHERE p.live_kind = ? AND r.coll = ? AND r.deleted = 0 AND instr(r.data, ?) > 0`, kind, coll, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []json.RawMessage
+	for rows.Next() {
+		var data []byte
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		out = append(out, data)
+	}
+	return out, rows.Err()
 }
 
 // collection returns a collection's live records.
