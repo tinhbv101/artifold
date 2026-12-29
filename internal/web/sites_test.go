@@ -302,5 +302,5 @@ func restartServer(t *testing.T, e testEnv) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewServer(Deps{Cfg: testCfg, Auth: e.store, Google: g, Keys: e.keys, Pages: e.ps, Notify: e.notes, Monitor: e.mon, LiveLabels: map[string]string{}})
+	return NewServer(Deps{Cfg: testCfg, Auth: e.store, Google: g, Keys: e.keys, Pages: e.ps, Data: e.deps.Data, Notify: e.notes, Monitor: e.mon, LiveLabels: map[string]string{}})
 }

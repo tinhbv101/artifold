@@ -1,4 +1,5 @@
 {
+ "số này là của một bình luận của khách và có thể cũng là của một bình luận của thành viên; gửi thêm guest true để xoá bình luận của khách, hoặc false để xoá bình luận của thành viên": "a guest's comment has this id, and a member's comment may have it too; send guest true to delete the guest's comment, or false to delete the member's",
  "ngày phải viết dạng YYYY-MM-DD, từ năm 2000": "the day must be written as YYYY-MM-DD, from the year 2000 on",
  "số giờ từ 0,25 đến 24, tối đa hai chữ số thập phân": "hours go from 0.25 to 24, with at most two decimals",
  "chưa ghi được giờ cho ngày sau hôm nay": "hours cannot be logged for a day after today",
@@ -19,7 +20,7 @@
  "không có thành viên nào dùng email {0}": "no member uses the e-mail address {0}",
  "{0} đã sửa ngày vắng của bạn": "{0} changed your days off",
  "{0} đã xoá ngày vắng của bạn": "{0} deleted some of your days off",
- "số phải viết dạng 1234.5 và không lớn hơn một triệu tỷ": "numbers must be written like 1234.5 and be at most a quadrillion",
+ "số phải viết dạng 1.234,5 và không lớn hơn một triệu tỷ": "numbers must be written like 1,234.5 and be at most a quadrillion",
  "quý phải viết dạng 2027-Q1": "the quarter must be written like 2027-Q1",
  "ghi chú dài tối đa {0} ký tự, không có ký tự ẩn": "the note can have at most {0} characters and no hidden ones",
  "tên mục tiêu phải dài từ 1 đến {0} ký tự, không có ký tự ẩn": "the name of the goal must have 1 to {0} characters and no hidden ones",

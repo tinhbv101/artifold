@@ -232,7 +232,7 @@ func TestView(t *testing.T) {
 		t.Fatalf("code = %d", w.Code)
 	}
 	body := w.Body.String()
-	if !strings.Contains(body, `sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"`) {
+	if !strings.Contains(body, `sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"`) {
 		t.Fatal("iframe sandbox missing")
 	}
 	if !strings.Contains(body, `allow="fullscreen *"`) {

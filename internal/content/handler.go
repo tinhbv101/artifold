@@ -43,7 +43,7 @@ func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, 
 	}
 	// No frame-ancestors: sandboxed pages have opaque origins, which no source matches, so it would block nested iframes.
 	// Clickjacking gains nothing here: the content host has no cookies and every URL carries a short-lived token.
-	csp := "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads"
+	csp := "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", csp)
@@ -93,7 +93,7 @@ func NewHandler(key []byte, fileOnDisk func(id string, v int, p string) string, 
 		}
 		p, perr := url.PathUnescape(rawPath)
 		name, isData := strings.CutPrefix(p, "_data/")
-		tok, err := Verify(key, rawTok, now())
+		tok, err := o.verifyFile(r, key, rawTok, isData, now())
 		if err == nil && tok.Public && publicGen != nil && publicGen(r.Context(), tok.PageID, tok.LinkGen) != nil {
 			err = ErrBadToken
 		}
@@ -156,17 +156,24 @@ func serveFile(w http.ResponseWriter, r *http.Request, fileOnDisk func(string, i
 	if tok.UserID == 0 {
 		w.Header().Set("Vary", "Accept-Language")
 	}
+	var body io.ReadSeeker = f
+	size := fi.Size()
 	if lang == i18n.EN && strings.HasPrefix(ctype, "text/html") {
-		if b, ok := withRuntimeCatalog(f, fi.Size()); ok {
-			http.ServeContent(w, r, "", fi.ModTime(), bytes.NewReader(b))
-			return
-		}
-		if _, err := f.Seek(0, io.SeekStart); err != nil {
+		if b, ok := withRuntimeCatalog(f, size); ok {
+			body, size = bytes.NewReader(b), int64(len(b))
+		} else if _, err := f.Seek(0, io.SeekStart); err != nil {
 			http.Error(w, "read failed", http.StatusInternalServerError)
 			return
 		}
 	}
-	http.ServeContent(w, r, "", fi.ModTime(), f)
+	if strings.HasPrefix(ctype, "text/html") && !tok.Shell && !tok.Render {
+		var err error
+		if body, err = withLinkScript(body, size); err != nil {
+			http.Error(w, "read failed", http.StatusInternalServerError)
+			return
+		}
+	}
+	http.ServeContent(w, r, "", fi.ModTime(), body)
 }
 
 func serveThumb(w http.ResponseWriter, r *http.Request, thumbPath func(string, int) (string, bool), tok Token) {

@@ -51,7 +51,7 @@
     // Access gone without a view-only hello (403 on POST, or the stream refused): same as one.
     function revoke(locked = false) {
       if (!C.me?.canEdit && !C.me?.canComment) return;
-      const typed = locked ? window.Unsent?.typing() : '';
+      const typed = C.me.canEdit ? window.Unsent?.typing() : '';
       C.me = { ...C.me, canEdit: false, canComment: locked, locked };
       tools.hidden = true;
       lostRights(typed);
@@ -76,7 +76,8 @@
       settle(ids);
       if (C.me?.locked) {
         if ((ops.length || typed) && !(window.Unsent ? window.Unsent.give({ ops, view, kept: C.outbox.view(), typed }) : false)) toast(loc('Trang đã chốt — các thay đổi cuối của bạn chưa được lưu'));
-      } else if (had && ids.length) toast(loc('Bạn không còn quyền sửa — các thay đổi chưa lưu đã bị huỷ'));
+      } else if ((ops.length || typed) && window.Unsent?.give({ ops, view, kept: C.outbox.view(), typed, rights: true })) return;
+      else if (had && ids.length) toast(loc('Bạn không còn quyền sửa — các thay đổi chưa lưu đã bị huỷ'));
     }
 
     const FILL_NAMES = { yellow: loc('Vàng'), peach: loc('Cam đào'), pink: loc('Hồng'), green: loc('Xanh lá'), blue: loc('Xanh dương'), purple: loc('Tím'), white: loc('Trắng') };

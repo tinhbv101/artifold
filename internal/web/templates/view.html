@@ -1,5 +1,5 @@
 {{define "content"}}
-<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{if not (or .Version .Page.DeletedAt)}} data-ai="/a/{{.Page.ID}}/ai"{{end}}{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live data-reminders="/a/{{.Page.ID}}/reminders"{{end}}{{if and .Live (or (eq .Page.LiveKind "design") (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc") (eq .Page.LiveKind "tasks") (eq .Page.LiveKind "db") (eq .Page.LiveKind "sheet"))}} data-people="/a/{{.Page.ID}}/people"{{end}}{{if and .Live (eq .Page.LiveKind "form")}} data-form data-frame-version="{{.Page.CurrentVersion}}"{{end}}{{if .TrustedRuntime}} data-ai-frame{{if .CanEdit}} data-page-search{{end}}{{if or (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc")}} data-embeds{{end}}{{end}}{{with .GlossaryURL}} data-glossary="{{.}}" data-glossary-form="/glossary/form?workspace={{$.Page.WorkspaceID}}"{{end}}{{with .AwayURL}} data-away="{{.}}"{{end}}{{with .DecisionsURL}} data-decisions="{{.}}"{{end}}{{if .LogsHours}} data-hours="/a/{{.Page.ID}}/hours/card"{{if ne .Page.MyRole.String "view"}} data-hours-edit{{end}}{{end}} class="view{{if and .Live (not .ReadPending)}} board-full{{end}}">
+<div x-data="frame" data-endpoint="/a/{{.Page.ID}}/frame-url{{with .Version}}?v={{.}}{{end}}" data-refresh-ms="{{.RefreshMs}}"{{with .ShownVersion}} data-shown-version="{{.}}"{{end}}{{if not (or .Version .Page.DeletedAt)}} data-ai="/a/{{.Page.ID}}/ai"{{end}}{{with .ExportPNG}} data-export-png="{{.}}"{{end}}{{if .Live}} data-board data-live data-reminders="/a/{{.Page.ID}}/reminders"{{end}}{{if and .Live (or (eq .Page.LiveKind "design") (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc") (eq .Page.LiveKind "tasks") (eq .Page.LiveKind "db") (eq .Page.LiveKind "sheet"))}} data-people="/a/{{.Page.ID}}/people"{{end}}{{if and .Live (eq .Page.LiveKind "form")}} data-form data-frame-version="{{.Page.CurrentVersion}}"{{end}}{{if .TrustedRuntime}} data-ai-frame{{if .CanEdit}} data-page-search{{end}}{{if or (eq .Page.LiveKind "board") (eq .Page.LiveKind "doc")}} data-embeds{{end}}{{end}}{{with .GlossaryURL}} data-glossary="{{.}}" data-glossary-form="/glossary/form?workspace={{$.Page.WorkspaceID}}"{{end}}{{with .AwayURL}} data-away="{{.}}"{{end}}{{with .DecisionsURL}} data-decisions="{{.}}"{{end}}{{if .LogsHours}} data-hours="/a/{{.Page.ID}}/hours/card"{{if ne .Page.MyRole.String "view"}} data-hours-edit{{end}}{{end}} class="view{{if and .Live (not .ReadPending)}} board-full{{end}}">
   <header class="view-head">
     <div class="min-w-0">
       {{template "breadcrumb" .}}
@@ -216,6 +216,7 @@
   </div>
   {{end}}
   <div id="lock-state" class="contents" hx-get="/a/{{.Page.ID}}/lock" hx-trigger="refresh">{{template "lock-bar" .}}</div>
+  {{template "newer-version" .}}
   {{template "read-bar" .}}
   <div class="view-body">
   <div class="view-frame{{if .Live}} board-frame{{end}}">
@@ -224,7 +225,7 @@
     {{template "tour" .}}
     {{if .AnswersBlocked}}<p class="mb-2 rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{t "approvals.own_script"}} <a href="/a/{{.Page.ID}}/approvals" class="font-medium underline">{{t "approvals.steps"}}</a></p>{{end}}
     {{if .QuizBlocked}}<p class="mb-2 rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="alert">{{t "quiz.own_script"}} <a href="/a/{{.Page.ID}}/quiz" class="font-medium underline">{{t "quiz.title"}}</a></p>{{end}}
-    <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="{{if .TrustedRuntime}}bg-paper{{else}}bg-white{{end}}"></iframe>
+    <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads" allow="fullscreen *" class="{{if .TrustedRuntime}}bg-paper{{else}}bg-white{{end}}"></iframe>
   </div>
   <aside id="details" class="view-side" aria-label="{{t "view.details"}}">
   <section id="comments" class="mx-auto max-w-3xl pt-6" aria-labelledby="comments-title">

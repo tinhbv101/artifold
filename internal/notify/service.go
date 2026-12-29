@@ -59,7 +59,7 @@ func (r recipients) add(id int64, kind string) {
 	}
 }
 
-// PageComment notifies mentioned viewers and the page owner.
+// PageComment notifies mentioned viewers, those who commented before and the page owner.
 func (s *Service) PageComment(ctx context.Context, pageID string, actor auth.User, commentID int64, body string) {
 	if actor.ID == 0 {
 		return
@@ -72,6 +72,15 @@ func (s *Service) PageComment(ctx context.Context, pageID string, actor auth.Use
 	r := recipients{}
 	r.add(owner, "comment")
 	s.addWatchers(ctx, pageID, "comment", r)
+	earlier, err := s.store.commenters(ctx, pageID, commentID)
+	if err != nil {
+		log.Printf("notify commenters %s: %v", pageID, err)
+	}
+	for _, id := range earlier {
+		if id != owner {
+			r.add(id, "reply")
+		}
+	}
 	for _, id := range Mentions(body, viewers) {
 		r.add(id, "mention")
 	}

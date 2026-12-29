@@ -8,7 +8,7 @@ Mỗi lần tải lên trang HTML tạo một phiên bản mới. Bạn xem, so 
 2. Chọn tệp hoặc thư mục. Hãy chọn đủ mọi tệp: tệp bỏ sót sẽ không có trong bản mới.
 3. Bấm **Đăng**.
 
-Nếu trang có liên kết công khai, bản mới hiện ngay cho người có liên kết.
+Nếu trang có liên kết công khai, bản mới hiện ngay cho người có liên kết. Ai đang mở sẵn trang sẽ thấy dòng **Trang này có phiên bản mới**; chỗ đang đọc và chữ đang gõ còn nguyên cho tới khi họ bấm **Tải lại**. Riêng trang có dữ liệu trực tiếp tự tải lại khi quay lại sau khoảng 15 phút.
 
 ## Xem và khôi phục
 

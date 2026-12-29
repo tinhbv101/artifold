@@ -24,7 +24,7 @@
   </form>
 </div>
 {{else}}
-<div x-data="frame" data-endpoint="/p/{{.PublicToken}}/frame-url" data-refresh-ms="{{.RefreshMs}}"{{if .Live}} data-board{{end}}{{if eq .Page.LiveKind "form"}} data-form{{end}} class="space-y-5{{if .Live}} board-full{{end}}">
+<div x-data="frame" data-endpoint="/p/{{.PublicToken}}/frame-url" data-refresh-ms="{{.RefreshMs}}"{{with .ShownVersion}} data-shown-version="{{.}}"{{end}}{{if .Live}} data-board{{end}}{{if eq .Page.LiveKind "form"}} data-form{{end}} class="space-y-5{{if .Live}} board-full{{end}}">
   {{if not .Link.Embed}}
   <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
     <div class="min-w-0">
@@ -40,9 +40,10 @@
     </div>
   </div>
   {{end}}
+  {{template "newer-version" .}}
   <div class="sheet p-1.5 sm:p-2{{if .Live}} board-frame{{end}}">
     {{if .Live}}<div class="board-bar"><span class="flex items-center gap-1.5 text-sm font-medium text-muted">{{template "logo-mark"}}Artifold</span><span class="truncate text-sm font-medium">{{.Page.Title}}</span><button type="button" class="btn-icon ml-auto size-11" x-on:click="toggleBoard" aria-pressed="false" aria-label="{{t "common.show_full_page"}}" title="{{t "common.show_full_page"}}">{{template "icon-dots"}}</button></div>{{end}}
-    <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="block {{if .Link.Embed}}h-[92vh]{{else}}h-[80vh]{{end}} w-full rounded-xl {{if .Live}}bg-paper{{else}}bg-white{{end}}"></iframe>
+    <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Page.Title}}" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads" allow="fullscreen *" class="block {{if .Link.Embed}}h-[92vh]{{else}}h-[80vh]{{end}} w-full rounded-xl {{if .Live}}bg-paper{{else}}bg-white{{end}}"></iframe>
   </div>
   {{if .Link.Guests}}
   <section id="comments" class="mx-auto max-w-3xl pt-2" aria-labelledby="comments-title">

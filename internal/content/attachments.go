@@ -37,6 +37,7 @@ type options struct {
 	userLang  func(ctx context.Context, userID int64) (string, error)
 	userTheme func(ctx context.Context, userID int64) (string, error)
 	seeds     map[string]string
+	late      func(ctx context.Context, tok Token) bool
 }
 
 // WithUserLang looks up a member's interface language, so runtime shells load the matching catalog.

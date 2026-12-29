@@ -16,7 +16,7 @@ Mỗi mục tiêu có từ 1 đến 10 kết quả. Quý không đổi được 
 - Một kết quả đạt bao nhiêu phần trăm là quãng đã đi so với quãng từ số ban đầu đến số cần đạt, từ 0 đến 100. Số cần đạt có thể nhỏ hơn số ban đầu, ví dụ giảm số lỗi từ 50 xuống 10.
 - Chỉ khi đạt đủ mới hiện 100%.
 - Tiến độ của mục tiêu là trung bình các kết quả. Kết quả gõ tay chưa có số tính là 0. Kết quả lấy số từ trang mà hiện không có số thì chưa được tính, và màn hình cho biết có bao nhiêu kết quả như vậy.
-- Số giữ tối đa 4 chữ số phần lẻ.
+- Gõ số đúng như khi xem: `3.500` là ba nghìn rưỡi, `3,5` là ba phẩy năm. Số giữ tối đa 4 chữ số phần lẻ.
 
 ## Lấy số từ một trang
 

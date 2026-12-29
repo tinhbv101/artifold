@@ -92,11 +92,13 @@ type app struct {
 	store   *auth.Store
 	live    *live.Store
 	hub     *live.Hub
-	liveSrv *live.Server
-	thumbs  *thumbs.Service
-	search  *search.Indexer
-	export  *export.Service
-	notify  *notify.Store
+	// endStreams ends the MCP event streams.
+	endStreams context.CancelFunc
+	liveSrv    *live.Server
+	thumbs     *thumbs.Service
+	search     *search.Indexer
+	export     *export.Service
+	notify     *notify.Store
 	// push is nil when no provider is configured.
 	push       *push.Worker
 	devices    *push.Store
@@ -396,9 +398,10 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 	work := agenda.New(agenda.Deps{DB: d, Pages: ps, Live: liveSrv, Tasks: docTasks, Notify: notes, Forms: forms, Events: meets, TimeOff: off, Paths: reading, Now: time.Now})
 	terms := glossary.New(d, ps, time.Now, al.Record)
 	hours := timelog.New(timelog.Deps{DB: d, Live: liveSrv, People: load.People, Now: time.Now})
+	serving, endStreams := context.WithCancel(context.Background())
 	handler := web.NewServer(web.Deps{
 		Cfg: cfg, Auth: store, Google: google, Logins: auth.Providers(cfg, store), Keys: keys, Pages: ps,
-		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, ps.PublicGenValid, time.Now, content.WithAttachments(ps), content.WithFormFiles(forms), content.WithSeeds(live.Seeds(kinds)),
+		Content: content.NewHandler(cfg.SigningKey, ps.FileOnDisk, thumbPath, data, liveSrv, ps.PublicGenValid, time.Now, content.WithAttachments(ps), content.WithFormFiles(forms), content.WithSeeds(live.Seeds(kinds)), content.WithLateFiles(lateFiles(store, ps)),
 			content.WithUserLang(func(ctx context.Context, id int64) (string, error) {
 				u, err := store.UserByID(ctx, id)
 				return u.Lang, err
@@ -406,7 +409,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 				u, err := store.UserByID(ctx, id)
 				return u.Theme, err
 			})),
-		MCP: mcpserver.New(keys, ps, data, liveSrv, exp, notes, store, cfg.AppOrigin, mcpserver.WithImporter(imp), mcpserver.WithGoals(aims), mcpserver.WithDecisions(decided), mcpserver.WithWebhooks(hooks, cal), mcpserver.WithTeamTemplates(team), mcpserver.WithAutomations(autos), mcpserver.WithForms(forms), mcpserver.WithAgenda(work), mcpserver.WithPolls(polls), mcpserver.WithGlossary(terms), mcpserver.WithEvents(meets), mcpserver.WithTimeChoices(asks), mcpserver.WithDailyReports(reports), mcpserver.WithTimeOff(off), mcpserver.WithTimeLog(hours), mcpserver.WithPaths(reading)),
+		MCP: mcpserver.New(keys, ps, data, liveSrv, exp, notes, store, cfg.AppOrigin, mcpserver.WithDone(serving), mcpserver.WithImporter(imp), mcpserver.WithGoals(aims), mcpserver.WithDecisions(decided), mcpserver.WithWebhooks(hooks, cal), mcpserver.WithTeamTemplates(team), mcpserver.WithAutomations(autos), mcpserver.WithForms(forms), mcpserver.WithAgenda(work), mcpserver.WithPolls(polls), mcpserver.WithGlossary(terms), mcpserver.WithEvents(meets), mcpserver.WithTimeChoices(asks), mcpserver.WithDailyReports(reports), mcpserver.WithTimeOff(off), mcpserver.WithTimeLog(hours), mcpserver.WithPaths(reading)),
 		API: api.New(api.Deps{Cfg: cfg, Auth: store, Keys: keys, Pages: ps, Live: liveSrv, Thumbs: th, Export: exp, Notify: notes,
 			Devices: devices, Push: providers, Import: imp, Webhooks: hooks, Calendar: cal, Automations: autos, Forms: forms, Workload: load, Agenda: work, Glossary: terms, Goals: aims, Decisions: decided, Events: meets, Times: asks, Reports: reports, TimeOff: off, Hours: hours, Paths: reading}),
 		Import:     imp,
@@ -447,7 +450,7 @@ func newApp(cfg config.Config, d *sql.DB, r thumbs.Renderer) (app, error) {
 		Decisions:     decided,
 		Paths:         reading,
 	})
-	return app{handler, ps, store, liveStore, hub, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL, mon, chans, al, bk, pv, nt, ds, hooks, moves, autos, fg, sem, forms, files, docTasks, meets, asks, reports, aims, decided, reading}, nil
+	return app{handler, ps, store, liveStore, hub, endStreams, liveSrv, th, idx, exp, notes, pw, devices, cfg.SessionTTL, mon, chans, al, bk, pv, nt, ds, hooks, moves, autos, fg, sem, forms, files, docTasks, meets, asks, reports, aims, decided, reading}, nil
 }
 
 // newPush builds a sender per device platform from the configured key files; a provider that fails to load is logged and left off.
@@ -867,6 +870,18 @@ func main() {
 	}
 }
 
+// lateFiles allows a page that is still open its files once its content token expired, while the member stays signed in with access.
+func lateFiles(store *auth.Store, ps *pages.Service) func(context.Context, content.Token) bool {
+	return func(ctx context.Context, tok content.Token) bool {
+		alive, err := store.SessionAlive(ctx, tok.Session)
+		if err != nil || !alive {
+			return false
+		}
+		_, err = ps.Access(ctx, tok.UserID, tok.PageID)
+		return err == nil
+	}
+}
+
 func run() error {
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
@@ -911,6 +926,7 @@ func run() error {
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: a.handler, ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout: readTimeout, WriteTimeout: writeTimeout, IdleTimeout: idleTimeout}
 	srv.RegisterOnShutdown(a.hub.Shutdown)
+	srv.RegisterOnShutdown(a.endStreams)
 	ln, err := net.Listen("tcp", cfg.ListenAddr)
 	if err != nil {
 		return err
@@ -997,7 +1013,6 @@ func run() error {
 	log.Print("shutting down")
 	sctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	defer cancel()
-	// Long-lived MCP streams can outlast the grace period; cut them so a restart still exits cleanly.
 	if err := srv.Shutdown(sctx); err != nil {
 		log.Printf("shutdown: %v; closing open connections", err)
 		srv.Close()

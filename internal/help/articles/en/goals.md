@@ -16,7 +16,7 @@ A goal has 1 to 10 key results. The quarter cannot change after saving; you can 
 - A result has come as far as the way from its start to its target it has covered, from 0 to 100 percent. The target may be below the start, for example to bring errors down from 50 to 10.
 - 100% is shown only when the target is fully reached.
 - The progress of the goal is the mean of its results. A typed result without a number counts as 0. A result that takes its number from a page and has none now is not counted, and the screen tells how many there are.
-- Numbers keep at most 4 decimals.
+- Type numbers the way they are shown: `3,500` is three and a half thousand, `3.5` is three point five. Numbers keep at most 4 decimals.
 
 ## Take a number from a page
 

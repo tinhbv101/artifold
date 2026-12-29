@@ -84,7 +84,7 @@
     if (!text) return other === 0;
     if (box) box.area.value += '\n\n' + text;
     else {
-      const dlg = make('dialog', STYLE, document.body), title = make('h2', 'margin:0 0 8px;font-size:18px;line-height:1.3', dlg, loc('Trang vừa được chốt'));
+      const dlg = make('dialog', STYLE, document.body), title = make('h2', 'margin:0 0 8px;font-size:18px;line-height:1.3', dlg, lost.rights ? loc('Bạn không còn sửa được trang này') : loc('Trang vừa được chốt'));
       title.id = 'tp-unsent';
       dlg.setAttribute('aria-labelledby', title.id);
       make('p', 'margin:0 0 12px', dlg, loc('Phần bạn vừa sửa chưa được lưu. Hãy sao chép những gì bạn cần giữ.'));

@@ -140,8 +140,6 @@ func periodText(lang, quarter string) string {
 	return i18n.T(lang, "goals.quarter_0_1", n, year)
 }
 
-func plainNumber(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
-
 func goalLine(first, last string, start, target float64, points []goals.Point) goalChart {
 	low, high := min(start, target), max(start, target)
 	for _, p := range points {
@@ -173,7 +171,7 @@ func resultRow(lang, csrf string, g goals.Goal, r goals.Result) goalResultRow {
 		row.ReadOn = dateText(lang, dayLayouts)(r.ReadAt.In(pages.LinkZone).Format(time.DateOnly))
 	}
 	if r.Value != nil {
-		row.Now, row.Typed = unit(*r.Value), plainNumber(*r.Value)
+		row.Now, row.Typed = unit(*r.Value), goals.Number(lang, *r.Value)
 	}
 	if p := r.Percent(); p != nil {
 		row.Progress = *p
@@ -323,15 +321,23 @@ func typedResult(r *http.Request) *goalResultForm {
 	return &goalResultForm{Title: get("result"), Unit: get("unit"), Start: get("start"), Target: get("target"), Value: get("value"), Was: get("was")}
 }
 
-func (f *goalResultForm) input() (in goals.ResultInput, err error) {
+// formLang is the language a goal form was shown in, which its numbers are written in.
+func formLang(r *http.Request) string {
+	if lang := r.PostFormValue("lang"); lang != "" {
+		return i18n.Normalize(lang)
+	}
+	return reqLang(r)
+}
+
+func (f *goalResultForm) input(lang string) (in goals.ResultInput, err error) {
 	in.Title, in.Unit = f.Title, f.Unit
-	if in.Start, err = goals.ParseNumber(cmp.Or(f.Start, "0")); err != nil {
+	if in.Start, err = goals.ParseNumber(lang, cmp.Or(f.Start, "0")); err != nil {
 		return in, err
 	}
-	if in.Target, err = goals.ParseNumber(f.Target); err != nil || strings.TrimSpace(f.Value) == "" {
+	if in.Target, err = goals.ParseNumber(lang, f.Target); err != nil || strings.TrimSpace(f.Value) == "" {
 		return in, err
 	}
-	v, err := goals.ParseNumber(f.Value)
+	v, err := goals.ParseNumber(lang, f.Value)
 	in.Value = &v
 	return in, err
 }
@@ -354,7 +360,7 @@ func (h goalHandlers) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.Quarter, f.Result = cmp.Or(f.Quarter, h.d.Goals.Quarter()), typedResult(r)
-	first, err := f.Result.input()
+	first, err := f.Result.input(formLang(r))
 	var g goals.Goal
 	if err == nil {
 		g, err = h.d.Goals.Create(r.Context(), u, goals.Input{Title: f.Title, Note: f.Note, Quarter: f.Quarter, Workspace: f.Workspace, Owner: f.Owner, Results: []goals.ResultInput{first}})
@@ -414,10 +420,10 @@ func (h goalHandlers) blankResult(w http.ResponseWriter, r *http.Request) {
 	h.renderResult(w, r, http.StatusOK, g, &goalResultForm{Start: "0"})
 }
 
-func formOfResult(x goals.Result) *goalResultForm {
-	f := &goalResultForm{Title: x.Title, Unit: x.Unit, Start: plainNumber(x.Start), Target: plainNumber(x.Target), Bound: x.Bound}
+func formOfResult(lang string, x goals.Result) *goalResultForm {
+	f := &goalResultForm{Title: x.Title, Unit: x.Unit, Start: goals.Number(lang, x.Start), Target: goals.Number(lang, x.Target), Bound: x.Bound}
 	if x.Value != nil && !x.Bound {
-		f.Value = plainNumber(*x.Value)
+		f.Value = goals.Number(lang, *x.Value)
 		f.Was = f.Value
 	}
 	return f
@@ -429,7 +435,7 @@ func (h goalHandlers) editResult(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	h.renderResult(w, r, http.StatusOK, g, formOfResult(x))
+	h.renderResult(w, r, http.StatusOK, g, formOfResult(reqLang(r), x))
 }
 
 func (h goalHandlers) renderResult(w http.ResponseWriter, r *http.Request, status int, g goals.Goal, f *goalResultForm) {
@@ -456,13 +462,13 @@ func (h goalHandlers) saveResult(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	in, err := f.input()
+	in, err := f.input(formLang(r))
 	switch {
 	case err != nil || id == "":
 	case f.Value == f.Was:
 		in.Value = nil
 	case in.Value == nil && !x.Bound:
-		_, err = goals.ParseNumber(f.Value)
+		_, err = goals.ParseNumber(formLang(r), f.Value)
 	}
 	if err == nil && id == "" {
 		_, err = h.d.Goals.AddResult(r.Context(), u, g.ID, in)
@@ -569,7 +575,7 @@ func (h goalHandlers) checkIn(r *http.Request, u auth.User, goal, _ string) erro
 }
 
 func (h goalHandlers) setValue(r *http.Request, u auth.User, goal, result string) error {
-	v, err := goals.ParseNumber(r.PostFormValue("value"))
+	v, err := goals.ParseNumber(formLang(r), r.PostFormValue("value"))
 	if err == nil {
 		_, err = h.d.Goals.SetResult(r.Context(), u, goal, result, goals.ResultPatch{Value: &v})
 	}

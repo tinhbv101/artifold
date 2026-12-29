@@ -65,6 +65,7 @@ type CommentOut struct {
 	Body       string `json:"body"`
 	CreatedAt  string `json:"created_at" jsonschema:"RFC 3339 time"`
 	CanDelete  bool   `json:"can_delete"`
+	Guest      bool   `json:"guest,omitempty" jsonschema:"left by a visitor of the public link; its id is counted apart from members' comments"`
 }
 
 type CommentsOut struct {
@@ -74,6 +75,7 @@ type CommentsOut struct {
 type DeleteCommentIn struct {
 	ID        string `json:"id" jsonschema:"page id"`
 	CommentID int64  `json:"comment_id"`
+	Guest     *bool  `json:"guest,omitempty" jsonschema:"the guest value comments gave for it; needed when a guest's comment has the same id"`
 }
 
 type ShareOut struct {
@@ -165,7 +167,7 @@ func (h *handler) addManageTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{Name: "pin", Description: "Pin or unpin a page at the top of your own lists."}, h.pin)
 	mcp.AddTool(srv, &mcp.Tool{Name: "comments", Description: "Read a page's comments, oldest first."}, h.comments)
 	mcp.AddTool(srv, &mcp.Tool{Name: "comment", Description: "Add a comment to a page you can view, under your name."}, h.comment)
-	mcp.AddTool(srv, &mcp.Tool{Name: "delete_comment", Description: "Delete your own comment, or any comment on a page you own."}, h.deleteComment)
+	mcp.AddTool(srv, &mcp.Tool{Name: "delete_comment", Description: "Delete your own comment, any comment on a page you own, or a guest's comment (guest:true) on a page you can edit."}, h.deleteComment)
 	mcp.AddTool(srv, &mcp.Tool{Name: "sharing", Description: "Show who a page you own is shared with, its team access and its public link."}, h.sharing)
 	mcp.AddTool(srv, &mcp.Tool{Name: "share", Description: "Share a page you own with a whitelisted member (email) or a group (group id from groups) as view or edit, or remove the share with role none."}, h.share)
 	mcp.AddTool(srv, &mcp.Tool{Name: "team_access", Description: "Give every whitelisted member view or edit access to a page you own, or turn it off with none. For a page in a workspace this reaches only that workspace's members."}, h.teamAccess)
@@ -248,7 +250,7 @@ func (h *handler) pin(ctx context.Context, req *mcp.CallToolRequest, in PinIn) (
 }
 
 func commentOut(c pages.Comment) CommentOut {
-	return CommentOut{c.ID, c.AuthorEmail, c.AuthorName, c.Body, rfc3339(c.CreatedAt), c.CanDelete}
+	return CommentOut{c.ID, c.AuthorEmail, c.AuthorName, c.Body, rfc3339(c.CreatedAt), c.CanDelete, c.Guest}
 }
 
 func (h *handler) comments(ctx context.Context, req *mcp.CallToolRequest, in IDIn) (*mcp.CallToolResult, CommentsOut, error) {
@@ -282,7 +284,7 @@ func (h *handler) comment(ctx context.Context, req *mcp.CallToolRequest, in Comm
 func (h *handler) deleteComment(ctx context.Context, req *mcp.CallToolRequest, in DeleteCommentIn) (*mcp.CallToolResult, OKOut, error) {
 	u, err := h.user(ctx, req)
 	if err == nil {
-		err = h.svc.DeleteComment(ctx, u, in.ID, in.CommentID)
+		err = h.svc.DeleteAnyComment(ctx, u, in.ID, in.CommentID, in.Guest)
 	}
 	if err != nil {
 		return nil, OKOut{}, toolErr("delete_comment", err)

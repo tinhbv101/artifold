@@ -52,7 +52,7 @@ func TestRuntimeShellGetsTheViewersCatalog(t *testing.T) {
 	if b := get(fill(Token{UserID: 7}), "vi"); !strings.Contains(b, "<head>\n"+enScript) {
 		t.Fatalf("english member did not get the catalog script:\n%s", b)
 	}
-	if b := get(fill(Token{UserID: 8}), "en"); strings.Contains(b, enScript) || b != runtimeShell {
+	if b := get(fill(Token{UserID: 8}), "en"); strings.Contains(b, enScript) || strings.TrimSuffix(b, linkScript) != runtimeShell {
 		t.Fatalf("vietnamese member's shell changed:\n%s", b)
 	}
 	if b := get(fill(Token{Public: true}), "en-US,en;q=0.9"); !strings.Contains(b, enScript) {
@@ -63,10 +63,10 @@ func TestRuntimeShellGetsTheViewersCatalog(t *testing.T) {
 	}
 }
 
-func TestUploadedHTMLIsNeverRewritten(t *testing.T) {
+func TestUploadedHTMLIsKeptWholeBeforeTheLinkScript(t *testing.T) {
 	page := "<html><head></head><body>hi</body></html>"
 	get, fill := langEnv(t, page)
-	if b := get(fill(Token{UserID: 7}), "en"); b != page {
+	if b := get(fill(Token{UserID: 7}), "en"); b != page+linkScript {
 		t.Fatalf("plain page changed: %s", b)
 	}
 }

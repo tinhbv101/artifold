@@ -80,6 +80,14 @@ func indexRune(r rune) rune {
 	return FoldRune(r)
 }
 
+// cutTerm returns what follows term at the start of word; a d that starts term also stands for đ.
+func cutTerm(word, term []byte) (rest []byte, ok bool) {
+	if stroked, ok := bytes.CutPrefix(word, []byte("đ")); ok && term[0] == 'd' {
+		return bytes.CutPrefix(stroked, term[1:])
+	}
+	return bytes.CutPrefix(word, term)
+}
+
 // Excerpt cuts body around the first place that has the most of query's words close together, whole words before prefixes. match is the byte range
 // of the first of them, and page counts the form feeds before it; both are zero when only the database sees a match.
 // It reads body once, unlike FTS5's snippet(), whose time grows with the square of the matches.
@@ -97,10 +105,11 @@ func Excerpt(body, query string) (text string, match []int, page int) {
 	eachWord(body, func(w word, t []byte) bool {
 		hit := false
 		for k, term := range terms {
-			if !bytes.HasPrefix(t, term) {
+			rest, ok := cutTerm(t, term)
+			if !ok {
 				continue
 			}
-			w.whole = len(t) == len(term)
+			w.whole = len(rest) == 0
 			if w.whole || !seen[k] || !last[k].whole || w.n-last[k].n >= excerptWords {
 				last[k], seen[k], hit = w, true, true
 			}

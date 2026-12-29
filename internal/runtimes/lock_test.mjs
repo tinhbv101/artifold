@@ -426,3 +426,49 @@ test('lock: every hello tells the page around the frame, a private draft does no
   b.streams.at(-1).emit('hello', { seq: 1, me: LOCKED, liveToken: 'tok', snapshot: [] });
   assert.deepEqual(told, [false, true, true]);
 });
+
+const VIEWER = { ...ME, canEdit: false };
+const denied = async (url) => (String(url).endsWith('/ops') ? { ok: false, status: 403, json: async () => ({}) } : { ok: true, status: 200, json: async () => ({}) });
+
+test('rights: words that were not saved are given back when a tab may no longer edit', async () => {
+  const p = connected(), sent = p.c.send([card('mới')]);
+  p.hello(VIEWER);
+  assert.deepEqual(p.gave, ['mới']);
+  assert.deepEqual(p.ev.notices, []);
+  assert.equal((await sent).ok, false);
+
+  const q = connected({}, { fetch: denied });
+  q.c.send([card('chữ cuối')]);
+  await q.tick(200);
+  q.hello(ME);
+  await q.tick(200);
+  assert.equal(q.c.me.canEdit, false);
+  assert.deepEqual(q.gave, ['chữ cuối']);
+});
+
+test('rights: a whiteboard gives the words back too', async () => {
+  const a = board();
+  edit(a);
+  a.hello(VIEWER);
+  assert.deepEqual(a.gave, ['ý mới']);
+
+  const b = board({ fetch: denied });
+  edit(b);
+  await b.tick(300);
+  b.hello(ME);
+  await b.tick(300);
+  assert.equal(b.api.canEdit(), false);
+  assert.deepEqual(b.gave, ['ý mới']);
+});
+
+test('rights: words still held by an editor are asked for before the tab turns read-only', async () => {
+  for (const lose of [(p) => p.hello(VIEWER), async (p) => { p.c.send([card('trước')]); await p.tick(200); p.hello(ME); await p.tick(200); }]) {
+    let c;
+    const p = connected({ locking: () => c.send([card('đang gõ')]) }, { fetch: denied });
+    c = p.c;
+    await lose(p);
+    assert.equal(c.me.canEdit, false);
+    assert.equal(p.ev.locking, 1);
+    assert.match(p.gave.join(), /đang gõ/);
+  }
+});

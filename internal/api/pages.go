@@ -341,10 +341,11 @@ type commentJSON struct {
 	CreatedAt string     `json:"created_at"`
 	Author    personJSON `json:"author"`
 	CanDelete bool       `json:"can_delete"`
+	Guest     bool       `json:"guest,omitempty"`
 }
 
 func toCommentJSON(c pages.Comment) commentJSON {
-	return commentJSON{c.ID, c.Body, ts(c.CreatedAt), personJSON{c.AuthorEmail, c.AuthorName}, c.CanDelete}
+	return commentJSON{c.ID, c.Body, ts(c.CreatedAt), personJSON{c.AuthorEmail, c.AuthorName}, c.CanDelete, c.Guest}
 }
 
 func (a api) listComments(r *http.Request, u auth.User) (int, any, error) {
@@ -378,5 +379,13 @@ func (a api) deleteComment(r *http.Request, u auth.User) (int, any, error) {
 	if err != nil {
 		return 0, nil, pages.ErrNotFound
 	}
-	return http.StatusNoContent, nil, a.d.Pages.DeleteComment(r.Context(), u, r.PathValue("id"), cid)
+	var guest *bool
+	if s := r.URL.Query().Get("guest"); s != "" {
+		on, err := strconv.ParseBool(s)
+		if err != nil {
+			return 0, nil, fmt.Errorf("%w: guest must be true or false", pages.ErrInvalid)
+		}
+		guest = &on
+	}
+	return http.StatusNoContent, nil, a.d.Pages.DeleteAnyComment(r.Context(), u, r.PathValue("id"), cid, guest)
 }

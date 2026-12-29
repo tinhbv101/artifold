@@ -42,7 +42,16 @@ func (s *Store) SetWatch(ctx context.Context, userID int64, pageID, mode string)
 }
 
 func (s *Store) watchers(ctx context.Context, pageID, mode string) ([]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT user_id FROM page_watch WHERE page_id = ? AND mode = ?`, pageID, mode)
+	return s.userIDs(ctx, `SELECT user_id FROM page_watch WHERE page_id = ? AND mode = ?`, pageID, mode)
+}
+
+// commenters lists who commented on pageID before commentID.
+func (s *Store) commenters(ctx context.Context, pageID string, commentID int64) ([]int64, error) {
+	return s.userIDs(ctx, `SELECT DISTINCT user_id FROM page_comments WHERE page_id = ? AND id < ? AND bot_name = ''`, pageID, commentID)
+}
+
+func (s *Store) userIDs(ctx context.Context, q string, args ...any) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}

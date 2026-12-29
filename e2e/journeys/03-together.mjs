@@ -327,16 +327,16 @@ export default [
       await his.click({ css: '.dc-text' });
       await binh.command('moveToEndOfDocument');
       const lose = async (change, said) => {
-        await his.eval(() => { window.said = ''; new MutationObserver(() => { window.said += document.querySelector('.dc-toast')?.textContent + '\n'; }).observe(document.body, { subtree: true, childList: true, characterData: true }); });
+        await his.eval(() => { window.said = ''; new MutationObserver(() => { window.said += [...document.querySelectorAll('.dc-toast, dialog')].map((n) => n.textContent).join(' ') + '\n'; }).observe(document.body, { subtree: true, childList: true, characterData: true }); });
         await Promise.all([keys(binh, 'abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz', 40), sleep(300).then(change)]);
         await his.until('nobody says the words are lost', async () => said.test(await his.eval(() => window.said)));
       };
-      await lose(() => t.share('an', side.id, 'binh', 'viewer'), /Không lưu được thay đổi|không còn quyền sửa/);
+      await lose(() => t.share('an', side.id, 'binh', 'viewer'), /Không lưu được thay đổi|không còn sửa được/);
       await t.share('an', side.id, 'binh');
       await binh.goto(`/a/${side.id}`);
       await his.click({ css: '.dc-text' });
       await his.eval(() => { document.execCommand('insertText', false, 'z'); window.DocUI.live.revoke(); });
-      await his.see('Bạn không còn quyền sửa — các thay đổi chưa lưu đã bị huỷ');
+      await his.see('Bạn không còn sửa được trang này');
     },
   },
   {

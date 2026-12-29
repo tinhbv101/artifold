@@ -726,10 +726,7 @@
     // Read-only from now on; text being typed stays on screen (selectable) but is never sent.
     function lostRights() {
       undoSt.length = redoSt.length = 0;
-      if (edit) {
-        edit.dead = true;
-        if (!me?.locked) toast(loc('Bạn không còn quyền sửa — nội dung đang gõ vẫn còn để bạn sao chép (Esc để đóng)'), 8000);
-      }
+      if (edit) edit.dead = true;
     }
 
     const live = window.Live.connect({

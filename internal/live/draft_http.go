@@ -110,7 +110,7 @@ func (s *Server) draftFail(w http.ResponseWriter, r *http.Request, uid int64, pa
 
 // draftUser gives the live token of a draft stream and accepts a member's content token or a live token of a page without its author's own script; public, view-only, render and snapshot tokens never open a draft.
 func (s *Server) draftUser(rawTok string, now time.Time) (content.LiveToken, bool) {
-	if lt, err := content.VerifyLive(s.key, rawTok, now); err == nil {
+	if lt, err := s.streamToken(rawTok, now); err == nil {
 		if lt.Session != 0 {
 			lt.Exp = now.Add(LiveTokenTTL)
 		}
@@ -126,7 +126,8 @@ func (s *Server) draftUser(rawTok string, now time.Time) (content.LiveToken, boo
 // draftStream sends the caller's draft as a hello, then pings until access to it is lost; drafts get no batches.
 func (s *Server) draftStream(w http.ResponseWriter, r *http.Request, rawTok string) {
 	ctx := r.Context()
-	lt, ok := s.draftUser(rawTok, s.now())
+	opened := s.now()
+	lt, ok := s.draftUser(rawTok, opened)
 	pageID, uid := lt.PageID, lt.UserID
 	if !ok {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": statusText[http.StatusForbidden]})
@@ -169,7 +170,7 @@ func (s *Server) draftStream(w http.ResponseWriter, r *http.Request, rawTok stri
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			if !s.draftAlive(ctx, uid, pageID) || s.send(w, rc, []byte(": ping\n\n")) != nil {
+			if lt.Session != 0 && s.renewDue(opened) || !s.draftAlive(ctx, uid, pageID) || s.send(w, rc, []byte(": ping\n\n")) != nil {
 				return
 			}
 		}

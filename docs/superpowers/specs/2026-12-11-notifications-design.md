@@ -67,7 +67,7 @@ Today a comment, a reply or a new share is only seen by someone who happens to o
 - **Bursts:** no rate limit. Every notification pushes, with a collapse key per page (`apns-collapse-id`, FCM `tag`) so a newer push replaces an older one for the same page on the lock screen instead of stacking. Mentions are never held back behind anything.
 - **Mention syntax:** `@localpart` when the local part is unique among people who can view the page, otherwise `@full@email`; both are accepted by the server. An ambiguous `@localpart` notifies no one. The picker always inserts the unique form.
 - **Deep link to a design comment:** web and apps open `/a/{id}#thread=<thread id>`; the design runtime reads the fragment, opens that artboard and that thread. Page comments open the page's comment panel.
-- Page comments have no threads, so `reply` only comes from design threads. System-written comments (uid 0) notify no one.
+- Page comments have no threads, so `reply` came only from design threads; since 2026-12-29 it also goes to people who commented earlier on the page (the owner keeps `comment`). System-written comments (uid 0) notify no one.
 
 ## Build order
 

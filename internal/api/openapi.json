@@ -2476,9 +2476,22 @@
     ],
     "operationId": "deleteComment",
     "summary": "Delete a comment",
+    "parameters": [
+     {
+      "name": "guest",
+      "in": "query",
+      "description": "True for a comment left by a guest, false for one by a member. The two are numbered apart; when it is left out and a guest's comment has this id, an editor gets a 400.",
+      "schema": {
+       "type": "boolean"
+      }
+     }
+    ],
     "responses": {
      "204": {
       "$ref": "#/components/responses/NoContent"
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
      },
      "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -10860,6 +10873,10 @@
      },
      "can_delete": {
       "type": "boolean"
+     },
+     "guest": {
+      "type": "boolean",
+      "description": "True for a comment left by a guest."
      }
     },
     "required": [

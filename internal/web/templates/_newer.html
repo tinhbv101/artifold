@@ -1,0 +1,10 @@
+{{define "newer-version"}}{{if .ShownVersion}}
+<div role="status">
+  <template x-if="newer">
+    <p class="view-notice mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-clay-soft px-4 py-2.5 text-sm text-clay-ink"><span>{{t "view.newer_version"}}</span><button type="button" class="btn btn-ghost btn-sm" x-on:click="again">{{t "view.newer_reload"}}</button></p>
+  </template>
+  <template x-if="aged">
+    <p class="view-notice mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-clay-soft px-4 py-2.5 text-sm text-clay-ink"><span>{{t "view.stale"}}</span><button type="button" class="btn btn-ghost btn-sm" x-on:click="again">{{t "view.newer_reload"}}</button></p>
+  </template>
+</div>
+{{end}}{{end}}

@@ -96,7 +96,7 @@ func TestGoalScreens(t *testing.T) {
 		path  string
 		in    url.Values
 		wants string
-	}{{"/goals", goalValues(url.Values{"target": {"0"}}), "phải khác số ban đầu"}, {"/goals", goalValues(url.Values{"title": {" "}}), "tên mục tiêu"}, {path + "/results", goalValues(url.Values{"target": {"x"}}), "1234.5"}, {kr, goalValues(url.Values{"start": {"2000"}}), "phải khác số ban đầu"}, {kr, goalValues(url.Values{"value": {""}, "was": {"1999.9"}}), "1234.5"}} {
+	}{{"/goals", goalValues(url.Values{"target": {"0"}}), "phải khác số ban đầu"}, {"/goals", goalValues(url.Values{"title": {" "}}), "tên mục tiêu"}, {path + "/results", goalValues(url.Values{"target": {"x"}}), "1.234,5"}, {kr, goalValues(url.Values{"start": {"2000"}}), "phải khác số ban đầu"}, {kr, goalValues(url.Values{"value": {""}, "was": {"1999.9"}}), "1.234,5"}} {
 		w := an.form(bad.path, bad.in)
 		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), bad.wants) || !strings.Contains(w.Body.String(), `value="Doanh thu"`) {
 			t.Errorf("%s with %v = %d %s", bad.path, bad.in, w.Code, w.Body)
@@ -329,9 +329,9 @@ func TestAnOldResultFormDoesNotBringBackItsNumber(t *testing.T) {
 	an := e.login(t, "an@example.com")
 	path := an.goal(t, goalValues(nil))
 	kr := firstMatch(t, resultPath, an.get(path).Body.String())
-	lacksNone(t, "the form", an.get(kr).Body.String(), `name="was" value="1234.5"`)
+	lacksNone(t, "the form", an.get(kr).Body.String(), `name="was" value="1.234,5"`)
 	an.form(kr+"/value", url.Values{"value": {"1500"}})
-	if w := an.form(kr, goalValues(url.Values{"was": {"1234.5"}, "result": {"Tên mới"}})); w.Code != http.StatusSeeOther {
+	if w := an.form(kr, goalValues(url.Values{"value": {"1.234,5"}, "was": {"1.234,5"}, "result": {"Tên mới"}})); w.Code != http.StatusSeeOther {
 		t.Fatalf("saved = %d %s", w.Code, w.Body)
 	}
 	lacksNone(t, "after the old form", an.get(path).Body.String(), "1.500", "Tên mới")
@@ -353,5 +353,55 @@ func TestTheAuditLogNamesTheWorkspacesOfAMovedGoal(t *testing.T) {
 	}
 	if got := strings.Join(rows[0].Facts, "|"); strings.Contains(got, "Kho lạnh") || !strings.Contains(got, fmt.Sprintf("Từ: không gian số %d", ws.ID)) {
 		t.Errorf("somebody outside the workspace reads %q", got)
+	}
+}
+
+func TestGoalNumbersAreTypedTheWayTheyAreShown(t *testing.T) {
+	e := newTestEnv(t)
+	an := e.login(t, "an@x.com")
+	path := an.goal(t, goalValues(url.Values{"start": {"0.125"}, "target": {"3.500"}, "value": {"3,125"}}))
+	body := an.get(path).Body.String()
+	kr := firstMatch(t, resultPath, body)
+	if !strings.Contains(body, `name="value" value="3,125"`) || !strings.Contains(body, "3.500 tr") {
+		t.Fatalf("page = %s", body)
+	}
+	form := an.get(kr).Body.String()
+	in := url.Values{"result": {"Doanh thu"}, "unit": {"tr"}}
+	for _, name := range []string{"start", "target", "value", "was"} {
+		in.Set(name, firstMatch(t, regexp.MustCompile(`name="`+name+`" value="([^"]*)"`), form))
+	}
+	if got := in.Get("start") + " " + in.Get("target") + " " + in.Get("value"); got != "0,125 3.500 3,125" {
+		t.Errorf("the form shows %s", got)
+	}
+	if w := an.form(kr, in); w.Code != http.StatusSeeOther {
+		t.Fatalf("save = %d %s", w.Code, w.Body)
+	}
+	if again := an.get(kr).Body.String(); firstMatch(t, regexp.MustCompile(`name="start" value="([^"]*)"`), again) != "0,125" || firstMatch(t, regexp.MustCompile(`name="target" value="([^"]*)"`), again) != "3.500" {
+		t.Errorf("saving an unchanged form changed it: %s", again)
+	}
+	if w := an.form(kr+"/value", url.Values{"value": {"3.400"}}); w.Code != http.StatusSeeOther {
+		t.Fatalf("value = %d", w.Code)
+	}
+	if body := an.get(path).Body.String(); !strings.Contains(body, "3.400 tr") {
+		t.Errorf("after 3.400: %s", body)
+	}
+}
+
+func TestAGoalFormIsReadInTheLanguageItWasShownIn(t *testing.T) {
+	e := newTestEnv(t)
+	an := e.login(t, "an@x.com")
+	path := an.goal(t, goalValues(url.Values{"lang": {"en"}, "target": {"3.500"}, "value": {"1.250"}}))
+	if body := an.get(path).Body.String(); !strings.Contains(body, "3,5 tr") || !strings.Contains(body, `name="lang" value="vi"`) {
+		t.Fatalf("page = %s", body)
+	}
+	kr := firstMatch(t, resultPath, an.get(path).Body.String())
+	if w := an.form(kr+"/value", url.Values{"lang": {"en"}, "value": {"2.125"}}); w.Code != http.StatusSeeOther {
+		t.Fatalf("value = %d", w.Code)
+	}
+	if body := an.get(path).Body.String(); !strings.Contains(body, "2,125 tr") {
+		t.Errorf("page = %s", body)
+	}
+	if form := an.get(kr).Body.String(); !strings.Contains(form, `name="lang" value="vi"`) {
+		t.Errorf("form = %s", form)
 	}
 }

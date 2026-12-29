@@ -883,12 +883,31 @@
         presenting: false,
         presentedAt: 0,
         putOff: false,
+        newer: false,
+        stale: false,
+        get aged() { return this.stale && !this.newer; },
+        again: function () { location.reload(); },
+        lookForNewer: async function () {
+          var shown = Number(this.$root.dataset.shownVersion);
+          if (this.newer || document.visibilityState !== "visible" || navigator.onLine === false) return;
+          try {
+            var res = await fetch(ownURL(this.$root.dataset.endpoint), { headers: { "X-Requested-With": "fetch" } });
+            if (res.ok) this.newer = (await res.json()).version > shown;
+          } catch (err) { return; }
+        },
         init: function () {
           var self = this;
+          if (this.$root.dataset.shownVersion) {
+            var look = function () { self.lookForNewer(); };
+            document.addEventListener("visibilitychange", look);
+            window.addEventListener("focus", look);
+            setInterval(look, 60000);
+          }
           var PRESENT_MAX_MS = 4 * 3600000;
           var refreshMs = Number(this.$root.dataset.refreshMs);
           var check = function () {
             if (document.visibilityState !== "visible" || Date.now() - self.loadedAt <= refreshMs || self.unsent) return;
+            if (self.$root.dataset.shownVersion) return void (self.stale = true);
             self.putOff = self.presenting && Date.now() - self.presentedAt < PRESENT_MAX_MS;
             if (!self.putOff) self.reload();
           };

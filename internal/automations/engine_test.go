@@ -368,3 +368,11 @@ func TestFormResponseAnswersFillTemplatesForFormEditorsOnly(t *testing.T) {
 		t.Fatalf("viewer's rule saw the answers: %+v", cards)
 	}
 }
+
+func TestNumbersAreWrittenInFull(t *testing.T) {
+	for want, v := range map[string]any{"5000000": 5e6, "12.5": 12.5, "-3": -3.0, "1500000, 0.25": []any{1.5e6, 0.25}, "true": true, "7": 7} {
+		if got := answerText(v); got != want {
+			t.Errorf("%v is written %q, want %q", v, got, want)
+		}
+	}
+}

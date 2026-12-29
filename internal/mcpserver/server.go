@@ -13,6 +13,7 @@ import (
 	"log"
 	"net/http"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -171,8 +172,14 @@ type PublishOut struct {
 type UpdateIn struct {
 	ID          string   `json:"id" jsonschema:"page id"`
 	BaseVersion int      `json:"base_version" jsonschema:"the version your changes are based on, from read"`
-	Files       []FileIn `json:"files" jsonschema:"the complete file set of the new version, not a diff"`
+	Files       []FileIn `json:"files" jsonschema:"the new and changed files; with keep, the complete file set of the new version"`
+	Keep        []string `json:"keep,omitempty" jsonschema:"paths of base_version files to carry over unchanged, such as images"`
 	Title       *string  `json:"title,omitempty" jsonschema:"new title; omit to keep the current one"`
+}
+
+type UpdateOut struct {
+	PublishOut
+	Removed []string `json:"removed,omitempty" jsonschema:"files of base_version that the new version no longer has, neither sent nor kept"`
 }
 
 type DeleteIn struct {
@@ -227,6 +234,8 @@ type ListOut struct {
 type ReadIn struct {
 	ID      string `json:"id" jsonschema:"page id"`
 	Version int    `json:"version,omitempty" jsonschema:"version to read; 0 or omitted means current"`
+
+	Paths []string `json:"paths,omitempty" jsonschema:"only these files; omit for all"`
 }
 
 type FileOut struct {
@@ -239,6 +248,7 @@ type FileOut struct {
 type ReadOut struct {
 	Version     int       `json:"version"`
 	Files       []FileOut `json:"files"`
+	Others      []string  `json:"others,omitempty" jsonschema:"with paths: the files left out"`
 	DataSources []string  `json:"data_sources" jsonschema:"names of attached Notion sources, fetched at <base>/_data/<name>"`
 }
 
@@ -325,6 +335,7 @@ type SheetWriteOut struct {
 }
 
 type handler struct {
+	done      context.Context
 	svc       *pages.Service
 	data      *livedata.Service
 	boards    *live.Server
@@ -367,7 +378,7 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 	srv.AddReceivingMiddleware(readScope)
 	mcp.AddTool(srv, &mcp.Tool{Name: "publish", Description: "Publish a new HTML page from a set of files, or from a starter template by name (list them with templates)." + pageNotes}, h.publish)
 	mcp.AddTool(srv, &mcp.Tool{Name: "templates", Description: templatesDesc}, h.templates)
-	mcp.AddTool(srv, &mcp.Tool{Name: "update", Description: "Publish a new version of a page you can edit. Send the complete file set; files left out are dropped. On a conflict, call read and retry." + pageNotes}, h.update)
+	mcp.AddTool(srv, &mcp.Tool{Name: "update", Description: "Publish a new version of a page you can edit. Send the new and changed files, and list in keep the files to carry over unchanged, such as images; files in neither are dropped and named in removed. On a conflict, call read and retry." + pageNotes}, h.update)
 	mcp.AddTool(srv, &mcp.Tool{Name: "delete", Description: "Move a page you own to the trash. It disappears from every list and its public link stops working; the owner can bring it back with restore (or the Trash tab on the web) until it is purged."}, h.delete)
 	mcp.AddTool(srv, &mcp.Tool{Name: "list", Description: "List the pages you can view (owned, shared with you, or open to the team), newest first, or best match first with a query; a query also answers matches, the attachments and comments whose own text has the words. Filter by kind, owner, tag, folder and updated days. It answers the whole list unless you pass limit; then next_cursor, when present, is the cursor for the next part, and a page changed meanwhile moves to the front. trash:true lists your trashed pages instead."}, h.list)
 	h.addManageTools(srv)
@@ -383,7 +394,7 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 	h.addGroupTools(srv)
 	h.addAttachmentTools(srv)
 	h.addReminderTools(srv)
-	mcp.AddTool(srv, &mcp.Tool{Name: "read", Description: "Read the files of a page version. Text files include their content; binary files only their size. data_sources lists the attached Notion sources."}, h.read)
+	mcp.AddTool(srv, &mcp.Tool{Name: "read", Description: "Read the files of a page version. Text files include their content; binary files only their size: carry them over with keep in update. paths reads only the files you name. data_sources lists the attached Notion sources."}, h.read)
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_data_sources", Description: "Attach Notion databases to a page you own, replacing its whole list. Connect Notion in Settings first and share each database with the integration. Page code reads each source at <base>/_data/<name>."}, h.setDataSources)
 	mcp.AddTool(srv, &mcp.Tool{Name: "board_read", Description: "Read a whiteboard page's live board: meta, elements, open comment threads with replies, and who is editing now. Any member who can view the page may read. Element and comment formats are listed in board_write."}, h.boardRead)
 	mcp.AddTool(srv, &mcp.Tool{Name: "board_write", Description: "Change a whiteboard page's live board (edit access needed); people watching see it at once under your name. Send only what changes. Ops are {op: set|patch|delete, coll, id, data|fields, if_seq?}; a null field in patch deletes it." + boardElements + boardDiagrams + boardComments + boardRetro}, h.boardWrite)
@@ -455,7 +466,26 @@ func New(keys *apikey.Service, svc *pages.Service, data *livedata.Service, board
 			// Safe: every request needs a bearer key, and web.NewServer pins Host to APP_ORIGIN.
 			DisableLocalhostProtection: true,
 		})
-	return mcpauth.RequireBearerToken(verifier(keys), nil)(mcpHandler)
+	return endsWith(h.done, mcpauth.RequireBearerToken(verifier(keys), nil)(mcpHandler))
+}
+
+// WithDone ends the event streams clients hold open when ctx ends, so that they do not delay a restart.
+func WithDone(ctx context.Context) Option { return func(h *handler) { h.done = ctx } }
+
+// endsWith cuts next's GET requests, the event streams, when done ends; a call in progress still finishes.
+func endsWith(done context.Context, next http.Handler) http.Handler {
+	if done == nil {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			ctx, cancel := context.WithCancel(r.Context())
+			defer cancel()
+			defer context.AfterFunc(done, cancel)()
+			r = r.WithContext(ctx)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // maxBodyBytes fits a full upload as base64 plus JSON overhead, so the service limits decide.
@@ -562,24 +592,60 @@ func (h *handler) publish(ctx context.Context, req *mcp.CallToolRequest, in Publ
 	return nil, h.out(p).noting(p, files), nil
 }
 
-func (h *handler) update(ctx context.Context, req *mcp.CallToolRequest, in UpdateIn) (*mcp.CallToolResult, PublishOut, error) {
+func (h *handler) update(ctx context.Context, req *mcp.CallToolRequest, in UpdateIn) (*mcp.CallToolResult, UpdateOut, error) {
 	u, err := h.user(ctx, req)
 	if err != nil {
-		return nil, PublishOut{}, toolErr("update", err)
+		return nil, UpdateOut{}, toolErr("update", err)
 	}
 	files, err := decodeFiles(in.Files)
 	if err != nil {
-		return nil, PublishOut{}, err
+		return nil, UpdateOut{}, err
+	}
+	if !slices.Contains(in.Keep, "index.html") {
+		files = pages.Unwrapped(files)
+	}
+	base, err := h.svc.ReadFiles(ctx, u, in.ID, in.BaseVersion)
+	if err != nil && !errors.Is(err, pages.ErrNotFound) {
+		return nil, UpdateOut{}, toolErr("update", err)
+	}
+	if err == nil {
+		if files, err = keepFiles(files, base, in.Keep); err != nil {
+			return nil, UpdateOut{}, err
+		}
 	}
 	p, err := h.svc.NewVersion(ctx, u, in.ID, in.BaseVersion, files, in.Title)
 	if err != nil {
-		return nil, PublishOut{}, toolErr("update", err)
+		return nil, UpdateOut{}, toolErr("update", err)
 	}
-	out := h.out(p)
+	out := UpdateOut{PublishOut: h.out(p)}
+	for _, f := range base {
+		if !hasFile(files, f.Path) {
+			out.Removed = append(out.Removed, f.Path)
+		}
+	}
 	if v, err := h.boards.PeekPage(ctx, p); err != nil || v.Seq == 0 {
-		out = out.noting(p, files)
+		out.PublishOut = out.noting(p, files)
 	}
 	return nil, out, nil
+}
+
+func hasFile(files []pages.File, path string) bool {
+	return slices.ContainsFunc(files, func(f pages.File) bool { return f.Path == path })
+}
+
+// keepFiles adds the kept files of base to those sent.
+func keepFiles(sent, base []pages.File, keep []string) ([]pages.File, error) {
+	for _, path := range keep {
+		i := slices.IndexFunc(base, func(f pages.File) bool { return f.Path == path })
+		switch {
+		case i < 0:
+			return nil, fmt.Errorf("invalid: keep names %q, which base_version does not have; call read for its files", path)
+		case hasFile(sent, path):
+			return nil, fmt.Errorf("invalid: %q is sent or kept twice", path)
+		}
+		sent = append(sent, base[i])
+	}
+	return sent, nil
 }
 
 func (h *handler) list(ctx context.Context, req *mcp.CallToolRequest, in ListIn) (*mcp.CallToolResult, ListOut, error) {
@@ -639,7 +705,16 @@ func (h *handler) read(ctx context.Context, req *mcp.CallToolRequest, in ReadIn)
 	for _, s := range srcs {
 		out.DataSources = append(out.DataSources, s.Name)
 	}
+	for _, path := range in.Paths {
+		if !hasFile(files, path) {
+			return nil, ReadOut{}, fmt.Errorf("not found: version %d has no file %q", version, path)
+		}
+	}
 	for _, f := range files {
+		if len(in.Paths) > 0 && !slices.Contains(in.Paths, f.Path) {
+			out.Others = append(out.Others, f.Path)
+			continue
+		}
 		fo := FileOut{Path: f.Path, Size: len(f.Data), Binary: !isText(f)}
 		if !fo.Binary {
 			fo.Content = string(f.Data)

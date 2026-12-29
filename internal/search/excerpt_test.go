@@ -22,7 +22,7 @@ func TestExcerpt(t *testing.T) {
 		{"whole word beats an earlier prefix", "thuật toán " + long + "\fbiên bản thu tiền", "thu", "biên bản thu tiền", "thu", 2},
 		{"whole word beside a prefix", "thu thuật", "thu", "thu thuật", "thu", 1},
 		{"all words beat one whole word", "thu\f" + long + "\fthuật toán hay", "thu toan", "thuật toán hay", "toán", 3},
-		{"đ is not d", "đa dang", "da", "đa dang", "dang", 1},
+		{"a plain d is also đ", "đa dang", "da", "đa dang", "đa", 1},
 		{"broken text", "a\xffb zebra", "zebra", "zebra", "zebra", 1},
 		{"one endless word", "z" + strings.Repeat("ê", 5000), "z", "zê", "", 1},
 	} {

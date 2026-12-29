@@ -20,4 +20,4 @@ Mở trang, bấm **Thông báo** và chọn:
 
 - **Theo dõi mọi bình luận và phiên bản**: nhận mọi hoạt động.
 - **Tắt thông báo, trừ khi được nhắc tên**: chỉ nhận khi ai đó nhắc bạn. Yêu cầu xin quyền xem trang của bạn vẫn được báo.
-- **Mặc định**: nhận những gì liên quan tới bạn.
+- **Mặc định**: nhận những gì liên quan tới bạn, kể cả bình luận mới ở trang bạn từng bình luận.

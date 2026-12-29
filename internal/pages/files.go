@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -88,6 +89,19 @@ func NormalizeUpload(files []File, lim Limits) ([]File, error) {
 		return nil, fmt.Errorf("%w: index.html is required at the root", ErrInvalid)
 	}
 	return out, nil
+}
+
+// Unwrapped is files without the single folder that wraps them, when index.html sits at the top of that folder.
+func Unwrapped(files []File) []File {
+	prefix := commonTopFolder(files)
+	if !slices.ContainsFunc(files, func(f File) bool { return f.Path == prefix+"index.html" }) {
+		return files
+	}
+	out := make([]File, len(files))
+	for i, f := range files {
+		out[i] = File{Path: strings.TrimPrefix(f.Path, prefix), Data: f.Data}
+	}
+	return out
 }
 
 // commonTopFolder returns "dir/" when every file sits under the same top folder, else "".

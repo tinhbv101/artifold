@@ -105,8 +105,7 @@ func (ix *Index) SearchIn(ctx context.Context, query string, pageIDs []string, l
 
 // search runs a whole-word pass, then a prefix pass that fills the rest, so short words cannot bury exact hits.
 func (ix *Index) search(ctx context.Context, query, and string, limit int, extra ...any) ([]Hit, error) {
-	terms := matchTerms(query)
-	if len(terms) == 0 {
+	if len(matchTerms(query)) == 0 {
 		return nil, nil
 	}
 	if limit <= 0 {
@@ -114,7 +113,7 @@ func (ix *Index) search(ctx context.Context, query, and string, limit int, extra
 	}
 	ctx, cancel := context.WithTimeout(ctx, ix.maxTime)
 	defer cancel()
-	hits, err := ix.run(ctx, strings.Join(terms, " AND "), and, limit, extra)
+	hits, err := ix.run(ctx, WordQuery(query), and, limit, extra)
 	if err != nil {
 		return nil, err
 	}
@@ -186,15 +185,46 @@ func (ix *Index) run(ctx context.Context, expr, and string, limit int, extra []a
 }
 
 // MatchQuery turns user text into an FTS5 expression of quoted prefix terms, ANDed, so no FTS syntax passes through.
-func MatchQuery(user string) string {
+func MatchQuery(user string) string { return matchAll(user, "*") }
+
+// matchAll ANDs the user's words, each as every spelling it stands for.
+func matchAll(user, suffix string) string {
 	terms := matchTerms(user)
-	for i := range terms {
-		terms[i] += "*"
+	for i, term := range terms {
+		forms := strokeForms(term)
+		for j, f := range forms {
+			forms[j] = `"` + strings.ReplaceAll(f, `"`, `""`) + `"` + suffix
+		}
+		terms[i] = strings.Join(forms, " OR ")
+		if len(forms) > 1 {
+			terms[i] = "(" + terms[i] + ")"
+		}
 	}
 	return strings.Join(terms, " AND ")
 }
 
-// matchTerms quotes each usable word of the user's text as an FTS phrase, up to maxTerms tokens in all.
+const maxStrokes = 2
+
+// strokeForms lists term with each d that starts a token also written đ, which the index keeps apart, for the first maxStrokes of them.
+func strokeForms(term string) []string {
+	forms, inToken, strokes := []string{term}, false, 0
+	for i, r := range term {
+		letter := unicode.In(r, unicode.L, unicode.N, unicode.Co)
+		if stroked, ok := strokeOf[r]; ok && !inToken && strokes < maxStrokes {
+			for _, f := range forms {
+				at := len(f) - len(term) + i
+				forms = append(forms, f[:at]+stroked+f[at+1:])
+			}
+			strokes++
+		}
+		inToken = letter || inToken && strings.ContainsRune(joiningAccents, r)
+	}
+	return forms
+}
+
+var strokeOf = map[rune]string{'d': "đ", 'D': "Đ"}
+
+// matchTerms lists the usable words of the user's text, up to maxTerms tokens in all.
 // A word that the index reads like an earlier one is dropped.
 func matchTerms(user string) []string {
 	var terms []string
@@ -223,7 +253,7 @@ func matchTerms(user string) []string {
 		}
 		seen[key] = true
 		left -= n
-		terms = append(terms, `"`+strings.ReplaceAll(f, `"`, `""`)+`"`)
+		terms = append(terms, f)
 	}
 	return terms
 }
@@ -280,4 +310,4 @@ func SplitSnippet(s string) (string, []int) {
 }
 
 // WordQuery is MatchQuery for whole words only.
-func WordQuery(user string) string { return strings.Join(matchTerms(user), " AND ") }
+func WordQuery(user string) string { return matchAll(user, "") }

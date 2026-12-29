@@ -15,7 +15,12 @@ const MaxNumber = 1e15
 
 const decimals = 1e4
 
-var numberForm = regexp.MustCompile(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
+var (
+	numberForm = regexp.MustCompile(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
+	grouped    = regexp.MustCompile(`^[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$`)
+	swapMarks  = strings.NewReplacer(".", ",", ",", ".")
+	dropGroups = strings.NewReplacer(",", "")
+)
 
 func usable(v *float64) *float64 {
 	if v == nil || !(math.Abs(*v) <= MaxNumber) {
@@ -26,12 +31,19 @@ func usable(v *float64) *float64 {
 }
 
 func badNumber() error {
-	return i18n.Wrap(pages.ErrInvalid, "số phải viết dạng 1234.5 và không lớn hơn một triệu tỷ")
+	return i18n.Wrap(pages.ErrInvalid, "số phải viết dạng 1.234,5 và không lớn hơn một triệu tỷ")
 }
 
-// ParseNumber reads a typed number with a point for decimals and rounds it the way goals keep numbers.
-func ParseNumber(s string) (float64, error) {
+// ParseNumber reads a number typed the way Number writes it for lang, or plainly with a point for decimals, and rounds it the way
+// goals keep numbers.
+func ParseNumber(lang, s string) (float64, error) {
 	s = strings.TrimSpace(s)
+	if i18n.Normalize(lang) != i18n.EN && (strings.Contains(s, ",") || grouped.MatchString(swapMarks.Replace(s))) {
+		s = swapMarks.Replace(s)
+	}
+	if grouped.MatchString(s) {
+		s = dropGroups.Replace(s)
+	}
 	v, err := strconv.ParseFloat(s, 64)
 	n := usable(&v)
 	if err != nil || n == nil || !numberForm.MatchString(s) {

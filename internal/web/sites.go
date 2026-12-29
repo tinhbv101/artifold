@@ -28,7 +28,7 @@ type accentOpt struct{ ID, Label string }
 var accentLabels = map[string]string{"clay": "Đất nung", "blue": "Xanh dương", "green": "Xanh lá", "violet": "Tím", "rose": "Hồng", "slate": "Xám"}
 
 var sitesTmpl = perLang(func(lang string) *template.Template {
-	return template.Must(template.Must(tmpl[lang]["error"].Clone()).ParseFS(templateFS, "templates/sites.html", "templates/site.html"))
+	return template.Must(template.Must(tmpl[lang]["error"].Clone()).ParseFS(templateFS, "templates/sites.html", "templates/site.html", "templates/_newer.html"))
 })
 
 // sitesView feeds the owner's "Trang web" pages.
@@ -54,6 +54,7 @@ type siteView struct {
 	Current                pages.SiteEntry
 	FrameURL               string
 	RefreshMs              int64
+	ShownVersion           int
 	Query                  string
 	Hits                   []pages.SiteHit
 	Searched, Missing      bool
@@ -357,14 +358,15 @@ func (h siteHandlers) serve(w http.ResponseWriter, r *http.Request, st pages.Sit
 		return
 	}
 	if frame {
-		writeFrameURL(w, sign(e))
+		writeFrameURL(w, sign(e), e.Version)
 		return
 	}
 	if !preview && h.d.Views != nil {
 		h.d.Views.Public(e.PageID)
 	}
 	v.Current, v.FrameURL = e, sign(e)
-	v.Endpoint, v.RefreshMs = base+e.Path()+siteFrameSuffix, refreshMs(h.d.Cfg.ContentTokenTTL)
+	v.Endpoint = base + e.Path() + siteFrameSuffix
+	v.RefreshMs, v.ShownVersion = h.d.frameTimes(r.Context(), e.PageID, e.LiveKind, e.Version)
 	if !preview {
 		v.Attachments = h.siteAttachments(r.Context(), st, e)
 	}

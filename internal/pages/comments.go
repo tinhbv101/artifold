@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"teampages/internal/auth"
+	"teampages/internal/i18n"
 )
 
 const maxCommentRunes = 2000
@@ -109,6 +110,28 @@ func (s *Service) AddComment(ctx context.Context, u auth.User, id, body string) 
 		s.onComment(id, u, c)
 	}
 	return c, nil
+}
+
+// DeleteAnyComment deletes a comment of a member or, with guest true, of a guest. The two kinds count their ids apart, so without
+// guest an id that a guest comment also has is refused to who could delete either.
+func (s *Service) DeleteAnyComment(ctx context.Context, u auth.User, id string, commentID int64, guest *bool) error {
+	if guest != nil && *guest {
+		return s.DeleteGuestComment(ctx, u, id, commentID)
+	}
+	p, err := s.authorize(ctx, u, id, RoleView)
+	if err != nil {
+		return err
+	}
+	if guest == nil && p.MyRole >= RoleEdit {
+		var both bool
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM page_guest_comments WHERE id = ? AND page_id = ?)`, commentID, id).Scan(&both); err != nil {
+			return err
+		}
+		if both {
+			return i18n.Wrap(ErrInvalid, "số này là của một bình luận của khách và có thể cũng là của một bình luận của thành viên; gửi thêm guest true để xoá bình luận của khách, hoặc false để xoá bình luận của thành viên")
+		}
+	}
+	return s.DeleteComment(ctx, u, id, commentID)
 }
 
 // DeleteComment removes the author's own comment, or any comment for the page owner.

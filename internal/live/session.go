@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"sync"
+	"time"
 
 	"teampages/internal/content"
 )
@@ -57,11 +58,27 @@ func (s *Server) sessionStatus(ctx context.Context, id int64) int {
 	return 0
 }
 
+// streamToken is the live token that may open a stream. One that expired up to lateStream ago still may, so that a tab left open
+// goes on with a new token, when its sign-in session is there for inSession to check and no page author's script holds it.
+func (s *Server) streamToken(rawTok string, now time.Time) (content.LiveToken, error) {
+	lt, err := content.VerifyLive(s.key, rawTok, now)
+	if err == nil {
+		return lt, nil
+	}
+	if lt, err = content.VerifyLive(s.key, rawTok, now.Add(-lateStream)); err != nil || lt.Session == 0 || !lt.Shell || s.sessions.alive == nil {
+		return content.LiveToken{}, content.ErrBadToken
+	}
+	return lt, nil
+}
+
+// renewDue says that a stream opened at then has run for half the life of its token: ending it makes the tab open another and get a new one.
+func (s *Server) renewDue(then time.Time) bool { return s.now().Sub(then) > LiveTokenTTL/2 }
+
 // inSession ties r to the session its token was signed in; status is not 0 when that session is gone. Tokens without a
 // session pass: public links, API keys, renders, and tokens signed before they carried one. release must be called.
 func (s *Server) inSession(r *http.Request, rawTok string) (_ *http.Request, release func(), status int) {
 	var id int64
-	if lt, err := content.VerifyLive(s.key, rawTok, s.now()); err == nil {
+	if lt, err := content.VerifyLive(s.key, rawTok, s.now().Add(-lateStream)); err == nil {
 		id = lt.Session
 	} else if ct, err := content.Verify(s.key, rawTok, s.now()); err == nil {
 		id = ct.Session

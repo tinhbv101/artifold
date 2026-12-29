@@ -1666,7 +1666,6 @@
         onLocking: flushAll,
         onGone: () => {
           me = live.me;
-          const typed = session.composing || [...nodes.keys()].some(hasPending);
           flushAll();
           syncMode();
           for (const x of sharers) x.clear();
@@ -1674,7 +1673,6 @@
           render(live.state, true);
           for (const x of sharers) x.refetch();
           pollUI?.refetch();
-          if (typed && !me?.locked) toast(loc('Bạn không còn quyền sửa — các thay đổi chưa lưu đã bị huỷ'));
         },
       });
       syncMode();

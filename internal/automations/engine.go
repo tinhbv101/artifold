@@ -85,6 +85,8 @@ func answerText(v any) string {
 			parts = append(parts, answerText(x))
 		}
 		return strings.Join(parts, ", ")
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
 	case nil:
 		return ""
 	}
@@ -247,7 +249,7 @@ func (s *Service) payload(ctx context.Context, r row, ev events.Event) map[strin
 		case string:
 			p[k] = v
 		case int, int64, float64, bool:
-			p[k] = fmt.Sprint(v)
+			p[k] = answerText(v)
 		}
 	}
 	pageID := cmp.Or(ev.PageID, r.PageID)

@@ -245,7 +245,7 @@ func TestMatchQueryCapsTokens(t *testing.T) {
 		"last term is cut":        {numbered("a%d ", maxTerms-1) + "b.c.d", numbered(`"a%d"* AND `, maxTerms-1) + `"b."*`},
 		"one very long word":      {strings.Repeat("ô", 5000), `"` + strings.Repeat("ô", maxQueryRunes) + `"*`},
 		"spaces are not counted":  {strings.Repeat(" ", 5000) + "a" + strings.Repeat("\n", 5000) + "b", `"a"* AND "b"*`},
-		"ordinary address":        {"https://example.com/a/b?c=d", `"https://example.com/a/b?c=d"*`},
+		"ordinary address":        {"https://example.com/a/b?c=d", `("https://example.com/a/b?c=d"* OR "https://example.com/a/b?c=đ"*)`},
 		"long Vietnamese":         {long, `"` + strings.Join(strings.Fields(long)[:maxTerms], `"* AND "`) + `"*`},
 		"separate accents":        {"bie\u0302n ba\u0309n", "\"bie\u0302n\"* AND \"ba\u0309n\"*"},
 	} {
@@ -373,7 +373,7 @@ func TestSnippetWithoutMarkForFoldingOnlyTheIndexKnows(t *testing.T) {
 }
 
 func TestSearchDropsRepeatedWords(t *testing.T) {
-	for q, want := range map[string]string{"a a. A": `"a"*`, "Khám kham buồng": `"Khám"* AND "buồng"*`, "đa da": `"đa"* AND "da"*`} {
+	for q, want := range map[string]string{"a a. A": `"a"*`, "Khám kham buồng": `"Khám"* AND "buồng"*`, "đa da": `"đa"* AND ("da"* OR "đa"*)`} {
 		if got := MatchQuery(q); got != want {
 			t.Errorf("MatchQuery(%q) = %s, want %s", q, got, want)
 		}

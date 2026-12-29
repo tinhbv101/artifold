@@ -20,4 +20,4 @@ Open the page, click **Notifications** and choose:
 
 - **Follow every comment and version**: hear about everything.
 - **Mute notifications unless mentioned**: hear only when someone mentions you. You are still told when someone asks for access to your page.
-- **Default**: hear about what involves you.
+- **Default**: hear about what involves you, new comments on a page you commented on included.

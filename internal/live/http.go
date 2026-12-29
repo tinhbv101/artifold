@@ -22,6 +22,7 @@ import (
 
 const (
 	LiveTokenTTL      = 12 * time.Hour
+	lateStream        = 7 * 24 * time.Hour
 	pingEvery         = 25 * time.Second
 	maxBody           = 1 << 20
 	maxPresenceBody   = 64 << 10
@@ -365,7 +366,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 	var linkGen, session int64
 	public, view, shell := false, false, false
 	liveExp := now.Add(LiveTokenTTL)
-	if lt, err := content.VerifyLive(s.key, rawTok, now); err == nil {
+	if lt, err := s.streamToken(rawTok, now); err == nil {
 		pageID, uid, session, shell = lt.PageID, lt.UserID, lt.Session, lt.Shell
 		if session == 0 {
 			liveExp = lt.Exp
@@ -491,6 +492,9 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, rawTok string) {
 		case <-tick.C:
 			// Public viewers have no live token; the page reloads them with a fresh content token.
 			if public && !s.now().Before(exp) {
+				return
+			}
+			if session != 0 && !view && s.renewDue(now) {
 				return
 			}
 			// Also catches access lost without an OnAccessChange, such as whitelist removal.

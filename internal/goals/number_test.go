@@ -63,13 +63,17 @@ func ptr[T any](v T) *T { return &v }
 
 func TestNumbersAreReadAndWrittenOneWay(t *testing.T) {
 	for in, want := range map[string]float64{"12.5": 12.5, "-3": -3, " 1e3 ": 1000, "0.12345": 0.1235, "-0": 0, ".5": 0.5} {
-		if got, err := ParseNumber(in); err != nil || got != want || math.Signbit(got) != (want < 0) {
-			t.Errorf("%q = %v %v, want %v", in, got, err, want)
+		for _, lang := range []string{"vi", "en"} {
+			if got, err := ParseNumber(lang, in); err != nil || got != want || math.Signbit(got) != (want < 0) {
+				t.Errorf("%s %q = %v %v, want %v", lang, in, got, err, want)
+			}
 		}
 	}
-	for _, in := range []string{"", "x", "NaN", "Inf", "0x10", "1_000", "1e16", "-1e300", "1e999", "1,5"} {
-		if got, err := ParseNumber(in); err == nil {
-			t.Errorf("%q is taken as %v", in, got)
+	for _, in := range []string{"", "x", "NaN", "Inf", "0x10", "1_000", "1e16", "-1e300", "1e999", "1,5,", "1.2.3", "1.2345.678", "1,2345,678", ",", "1 000"} {
+		for _, lang := range []string{"vi", "en"} {
+			if got, err := ParseNumber(lang, in); err == nil {
+				t.Errorf("%s %q is taken as %v", lang, in, got)
+			}
 		}
 	}
 	for _, c := range []struct {
@@ -109,5 +113,27 @@ func TestQuarters(t *testing.T) {
 	}
 	if a, b := Shift("2026-Q4", 1), Shift("2027-Q1", -1); a != "2027-Q1" || b != "2026-Q4" || Shift("2026-Q2", 6) != "2027-Q4" {
 		t.Errorf("neighbours = %s %s", a, b)
+	}
+}
+
+func TestANumberIsReadTheWayItIsShown(t *testing.T) {
+	for _, c := range []struct {
+		lang, in string
+		want     float64
+	}{{"vi", "3.500", 3500}, {"vi", "1.234.567,5", 1234567.5}, {"vi", "12,5", 12.5}, {"vi", "-1.000", -1000}, {"vi", "0.125", 0.125},
+		{"en", "3,500", 3500}, {"en", "3.500", 3.5}, {"en", "1,234,567.5", 1234567.5}} {
+		if got, err := ParseNumber(c.lang, c.in); err != nil || got != c.want {
+			t.Errorf("%s %q = %v %v, want %v", c.lang, c.in, got, err, c.want)
+		}
+	}
+	if got, err := ParseNumber("en", "1,5"); err == nil {
+		t.Errorf("en 1,5 is taken as %v", got)
+	}
+	for _, v := range []float64{0, 3.125, 0.125, -3.125, 3125, 1234567.5, -1000, MaxNumber, 0.0001, 12.5} {
+		for _, lang := range []string{"vi", "en"} {
+			if got, err := ParseNumber(lang, Number(lang, v)); err != nil || got != v {
+				t.Errorf("%s: %v is shown as %q and read as %v %v", lang, v, Number(lang, v), got, err)
+			}
+		}
 	}
 }

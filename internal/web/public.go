@@ -215,7 +215,8 @@ func (h linkHandlers) publicView(w http.ResponseWriter, r *http.Request) {
 	}
 	token := r.PathValue("token")
 	v := viewData{Lang: i18n.ForRequest(r, ""), Title: p.Title, Page: pages.Page{Title: p.Title, LiveKind: p.LiveKind}, FrameURL: h.linkFrameURL(p, true),
-		RefreshMs: refreshMs(h.d.Cfg.ContentTokenTTL), PublicToken: token, Live: p.LiveKind != "", Link: linkView{Embed: isEmbed(r), PageLocked: p.Locked}}
+		PublicToken: token, Live: p.LiveKind != "", Link: linkView{Embed: isEmbed(r), PageLocked: p.Locked}}
+	v.RefreshMs, v.ShownVersion = h.d.frameTimes(r.Context(), p.ID, p.LiveKind, p.CurrentVersion)
 	if v.Link.Embed {
 		allowEmbed(w)
 	}
@@ -232,7 +233,7 @@ func (h linkHandlers) publicView(w http.ResponseWriter, r *http.Request) {
 
 func (h linkHandlers) publicFrameURLJSON(w http.ResponseWriter, r *http.Request) {
 	if p, ok := h.resolve(w, r, true); ok {
-		writeFrameURL(w, h.linkFrameURL(p, ownFrame(r)))
+		writeFrameURL(w, h.linkFrameURL(p, ownFrame(r)), p.CurrentVersion)
 	}
 }
 

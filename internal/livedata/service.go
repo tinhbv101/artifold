@@ -157,6 +157,12 @@ func (s *Service) Sources(ctx context.Context, u auth.User, pageID string) ([]So
 	return s.listSources(ctx, `WHERE d.page_id = ?`, pageID)
 }
 
+// HasSources reports whether a page shows live data.
+func (s *Service) HasSources(ctx context.Context, pageID string) (has bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM page_data_sources WHERE page_id = ?)`, pageID).Scan(&has)
+	return has, err
+}
+
 func (s *Service) listSources(ctx context.Context, where string, args ...any) ([]Source, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT d.name, d.data_source_id, d.title, d.properties
 		FROM page_data_sources d `+where+` ORDER BY d.page_id, d.name`, args...)

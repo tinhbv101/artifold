@@ -13,7 +13,7 @@ import (
 const (
 	testPageID = "7f0c3c1e-2b1a-4d5e-9f00-112233445566"
 	// No frame-ancestors: a sandboxed page has an opaque origin, which no source matches, so nested iframes would break.
-	wantCSP = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads"
+	wantCSP = "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
 )
 
 func TestHandler(t *testing.T) {

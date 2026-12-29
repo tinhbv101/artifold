@@ -174,3 +174,15 @@ func TestSystemAuthorIgnored(t *testing.T) {
 	s.Share(ctx, "p1", auth.User{}, "a@example.com")
 	eq(t, kinds(t, st))
 }
+
+func TestPageCommentTellsEarlierCommenters(t *testing.T) {
+	s, st, _ := newTestService(t, uA, uB, uO)
+	ctx := context.Background()
+	for i, u := range []auth.User{uB, uC, uA, uO} {
+		if _, err := st.db.Exec(`INSERT INTO page_comments(id, page_id, user_id, body, created_at) VALUES (?, 'p1', ?, 'x', 0)`, i+1, u.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.PageComment(ctx, "p1", uA, 3, "ok")
+	eq(t, kinds(t, st), "2:reply:c3:1", "4:comment:c3:1")
+}

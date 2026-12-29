@@ -200,7 +200,7 @@
         C.es?.close();
         C.es = null;
       }
-      const typed = C.me?.canEdit && h0.me?.locked ? window.Unsent?.typing() : '';
+      const typed = C.me?.canEdit && !h0.me?.canEdit ? window.Unsent?.typing() : '';
       C.me = /^#embed(&|$)/.test(globalThis.location?.hash || '') && isObj(h0.me) ? { ...h0.me, canEdit: false, canComment: false } : h0.me;
       live = true;
       if (typeof parent !== 'undefined' && parent !== self) parent.postMessage({ k: 'lock', on: Boolean(h0.me?.locked) }, '*');

@@ -40,7 +40,7 @@ Một nền tảng tự host trên VPS, thay cho artifact của Claude, dùng ch
   - `CONTENT_ORIGIN = https://content.example.com`: chỉ phục vụ nội dung trang. *(Tên do Claude đề xuất.)*
 - Hai origin **cùng site** (`example.com`). Vì vậy bắt buộc:
   - Cookie phiên dùng tiền tố `__Host-` (không có `Domain`, `Path=/`, `Secure`). Trang nội dung không ghi đè được cookie này.
-  - Mọi response từ `CONTENT_ORIGIN` có header `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads`. Như vậy nội dung luôn chạy ở origin trống, kể cả khi mở toàn màn hình ngoài iframe, nên không đọc hay ghi được cookie của `*.example.com`.
+  - Mọi response từ `CONTENT_ORIGIN` có header `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads`. Như vậy nội dung luôn chạy ở origin trống, kể cả khi mở toàn màn hình ngoài iframe, nên không đọc hay ghi được cookie của `*.example.com`.
   - `CONTENT_ORIGIN` không bao giờ đặt cookie.
   - Các API của app kiểm tra `Origin` hoặc `Sec-Fetch-Site` trên request ghi, ngoài CSRF token.
   - Nếu sau này mua một domain riêng cho nội dung thì chỉ cần đổi `CONTENT_ORIGIN`.
@@ -121,9 +121,9 @@ Admin không tự động xem được trang của người khác.
 
 - Link share của trang là `APP_ORIGIN/a/<id>`, với `id` là UUID ngẫu nhiên. Link luôn bắt đăng nhập và kiểm tra quyền, và giữ nguyên qua mọi version. Trang gồm khung app (tên trang, chủ trang, nút Share) và một `<iframe>`. *(Chủ dự án đã chốt.)*
 - iframe trỏ tới `CONTENT_ORIGIN/t/<token>/index.html`. Token chứa `page_id`, `version`, thời điểm hết hạn và chữ ký HMAC. Token đặt trong đường dẫn để các asset dùng đường dẫn tương đối (`style.css`, `img/a.png`) cũng mang theo token.
-- **Token sống 15 phút.** Token không gắn với người xem: ai có link nội dung đều xem được tới khi token hết hạn. Chủ dự án chấp nhận rủi ro này (cách A). Mở lại `/a/<id>` thì được cấp token mới. Khi token hết hạn, khung app tự cấp token mới cho iframe (gợi ý: làm mới khi tab được focus lại sau thời gian hết hạn).
+- **Token sống 15 phút.** Token không gắn với người xem: ai có link nội dung đều xem được tới khi token hết hạn. Chủ dự án chấp nhận rủi ro này (cách A). Mở lại `/a/<id>` thì được cấp token mới. Khi token hết hạn, khung app tự cấp token mới cho iframe (gợi ý: làm mới khi tab được focus lại sau thời gian hết hạn). *(Đổi ngày 2026-12-29: trang HTML đang mở tải được tệp của chính nó thêm 12 giờ sau khi token hết hạn, mỗi yêu cầu kiểm tra lại phiên đăng nhập và quyền xem, hoặc liên kết công khai; khung không tự tải lại nữa mà báo khi có phiên bản mới. Dữ liệu trực tiếp `_data` và việc mở thẳng địa chỉ nội dung ở thẻ riêng vẫn dừng sau 15 phút; trang có nguồn dữ liệu vẫn tự tải lại khi quay lại thẻ.)*
 - Response từ `CONTENT_ORIGIN` có `Referrer-Policy: no-referrer`, để token không lọt sang CDN hay site mà trang tải tài nguyên.
-- iframe dùng `sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"`, **không** có `allow-same-origin`. Nội dung chạy ở origin trống, không đọc được cookie hay dữ liệu của trang khác. Hệ quả: trang không dùng được `localStorage`. Điều này cần ghi rõ trong hướng dẫn.
+- iframe dùng `sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"`, **không** có `allow-same-origin`. Nội dung chạy ở origin trống, không đọc được cookie hay dữ liệu của trang khác. Hệ quả: trang không dùng được `localStorage`. Điều này cần ghi rõ trong hướng dẫn.
 - Response từ `CONTENT_ORIGIN` có `Content-Security-Policy: sandbox ...` (không có `frame-ancestors`: trang sandbox có origin mờ nên mọi giá trị đều chặn iframe lồng nhau; đổi ngày 2026-12-07) và `X-Content-Type-Options: nosniff`. Content-Type xác định theo đuôi file.
 - Có nút "Mở toàn màn hình": mở link nội dung có token ở tab mới.
 

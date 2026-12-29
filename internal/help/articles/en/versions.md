@@ -8,7 +8,7 @@ Each upload of an HTML page creates a version you can view, compare and restore.
 2. Choose files or a folder. Include every file: anything you leave out is missing from the new version.
 3. Click **Publish**.
 
-If the page has a public link, the new version shows there at once.
+If the page has a public link, the new version shows there at once. Whoever already has the page open sees **This page has a new version**; their place and what they typed stay until they press **Reload**. A page with live data loads again on its own when they come back after about 15 minutes.
 
 ## View and restore
 

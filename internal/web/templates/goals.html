@@ -199,7 +199,8 @@
   {{else if .Editable}}
   <form method="post" action="{{.Path}}/value" class="flex flex-wrap items-end gap-2">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label class="block min-w-0 flex-1 text-sm"><span class="font-medium">{{t "goals.now"}}</span><input type="number" step="any" name="value" value="{{.Typed}}" required class="input mt-1" inputmode="decimal"></label>
+    <input type="hidden" name="lang" value="{{lang}}">
+    <label class="block min-w-0 flex-1 text-sm"><span class="font-medium">{{t "goals.now"}}</span><input name="value" value="{{.Typed}}" required class="input mt-1" inputmode="decimal" autocomplete="off"></label>
     <button class="btn btn-ghost" aria-label="{{t "goals.save_0" .Title}}">{{t "common.save"}}</button>
   </form>
   {{end}}
@@ -216,11 +217,12 @@
 {{end}}
 
 {{define "goal-result-fields"}}
+<input type="hidden" name="lang" value="{{lang}}">
 <label class="block text-sm"><span class="font-medium">{{t "goals.result"}}</span><input name="result" value="{{.Title}}" required maxlength="{{.MaxTitle}}" class="input mt-1" autocomplete="off"></label>
 <div class="grid gap-3 text-sm sm:grid-cols-2">
-  <label class="block min-w-0"><span class="font-medium">{{t "goals.start"}}</span><input type="number" step="any" name="start" value="{{.Start}}" required{{if .Fixed}} readonly aria-describedby="goal-fixed"{{end}} class="input mt-1" inputmode="decimal"></label>
-  <label class="block min-w-0"><span class="font-medium">{{t "goals.target"}}</span><input type="number" step="any" name="target" value="{{.Target}}" required{{if .Fixed}} readonly{{end}} class="input mt-1" inputmode="decimal" aria-describedby="{{if .Fixed}}goal-fixed{{else}}goal-target-hint{{end}}"></label>
-  {{if not .Bound}}<label class="block min-w-0"><span class="font-medium">{{t "goals.now"}}</span><input type="number" step="any" name="value" value="{{.Value}}" class="input mt-1" inputmode="decimal"></label>{{if .Was}}<input type="hidden" name="was" value="{{.Was}}">{{end}}{{end}}
+  <label class="block min-w-0"><span class="font-medium">{{t "goals.start"}}</span><input name="start" value="{{.Start}}" required{{if .Fixed}} readonly aria-describedby="goal-fixed"{{end}} class="input mt-1" inputmode="decimal"></label>
+  <label class="block min-w-0"><span class="font-medium">{{t "goals.target"}}</span><input name="target" value="{{.Target}}" required{{if .Fixed}} readonly{{end}} class="input mt-1" inputmode="decimal" aria-describedby="{{if .Fixed}}goal-fixed{{else}}goal-target-hint{{end}}"></label>
+  {{if not .Bound}}<label class="block min-w-0"><span class="font-medium">{{t "goals.now"}}</span><input name="value" value="{{.Value}}" class="input mt-1" inputmode="decimal"></label>{{if .Was}}<input type="hidden" name="was" value="{{.Was}}">{{end}}{{end}}
   <label class="block min-w-0"><span class="font-medium">{{t "goals.unit"}}</span><input name="unit" value="{{.Unit}}" maxlength="{{.MaxUnit}}" class="input mt-1" autocomplete="off"></label>
 </div>
 {{if .Fixed}}<p id="goal-fixed" class="text-xs text-muted">{{t "goals.fixed_hint"}}</p>{{else}}<p id="goal-target-hint" class="text-xs text-muted">{{t "goals.target_hint"}}</p>{{end}}

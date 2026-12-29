@@ -289,8 +289,9 @@ Notes for page authors:
 
 - Pages run in a sandboxed iframe on another origin: **no `localStorage`, `sessionStorage` or
   cookies**. Scripts, forms, popups, modals and downloads work. Keep state in memory or in the URL.
+- A link that leaves the page opens in a new tab: the server adds a small script after the HTML it shows in the frame.
 - Web Workers loaded from a URL (`new Worker("w.js")`) do not work in the sandbox.
-- `update` needs the complete file set; files left out are dropped.
+- `update` needs the new and changed files plus, in `keep`, the paths to carry over unchanged; files in neither are dropped and named in `removed`. `read` takes `paths` to read only some files.
 
 Removing an email from the whitelist revokes its sessions, passkeys and API keys.
 People see and end their own sessions at `/settings/devices`; ending sessions leaves API keys alone.

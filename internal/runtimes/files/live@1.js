@@ -497,8 +497,7 @@
     // Access gone without a view-only hello (403 on POST, or the stream refused): same as one.
     function revoke() {
       if (!writer() && !me?.canComment) return;
-      me = { ...me, canEdit: false, canSuggest: false, canComment: false };
-      lostRights(true);
+      lostRights({ ...me, canEdit: false, canSuggest: false, canComment: false }, true);
     }
     function lockPage(next, keep) {
       const wasEditor = writer();
@@ -511,12 +510,15 @@
       if (wasEditor || ids.length) onGone(refsOf(ids));
       if ((ops.length || typed) && !(window.Unsent ? window.Unsent.give({ ops, view, kept: state(), typed }) : false)) onNotice(loc('Trang đã chốt — các thay đổi cuối của bạn chưa được lưu'));
     }
-    function lostRights(wasEditor) {
-      const had = outbox.pending;
+    function lostRights(next, told = writer()) {
+      if (writer()) onLocking();
+      const had = outbox.pending, typed = writer() ? window.Unsent?.typing() ?? '' : '', view = state();
+      me = next;
       outbox.retry();
-      const ids = outbox.dropAll(blame('refused', loc('Bạn không còn quyền sửa')));
+      const ops = outbox.unsentOps(), ids = outbox.dropAll(blame('refused', loc('Bạn không còn quyền sửa')));
       settle(ids);
-      if (wasEditor || ids.length) onGone(refsOf(ids));
+      if (told || ids.length) onGone(refsOf(ids));
+      if ((ops.length || typed) && window.Unsent?.give({ ops, view, kept: state(), typed, rights: true })) return;
       if (had && ids.length) onNotice(loc('Bạn không còn quyền sửa — các thay đổi chưa lưu đã bị huỷ'));
     }
 
@@ -563,9 +565,10 @@
     function hello(h0) {
       const told = list(h0.moves), kept = new Set((h0.snapshot || []).map((r) => r.coll + '\n' + r.id));
       onBefore(h0.snapshot ? [...recordsToOps(h0.snapshot), ...outbox.gone((o) => !kept.has(o.coll + '\n' + o.id))] : recordsToOps(h0.changes || []), told);
-      const wasEditor = writer(), next = opts.readOnly && isObj(h0.me) ? { ...h0.me, canEdit: false, canSuggest: false, canComment: false } : h0.me;
+      const next = opts.readOnly && isObj(h0.me) ? { ...h0.me, canEdit: false, canSuggest: false, canComment: false } : h0.me;
       const locking = Boolean(next?.locked && !next.canEdit && !next.canSuggest);
-      if (!locking) me = next;
+      const losing = !locking && writer() && !next?.canEdit && !next?.canSuggest;
+      if (!locking && !losing) me = next;
       live = true;
       if (!opts.draft && !opts.readOnly && typeof parent !== 'undefined' && parent !== self) parent.postMessage({ k: 'lock', on: Boolean(h0.me?.locked) }, '*');
       if (h0.liveToken) liveTok = h0.liveToken;
@@ -580,7 +583,7 @@
       } else applyRemote(recordsToOps(h0.changes || []), num(h0.seq, 0), [], told);
       seq = num(h0.seq, 0);
       if (locking) lockPage(next, next.canComment ? isRemark : () => false);
-      else if (!writer()) lostRights(wasEditor);
+      else if (losing || !writer()) lostRights(next);
       build ??= h0.build ?? null;
       onStatus(writer() && h0.build && h0.build !== build ? loc('Có bản mới, tải lại trang') : '');
       // Thumbnail render: the server ends the stream after this snapshot, so stop for good (no reconnect, no traffic).

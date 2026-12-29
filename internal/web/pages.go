@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -87,11 +88,11 @@ func pageSets(lang string) map[string]*template.Template {
 	base := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/_page_rows.html", "templates/_bulk.html", "templates/_organize.html", "templates/_help.html", "templates/_icons.html", "templates/_tree.html"))
 	out := map[string]*template.Template{}
 	sets := map[string][]string{
-		"login": {"login.html"}, "list": {"list.html"}, "view": {"view.html", "_review.html", "_reads.html", "_freshness.html", "_lock.html", "_reminders.html", "_path_bar.html"}, "paths": {"paths.html", "_path_bar.html"}, "reads": {"_reads.html"},
+		"login": {"login.html"}, "list": {"list.html"}, "view": {"view.html", "_review.html", "_reads.html", "_freshness.html", "_lock.html", "_newer.html", "_reminders.html", "_path_bar.html"}, "paths": {"paths.html", "_path_bar.html"}, "reads": {"_reads.html"},
 		"freshness": {"_freshness.html"}, "broken-links": {"broken_links.html"}, "new": {"new.html"},
 		"error": {"error.html"}, "tree": {"_tree.html"}, "admin": {"admin.html", "_passkey_dates.html"}, "keys": {"keys.html", "_key_created.html"},
 		"share": {"_share_dialog.html", "_access_requests.html"}, "versions": {"_versions_dialog.html"},
-		"public": {"public.html"}, "data-sources": {"_data_sources_dialog.html"}, "activity": {"activity.html", "_access_requests.html", "_reads.html"}, "threads": {"threads.html"},
+		"public": {"public.html", "_newer.html"}, "data-sources": {"_data_sources_dialog.html"}, "activity": {"activity.html", "_access_requests.html", "_reads.html"}, "threads": {"threads.html"},
 		"status": {"status.html"}, "channels": {"channels.html"}, "audit": {"audit.html"}, "stats": {"stats.html"},
 		"ai": {"ai.html"}, "unsubscribe": {"unsubscribe.html"}, "groups": {"groups.html"}, "workspaces": {"workspaces.html"},
 		"save-template": {"_save_template_dialog.html"}, "copy": {"_copy_dialog.html"}, "externals": {"externals.html"}, "storage": {"storage.html"}, "help": {"help.html"},
@@ -154,6 +155,7 @@ type viewData struct {
 	Comments         []pages.Comment
 	Backlinks        []pages.Page
 	RefreshMs        int64
+	ShownVersion     int
 	CanEdit, IsOwner bool
 	// Upload limits for the client-side pre-check.
 	MaxFiles                      int
@@ -440,6 +442,21 @@ func (h pageHandlers) newPage(w http.ResponseWriter, r *http.Request) {
 	render(w, "new", "layout", http.StatusOK, v)
 }
 
+// frameTimes returns when the frame of an open tab needs a new address, and the version to compare with newer ones when the page
+// asks before it loads again. An HTML page asks, and loads its files for content.LateFiles longer; one with live data loads again on
+// its own, since that data ends with the address.
+func (d Deps) frameTimes(ctx context.Context, pageID, liveKind string, version int) (ms int64, shown int) {
+	if liveKind == "" {
+		has, err := d.Data.HasSources(ctx, pageID)
+		if err != nil {
+			log.Printf("web: live data of page %s: %v", pageID, err)
+		} else if !has {
+			return refreshMs(d.Cfg.ContentTokenTTL + content.LateFiles), version
+		}
+	}
+	return refreshMs(d.Cfg.ContentTokenTTL), 0
+}
+
 // refreshMs is when pages re-fetch content URLs: a minute before the token expires.
 func refreshMs(ttl time.Duration) int64 {
 	return max(ttl-time.Minute, time.Minute/2).Milliseconds()
@@ -517,6 +534,11 @@ func (h pageHandlers) view(w http.ResponseWriter, r *http.Request) {
 	v.CanEdit, v.IsOwner = p.MyRole >= pages.RoleEdit && p.DeletedAt == nil, p.MyRole == pages.RoleOwner
 	v.CanInvite = v.CanEdit && !v.User.External
 	v.RefreshMs = refreshMs(h.d.Cfg.ContentTokenTTL)
+	if p.LiveKind == "" && p.DeletedAt == nil {
+		if v.RefreshMs, v.ShownVersion = h.d.frameTimes(r.Context(), p.ID, p.LiveKind, p.CurrentVersion); v.Version != 0 {
+			v.ShownVersion = 0
+		}
+	}
 	if p.LiveKind != "" && h.d.Hub != nil {
 		v.Online = h.d.Hub.Online(p.ID)
 	}
@@ -647,7 +669,7 @@ func (h pageHandlers) frameURLJSON(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ownFrame(r) {
 		tok := content.Sign(h.d.Cfg.SigningKey, content.Token{PageID: p.ID, Version: version, Exp: time.Now().Add(h.d.Cfg.ContentTokenTTL), UserID: u.ID, Session: u.Session})
-		writeFrameURL(w, content.URL(h.d.Cfg.ContentOrigin, tok, "index.html"))
+		writeFrameURL(w, content.URL(h.d.Cfg.ContentOrigin, tok, "index.html"), version)
 		return
 	}
 	writeFrameJSON(w, map[string]any{"url": h.frameURL(p.ID, version, u), "version": version, "shell": h.d.Pages.ShellVersion(p.ID, version)})
@@ -655,7 +677,9 @@ func (h pageHandlers) frameURLJSON(w http.ResponseWriter, r *http.Request) {
 
 func ownFrame(r *http.Request) bool { return r.URL.Query().Get("own") == "1" }
 
-func writeFrameURL(w http.ResponseWriter, url string) { writeFrameJSON(w, map[string]any{"url": url}) }
+func writeFrameURL(w http.ResponseWriter, url string, version int) {
+	writeFrameJSON(w, map[string]any{"url": url, "version": version})
+}
 
 func writeFrameJSON(w http.ResponseWriter, v map[string]any) {
 	w.Header().Set("Content-Type", "application/json")

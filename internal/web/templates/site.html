@@ -52,9 +52,10 @@
     <h1 class="text-xl font-semibold tracking-tight">{{.Site.Title}}</h1>
     <p class="mt-2 text-sm text-muted">{{t "site.site_has_no_pages_yet"}}</p>
     {{else}}
-    <div x-data="frame" data-endpoint="{{.Endpoint}}" data-refresh-ms="{{.RefreshMs}}">
+    <div x-data="frame" data-endpoint="{{.Endpoint}}" data-refresh-ms="{{.RefreshMs}}"{{with .ShownVersion}} data-shown-version="{{.}}"{{end}}>
       <h1 class="sr-only">{{.Current.Name}}</h1>
-      <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Current.Name}}" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="fullscreen *" class="site-frame"></iframe>
+      {{template "newer-version" .}}
+      <iframe x-ref="frame" src="{{.FrameURL}}" title="{{.Current.Name}}" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads" allow="fullscreen *" class="site-frame"></iframe>
     </div>
     {{with .Attachments}}
     <section class="mt-4" aria-labelledby="site-attachments-title">
