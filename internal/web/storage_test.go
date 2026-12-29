@@ -74,3 +74,54 @@ func TestWorkspaceRetentionForm(t *testing.T) {
 		t.Errorf("policy still on: %v", pol)
 	}
 }
+
+func TestStorageLimitsAreShownBeforeTheyAreReached(t *testing.T) {
+	e := newTestEnv(t)
+	ctx := context.Background()
+	admin, an := e.login(t, "admin@example.com"), e.login(t, "an@x.com")
+	p := an.create("Trang")
+	used, err := e.ps.Usage(ctx, an.user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const near, full = "Bạn sắp dùng hết dung lượng", "Bạn đã dùng hết dung lượng"
+	for _, c := range []struct {
+		quota      int64
+		near, full bool
+	}{{0, false, false}, {used * 2, false, false}, {used * 10 / 9, true, false}, {used, false, true}} {
+		if err := e.ps.SetDefaultQuota(ctx, admin.user, c.quota); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{"/", "/keys"} {
+			body := an.get(path).Body.String()
+			if strings.Contains(body, near) != c.near || strings.Contains(body, full) != c.full {
+				t.Errorf("%s with %d of %d", path, used, c.quota)
+			}
+		}
+	}
+	if err := e.ps.Delete(ctx, an.user, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if body := admin.get("/admin/storage").Body.String(); !strings.Contains(body, "thùng rác") || !strings.Contains(body, "theo mặc định") {
+		t.Errorf("storage page = %s", body)
+	}
+
+	uid := strconv.FormatInt(an.user.ID, 10)
+	if w := an.form("/admin/storage/default", url.Values{"mb": {"3"}}); w.Code != http.StatusNotFound {
+		t.Errorf("a member set the default: %d", w.Code)
+	}
+	for _, c := range []struct {
+		path, mb string
+		want     int64
+	}{{"/admin/storage/default", "3", 3 << 20}, {"/admin/storage/quota", "0", 0}, {"/admin/storage/quota", "", 3 << 20}, {"/admin/storage/quota", "7", 7 << 20}} {
+		if w := admin.form(c.path, url.Values{"user": {uid}, "mb": {c.mb}}); w.Code != http.StatusSeeOther {
+			t.Fatalf("%s %q = %d %s", c.path, c.mb, w.Code, w.Body)
+		}
+		if q, _ := e.ps.Quota(ctx, an.user.ID); q != c.want {
+			t.Errorf("%s %q: quota = %d, want %d", c.path, c.mb, q, c.want)
+		}
+	}
+	if w := admin.form("/admin/storage/default", url.Values{"mb": {"abc"}}); w.Code != http.StatusBadRequest {
+		t.Errorf("bad default = %d", w.Code)
+	}
+}

@@ -610,9 +610,10 @@ seen before. Administrators can end all sessions of a member at `/admin/whitelis
   expiry. Guests sign in with any configured provider but only see the pages they were invited to, with no
   member emails, search beyond those pages, MCP or API keys. Admins list and revoke all guests at
   `/admin/guests`.
-- **Storage quota** per user (`/admin/storage`, default unlimited) counts current versions and live data of
-  the user's pages that are not in the trash; publishes, uploads and live writes over it are refused with a
-  message. The same page sets the trash auto-purge in days (default `TP_TRASH_RETENTION`).
+- **Storage quota** (`/admin/storage`): a default for every account (0, unlimited, until you set one) and, where
+  needed, a person's own quota, which wins over it (0 is unlimited, an empty box means the default). It counts
+  every version, live data, drafts, attachments and form files of the user's pages that are not in the trash;
+  publishes, uploads and live writes over it are refused with a message. The same page sets the trash auto-purge in days (default `TP_TRASH_RETENTION`).
 - **Workspace retention** (`/admin/workspaces`, off by default): pages untouched for N days get a warning
   notification, then move to the trash after the grace days unless edited.
 

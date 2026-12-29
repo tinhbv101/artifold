@@ -139,10 +139,10 @@
     @apply h-8 max-w-32 border-transparent bg-transparent text-muted hover:bg-sunk hover:text-ink;
   }
   meter::-webkit-meter-bar {
-    @apply h-2 rounded-full border-0 bg-line;
+    @apply h-2 rounded-full border-0 bg-line bg-none;
   }
   meter::-webkit-meter-optimum-value {
-    @apply rounded-full bg-clay;
+    @apply rounded-full bg-clay bg-none;
   }
   meter::-moz-meter-bar {
     @apply rounded-full bg-clay;

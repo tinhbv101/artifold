@@ -1,0 +1,3 @@
+{{define "space-meter"}}{{if .Quota}}<meter class="mt-1 block h-2 w-full" min="0" max="100" value="{{.Percent}}" aria-label="{{t "storage.used_0_percent" .Percent}}"></meter>{{end}}{{end}}
+
+{{define "space-notice"}}{{if .High}}<p class="rounded-xl bg-clay-soft px-3 py-2 text-sm text-clay-ink" role="status"><strong class="font-medium">{{if .Full}}{{t "storage.full"}}{{else}}{{t "storage.nearly_full"}}{{end}}</strong> ({{bytes .Used}} / {{bytes .Quota}}). {{if .Full}}{{t "storage.full_hint"}}{{else}}{{t "storage.nearly_full_hint"}}{{end}}</p>{{end}}{{end}}

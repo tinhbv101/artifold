@@ -22,11 +22,7 @@ func (h pageHandlers) keys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.Keys = list
-	if v.Used, err = h.d.Pages.Usage(r.Context(), v.User.ID); err != nil {
-		h.fail(w, r, err)
-		return
-	}
-	if v.Quota, err = h.d.Pages.Quota(r.Context(), v.User.ID); err != nil {
+	if v.Space, err = h.d.Pages.Storage(r.Context(), v.User.ID); err != nil {
 		h.fail(w, r, err)
 		return
 	}

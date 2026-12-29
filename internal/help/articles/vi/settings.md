@@ -28,4 +28,4 @@ Email gửi lúc 8 giờ sáng; bản hằng tuần gửi vào thứ Hai. Nếu 
 
 ## Xem dung lượng
 
-Mục **Dung lượng** cho biết các trang của bạn đang dùng bao nhiêu và hạn mức nếu có. Trang trong thùng rác không tính.
+Mục **Dung lượng** cho biết các trang của bạn đang dùng bao nhiêu và hạn mức nếu có. Từ 80% hạn mức, danh sách trang cũng nhắc bạn. Trang trong thùng rác không tính.

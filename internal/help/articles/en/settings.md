@@ -28,4 +28,4 @@ It is sent at 8 a.m.; the weekly one on Mondays. If the server cannot send email
 
 ## See your storage
 
-**Storage** shows how much space your pages use, and your quota if you have one. Pages in the trash do not count.
+**Storage** shows how much space your pages use, and your quota if you have one. From 80% of it, the page list reminds you too. Pages in the trash do not count.

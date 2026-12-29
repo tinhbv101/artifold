@@ -50,6 +50,8 @@ const (
 	ActionGuestRevoke     = "guest_revoke"
 	ActionGuestRevokeAll  = "guest_revoke_all"
 	ActionQuotaSet        = "quota_set"
+	ActionQuotaReset      = "quota_reset"
+	ActionQuotaDefault    = "quota_default"
 	ActionTrashDays       = "trash_days"
 	ActionRetention       = "workspace_retention"
 	ActionRetentionTrash  = "retention_trash"
@@ -133,6 +135,8 @@ var Labels = []struct{ Action, Label string }{
 	{ActionGuestRevoke, "Thu hồi lời mời khách"},
 	{ActionGuestRevokeAll, "Thu hồi mọi lời mời của khách"},
 	{ActionQuotaSet, "Đặt hạn mức dung lượng"},
+	{ActionQuotaReset, "Đưa hạn mức dung lượng về mặc định"},
+	{ActionQuotaDefault, "Đặt hạn mức dung lượng mặc định"},
 	{ActionTrashDays, "Đổi thời gian giữ thùng rác"},
 	{ActionRetention, "Đổi chính sách lưu giữ không gian"},
 	{ActionRetentionTrash, "Chuyển vào thùng rác theo chính sách lưu giữ"},

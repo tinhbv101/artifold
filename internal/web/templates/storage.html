@@ -13,17 +13,28 @@
     <button class="btn btn-primary">{{t "common.save"}}</button>
     <p class="w-full text-xs text-muted">{{t "storage.0_uses_server_default_0" .TrashDefault}}</p>
   </form>
+  <form method="post" action="/admin/storage/default" class="card flex flex-wrap items-end gap-3" aria-label="{{t "storage.default_quota"}}">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="block">
+      <span class="text-sm font-medium">{{t "storage.default_quota_mb"}}</span>
+      <input name="mb" type="number" min="0" required value="{{quotaMB .DefaultQuota}}" class="input mt-1 w-32" aria-describedby="default-quota-hint">
+    </label>
+    <button class="btn btn-primary">{{t "common.save"}}</button>
+    <p id="default-quota-hint" class="w-full text-xs text-muted">{{t "storage.default_quota_hint"}}</p>
+  </form>
   <ul class="sheet">
     {{range .Usages}}
     <li class="sheet-row flex-wrap">
-      <span class="min-w-0 flex-1 text-sm">
+      <span class="min-w-0 flex-1 basis-64 text-sm">
         <span class="block truncate font-medium" title="{{.Email}}">{{or .Name .Email}}</span>
-        <span class="block text-muted">{{t "storage.0_used_1" .Email (bytes .Used)}} {{if .Quota}}{{t "storage.quota_0" (bytes .Quota)}}{{else}}{{t "storage.unlimited"}}{{end}}</span>
+        <span class="block text-muted">{{t "storage.0_used_1" .Email (bytes .Used)}} {{if .Quota}}{{t "storage.quota_0" (bytes .Quota)}}{{else}}{{t "storage.unlimited"}}{{end}}{{if not .Own}} {{t "storage.by_default"}}{{end}}{{if .Trash}} · {{t "storage.trash_0" (bytes .Trash)}}{{end}}</span>
+        {{if .High}}<strong class="block font-medium text-danger">{{if .Full}}{{t "storage.is_full"}}{{else}}{{t "storage.is_nearly_full_0" .Percent}}{{end}}</strong>{{end}}
+        {{template "space-meter" .Storage}}
       </span>
       <form method="post" action="/admin/storage/quota" class="flex items-center gap-2">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <input type="hidden" name="user" value="{{.ID}}">
-        <input name="mb" type="number" min="0" value="{{if .Quota}}{{quotaMB .Quota}}{{else}}0{{end}}" class="input w-28" aria-label="{{t "storage.quota_mb_0" .Email}}">
+        <input name="mb" type="number" min="0" value="{{if .Own}}{{quotaMB .Quota}}{{end}}" placeholder="{{t "storage.default_short"}}" class="input w-28" aria-label="{{t "storage.quota_mb_0" .Email}}">
         <span class="text-sm text-muted">MB</span>
         <button class="btn btn-ghost btn-sm" aria-label="{{t "storage.save_quota_0" .Email}}">{{t "common.save"}}</button>
       </form>

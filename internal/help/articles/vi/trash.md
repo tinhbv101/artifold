@@ -18,4 +18,6 @@ Người có quyền sửa đều đổi tên được.
 
 Nếu khôi phục làm khách xem lại được nội dung, Artifold ghi rõ và hỏi trước. Đó là khi trang nằm trong một trang web đã xuất bản, hoặc khi một bảng điều khiển công khai lấy số liệu từ trang đó.
 
+Khôi phục không được nếu trang đó làm bạn vượt hạn mức dung lượng; hãy xoá bớt trang khác hoặc nhờ quản trị viên tăng hạn mức.
+
 Trang trong thùng rác bị xoá hẳn sau một thời gian do quản trị viên đặt, mặc định 30 ngày.

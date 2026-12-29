@@ -11,6 +11,7 @@
   </div>
 </div>
 {{template "tour" .}}
+{{if .Space.High}}<div class="mt-3">{{template "space-notice" .Space}}</div>{{end}}
 <p class="touch-area mt-3 text-sm text-muted" data-install-hint hidden>{{t "offline.install_hint"}} <button type="button" class="link-quiet underline" data-install hidden>{{t "offline.install"}}</button> · <button type="button" class="link-quiet underline" data-install-dismiss>{{t "offline.install_never"}}</button></p>
 <nav class="tabs mt-3" aria-label="{{t "common.page_lists"}}">
   {{range .Tabs}}

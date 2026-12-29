@@ -105,7 +105,9 @@
   {{end}}
   <section class="space-y-2" aria-labelledby="usage-title">
     <h2 id="usage-title" class="text-base font-semibold">{{t "common.storage"}}</h2>
-    <p class="text-sm">{{t "keys.used"}} <strong class="font-medium">{{bytes .Used}}</strong>{{if .Quota}} {{t "keys.of"}} <strong class="font-medium">{{bytes .Quota}}</strong> {{t "keys.allowed"}}{{else}}{{t "keys.unlimited"}}{{end}}.</p>
+    <p class="text-sm">{{t "keys.used"}} <strong class="font-medium">{{bytes .Space.Used}}</strong>{{if .Space.Quota}} {{t "keys.of"}} <strong class="font-medium">{{bytes .Space.Quota}}</strong> {{t "keys.allowed"}}{{else}}{{t "keys.unlimited"}}{{end}}.</p>
+    {{template "space-meter" .Space}}
+    {{template "space-notice" .Space}}
     <p class="text-xs text-muted">{{t "keys.counts_pages_not_trash_every"}}</p>
   </section>
 </div>

@@ -88,14 +88,14 @@ func pageSets(lang string) map[string]*template.Template {
 	base := template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/_page_rows.html", "templates/_bulk.html", "templates/_organize.html", "templates/_help.html", "templates/_icons.html", "templates/_tree.html"))
 	out := map[string]*template.Template{}
 	sets := map[string][]string{
-		"login": {"login.html"}, "list": {"list.html"}, "view": {"view.html", "_review.html", "_reads.html", "_freshness.html", "_lock.html", "_newer.html", "_reminders.html", "_path_bar.html"}, "paths": {"paths.html", "_path_bar.html"}, "reads": {"_reads.html"},
+		"login": {"login.html"}, "list": {"list.html", "_space.html"}, "view": {"view.html", "_review.html", "_reads.html", "_freshness.html", "_lock.html", "_newer.html", "_reminders.html", "_path_bar.html"}, "paths": {"paths.html", "_path_bar.html"}, "reads": {"_reads.html"},
 		"freshness": {"_freshness.html"}, "broken-links": {"broken_links.html"}, "new": {"new.html"},
-		"error": {"error.html"}, "tree": {"_tree.html"}, "admin": {"admin.html", "_passkey_dates.html"}, "keys": {"keys.html", "_key_created.html"},
+		"error": {"error.html"}, "tree": {"_tree.html"}, "admin": {"admin.html", "_passkey_dates.html"}, "keys": {"keys.html", "_key_created.html", "_space.html"},
 		"share": {"_share_dialog.html", "_access_requests.html"}, "versions": {"_versions_dialog.html"},
 		"public": {"public.html", "_newer.html"}, "data-sources": {"_data_sources_dialog.html"}, "activity": {"activity.html", "_access_requests.html", "_reads.html"}, "threads": {"threads.html"},
 		"status": {"status.html"}, "channels": {"channels.html"}, "audit": {"audit.html"}, "stats": {"stats.html"},
 		"ai": {"ai.html"}, "unsubscribe": {"unsubscribe.html"}, "groups": {"groups.html"}, "workspaces": {"workspaces.html"},
-		"save-template": {"_save_template_dialog.html"}, "copy": {"_copy_dialog.html"}, "externals": {"externals.html"}, "storage": {"storage.html"}, "help": {"help.html"},
+		"save-template": {"_save_template_dialog.html"}, "copy": {"_copy_dialog.html"}, "externals": {"externals.html"}, "storage": {"storage.html", "_space.html"}, "help": {"help.html"},
 		"passkeys": {"passkeys.html", "_passkey_dates.html"}, "offline": {"offline.html"},
 		"devices": {"devices.html"}, "workload": {"workload.html"}, "handover": {"handover.html"},
 		"my-work": {"my-work.html", "_agenda.html", "_reminders.html"}, "calendar": {"calendar.html", "_agenda.html"},
@@ -231,7 +231,8 @@ type viewData struct {
 	Logins                        []*auth.Flow
 	Usages                        []pages.UserUsage
 	TrashDays, TrashDefault       int
-	Used, Quota                   int64
+	Space                         pages.Storage
+	DefaultQuota                  int64
 	Retentions                    map[int64]pages.Retention
 	PasskeysOn, RecentSignIn      bool
 	Passkeys                      []auth.Passkey
@@ -389,6 +390,10 @@ func (h pageHandlers) list(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if v.Groups, err = h.d.Pages.Groups(r.Context()); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		if v.Space, err = h.d.Pages.Storage(r.Context(), v.User.ID); err != nil {
 			h.fail(w, r, err)
 			return
 		}

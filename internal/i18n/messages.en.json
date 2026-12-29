@@ -354,6 +354,7 @@
  "chọn một trang hoặc một không gian": "choose a page or a workspace",
  "chọn webhook gửi": "choose an outgoing webhook",
  "chọn ít nhất một sự kiện": "choose at least one event",
+ "khôi phục trang này sẽ vượt dung lượng được cấp (%s trên %s); hãy xoá bớt trang khác hoặc nhờ quản trị viên tăng hạn mức": "restoring this page would go over your storage quota (%s of %s); delete other pages or ask an admin to raise the quota",
  "chủ trang đã dùng hết dung lượng được cấp (%s trên %s); hãy xoá bớt trang hoặc nhờ quản trị viên tăng hạn mức": "the page owner has used up their storage (%s of %s); delete some pages or ask an admin to raise the quota",
  "chữ tối đa %d ký tự": "text is at most %d characters",
  "css của component là chuỗi tối đa %d KB": "component css is a string of at most %d KB",

@@ -784,7 +784,16 @@ func (s *Service) RestoreIf(ctx context.Context, u auth.User, id string, accept 
 		return err
 	}
 	step := restoreStep(ctx, p)
-	g, err := s.changeAudience(ctx, u, id, accept, step.baseline, step.change)
+	g, err := s.changeAudience(ctx, u, id, accept, step.baseline, func(tx *sql.Tx) error {
+		if err := step.change(tx); err != nil {
+			return err
+		}
+		err := checkQuotaIn(ctx, tx, p.OwnerID, 0)
+		if qe := (*QuotaError)(nil); errors.As(err, &qe) {
+			qe.Restoring = true
+		}
+		return err
+	})
 	if err != nil {
 		return err
 	}

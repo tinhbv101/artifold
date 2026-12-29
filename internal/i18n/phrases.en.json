@@ -612,6 +612,8 @@
  "Đăng phiên bản": "Publish version",
  "Đất nung": "Terracotta",
  "Đặt hạn mức dung lượng": "Set storage quota",
+ "Đưa hạn mức dung lượng về mặc định": "Reset storage quota to the default",
+ "Đặt hạn mức dung lượng mặc định": "Set default storage quota",
  "Đổi chính sách lưu giữ không gian": "Change workspace retention policy",
  "Đổi thời gian giữ thùng rác": "Change trash retention",
  "Đổi trang cha": "Change parent page",
