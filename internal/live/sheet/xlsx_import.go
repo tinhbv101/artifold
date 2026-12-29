@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -21,6 +22,7 @@ const (
 	MaxImportBytes  = 5 << 20
 	importMaxSheets = 5
 	importMaxRows   = 2000
+	importLookPast  = 20_000
 	importMaxFiles  = 2000
 	importMaxPart   = 16 << 20
 	importMaxTotal  = 48 << 20
@@ -39,6 +41,8 @@ type impSheet struct {
 	cells map[[2]int]impCell
 	rows  int
 	cols  int
+
+	rowsCut, colsCut bool
 }
 
 type xText struct {
@@ -59,10 +63,10 @@ func (x xText) text() string {
 
 var errImportTooBig = errors.New("tệp .xlsx quá lớn khi giải nén")
 
-func parseXLSX(b []byte) ([]impSheet, error) {
+func parseXLSX(b []byte) (sheets []impSheet, more bool, err error) {
 	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
 	if err != nil || len(zr.File) > importMaxFiles {
-		return nil, errNotXLSX
+		return nil, false, errNotXLSX
 	}
 	files := map[string]*zip.File{}
 	for _, f := range zr.File {
@@ -107,24 +111,24 @@ func parseXLSX(b []byte) ([]impSheet, error) {
 		} `xml:"Relationship"`
 	}
 	if err := read("xl/workbook.xml", &wb); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err := read("xl/_rels/workbook.xml.rels", &rels); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var sst struct {
 		SI []xText `xml:"si"`
 	}
 	if files["xl/sharedStrings.xml"] != nil {
 		if err := read("xl/sharedStrings.xml", &sst); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	var dates []bool
 	if files["xl/styles.xml"] != nil {
 		var st impStyles
 		if err := read("xl/styles.xml", &st); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		dates = st.dateStyles()
 	}
@@ -143,24 +147,24 @@ func parseXLSX(b []byte) ([]impSheet, error) {
 		}
 		name := targets[s.RID]
 		if name == "" {
-			return nil, errNotXLSX
+			return nil, false, errNotXLSX
 		}
 		pr, err := open(name)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		sh, err := readWorksheet(pr, sst.SI, dates)
 		pr.rc.Close()
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		sh.name = s.Name
 		out = append(out, sh)
 	}
 	if len(out) == 0 {
-		return nil, errNotXLSX
+		return nil, false, errNotXLSX
 	}
-	return out, nil
+	return out, len(wb.Sheets) > len(out), nil
 }
 
 type partReader struct {
@@ -236,24 +240,39 @@ type impXCell struct {
 	Is xText  `xml:"is"`
 }
 
+// stoppedBy tells how reading ends at an error: past the last row that is imported, one of size only cuts the sheet there.
+func (sh impSheet) stoppedBy(err error, row int) (impSheet, error) {
+	switch {
+	case !errors.Is(err, errImportTooBig):
+		return impSheet{}, errNotXLSX
+	case row <= importMaxRows:
+		return impSheet{}, err
+	}
+	sh.rowsCut = true
+	return sh, nil
+}
+
 func readWorksheet(r io.Reader, shared []xText, dates []bool) (impSheet, error) {
 	sh := impSheet{cells: map[[2]int]impCell{}}
 	dec := xmlguard.NewDecoder(r)
-	row, col, seen := 0, 0, 0
+	row, col, seen, past := 0, 0, 0, 0
 	for {
 		tok, err := dec.Token()
 		if err == io.EOF {
 			return sh, nil
 		}
 		if err != nil {
-			if errors.Is(err, errImportTooBig) {
-				return impSheet{}, err
-			}
-			return impSheet{}, errNotXLSX
+			return sh.stoppedBy(err, row)
 		}
 		se, ok := tok.(xml.StartElement)
 		if !ok {
 			continue
+		}
+		if row > importMaxRows {
+			if past++; past > importLookPast {
+				sh.rowsCut = true
+				return sh, nil
+			}
 		}
 		switch se.Name.Local {
 		case "row":
@@ -265,25 +284,19 @@ func readWorksheet(r io.Reader, shared []xText, dates []bool) (impSheet, error) 
 					}
 				}
 			}
-			if n > importMaxRows {
-				return sh, nil
-			}
 			row, col = n, 0
 		case "c":
-			if seen++; seen > importMaxRows*MaxCols {
+			if seen++; row <= importMaxRows && seen > importMaxRows*MaxCols {
 				return impSheet{}, fmt.Errorf("tệp .xlsx có quá %d ô", importMaxRows*MaxCols)
 			}
 			var c impXCell
 			if err := dec.DecodeElement(&c, &se); err != nil {
-				return impSheet{}, errNotXLSX
+				return sh.stoppedBy(err, row)
 			}
 			col++
 			rr := row
 			if cc, rn, ok := parseA1(c.R); ok {
 				col, rr = cc, rn
-			}
-			if rr > importMaxRows || col > MaxCols || rr < 1 {
-				continue
 			}
 			x := impCell{value: cellValue(c.T, c.V, c.Is.text(), shared)}
 			if _, num := x.value.(float64); num && c.S >= 0 && c.S < len(dates) && dates[c.S] {
@@ -292,7 +305,15 @@ func readWorksheet(r io.Reader, shared []xText, dates []bool) (impSheet, error) 
 			if c.F != nil && strings.TrimSpace(c.F.Text) != "" {
 				x.formula = "=" + strings.ReplaceAll(strings.TrimSpace(c.F.Text), "_xlfn.", "")
 			}
-			if x.value == nil && x.formula == "" {
+			if x.value == nil && x.formula == "" || rr < 1 {
+				continue
+			}
+			if rr > importMaxRows {
+				sh.rowsCut = true
+				return sh, nil
+			}
+			if col > MaxCols {
+				sh.colsCut = true
 				continue
 			}
 			sh.cells[[2]int{rr, col}] = x
@@ -375,29 +396,39 @@ func importTabName(g *Grid, name string) string {
 }
 
 // Import reads the first sheets of an .xlsx file; the returned func adds them as new tabs, values and formulas, in one batch.
-func Import(file []byte) (func(recs []live.Record, newID func() string) ([]live.Op, string, error), error) {
-	sheets, err := parseXLSX(file)
+func Import(file []byte) (func(recs []live.Record, newID func() string) ([]live.Op, live.Imported, error), error) {
+	sheets, more, err := parseXLSX(file)
 	if err != nil {
 		return nil, &live.RefusedError{Reason: err.Error()}
 	}
-	return func(recs []live.Record, newID func() string) ([]live.Op, string, error) {
-		return importSheets(recs, sheets, newID)
+	return func(recs []live.Record, newID func() string) ([]live.Op, live.Imported, error) {
+		return importSheets(recs, sheets, more, newID)
 	}, nil
 }
 
-func importSheets(recs []live.Record, sheets []impSheet, newID func() string) ([]live.Op, string, error) {
+func importSheets(recs []live.Record, sheets []impSheet, more bool, newID func() string) ([]live.Op, live.Imported, error) {
 	g := Load(recs)
 	if len(g.tabs)+len(sheets) > MaxTabs {
-		sheets = sheets[:max(0, MaxTabs-len(g.tabs))]
+		sheets, more = sheets[:max(0, MaxTabs-len(g.tabs))], true
 	}
 	if len(sheets) == 0 {
-		return nil, "", &live.RefusedError{Reason: fmt.Sprintf("tối đa %d trang tính", MaxTabs)}
+		return nil, live.Imported{}, &live.RefusedError{Reason: fmt.Sprintf("tối đa %d trang tính", MaxTabs)}
 	}
 	ops, err := importOps(g, sheets, newID)
 	if err != nil {
-		return nil, "", &live.RefusedError{Reason: err.Error()}
+		return nil, live.Imported{}, &live.RefusedError{Reason: err.Error()}
 	}
-	return ops, importTabName(Load(recs), sheets[0].name), nil
+	done := live.Imported{Tab: importTabName(Load(recs), sheets[0].name)}
+	if more {
+		done.MaxSheets = len(sheets)
+	}
+	if slices.ContainsFunc(sheets, func(s impSheet) bool { return s.rowsCut }) {
+		done.MaxRows = importMaxRows
+	}
+	if slices.ContainsFunc(sheets, func(s impSheet) bool { return s.colsCut }) {
+		done.MaxCols = MaxCols
+	}
+	return ops, done, nil
 }
 
 func importOps(g *Grid, sheets []impSheet, newID func() string) ([]live.Op, error) {

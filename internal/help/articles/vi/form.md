@@ -16,4 +16,4 @@ Hỏi ý kiến thành viên hoặc người ngoài. Câu trả lời vào một
 
 ## Xem câu trả lời và đóng
 
-Bấm **Mở bảng câu trả lời** để xem, mỗi người trả lời là một dòng. Bấm **Đóng biểu mẫu** khi không nhận nữa. Mỗi biểu mẫu nhận tối đa 5.000 câu trả lời.
+Bấm **Mở bảng câu trả lời** để xem, mỗi người trả lời là một dòng. Gửi lại vì mạng yếu không tạo thêm dòng. Bấm **Đóng biểu mẫu** khi không nhận nữa. Mỗi biểu mẫu nhận tối đa 5.000 câu trả lời.

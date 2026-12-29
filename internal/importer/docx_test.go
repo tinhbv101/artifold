@@ -71,3 +71,35 @@ func TestDocxToBlocks(t *testing.T) {
 		t.Fatalf("skipped %+v", o.skipped)
 	}
 }
+
+func docxBody(t *testing.T, body string) []doc.Block {
+	t.Helper()
+	a, err := openZip(makeZip(t, entry("word/document.xml", `<w:document `+wNS+` xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><w:body>`+body+`</w:body></w:document>`)), DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outs, err := convertDocx(a, "x.docx", DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return outs[0].blocks
+}
+
+func TestDocxKeepsTextAroundWhatIsNested(t *testing.T) {
+	p := func(s string) string { return `<w:p><w:r><w:t>` + s + `</w:t></w:r></w:p>` }
+	cell := func(s string) string { return `<w:tc>` + s + `</w:tc>` }
+	inner := `<w:tbl><w:tr>` + cell(p("N1")) + cell(p("N2")) + `</w:tr></w:tbl>`
+	box := `<w:txbxContent><w:p><w:pPr><w:tabs><w:tab w:val="left"/></w:tabs></w:pPr><w:r><w:t>HOP</w:t></w:r></w:p></w:txbxContent>`
+	boxed := `<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>TRUOC </w:t><mc:AlternateContent><mc:Choice Requires="wps">` + box +
+		`</mc:Choice><mc:Fallback>` + box + `</mc:Fallback></mc:AlternateContent><w:t>SAU</w:t></w:r></w:p>`
+	for _, c := range []struct{ name, body, want string }{
+		{"table in a cell", `<w:tbl><w:tr>` + cell(p("COT1")) + cell(p("TRUOC")+inner+p("SAU")) + `</w:tr></w:tbl>`, "| COT1 | TRUOC N1 N2 SAU |"},
+		{"text box", boxed, "HOP\n\n## **TRUOC SAU**"},
+		{"text only in the older copy", `<w:p><w:r><mc:AlternateContent><mc:Choice Requires="wpi"><w:drawing/></mc:Choice><mc:Fallback>` + box + `</mc:Fallback></mc:AlternateContent></w:r></w:p>`, "HOP"},
+		{"text box in a cell", `<w:tbl><w:tr>` + cell(boxed) + cell(p("B")) + `</w:tr></w:tbl>`, "| HOP **TRUOC SAU** | B |"},
+	} {
+		if got := doc.ToMarkdown(docxBody(t, c.body)); !strings.Contains(got, c.want) || strings.Count(got, "HOP") > 1 {
+			t.Errorf("%s:\n%q lacks %q", c.name, got, c.want)
+		}
+	}
+}

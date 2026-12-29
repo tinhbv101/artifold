@@ -418,10 +418,16 @@ type DueTask struct {
 	Due               string
 }
 
-// DueOn lists the open tasks of documents, on any page not in the trash, given to someone for that day.
+// DueOn is DueBetween for one day.
 func (x *TaskIndex) DueOn(ctx context.Context, day time.Time) ([]DueTask, error) {
+	d := day.Format(time.DateOnly)
+	return x.DueBetween(ctx, d, d)
+}
+
+// DueBetween lists the open tasks of documents, on any page not in the trash, given to someone and due from one day through another.
+func (x *TaskIndex) DueBetween(ctx context.Context, from, to string) ([]DueTask, error) {
 	rs, err := x.db.QueryContext(ctx, `SELECT t.page_id, t.block_id, t.text, t.who, t.due FROM doc_tasks t JOIN pages p ON p.id = t.page_id
-		WHERE t.gone_at = 0 AND t.due <> '' AND t.due = ? AND t.done = 0 AND t.who <> 0 AND p.deleted_at IS NULL AND p.live_kind = ?`, day.Format(time.DateOnly), Kind.Name)
+		WHERE t.gone_at = 0 AND t.due <> '' AND t.due >= ? AND t.due <= ? AND t.done = 0 AND t.who <> 0 AND p.deleted_at IS NULL AND p.live_kind = ?`, from, to, Kind.Name)
 	if err != nil {
 		return nil, err
 	}

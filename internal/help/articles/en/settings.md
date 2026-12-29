@@ -24,7 +24,7 @@ Your choice applies on every device you sign in on. Exported files are always li
 2. Under **Frequency**, choose **Daily** or **Weekly**. Choose **Turn off** to stop.
 3. Click **Save**.
 
-It is sent at 8 a.m.; the weekly one on Mondays. If the server cannot send email yet, this section says so.
+It is sent at 8 a.m.; the weekly one on Mondays. It lists tasks due in the next 7 days and tasks overdue in the last 30 days, from task boards and documents. If the server cannot send email yet, this section says so.
 
 ## See your storage
 

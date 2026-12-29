@@ -67,6 +67,7 @@ var Labels = []struct{ Action, Label string }{
 	{ActionCreate, "Tạo trang"},
 	{"copy", "Tạo bản sao của trang"},
 	{ActionPublish, "Đăng phiên bản"},
+	{"version_delete", "Xoá phiên bản cũ"},
 	{ActionRename, "Đổi tên"},
 	{ActionDelete, "Chuyển vào thùng rác"},
 	{ActionRestore, "Khôi phục từ thùng rác"},

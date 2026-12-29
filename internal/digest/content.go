@@ -21,11 +21,12 @@ const (
 	maxItems  = 20
 	maxNotes  = 500
 	dueWindow = 7
+	lateDays  = 30
 )
 
-type dueCard struct {
-	page, card, title, due string
-	assignees              []int64
+type dueTask struct {
+	page, fragment, title, due string
+	assignees                  []int64
 }
 
 func (c Content) empty() bool {
@@ -37,15 +38,31 @@ func (c Content) empty() bool {
 	return true
 }
 
-// loadBoards reads each task board once and keeps assigned cards due from today through the next seven days.
-func (s *Service) loadBoards(ctx context.Context, now time.Time) []dueCard {
+// loadWork reads each task board once, and the tasks of documents, and keeps what is given to someone and due from thirty days ago
+// through the next seven days, by date.
+func (s *Service) loadWork(ctx context.Context, now time.Time) []dueTask {
+	from, to := now.AddDate(0, 0, -lateDays).Format(tasks.DateLayout), now.AddDate(0, 0, dueWindow).Format(tasks.DateLayout)
+	out := s.loadBoards(ctx, from, to)
+	if s.o.DocTasks != nil {
+		found, err := s.o.DocTasks(ctx, from, to)
+		if err != nil {
+			log.Printf("digest: tasks of documents: %v", err)
+		}
+		for _, t := range found {
+			out = append(out, dueTask{t.Page, "#block=" + url.QueryEscape(t.Block), t.Text, t.Due, []int64{t.Who}})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b dueTask) int { return cmp.Compare(a.due, b.due) })
+	return out
+}
+
+func (s *Service) loadBoards(ctx context.Context, from, to string) []dueTask {
 	ids, err := s.o.Pages.LivePageIDs(ctx, tasks.Kind.Name)
 	if err != nil {
 		log.Printf("digest: list task boards: %v", err)
 		return nil
 	}
-	from, to := now.Format(tasks.DateLayout), now.AddDate(0, 0, dueWindow).Format(tasks.DateLayout)
-	var out []dueCard
+	var out []dueTask
 	for _, id := range ids {
 		_, recs, err := s.o.Snapshot(ctx, id)
 		if err != nil {
@@ -59,12 +76,11 @@ func (s *Service) loadBoards(ctx context.Context, now time.Time) []dueCard {
 			}
 			for _, c := range b.Cards(col.ID) {
 				if c.Due >= from && c.Due <= to && len(c.Assignees) > 0 {
-					out = append(out, dueCard{id, c.ID, c.Title, c.Due, c.Assignees})
+					out = append(out, dueTask{id, "#card=" + url.QueryEscape(c.ID), c.Title, c.Due, c.Assignees})
 				}
 			}
 		}
 	}
-	slices.SortStableFunc(out, func(a, b dueCard) int { return cmp.Compare(a.due, b.due) })
 	return out
 }
 
@@ -80,7 +96,7 @@ func (s *Service) link(pageID, fragment string) string {
 	return s.o.AppOrigin + "/a/" + url.PathEscape(pageID) + fragment
 }
 
-func (s *Service) content(ctx context.Context, sub subscriber, now time.Time, boards []dueCard) (Content, error) {
+func (s *Service) content(ctx context.Context, sub subscriber, now time.Time, work []dueTask) (Content, error) {
 	greeting := sub.name
 	if greeting == "" {
 		greeting = sub.email
@@ -90,7 +106,14 @@ func (s *Service) content(ctx context.Context, sub subscriber, now time.Time, bo
 	if err != nil {
 		return c, err
 	}
-	due, err := s.taskSection(ctx, sub, boards)
+	coming, _ := slices.BinarySearchFunc(work, now.Format(tasks.DateLayout), func(t dueTask, day string) int { return cmp.Compare(t.due, day) })
+	missed := slices.Clone(work[:coming])
+	slices.Reverse(missed)
+	late, err := s.taskSection(ctx, sub, "Việc đã quá hạn", missed)
+	if err != nil {
+		return c, err
+	}
+	due, err := s.taskSection(ctx, sub, "Việc đến hạn trong 7 ngày tới", work[coming:])
 	if err != nil {
 		return c, err
 	}
@@ -98,7 +121,7 @@ func (s *Service) content(ctx context.Context, sub subscriber, now time.Time, bo
 	if err != nil {
 		return c, err
 	}
-	for _, sec := range []Section{notes, due, reviews, shared} {
+	for _, sec := range []Section{notes, late, due, reviews, shared} {
 		if len(sec.Items) > 0 {
 			c.Sections = append(c.Sections, sec)
 		}
@@ -226,9 +249,9 @@ func (s *Service) canView(ctx context.Context, uid int64, pageID string) (pages.
 	return p, err == nil, err
 }
 
-func (s *Service) taskSection(ctx context.Context, sub subscriber, boards []dueCard) (Section, error) {
-	sec := Section{Title: i18n.Phrase(sub.lang, "Việc đến hạn trong 7 ngày tới")}
-	for _, c := range boards {
+func (s *Service) taskSection(ctx context.Context, sub subscriber, title string, work []dueTask) (Section, error) {
+	sec := Section{Title: i18n.Phrase(sub.lang, title)}
+	for _, c := range work {
 		if !slices.Contains(c.assignees, sub.id) {
 			continue
 		}
@@ -243,7 +266,7 @@ func (s *Service) taskSection(ctx context.Context, sub subscriber, boards []dueC
 		if t, err := time.Parse(tasks.DateLayout, c.due); err == nil {
 			day = t.Format("02/01")
 		}
-		sec.add(i18n.Phrase(sub.lang, "{0} (hạn {1}) trong {2}", quote(c.title), day, quote(p.Title)), s.link(c.page, "#card="+url.QueryEscape(c.card)))
+		sec.add(i18n.Phrase(sub.lang, "{0} (hạn {1}) trong {2}", quote(c.title), day, quote(p.Title)), s.link(c.page, c.fragment))
 	}
 	return sec, nil
 }

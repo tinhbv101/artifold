@@ -266,7 +266,8 @@ func TestContentSectionsAndAccessRecheck(t *testing.T) {
 		card("k1", "Viết báo cáo", "2026-12-21", an.ID),
 		card("k2", "Việc xa", "2026-12-30", an.ID),
 		card("k3", "Việc của Bob", "2026-12-20", bob.ID),
-		card("k4", "Quá hạn", "2026-12-17", an.ID),
+		card("k4", "Việc trễ", "2026-12-17", an.ID),
+		card("k7", "Việc trễ quá lâu", "2026-11-17", an.ID),
 		card("k5", "Hạn hôm nay", "2026-12-18", an.ID),
 		{Coll: "columns", ID: "c9", Data: []byte(`{"at":"a9","title":"Xong"}`)},
 		{Coll: "cards", ID: "k6", Data: []byte(`{"column":"c9","at":"a0","title":"Đã làm xong","due":"2026-12-19","assignees":[` + strconv.FormatInt(an.ID, 10) + `]}`)},
@@ -290,6 +291,7 @@ func TestContentSectionsAndAccessRecheck(t *testing.T) {
 		"Chủ chia sẻ “Trang chia sẻ” với bạn",
 		"“Viết báo cáo” (hạn 21/12) trong “Bảng dự án”", "https://app.example.test/a/" + board.ID + "#card=k1",
 		"“Hạn hôm nay” (hạn 18/12)",
+		"Việc đã quá hạn", "“Việc trễ” (hạn 17/12) trong “Bảng dự án”",
 		"“Đề xuất” – Chủ nhờ bạn duyệt", "https://app.example.test/a/" + review.ID + "#review",
 	}
 	for _, w := range want {
@@ -297,7 +299,7 @@ func TestContentSectionsAndAccessRecheck(t *testing.T) {
 			t.Errorf("text lacks %q:\n%s", w, text)
 		}
 	}
-	for _, bad := range []string{"Đã làm xong", "Trang đã thu hồi", "Việc xa", "Việc của Bob", "Quá hạn", "Việc mật", "Bảng bí mật", "Đề xuất cũ", "xem giúp"} {
+	for _, bad := range []string{"Đã làm xong", "Trang đã thu hồi", "Việc xa", "Việc của Bob", "Việc trễ quá lâu", "Việc mật", "Bảng bí mật", "Đề xuất cũ", "xem giúp"} {
 		if strings.Contains(text, bad) {
 			t.Errorf("text has %q:\n%s", bad, text)
 		}

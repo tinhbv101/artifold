@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"teampages/internal/auth"
+	"teampages/internal/live"
 	"teampages/internal/pages"
 )
 
@@ -179,7 +180,8 @@ func snapshotAnswers(fields []Field, cells map[string]any, files map[string][]pa
 }
 
 // startRequest stores a response with a copy of the form's steps. A submitter named beside others is left out of the copy.
-func (s *Service) startRequest(ctx context.Context, formID string, by int64, answers []Answer, fl Flow) (int64, error) {
+func (s *Service) startRequest(ctx context.Context, formID string, from live.Submitter, sum string, answers []Answer, fl Flow) (int64, error) {
+	by := from.UserID
 	data, err := json.Marshal(answers)
 	if err != nil {
 		return 0, err
@@ -193,6 +195,9 @@ func (s *Service) startRequest(ctx context.Context, formID string, by int64, ans
 		if err := tx.QueryRowContext(ctx, `INSERT INTO form_requests(form_id, title, submitter_id, answers, status, step, created_at, mirror_at)
 			VALUES (?1, (SELECT title FROM pages WHERE id = ?1), ?, ?, ?, 1, ?, ?) RETURNING id`,
 			formID, by, string(data), StatusRunning, now, now).Scan(&id); err != nil {
+			return err
+		}
+		if err := s.remember(ctx, tx, formID, from, sum, id); err != nil {
 			return err
 		}
 		for i, st := range fl.Steps {

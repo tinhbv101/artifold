@@ -152,6 +152,8 @@ type viewData struct {
 	FrameURL         string
 	Version          int // previewed old version; 0 when showing the current one
 	Versions         []pages.Version
+	OldVersions      int
+	OldBytes         int64
 	Comments         []pages.Comment
 	Backlinks        []pages.Page
 	RefreshMs        int64

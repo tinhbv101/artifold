@@ -209,3 +209,53 @@ test('a link to a row or a comment that comes before the data opens the row once
     assert.equal(shown(), title);
   }
 });
+
+test('numbers are typed, shown and typed again the Vietnamese way', () => {
+  const p = { id: 'n', type: 'number' };
+  for (const [typed, want] of [['1.500', 1500], ['1.500.000', 1500000], ['1.234,5', 1234.5], ['1,5', 1.5], ['1.5', 1.5], ['0.500', 0.5], ['-2.000', -2000], ['1 500', 1500], ['12', 12]]) {
+    eq(B.parseInput(p, typed), { ok: true, v: want }, typed);
+  }
+  assert.equal(B.parseInput(p, 'abc').ok, false);
+  for (const n of [1.125, 1500, -0.25, 1e-7, 1234567.891]) {
+    eq(B.editOp({ id: 'r', n }, p, B.numberText(n)), { ok: true, ops: [] }, `opening and leaving ${n} changes nothing`);
+  }
+  assert.equal(B.cell(p, { n: 1.125 }, {}).text, '1,125');
+});
+
+test('a filter on a choice, a person or a relation takes the id as picked, and a name typed before', () => {
+  const st = sample();
+  st.props.who = { at: 'zz', name: 'Ai', type: 'person' };
+  st.rows.r1.who = [3];
+  const m = B.model(st), c = ctxOf(st);
+  const q = (prop, op, val) => titles(B.query(m.rows, { filters: [{ prop, op, val }] }, m.props, c));
+  eq(q('st', 'contains', 'o1'), ['Gamma']);
+  eq(q('st', 'eq', 'o1'), ['Gamma']);
+  eq(q('st', 'contains', 'mớ'), ['Gamma']);
+  eq(q('st', 'contains', ''), ['Gamma', 'alpha', 'Beta']);
+  for (const val of [3, '3', 'An', 'an']) {
+    eq(q('who', 'contains', val), ['Gamma'], String(val));
+    eq(q('who', 'eq', val), ['Gamma'], String(val));
+    eq(q('who', 'neq', val), ['alpha', 'Beta'], String(val));
+  }
+  eq(q('pr', 'contains', 'x1'), ['alpha']);
+  eq(q('pr', 'eq', 'Web'), ['alpha']);
+  eq(q('pts', 'contains', '3'), ['Gamma']);
+});
+
+test('search in the table reads every column as it is shown', () => {
+  const st = sample(), m = B.model(st), c = ctxOf(st);
+  const find = (q, view = {}) => titles(B.search(m.rows, q, view, m.props, c));
+  eq(find('xong'), ['alpha']);
+  eq(find('05/12/2026'), ['Gamma', 'Beta']);
+  eq(find('web'), ['alpha']);
+  eq(find('BETA'), ['Beta']);
+  eq(find('xong', { props: ['title', 'pts'] }), []);
+  eq(find(''), ['Gamma', 'alpha', 'Beta']);
+  eq(titles(B.search(m.rows, 'quyền', {}, m.props, ctxOf(st, false))), []);
+});
+
+test('what an import left out is said after it', () => {
+  eq(L.importNotes({}), '');
+  const said = L.importNotes({ max_rows: 2000, max_cols: 100, max_sheets: 5, unread: 3 });
+  for (const part of ['2000 dòng đầu', '100 cột đầu', '5 trang tính đầu', '3 ô']) assert.ok(said.includes(part), said);
+});

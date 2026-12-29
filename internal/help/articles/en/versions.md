@@ -15,6 +15,15 @@ If the page has a public link, the new version shows there at once. Whoever alre
 1. Click the version number under the page title to open **Version history**.
 2. Click **Preview** to look at a version, or **Restore** to make it current.
 
+## Delete old versions
+
+The page owner can delete old versions to get storage back.
+
+1. Open **Version history**.
+2. Click **Delete** next to a version, or **Delete all old versions**.
+
+A deleted version cannot be brought back. The current version and the one people were asked to confirm reading are always kept. Unlock a locked page first.
+
 ## Compare two versions
 
 In **Version history**, choose two versions and click **Compare**. You see each changed line; **Visual comparison** puts both side by side.

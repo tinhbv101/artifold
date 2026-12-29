@@ -22,6 +22,9 @@ func (h pageHandlers) pageAt(r *http.Request, u auth.User) (pages.Page, int, err
 	if err != nil || v < 1 || v > p.CurrentVersion {
 		return pages.Page{}, 0, pages.ErrNotFound
 	}
+	if _, err := h.d.Pages.VersionAuthor(r.Context(), p.ID, v); err != nil {
+		return pages.Page{}, 0, err
+	}
 	return p, v, nil
 }
 
@@ -39,6 +42,12 @@ func (h pageHandlers) versionsDialog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.Page, v.Versions, v.CanEdit = p, versions, p.MyRole >= pages.RoleEdit && p.DeletedAt == nil && p.LockedAt == nil
+	v.IsOwner = p.MyRole == pages.RoleOwner && v.CanEdit
+	for _, x := range versions {
+		if !x.Kept {
+			v.OldVersions, v.OldBytes = v.OldVersions+1, v.OldBytes+x.SizeBytes
+		}
+	}
 	render(w, "versions", "versions-dialog", http.StatusOK, v)
 }
 
@@ -49,4 +58,25 @@ func (h pageHandlers) restoreVersion(r *http.Request, u auth.User, id string) (s
 	}
 	_, err = h.d.Pages.RestoreVersion(r.Context(), u, id, n)
 	return "/a/" + id, err
+}
+
+// deleteVersion deletes the version in the path, or without one every old version, and shows the list again.
+func (h pageHandlers) deleteVersion(w http.ResponseWriter, r *http.Request) {
+	u, _ := auth.UserFrom(r.Context())
+	id, err := r.PathValue("id"), error(nil)
+	if raw := r.PathValue("v"); raw == "" {
+		err = h.d.Pages.DeleteOldVersions(r.Context(), u, id)
+	} else if n, bad := strconv.Atoi(raw); bad != nil || n < 1 {
+		err = pages.ErrNotFound
+	} else {
+		err = h.d.Pages.DeleteVersion(r.Context(), u, id, n)
+	}
+	switch {
+	case err != nil:
+		h.fail(w, r, err)
+	case r.Header.Get("HX-Request") == "true":
+		h.versionsDialog(w, r)
+	default:
+		http.Redirect(w, r, "/a/"+id, http.StatusSeeOther)
+	}
 }

@@ -96,7 +96,7 @@ func TestCSVBecomesSheetSeedWithoutFormulas(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed := string(outs[0].seed)
-	for _, want := range []string{`"Việc"`, `"Tên"`, `"'=HYPERLINK(\"x\")"`, `"''trích"`, `"12"`} {
+	for _, want := range []string{`"Việc"`, `"Tên"`, `"'=HYPERLINK(\"x\")"`, `"''trích"`, `"An",12,`} {
 		if !strings.Contains(seed, want) {
 			t.Errorf("seed %s lacks %s", seed, want)
 		}

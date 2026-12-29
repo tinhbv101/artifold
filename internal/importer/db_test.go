@@ -3,10 +3,12 @@ package importer
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"teampages/internal/live"
 	livedb "teampages/internal/live/db"
+	"teampages/internal/live/sheet"
 )
 
 func TestCSVAsDatabase(t *testing.T) {
@@ -36,5 +38,25 @@ func TestCSVAsDatabase(t *testing.T) {
 	}
 	if st := e.run(t, u, "Bảng.csv", []byte("a,b\n1,2\n")); st.Created[0].Kind != "sheet" {
 		t.Fatalf("plain csv kind = %s", st.Created[0].Kind)
+	}
+}
+
+func TestAFileCutOnImportIsListedAsSkipped(t *testing.T) {
+	e := newEnv(t, DefaultLimits)
+	u := e.user(t, "a@example.com")
+	if _, err := e.svc.StartAs(u, "Dài.csv", []byte("Tên;Số\n"+strings.Repeat("An;1\n", 2001)), "db"); err != nil {
+		t.Fatal(err)
+	}
+	st, err := e.svc.Wait(context.Background(), u.ID)
+	if err != nil || len(st.Created) != 1 || len(st.Skipped) != 1 || st.Skipped[0].Reason != "chỉ nhập 2000 dòng đầu" {
+		t.Fatalf("status = %+v %v", st, err)
+	}
+	st = e.run(t, u, "Bảng.csv", []byte("a;b\n1;2\n"))
+	v, err := e.live.View(context.Background(), u.ID, st.Created[0].ID, "sheet")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sheet.Text(v.Records); !strings.Contains(got, "b") || strings.Contains(got, ";") {
+		t.Errorf("a sheet from a semicolon file holds %q", got)
 	}
 }

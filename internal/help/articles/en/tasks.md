@@ -17,7 +17,7 @@ Drag a card to another column, or use Alt and the arrow keys. You can also choos
 
 ## Done column
 
-Click the ✓ at the top of a column (**Mark as the done column (no due reminders)**). Cards there no longer get reminders.
+Click the ✓ at the top of a column (**Mark as the done column (no due reminders)**). Cards there no longer get reminders or show as overdue.
 
 ## Change the view and filter
 

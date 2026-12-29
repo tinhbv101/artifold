@@ -2,11 +2,9 @@ package importer
 
 import (
 	"bytes"
-	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"path"
 	"regexp"
 	"strings"
@@ -19,7 +17,6 @@ import (
 
 const (
 	maxCSVRows = 2000
-	maxCSVCols = sheet.MaxCols
 )
 
 var (
@@ -121,53 +118,21 @@ func tabName(title string) string {
 	return "Dữ liệu"
 }
 
-func cellInput(s string) any {
-	if s == "" {
-		return nil
-	}
-	s = truncate(s, sheet.MaxInputRunes-1)
-	if strings.HasPrefix(s, "=") || strings.HasPrefix(s, "'") {
-		return "'" + s
-	}
-	return s
-}
-
 func convertCSV(a *archive, name string, lim Limits) ([]output, error) {
 	text, err := readText(a, name, lim)
 	if err != nil {
 		return nil, err
 	}
+	table, err := livedb.ParseSheetCSV([]byte(text))
+	if err != nil {
+		return nil, fmt.Errorf("CSV lỗi: %w", err)
+	}
 	o := output{title: titleOf(name), kind: sheet.Kind.Name}
-	r := csv.NewReader(strings.NewReader(text))
-	r.LazyQuotes, r.FieldsPerRecord = true, -1
-	var rows [][]any
-	wide := false
-	for {
-		rec, err := r.Read()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("CSV lỗi: %w", err)
-		}
-		if len(rows) == maxCSVRows {
-			o.skipped = append(o.skipped, Skipped{name, fmt.Sprintf("chỉ nhập %d dòng đầu", maxCSVRows)})
-			break
-		}
-		if len(rec) > maxCSVCols {
-			rec = rec[:maxCSVCols]
-			wide = true
-		}
-		row := make([]any, len(rec))
-		for i, c := range rec {
-			row[i] = cellInput(c)
-		}
-		rows = append(rows, row)
+	if len(table.Rows) > maxCSVRows {
+		table.Rows, table.RowsCut = table.Rows[:maxCSVRows], true
 	}
-	if wide {
-		o.skipped = append(o.skipped, Skipped{name, fmt.Sprintf("chỉ nhập %d cột đầu", maxCSVCols)})
-	}
-	tab, err := json.Marshal(rows)
+	o.skipped = cutNotes(name, table, maxCSVRows, sheet.MaxCols)
+	tab, err := json.Marshal(table.SheetRows())
 	if err != nil {
 		return nil, err
 	}
@@ -180,6 +145,16 @@ func convertCSV(a *archive, name string, lim Limits) ([]output, error) {
 	return []output{o}, nil
 }
 
+func cutNotes(name string, table livedb.CSV, rows, cols int) (out []Skipped) {
+	if table.RowsCut {
+		out = append(out, Skipped{name, fmt.Sprintf("chỉ nhập %d dòng đầu", rows)})
+	}
+	if table.ColsCut {
+		out = append(out, Skipped{name, fmt.Sprintf("chỉ nhập %d cột đầu", cols)})
+	}
+	return out
+}
+
 func convertCSVDB(a *archive, name string, lim Limits) ([]output, error) {
 	text, err := readText(a, name, lim)
 	if err != nil {
@@ -189,9 +164,13 @@ func convertCSVDB(a *archive, name string, lim Limits) ([]output, error) {
 	if err != nil {
 		return nil, fmt.Errorf("CSV lỗi: %w", err)
 	}
-	seed, err := livedb.SeedFromCSV(table)
+	seed, lost, err := livedb.SeedFromCSV(table)
 	if err != nil {
 		return nil, fmt.Errorf("CSV lỗi: %w", err)
 	}
-	return []output{{title: titleOf(name), kind: livedb.Kind.Name, seed: seed}}, nil
+	o := output{title: titleOf(name), kind: livedb.Kind.Name, seed: seed, skipped: cutNotes(name, table, len(table.Rows)-1, livedb.MaxCSVCols)}
+	if lost > 0 {
+		o.skipped = append(o.skipped, Skipped{name, fmt.Sprintf("%d ô bị bỏ vì cột không có tên", lost)})
+	}
+	return []output{o}, nil
 }

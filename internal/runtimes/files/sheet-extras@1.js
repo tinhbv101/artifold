@@ -255,14 +255,20 @@
     return ops;
   }
 
-  function parseCSV(text) {
+  function csvSep(text) {
+    let best = ',', same = 0, wide = 0;
+    for (const sep of [';', ',', '\t']) {
+      const [head = [], ...rest] = parseCSV(text, sep, 21), n = 1 + rest.filter((r) => r.length === head.length).length;
+      if (head.length > 1 && (n > same || (n === same && head.length > wide))) [best, same, wide] = [sep, n, head.length];
+    }
+    return best;
+  }
+  function parseCSV(text, sep = csvSep(text), max = Infinity) {
     const s = String(text).replace(/^\uFEFF/, '');
     if (!s.trim()) return [];
-    const line = s.split(/\r?\n/, 1)[0], count = (ch) => line.split(ch).length;
-    const sep = count('\t') > 1 ? '\t' : count(';') > count(',') ? ';' : ',';
     const rows = [];
     let row = [], cell = '', q = false;
-    for (let i = 0; i < s.length; i++) {
+    for (let i = 0; i < s.length && rows.length < max; i++) {
       const ch = s[i];
       if (q) {
         if (ch === '"' && s[i + 1] === '"') cell += '"', i++;
@@ -282,11 +288,29 @@
     const base = String(name).replace(/['![\]*?/\\:]/g, '_').trim().slice(0, 50) || loc('Nhập');
     for (let n = 1; ; n++) if (!g.tabByName(n === 1 ? base : `${base} (${n})`)) return n === 1 ? base : `${base} (${n})`;
   }
-  function csvImportOps(ctx, name, rows) {
+  const CSV_NUM = /^[-+]?[\d.,]+$/, CSV_CODE = /^(\+|-?(0\d|\d{16}))/, CSV_UNCLEAR = /^[-+]?[1-9]\d{0,2},\d{3}$/;
+  const CSV_DECIMAL = /^[-+]?(\d*\.(\d{1,2}|\d{4,})|0\.\d+|\d{4,}\.\d+)$/;
+  const CSV_GROUPED = /^[-+]?(\d{1,3}(\.\d{3}){2,}|\d*,\d+|\d{1,3}(\.\d{3})+,\d+)$/, CSV_ONE_GROUP = /^[-+]?[1-9]\d{0,2}\.\d{3}$/;
+  function csvDots(vals, semicolons) {
+    if (vals.some((v) => CSV_DECIMAL.test(v))) return 'decimal';
+    if (semicolons || vals.some((v) => CSV_GROUPED.test(v) && !CSV_UNCLEAR.test(v))) return 'groups';
+    const one = vals.filter((v) => CSV_ONE_GROUP.test(v)), round = one.filter((v) => v.endsWith('0')).length;
+    return !round ? 'decimal' : round === one.length ? 'groups' : 'unclear';
+  }
+  function csvCells(rows, semicolons) {
+    const width = rows.reduce((n, r) => Math.max(n, r.length), 0), body = rows.slice(1);
+    const dots = Array.from({ length: width }, (_, i) => csvDots(body.map((r) => (r[i] || '').trim()), semicolons));
+    return rows.map((r) => r.map((raw, i) => {
+      const t = raw.replace(/^'(?=[=+\-@\t\r])/, ''), v = t.trim();
+      const unclear = (dots[i] !== 'groups' && CSV_UNCLEAR.test(v)) || (dots[i] === 'unclear' && CSV_ONE_GROUP.test(v));
+      if (/^[=']/.test(t) || (CSV_NUM.test(v) && (CSV_CODE.test(v) || unclear))) return "'" + t;
+      return dots[i] !== 'groups' && /^-?\d*\.\d+$/.test(v) ? v.replace('.', ',') : t;
+    }));
+  }
+  function csvImportOps(ctx, name, rows, semicolons = false) {
     const add = X.addTabOps(ctx, freeName(ctx.grid, name)), tabId = add.find((o) => o.coll === 'tabs').id;
     const st = L.applyOps(ctx.state, add).state, c2 = { state: st, grid: E.loadGrid(st), id: ctx.id };
-    const safe = rows.map((r) => r.map((t) => (/^[=']/.test(t) ? "'" + t : t)));
-    return X.order([...add, ...X.pasteOps(c2, tabId, { t: 0, b: 0, l: 0, r: 0 }, X.textClip(safe))]);
+    return X.order([...add, ...X.pasteOps(c2, tabId, { t: 0, b: 0, l: 0, r: 0 }, X.textClip(csvCells(rows, semicolons)))]);
   }
 
   const PROTECTED = loc('Vùng ô được bảo vệ — chỉ chủ trang và người được cấp quyền mới sửa được');
@@ -785,16 +809,17 @@
           const r = await fetch(`/t/${S.token}/_live/import`, { method: 'POST', body: await file.arrayBuffer() }), j = await r.json();
           if (!r.ok) return S.toast(j.error || loc('Không nhập được tệp'));
           pendingTab = j.tab;
-          S.toast(loc(`Đã nhập "{0}"`, j.tab));
+          const left = (window.Live.importNotes?.(j) ?? '');
+          S.toast(loc(`Đã nhập "{0}"`, j.tab) + left, left ? 15000 : undefined);
         } catch (_) {
           S.toast(loc('Mất kết nối — chưa nhập được tệp'));
         }
         return;
       }
-      const rows = parseCSV(await file.text());
+      const text = await file.text(), sep = csvSep(text), rows = parseCSV(text, sep);
       if (!rows.length) return S.toast(loc('Tệp trống'));
       const tabName = freeName(S.data, name);
-      const ok = S.run(() => csvImportOps(S.ctx(), name, rows));
+      const ok = S.run(() => csvImportOps(S.ctx(), name, rows, sep === ';'));
       const t = S.grid.tabByName(tabName);
       if (ok && t) S.switchTab(t.id);
     }

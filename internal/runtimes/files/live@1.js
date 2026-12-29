@@ -724,7 +724,13 @@
     return box;
   }
 
-  window.Live = { icon, flyout, connect, applyOps, invert, Outbox, netSkipped, recordsToOps, get connections() { return [...conns]; } };
+  function importNotes(done) {
+    return [done.max_rows > 0 && loc('Chỉ nhập {0} dòng đầu.', done.max_rows), done.max_cols > 0 && loc('Chỉ nhập {0} cột đầu.', done.max_cols),
+      done.max_sheets > 0 && loc('Chỉ nhập {0} trang tính đầu.', done.max_sheets), done.unread > 0 && loc('{0} ô không đọc được nên để trống.', done.unread)]
+      .filter(Boolean).map((text) => ' ' + text).join('');
+  }
+
+  window.Live = { icon, importNotes, flyout, connect, applyOps, invert, Outbox, netSkipped, recordsToOps, get connections() { return [...conns]; } };
 
   const liveDir = typeof document !== 'undefined' ? /^(.*\/)live@1\.js(?:[?#].*)?$/.exec(document.currentScript?.src || '')?.[1] : null;
   if (liveDir && typeof parent !== 'undefined' && parent !== self) {

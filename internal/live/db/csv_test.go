@@ -60,8 +60,8 @@ func TestImportMatchesAndAddsProperties(t *testing.T) {
 		t.Fatal(err)
 	}
 	ops, name, err := build(recs, ider())
-	if err != nil || name != "4 dòng" {
-		t.Fatalf("build = %q %v", name, err)
+	if err != nil || name != (live.Imported{Rows: 4}) {
+		t.Fatalf("build = %+v %v", name, err)
 	}
 	d := Load(apply(t, recs, ops))
 	var got []string
@@ -176,7 +176,7 @@ func TestSeedFromCSV(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seed, err := SeedFromCSV(table)
+	seed, _, err := SeedFromCSV(table)
 	if err != nil {
 		t.Fatal(err)
 	}

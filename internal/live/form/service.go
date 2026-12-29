@@ -283,7 +283,7 @@ func (s *Service) admit(ctx context.Context, f *Form, fl Flow, by live.Submitter
 
 // Submit validates one response and appends it to the form's sheet. On a form with approval steps it first stores a
 // request, and on one that marks its answers a result, so a sheet that cannot be written for a moment does not lose it.
-// A marked answer sent again under its id gets 200 and the first result, or 409 when the answers differ.
+// A response sent again under its id gets 200 and the first reply, or 409 when the answers differ.
 func (s *Service) Submit(ctx context.Context, formID string, by live.Submitter, answers map[string]json.RawMessage) (int, any) {
 	defer s.lock(formID)()
 	if reply, err := s.sentBefore(ctx, formID, by, answers); errors.Is(err, errSentOther) {
@@ -340,11 +340,15 @@ func (s *Service) Submit(ctx context.Context, formID string, by live.Submitter, 
 	if len(files) > 0 {
 		ctx = context.WithoutCancel(ctx)
 	}
+	sum, err := answersSum(answers)
+	if err != nil {
+		return s.broke(formID, err)
+	}
 	store := func(sent []Answer) (stored, error) { return stored{}, nil }
 	switch {
 	case len(fl.Steps) > 0:
 		store = func(sent []Answer) (stored, error) {
-			id, err := s.startRequest(ctx, formID, by.UserID, sent, fl)
+			id, err := s.startRequest(ctx, formID, by, sum, sent, fl)
 			return stored{"form_requests", id}, err
 		}
 	case quiz.On:
@@ -353,7 +357,7 @@ func (s *Service) Submit(ctx context.Context, formID string, by live.Submitter, 
 			return stored{"form_quiz_results", id}, err
 		}
 	}
-	status, reply := s.keep(ctx, formID, sheetID, by, who, f, store, snapshotAnswers(asked, cells, files))
+	status, reply := s.keep(ctx, formID, sheetID, by, sum, who, f, store, snapshotAnswers(asked, cells, files))
 	if status != http.StatusCreated {
 		if err := s.pages.ReleaseFormFiles(ctx, files); err != nil {
 			log.Printf("form submit %s: %v", formID, err)
@@ -374,7 +378,7 @@ type stored struct {
 	id    int64
 }
 
-func (s *Service) keep(ctx context.Context, formID, sheetID string, by live.Submitter, who string, f *Form, store func([]Answer) (stored, error), answers []Answer) (int, any) {
+func (s *Service) keep(ctx context.Context, formID, sheetID string, by live.Submitter, sum, who string, f *Form, store func([]Answer) (stored, error), answers []Answer) (int, any) {
 	own, err := store(answers)
 	switch {
 	case errors.Is(err, errOutOfTries):
@@ -397,7 +401,12 @@ func (s *Service) keep(ctx context.Context, formID, sheetID string, by live.Subm
 		cells := s.answerCells(answers)
 		cells[TimeKey] = "'" + s.now().In(zone).Format(sheetTime)
 		cells[WhoKey] = "'" + who
-		lay, err = s.appendRow(ctx, sheetID, f, cells)
+		ctx = context.WithoutCancel(ctx)
+		if lay, err = s.appendRow(ctx, sheetID, f, cells); err == nil {
+			if err := s.remember(ctx, s.db, formID, by, sum, 0); err != nil {
+				log.Printf("form submit %s: %v", formID, err)
+			}
+		}
 	}
 	var refused *live.RefusedError
 	full := errors.Is(err, live.ErrLimit) || errors.Is(err, sheet.ErrTooMany)

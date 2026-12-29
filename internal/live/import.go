@@ -12,6 +12,17 @@ import (
 
 const maxImportBody = 5 << 20
 
+// Imported tells what a file added and what was left out of it: MaxRows, MaxCols and MaxSheets are set to the limit that cut
+// the file, Unread counts the values that did not fit their column.
+type Imported struct {
+	Tab       string `json:"tab,omitempty"`
+	Rows      int    `json:"rows,omitempty"`
+	MaxRows   int    `json:"max_rows,omitempty"`
+	MaxCols   int    `json:"max_cols,omitempty"`
+	MaxSheets int    `json:"max_sheets,omitempty"`
+	Unread    int    `json:"unread,omitempty"`
+}
+
 var importSlots = make(chan struct{}, 2)
 
 func (s *Server) importFile(w http.ResponseWriter, r *http.Request, rawTok string) {
@@ -72,11 +83,11 @@ func (s *Server) importFile(w http.ResponseWriter, r *http.Request, rawTok strin
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
 		return
 	}
-	var added string
+	var added Imported
 	seq, err := s.edit(r.Context(), lt.PageID, k, a, k.MaxRecords+1, func(_ int64, recs []Record) ([]Op, error) {
 		n := 0
-		ops, name, err := build(recs, func() string { n++; return "x" + hex.EncodeToString(prefix) + ":" + strconv.Itoa(n) })
-		added = name
+		ops, done, err := build(recs, func() string { n++; return "x" + hex.EncodeToString(prefix) + ":" + strconv.Itoa(n) })
+		added = done
 		return ops, err
 	})
 	switch {
@@ -88,6 +99,9 @@ func (s *Server) importFile(w http.ResponseWriter, r *http.Request, rawTok strin
 		log.Printf("live import %s: %v", lt.PageID, err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": statusText[http.StatusInternalServerError]})
 	default:
-		writeJSON(w, http.StatusOK, map[string]any{"seq": seq, "tab": added})
+		writeJSON(w, http.StatusOK, struct {
+			Seq int64 `json:"seq"`
+			Imported
+		}{seq, added})
 	}
 }

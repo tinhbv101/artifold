@@ -39,7 +39,14 @@
   const option = (p, id) => list(p?.options).find((o) => isObj(o) && o.id === id) || null;
   const ids = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : typeof v === 'string' && v ? [v] : []);
   const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-  const fmtNum = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 1e6) / 1e6));
+  const lower = (v) => String(v).toLocaleLowerCase('vi');
+  const numberText = (n) => String(n).replace('.', ',');
+  const fmtNum = (n) => numberText(Number.isInteger(n) ? n : Math.round(n * 1e6) / 1e6);
+  const GROUPED = /^[+-]?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/;
+  function parseNumber(text) {
+    const t = String(text).replace(/\s/g, '');
+    return t ? Number((GROUPED.test(t) ? t.replaceAll('.', '') : t).replace(',', '.')) : NaN;
+  }
 
   function related(p, row, ctx) {
     const ref = ctx?.refs?.get(p.target);
@@ -104,10 +111,18 @@
     const empty = raw === undefined || raw === '' || (Array.isArray(raw) && !raw.length);
     const val = f.val ?? '';
     const has = () => {
-      if (p.type === 'select' || p.type === 'multi' || p.type === 'relation') return ids(raw).includes(String(val));
-      if (p.type === 'person') return list(raw).includes(Number(val));
+      const named = (xs, key) => list(xs).some((x) => lower(x[key]) === lower(val));
+      if (p.type === 'select' || p.type === 'multi') return ids(raw).includes(String(val));
+      if (p.type === 'relation') return ids(raw).includes(String(val)) || named(c.rows, 'title');
+      if (p.type === 'person') return list(raw).includes(Number(val)) || named(c.people, 'name');
       if (c.num !== undefined && val !== '' && Number.isFinite(Number(val))) return c.num === Number(val);
-      return c.text.toLocaleLowerCase('vi') === String(val).toLocaleLowerCase('vi');
+      return lower(c.text) === lower(val);
+    };
+    const contains = () => {
+      if ((p.type === 'select' || p.type === 'multi') && option(p, val)) return has();
+      if (p.type === 'person' && val !== '' && Number.isInteger(Number(val))) return has();
+      if (p.type === 'relation' && has()) return true;
+      return lower(c.text).includes(lower(typeof val === 'number' ? numberText(val) : val));
     };
     const cmp = () => (c.num !== undefined ? c.num - Number(val) : c.text < String(val) ? -1 : c.text > String(val) ? 1 : 0);
     switch (f.op) {
@@ -117,7 +132,7 @@
       case 'unchecked': return raw !== 1;
       case 'eq': return has();
       case 'neq': return !has();
-      case 'contains': return c.text.toLocaleLowerCase('vi').includes(String(val).toLocaleLowerCase('vi'));
+      case 'contains': return contains();
       case 'gt': return !empty && val !== '' && cmp() > 0;
       case 'lt': return !empty && val !== '' && cmp() < 0;
     }
@@ -145,6 +160,14 @@
     if (!want.length) return [TITLE, ...props];
     const out = want.map((id) => (id === 'title' ? TITLE : props.find((p) => p.id === id))).filter(Boolean);
     return out.some((p) => p.id === 'title') ? out : [TITLE, ...out];
+  }
+
+  function search(rows, text, view, props, ctx) {
+    const q = lower(text).trim();
+    if (!q) return rows;
+    const cols = visible(view, props);
+    const shown = (p, c) => (c.denied || p.type === 'checkbox' ? '' : p.type === 'date' ? c.text.split('-').reverse().join('/') : c.text);
+    return rows.filter((r) => cols.some((p) => lower(shown(p, cell(p, r, ctx))).includes(q)));
   }
 
   function groups(rows, p) {
@@ -206,7 +229,7 @@
       case 'url': return t && !/^https?:\/\//i.test(t) ? { ok: false, error: loc('Liên kết phải bắt đầu bằng http:// hoặc https://') } : { ok: true, v: t || null };
       case 'number': {
         if (!t) return { ok: true, v: null };
-        const n = Number(t.replace(/\s/g, '').replace(',', '.'));
+        const n = parseNumber(t);
         return Number.isFinite(n) ? { ok: true, v: n } : { ok: false, error: loc('Cần một số') };
       }
       case 'date': {
@@ -298,7 +321,7 @@
 
   window.DbEdit = {
     TYPES, FNS, OPS, COLORS, VIEW_TYPES, TITLE, NO_ACCESS, timelineProps, timelineItems, timelineOps,
-    model, refModel, option, cell, matches, query, visible, groups, moveOps, newRowOps, newPropOps, parseInput, editOp, toggleOp, addOptionOps,
+    model, refModel, option, cell, matches, query, search, numberText, parseNumber, visible, groups, moveOps, newRowOps, newPropOps, parseInput, editOp, toggleOp, addOptionOps,
     monthGrid, bodyOps, pageId, targets, rollup,
   };
 })();

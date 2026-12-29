@@ -17,7 +17,19 @@ type docxRel struct {
 	external bool
 }
 
+// docxPara is a paragraph being read; one in a text box starts while the one around it is still open.
+type docxPara struct {
+	inRun, inT, bold, ital bool
+	style, numID, ilvl     string
+	link, alt              string
+	runs                   []doc.Run
+	images                 []doc.Block
+}
+
 type docxConv struct {
+	docxPara
+	around []docxPara
+
 	a       *archive
 	lim     Limits
 	b       builder
@@ -25,16 +37,14 @@ type docxConv struct {
 	bullets map[string]map[string]bool
 	rels    map[string]docxRel
 
-	inRun, inT, bold, ital bool
-	style, numID, ilvl     string
-	link, alt              string
-	runs                   []doc.Run
-	images                 []doc.Block
-	tables                 int
-	rows                   [][][]doc.Run
-	row                    [][]doc.Run
-	cell                   []doc.Run
-	stop                   error
+	found    int
+	copies   []int
+	skipping int
+	tables   int
+	rows     [][][]doc.Run
+	row      [][]doc.Run
+	cell     []doc.Run
+	stop     error
 }
 
 func onOff(se xml.StartElement) bool {
@@ -145,6 +155,9 @@ func convertDocx(a *archive, name string, lim Limits) ([]output, error) {
 }
 
 func (c *docxConv) token(tok xml.Token) error {
+	if c.inFallback(tok) {
+		return nil
+	}
 	switch t := tok.(type) {
 	case xml.StartElement:
 		c.start(t)
@@ -160,15 +173,40 @@ func (c *docxConv) token(tok xml.Token) error {
 				r.I = 1
 			}
 			c.runs = append(c.runs, r)
+			c.found++
 		}
 	}
 	return c.stop
 }
 
+// inFallback skips the second copy of a drawing that Word keeps for older readers, unless the first gave nothing.
+func (c *docxConv) inFallback(tok xml.Token) bool {
+	last := len(c.copies) - 1
+	switch t := tok.(type) {
+	case xml.StartElement:
+		switch {
+		case c.skipping > 0, t.Name.Local == "Fallback" && last >= 0 && c.found > c.copies[last]:
+			c.skipping++
+		case t.Name.Local == "AlternateContent":
+			c.copies = append(c.copies, c.found)
+		}
+	case xml.EndElement:
+		if c.skipping > 0 {
+			c.skipping--
+			return true
+		}
+		if t.Name.Local == "AlternateContent" && last >= 0 {
+			c.copies = c.copies[:last]
+		}
+	}
+	return c.skipping > 0
+}
+
 func (c *docxConv) start(se xml.StartElement) {
 	switch se.Name.Local {
 	case "p":
-		c.runs, c.images, c.style, c.numID, c.ilvl = nil, nil, "", "", "0"
+		c.around = append(c.around, c.docxPara)
+		c.docxPara = docxPara{ilvl: "0"}
 	case "pStyle":
 		c.style = attr(se, "val")
 	case "numId":
@@ -212,9 +250,13 @@ func (c *docxConv) start(se xml.StartElement) {
 			c.rows = nil
 		}
 	case "tr":
-		c.row = nil
+		if c.tables == 1 {
+			c.row = nil
+		}
 	case "tc":
-		c.cell = nil
+		if c.tables == 1 {
+			c.cell = nil
+		}
 	}
 }
 
@@ -228,6 +270,9 @@ func (c *docxConv) end(local string) {
 		c.link = ""
 	case "p":
 		c.paragraph()
+		if n := len(c.around) - 1; n >= 0 {
+			c.docxPara, c.around = c.around[n], c.around[:n]
+		}
 	case "tc":
 		if c.tables == 1 {
 			c.row = append(c.row, trimRuns(doc.Normalize(c.cell)))
@@ -274,6 +319,7 @@ func (c *docxConv) paragraph() {
 }
 
 func (c *docxConv) image(id string) {
+	c.found++
 	r, ok := c.rels[id]
 	alt := c.alt
 	c.alt = ""

@@ -187,9 +187,7 @@
     const ui = window.DbUI.create(app);
 
     function rowsOf(v) {
-      const all = m().rows, q = searchEl.value.trim().toLocaleLowerCase('vi');
-      const shown = B.query(all, v, m().props, cctx());
-      return q ? shown.filter((r) => String(r.title || '').toLocaleLowerCase('vi').includes(q)) : shown;
+      return B.search(B.query(m().rows, v, m().props, cctx()), searchEl.value, v, m().props, cctx());
     }
 
     function render() {
@@ -329,7 +327,7 @@
       if (!TEXTISH.has(p.type)) return;
       const inp = h('input', 'db-cellinput');
       const raw = p.id === 'title' ? row.title : row[p.id];
-      Object.assign(inp, { value: seed ?? (raw == null ? '' : p.type === 'date' ? fmtDate(String(raw)) : String(raw)), maxLength: p.id === 'title' ? 500 : 2000 });
+      Object.assign(inp, { value: seed ?? (raw == null ? '' : p.type === 'date' ? fmtDate(String(raw)) : p.type === 'number' ? B.numberText(raw) : String(raw)), maxLength: p.id === 'title' ? 500 : 2000 });
       if (p.type === 'number') inp.inputMode = 'decimal';
       inp.setAttribute('aria-label', p.name);
       editing = { row: row.id, prop: p.id };
@@ -376,7 +374,8 @@
       toast(loc('Đang nhập tệp…'), 20000);
       try {
         const r = await fetch(`/t/${liveTok}/_live/import`, { method: 'POST', body: await f.arrayBuffer() }), j = await r.json();
-        toast(r.ok ? loc(`Đã nhập {0}`, j.tab || loc('tệp')) : j.error || loc('Không nhập được tệp'));
+        const left = r.ok ? window.Live.importNotes?.(j) ?? '' : '';
+        toast(r.ok ? loc('Đã nhập {0} dòng.', j.rows || 0) + left : j.error || loc('Không nhập được tệp'), left ? 15000 : undefined);
       } catch (_) {
         toast(loc('Mất kết nối — chưa nhập được tệp'));
       }

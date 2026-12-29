@@ -16,4 +16,4 @@ Ask members or outside people. Answers go into a spreadsheet.
 
 ## Read answers and close
 
-Click **Open the answers sheet**; each response is a row. Click **Close the form** when you are done. A form takes up to 5,000 responses.
+Click **Open the answers sheet**; each response is a row. Sending again after a bad connection adds no second row. Click **Close the form** when you are done. A form takes up to 5,000 responses.

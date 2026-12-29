@@ -101,21 +101,21 @@
     return weeks;
   }
 
-  function dueState(due, today) {
-    if (typeof due !== 'string' || !due) return '';
+  function dueState(due, today, done) {
+    if (done || typeof due !== 'string' || !due) return '';
     if (due < today) return 'overdue';
     if (due === today) return 'today';
     return due <= addDays(today, 3) ? 'soon' : '';
   }
 
-  function filterCards(cards, f, today) {
+  function filterCards(cards, f, today, done) {
     const list = (v) => (Array.isArray(v) ? v : []);
     return cards.filter((c) => {
       if (f.assignee === 'none' ? list(c.assignees).length : f.assignee && !list(c.assignees).includes(f.assignee)) return false;
       if (f.label && !list(c.labels).includes(f.label)) return false;
       const due = typeof c.due === 'string' ? c.due : '';
       switch (f.due) {
-        case 'overdue': return Boolean(due) && due < today;
+        case 'overdue': return !done && Boolean(due) && due < today;
         case 'today': return due === today;
         case 'week': return Boolean(due) && due >= today && due <= addDays(today, 6);
         case 'none': return !due;

@@ -243,6 +243,8 @@ func appMux(deps Deps) http.Handler {
 	mux.Handle("POST /a/{id}/versions", upload(ph.newVersion))
 	mux.Handle("GET /a/{id}/versions", read(ph.versionsDialog))
 	mux.Handle("POST /a/{id}/versions/{v}/restore", write(ph.action(ph.restoreVersion)))
+	mux.Handle("POST /a/{id}/versions/{v}/delete", write(ph.deleteVersion))
+	mux.Handle("POST /a/{id}/versions/delete-old", write(ph.deleteVersion))
 	mux.Handle("GET /a/{id}/history", read(ph.historyDialog))
 	mux.Handle("GET /a/{id}/history/{sid}/preview", read(ph.historyPreview))
 	mux.Handle("POST /a/{id}/history/{sid}/restore", write(ph.restoreSnapshot))

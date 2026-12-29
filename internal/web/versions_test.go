@@ -111,3 +111,48 @@ func TestTrashedViewHidesActions(t *testing.T) {
 		}
 	}
 }
+
+func TestTheOwnerDeletesOldVersions(t *testing.T) {
+	e := newTestEnv(t)
+	owner, editor := e.login(t, "owner@x.com"), e.login(t, "editor@x.com")
+	p := owner.create("Page")
+	if err := e.ps.SetShare(context.Background(), owner.user, p.ID, editor.user.Email, pages.RoleEdit); err != nil {
+		t.Fatal(err)
+	}
+	for v := 1; v < 4; v++ {
+		if w := owner.postVersion(p.ID, v); w.Code != http.StatusSeeOther {
+			t.Fatalf("v%d: %d", v+1, w.Code)
+		}
+	}
+	base := "/a/" + p.ID + "/versions"
+	if body := owner.get(base).Body.String(); !strings.Contains(body, base+"/1/delete") || !strings.Contains(body, base+"/delete-old") || strings.Contains(body, base+"/4/delete") {
+		t.Errorf("owner's list:\n%s", body)
+	}
+	if body := editor.get(base).Body.String(); strings.Contains(body, "/delete") {
+		t.Errorf("an editor is offered to delete:\n%s", body)
+	}
+	for path, want := range map[string]int{"/1/delete": http.StatusForbidden, "/delete-old": http.StatusForbidden} {
+		if w := editor.form(base+path, url.Values{}); w.Code != want {
+			t.Errorf("editor %s = %d", path, w.Code)
+		}
+	}
+	for path, want := range map[string]int{"/4/delete": http.StatusBadRequest, "/9/delete": http.StatusNotFound, "/0/delete": http.StatusNotFound, "/x/delete": http.StatusNotFound} {
+		if w := owner.form(base+path, url.Values{}); w.Code != want {
+			t.Errorf("owner %s = %d, want %d", path, w.Code, want)
+		}
+	}
+	if w := owner.form(base+"/2/delete", url.Values{}); w.Code != http.StatusSeeOther {
+		t.Errorf("delete v2 = %d", w.Code)
+	}
+	for v, want := range map[string]int{"1": http.StatusOK, "2": http.StatusNotFound, "3": http.StatusOK} {
+		if w := owner.get("/a/" + p.ID + "?v=" + v); w.Code != want {
+			t.Errorf("v%s = %d, want %d", v, w.Code, want)
+		}
+	}
+	if w := owner.form(base+"/delete-old", url.Values{}); w.Code != http.StatusSeeOther {
+		t.Errorf("delete old = %d", w.Code)
+	}
+	if body := owner.get(base).Body.String(); strings.Contains(body, "/delete") || !strings.Contains(body, "v4") {
+		t.Errorf("after deleting:\n%s", body)
+	}
+}

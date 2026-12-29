@@ -148,6 +148,10 @@ test('parseCSV: commas, semicolons or tabs, quotes and blank lines', () => {
   eq(XT.parseCSV('a,b\n"x, y","say ""hi"""\r\n1,2\n'), [['a', 'b'], ['x, y', 'say "hi"'], ['1', '2']]);
   eq(XT.parseCSV('a;b;c\n1;2;3'), [['a', 'b', 'c'], ['1', '2', '3']]);
   eq(XT.parseCSV('a\tb\n"multi\nline"\tz'), [['a', 'b'], ['multi\nline', 'z']]);
+  eq(XT.parseCSV('"Họ, tên";Số\nAn;5'), [['Họ, tên', 'Số'], ['An', '5']]);
+  eq(XT.parseCSV('T,Size (S; M; L)\na,5'), [['T', 'Size (S; M; L)'], ['a', '5']]);
+  eq(XT.parseCSV('T,Số\t\na,5'), [['T', 'Số\t'], ['a', '5']]);
+  eq(XT.parseCSV('Hàng;Giá (VND, nghìn)\nTáo;1,5'), [['Hàng', 'Giá (VND, nghìn)'], ['Táo', '1,5']]);
   eq(XT.parseCSV(''), []);
 });
 
@@ -162,6 +166,20 @@ test('csvImportOps: a new tab holding the rows, sized to fit', () => {
   assert.equal(p('B2'), 1500);
   assert.equal(p('B3'), "'=1+1");
   assert.equal(X.check(st, ops), null);
+});
+
+test('csvImportOps keeps codes, long numbers and decimals as the file has them', () => {
+  const st = sheet([]);
+  const got = (rows, semicolons) => {
+    const after = apply(st, XT.csvImportOps(ctxOf(st), 'M', rows, semicolons)), g = E.loadGrid(after), tab = g.tabByName('M');
+    return rows.map((r, i) => r.map((_, j) => { const x = g.parse(tab.id, 'ABCDE'[j] + (i + 1)); return after.rows[x.row][x.col]?.in; })).slice(1);
+  };
+  eq(got([['Mã', 'Số', 'Tiền', 'Chữ', 'Lẻ'], ['0912345678', '1.125', '1.500', "'=a", '1,500'], ['1234567890123456789', '2.5', '200.000', '=1', '12%']]),
+    [["'0912345678", 1.125, 1500, "'=a", "'1,500"], ["'1234567890123456789", 2.5, 200000, "'=1", 0.12]]);
+  eq(got([['T', 'Số'], ['a', '1.250'], ['b', '2.375']]), [['a', "'1.250"], ['b', "'2.375"]]);
+  eq(got([['T', 'Số'], ['a', '1.250'], ['b', '2.375'], ['c', '0.5']]), [['a', 1.25], ['b', 2.375], ['c', 0.5]]);
+  eq(got([['T', 'Số'], ['a', '1.125']], true), [['a', 1125]]);
+  eq(got([['T', 'Số'], ['a', '1.125'], ['b', '2.5']], true), [['a', 1.125], ['b', 2.5]]);
 });
 
 test('chartAnchor: the anchor cell ids of a chart', () => {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"teampages/internal/live"
+	"teampages/internal/live/doc"
 	"teampages/internal/notify"
 	"teampages/internal/pages"
 )
@@ -47,11 +48,13 @@ type Sender interface {
 
 // Options wire a Service; a nil Sender keeps the settings working but sends nothing.
 type Options struct {
-	DB        *sql.DB
-	Pages     Pages
-	Users     Users
-	Notes     *notify.Store
-	Snapshot  func(ctx context.Context, pageID string) (int64, []live.Record, error)
+	DB       *sql.DB
+	Pages    Pages
+	Users    Users
+	Notes    *notify.Store
+	Snapshot func(ctx context.Context, pageID string) (int64, []live.Record, error)
+	// DocTasks lists the open tasks of documents due from one day through another, both as YYYY-MM-DD. nil: none.
+	DocTasks  func(ctx context.Context, from, to string) ([]doc.DueTask, error)
 	Sender    Sender
 	From      string
 	AppOrigin string
@@ -220,10 +223,10 @@ func (s *Service) Run(ctx context.Context, now time.Time) {
 	if len(subs) == 0 {
 		return
 	}
-	boards := s.loadBoards(ctx, now)
+	work := s.loadWork(ctx, now)
 	first := true
 	for _, sub := range subs {
-		c, err := s.content(ctx, sub, now, boards)
+		c, err := s.content(ctx, sub, now, work)
 		if err != nil {
 			log.Printf("digest: user %d: %v", sub.id, err)
 			continue

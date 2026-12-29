@@ -186,39 +186,6 @@ func (s *Service) startResult(ctx context.Context, formID string, by live.Submit
 	return id, err
 }
 
-func (s *Service) sentBefore(ctx context.Context, formID string, by live.Submitter, answers map[string]json.RawMessage) (map[string]any, error) {
-	if by.SentID == "" || !by.Public && !by.Shell {
-		return nil, nil
-	}
-	var id int64
-	var first string
-	err := s.db.QueryRowContext(ctx, `SELECT id, sent_sum FROM form_quiz_results WHERE form_id = ? AND coalesce(user_id, 0) = ? AND sent_id = ? AND sent_id <> ''`,
-		formID, by.UserID, by.SentID).Scan(&id, &first)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if sum, err := answersSum(answers); err != nil || sum != first {
-		return nil, cmp.Or(err, errSentOther)
-	}
-	_, recs, err := s.store.Snapshot(ctx, formID)
-	if err != nil {
-		return nil, err
-	}
-	f := Load(recs)
-	reply := map[string]any{"ok": true, "confirm": cmp.Or(f.Settings.Confirm, defaultConfirm)}
-	if text := leftOut(f.Fields, Shown(f.Fields, answers, f.takesFiles(by)), answers); text != "" {
-		reply["note"] = text
-	}
-	q, err := loadQuiz(ctx, s.db, formID)
-	if err == nil && q.On {
-		reply["quiz"], err = s.ownResult(ctx, by.UserID, formID, q, id)
-	}
-	return reply, err
-}
-
 // QuizRight is a question of one's own answer with what would have been right.
 type QuizRight struct {
 	Label     string   `json:"label"`

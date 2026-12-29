@@ -22,10 +22,10 @@ type QuotaError struct {
 
 func (e *QuotaError) Error() string {
 	if e.Restoring {
-		return fmt.Sprintf("khôi phục trang này sẽ vượt dung lượng được cấp (%s trên %s); hãy xoá bớt trang khác hoặc nhờ quản trị viên tăng hạn mức",
+		return fmt.Sprintf("khôi phục trang này sẽ vượt dung lượng được cấp (%s trên %s); hãy xoá bớt trang khác hoặc phiên bản cũ, hoặc nhờ quản trị viên tăng hạn mức",
 			HumanBytes(e.Used), HumanBytes(e.Limit))
 	}
-	return fmt.Sprintf("chủ trang đã dùng hết dung lượng được cấp (%s trên %s); hãy xoá bớt trang hoặc nhờ quản trị viên tăng hạn mức",
+	return fmt.Sprintf("chủ trang đã dùng hết dung lượng được cấp (%s trên %s); hãy xoá bớt trang hoặc phiên bản cũ, hoặc nhờ quản trị viên tăng hạn mức",
 		HumanBytes(e.Used), HumanBytes(e.Limit))
 }
 

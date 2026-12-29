@@ -143,9 +143,9 @@ type Kind struct {
 	SoftDelete []string
 	// Text returns the page's searchable plain text from a snapshot. nil: the page is indexed by title only.
 	Text func(recs []Record) string
-	// Import reads an uploaded file once; the returned func turns a snapshot into one batch and names what it added.
+	// Import reads an uploaded file once; the returned func turns a snapshot into one batch and tells what it added.
 	// nil: the kind takes no uploads.
-	Import func(file []byte) (func(recs []Record, newID func() string) ([]Op, string, error), error)
+	Import func(file []byte) (func(recs []Record, newID func() string) ([]Op, Imported, error), error)
 	// Binds lists the pages a member's batch newly points records at, given the committed records; the writer must be
 	// able to view each, the page owner included. Restores and template copies skip it. nil: no check.
 	Binds func(read func(coll string) ([]Record, error), ops []Op) ([]string, error)

@@ -25,10 +25,23 @@
         <button class="btn btn-ghost btn-sm" title="{{t "versions.publish_a_copy_of_v0" .Number}}">{{t "history-dialog.restore"}}</button>
       </form>
       {{end}}
+      {{if and $.IsOwner (not .Kept)}}
+      <form method="post" action="/a/{{$.Page.ID}}/versions/{{.Number}}/delete" hx-post="/a/{{$.Page.ID}}/versions/{{.Number}}/delete" hx-target="#versions-body" hx-confirm="{{t "versions.delete_v0_for_good" .Number}}">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button class="btn btn-ghost btn-sm text-danger" aria-label="{{t "versions.delete_v0" .Number}}">{{t "common.delete"}}</button>
+      </form>
+      {{end}}
       {{end}}
     </li>
     {{end}}
   </ul>
+  {{if and .IsOwner .OldVersions}}
+  <form method="post" action="/a/{{.Page.ID}}/versions/delete-old" hx-post="/a/{{.Page.ID}}/versions/delete-old" hx-target="#versions-body" hx-confirm="{{t "versions.delete_0_old_for_good" .OldVersions}}" class="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <p class="text-sm text-muted">{{t "versions.old_take_0" (size .OldBytes)}}</p>
+    <button class="btn btn-ghost btn-sm text-danger">{{t "versions.delete_all_old"}}</button>
+  </form>
+  {{end}}
   {{if gt (len .Versions) 1}}
   <form class="flex flex-wrap items-end gap-2 border-t border-line pt-4" hx-get="/a/{{.Page.ID}}/diff" hx-target="#diff-result" aria-label="{{t "versions-dialog.compare_two_versions"}}">
     <label class="text-sm">{{t "common.from"}}

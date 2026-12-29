@@ -1,10 +1,12 @@
 package tasks
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"teampages/internal/live"
@@ -221,6 +223,14 @@ func RecurOps(recs []live.Record, newID func() string, today string, canView fun
 	return ops, nil
 }
 
+// keepDay writes the day a monthly rule started on into it once a shorter month moved the date, so the month after goes back to that day.
+func keepDay(r Recur, from, moved string) *Recur {
+	if day, _ := strconv.Atoi(from[8:]); r.Every == "monthly" && r.Day == 0 && moved[8:] < from[8:] {
+		r.Day = day
+	}
+	return &r
+}
+
 func nextCard(k Card, today string) (Card, error) {
 	next := k
 	next.From, next.Deps = k.ID, nil
@@ -231,18 +241,16 @@ func nextCard(k Card, today string) (Card, error) {
 	if len(next.Checklist) == 0 {
 		next.Checklist = nil
 	}
-	anchor := k.Due
-	if anchor == "" {
-		anchor = k.Start
-	}
-	if anchor == "" {
-		due, err := NextDate(today, *k.Recur)
-		next.Due = due
-		return next, err
-	}
-	moved, err := NextDate(anchor, *k.Recur)
+	anchor := cmp.Or(k.Due, k.Start)
+	from := cmp.Or(anchor, today)
+	moved, err := NextDate(from, *k.Recur)
 	if err != nil {
 		return next, err
+	}
+	next.Recur = keepDay(*k.Recur, from, moved)
+	if anchor == "" {
+		next.Due = moved
+		return next, nil
 	}
 	days := dayDiff(anchor, moved)
 	if k.Due != "" {

@@ -223,6 +223,14 @@
       });
     }
 
+    function filterPicks(p) {
+      if (p?.type === 'select' || p?.type === 'multi') return list(p.options).map((o) => [o.id, o.name]);
+      if (p?.type === 'person') return list(app.people).map((x) => [String(x.id), x.name]);
+      const rows = p?.type === 'relation' && app.refs.get(p.target)?.rows;
+      return rows ? [...rows.values()].map((r) => [r.id, r.title || loc('Không tên')]) : null;
+    }
+    const filterValue = (p, val) => filterPicks(p)?.find(([id]) => id === String(val))?.[1] ?? (typeof val === 'number' ? B.numberText(val) : val ?? '');
+
     function editView(anchor) {
       const v = app.current(), props = app.m().props, all = [B.TITLE, ...props];
       const el = popover(anchor, loc('Bộ lọc và sắp xếp'));
@@ -259,7 +267,7 @@
       filters.forEach((f, i) => {
         const row = h('div', 'db-row', el);
         const p = all.find((x) => x.id === f.prop);
-        h('span', 'db-fdesc', row, `${p?.name || '?'} ${B.OPS.find(([o]) => o === f.op)?.[1] || f.op} ${p && (p.type === 'select' || p.type === 'multi') ? B.option(p, f.val)?.name || '' : f.val ?? ''}`);
+        h('span', 'db-fdesc', row, `${p?.name || '?'} ${B.OPS.find(([o]) => o === f.op)?.[1] || f.op} ${filterValue(p, f.val)}`);
         button('db-x', row, '×', loc('Bỏ bộ lọc')).addEventListener('click', () => { app.setView({ filters: filters.filter((_, j) => j !== i) }); editView(anchor); });
       });
       const fr = h('div', 'db-row', el);
@@ -270,14 +278,19 @@
       const paintVal = () => {
         const p = all.find((x) => x.id === fp.value);
         fvHost.replaceChildren();
-        fv = p && (p.type === 'select' || p.type === 'multi') ? select('db-sel db-small', fvHost, loc('Giá trị lọc'), list(p.options).map((o) => [o.id, o.name]), '')
+        const picks = filterPicks(p);
+        fv = picks ? select('db-sel db-small', fvHost, loc('Giá trị lọc'), picks, '')
           : input(fvHost, loc('Giá trị lọc'), '', { placeholder: loc('Giá trị'), type: p?.type === 'date' ? 'date' : 'text' });
       };
       fp.addEventListener('change', paintVal);
       paintVal();
       button('db-btn', fr, loc('Thêm lọc')).addEventListener('click', () => {
         const p = all.find((x) => x.id === fp.value), f = { prop: fp.value, op: fo.value };
-        if (!['empty', 'notempty', 'checked', 'unchecked'].includes(fo.value)) f.val = p?.type === 'number' && fv.value !== '' ? Number(fv.value) : fv.value;
+        const n = B.parseNumber(fv.value), numeric = ['number', 'rollup', 'person'].includes(p?.type) && fv.value !== '';
+        if (!['empty', 'notempty', 'checked', 'unchecked'].includes(fo.value)) {
+          if (numeric && Number.isNaN(n)) return app.toast(loc('Cần một số'));
+          f.val = numeric ? n : fv.value;
+        }
         app.setView({ filters: [...filters, f].slice(0, 20) });
         editView(anchor);
       });
@@ -335,7 +348,8 @@
         return;
       }
       if (p.type === 'rollup' || ro) return void h('div', c.denied ? 'db-denied' : 'db-val', sec, p.type === 'date' ? c.text.split('-').reverse().join('/') : c.text || '—');
-      const inp = input(sec, p.name, row[p.id] ?? '', { type: p.type === 'date' ? 'date' : p.type === 'number' ? 'number' : p.type === 'url' ? 'url' : 'text', step: 'any' });
+      const number = p.type === 'number', raw = row[p.id] ?? '';
+      const inp = input(sec, p.name, number ? B.numberText(raw) : raw, { type: p.type === 'date' ? 'date' : p.type === 'url' ? 'url' : 'text', inputMode: number ? 'decimal' : '' });
       inp.dataset.f = 'v:' + p.id;
       inp.addEventListener('change', () => {
         const r = B.editOp(row, p, inp.value);

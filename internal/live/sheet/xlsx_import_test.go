@@ -18,11 +18,17 @@ import (
 
 func importInto(t *testing.T, recs []live.Record, file []byte) ([]live.Record, string) {
 	t.Helper()
+	out, done := importAll(t, recs, file)
+	return out, done.Tab
+}
+
+func importAll(t *testing.T, recs []live.Record, file []byte) ([]live.Record, live.Imported) {
+	t.Helper()
 	build, err := Import(file)
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}
-	ops, name, err := build(recs, counter(fmt.Sprintf("i%d_", len(recs))))
+	ops, done, err := build(recs, counter(fmt.Sprintf("i%d_", len(recs))))
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}
@@ -33,7 +39,7 @@ func importInto(t *testing.T, recs []live.Record, file []byte) ([]live.Record, s
 			t.Fatalf("op %s/%s refused: %v", o.Coll, o.ID, err)
 		}
 	}
-	return apply(recs, ops), name
+	return apply(recs, ops), done
 }
 
 func TestImportXLSXRoundTrip(t *testing.T) {
@@ -178,5 +184,39 @@ func TestImportRoute(t *testing.T) {
 	e.srv.ServeLive(w, httptest.NewRequest(http.MethodGet, "/t/x/_live/import", nil), tok, "import")
 	if w.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("GET import = %d", w.Code)
+	}
+}
+
+func TestACutXLSXSaysSo(t *testing.T) {
+	const ns = `xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"`
+	book := func(sheets int, last string) []byte {
+		files, tabs, rels := map[string]string{}, "", ""
+		for i := range sheets {
+			tabs += fmt.Sprintf(`<sheet name="S%d" sheetId="%d" r:id="r%d"/>`, i, i+1, i)
+			rels += fmt.Sprintf(`<Relationship Id="r%d" Target="worksheets/s%d.xml"/>`, i, i)
+			files[fmt.Sprintf("xl/worksheets/s%d.xml", i)] = `<worksheet ` + ns + `><sheetData><row r="1"><c r="A1"><v>1</v></c></row>` + last + `</sheetData></worksheet>`
+		}
+		files["xl/workbook.xml"] = `<workbook ` + ns + `><sheets>` + tabs + `</sheets></workbook>`
+		files["xl/_rels/workbook.xml.rels"] = `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` + rels + `</Relationships>`
+		return zipOf(t, files)
+	}
+	for _, c := range []struct {
+		name   string
+		sheets int
+		last   string
+		want   live.Imported
+	}{
+		{"whole", 5, "", live.Imported{Tab: "S0"}},
+		{"formatted rows without values", 1, `<row r="2001"><c r="A2001" s="1"/></row>`, live.Imported{Tab: "S0"}},
+		{"a row too many", 1, `<row r="2001"><c r="A2001" s="1"/></row><row r="2002"><c r="A2002"><v>2</v></c></row>`, live.Imported{Tab: "S0", MaxRows: 2000}},
+		{"long empty formatting", 1, strings.Repeat(`<row><c s="1"/><c s="1"/><c s="1"/><c s="1"/><c s="1"/><c s="1"/></row>`, 250_000), live.Imported{Tab: "S0", MaxRows: 2000}},
+		{"wide empty formatting", 1, strings.Repeat(`<row>`+strings.Repeat(`<c s="1"/>`, 100)+`</row>`, 19_000), live.Imported{Tab: "S0", MaxRows: 2000}},
+		{"many padded sheets", 5, strings.Repeat(`<row>`+strings.Repeat(`<c s="1"/>`, 100)+`</row>`, 15_000), live.Imported{Tab: "S0", MaxRows: 2000}},
+		{"a column too many", 1, `<row r="2"><c r="ZZ2"><v>2</v></c></row>`, live.Imported{Tab: "S0", MaxCols: MaxCols}},
+		{"a sheet too many", 6, "", live.Imported{Tab: "S0", MaxSheets: 5}},
+	} {
+		if _, done := importAll(t, nil, book(c.sheets, c.last)); done != c.want {
+			t.Errorf("%s: %+v, want %+v", c.name, done, c.want)
+		}
 	}
 }

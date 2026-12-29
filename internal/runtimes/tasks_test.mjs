@@ -168,3 +168,11 @@ test('forgeBadge summarizes state, CI and approvals', () => {
   eq(T.forgeBadge({ error: 'máy chủ trả về 404' }), { text: 'Không đọc được', tone: 'err' });
   eq(T.forgeBadge(undefined), { text: 'Chưa có trạng thái', tone: '' });
 });
+
+test('a card in a finished column is never overdue', () => {
+  const today = '2026-12-19', cards = [{ id: 'a', due: '2026-12-01' }];
+  assert.equal(T.dueState('2026-12-01', today, true), '');
+  assert.equal(T.dueState('2026-12-19', today, true), '');
+  assert.equal(T.filterCards(cards, { due: 'overdue' }, today, true).length, 0);
+  assert.equal(T.filterCards(cards, {}, today, true).length, 1);
+});

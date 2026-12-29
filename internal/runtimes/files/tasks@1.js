@@ -139,7 +139,7 @@
       keep(fWho, who);
       keep(fLabel, [['', loc('Mọi nhãn')], ...labels().map((l) => [l.id, l.name])]);
     }
-    const shown = (cards) => T.filterCards(cards, filter, today());
+    const shown = (col) => T.filterCards(col.cards, filter, today(), T.isDone(col));
 
     function render() {
       if (!ready) return;
@@ -163,8 +163,8 @@
       repaint = false;
     }
 
-    function cardEl(c, parent, tag = 'div') {
-      const el = h(tag, 'tk-card', parent);
+    function cardEl(c, parent, done) {
+      const el = h('div', 'tk-card', parent);
       el.dataset.card = c.id;
       el.tabIndex = 0;
       el.setAttribute('role', 'button');
@@ -175,7 +175,7 @@
       }
       h('div', 'tk-title', el, c.title);
       const meta = h('div', 'tk-meta', el);
-      const ds = T.dueState(c.due, today());
+      const ds = T.dueState(c.due, today(), done);
       if (c.due) h('span', 'tk-due' + (ds ? ' tk-due-' + ds : ''), meta, fmtDate(c.due)).title = DUE_TEXT[ds] || loc('Hạn chót');
       if (c.estimate > 0) h('span', 'tk-count', meta, `⏱ ${c.estimate}`).title = loc('Ước lượng {0} giờ', c.estimate);
       const items = list(c.checklist);
@@ -193,7 +193,7 @@
       el.setAttribute('aria-label', [c.title, c.due ? loc('hạn ') + fmtDate(c.due) : '', ...ls.map((l) => loc('nhãn ') + l.name)].filter(Boolean).join(', '));
       el.addEventListener('click', () => { if (!drag?.moved) openCard(c.id); });
       el.addEventListener('keydown', (e) => cardKey(e, c.id));
-      if (canEdit() && tag === 'div') {
+      if (canEdit()) {
         h('span', 'tk-grip', el, '⠿').setAttribute('aria-hidden', 'true');
         el.title = loc('Kéo để chuyển; Alt + mũi tên để chuyển bằng bàn phím');
         el.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight');
@@ -228,11 +228,11 @@
         const head = h('header', 'tk-colhead', sec);
         const title = h('h2', 'tk-coltitle', head, col.title);
         if (T.isDone(col)) sec.classList.add('tk-colfin');
-        const cards = shown(col.cards);
+        const cards = shown(col);
         h('span', 'tk-n', head, cards.length === col.cards.length ? String(cards.length) : `${cards.length}/${col.cards.length}`);
         if (canEdit()) columnTools(head, title, col, ci, all.length);
         const body = h('div', 'tk-cards', sec);
-        for (const c of cards) cardEl(c, body);
+        for (const c of cards) cardEl(c, body, T.isDone(col));
         if (canEdit()) addCardBox(sec, col.id);
       });
       if (canEdit()) addColumnBox();
@@ -365,7 +365,7 @@
     addEventListener('pointercancel', (e) => endDrag(e, false));
 
     function paintList() {
-      const rows = cols().flatMap((col) => shown(col.cards).map((c) => ({ c, col })));
+      const rows = cols().flatMap((col) => shown(col).map((c) => ({ c, col })));
       if (!rows.length) return h('p', 'tk-empty', main, loc('Không có việc nào khớp bộ lọc.'));
       const table = h('table', 'tk-table', main);
       const hr = h('tr', '', h('thead', '', table));
@@ -378,7 +378,7 @@
         name.addEventListener('click', () => openCard(c.id));
         h('td', '', tr, col.title);
         h('td', '', tr, list(c.assignees).map((id) => person(id)?.name || loc('Thành viên')).join(', '));
-        const ds = T.dueState(c.due, today());
+        const ds = T.dueState(c.due, today(), T.isDone(col));
         h('td', ds ? 'tk-due-' + ds : '', tr, fmtDate(c.due));
         const lt = h('td', '', tr);
         for (const id of list(c.labels)) if (isObj(state.labels?.[id])) h('span', 'tk-chip tk-c-' + state.labels[id].color, lt, state.labels[id].name);
@@ -401,7 +401,7 @@
       prev.addEventListener('click', () => step(-1));
       next.addEventListener('click', () => step(1));
       todayBtn.addEventListener('click', () => { month = { y: now.getFullYear(), m: now.getMonth() + 1 }; render(); });
-      const cards = cols().flatMap((col) => shown(col.cards));
+      const cards = cols().flatMap((col) => shown(col));
       const grid = h('div', 'tk-cal', main);
       grid.setAttribute('role', 'grid');
       for (const w of WEEKDAYS) h('div', 'tk-wd', grid, w).setAttribute('role', 'columnheader');
@@ -430,7 +430,7 @@
       if (!window.Timeline) return h('p', 'tk-empty', main, loc('Đang tải dòng thời gian…'));
       timeline ||= window.Timeline.mount(document.createElement('div'), {
         noun: loc('Việc'), canEdit, today, open: openCard, send, state: () => state,
-        items: () => T.timelineItems(cols().flatMap((col) => shown(col.cards))),
+        items: () => T.timelineItems(cols().flatMap((col) => shown(col))),
         opsFor: (id, d) => (card(id) ? [{ op: 'patch', coll: 'cards', id, fields: T.timelineFields(card(id), d.start, d.end) }] : []),
       });
       if (!main.contains(timeline.root)) main.append(timeline.root);
@@ -510,7 +510,7 @@
       Object.assign(due, { type: 'date', value: str(c.due), disabled: ro });
       due.setAttribute('aria-label', loc('Hạn chót'));
       due.addEventListener('change', () => patch(c.id, { due: due.value || null }));
-      const ds = T.dueState(c.due, today());
+      const ds = T.dueState(c.due, today(), here && T.isDone(here));
       if (ds) h('span', 'tk-due tk-due-' + ds, dueF, DUE_TEXT[ds]);
       window.TasksTimeline?.fields({ c, ro, today: today(), cards: cols().flatMap((x) => x.cards), field: (label) => field(panel, label), patch: (f) => patch(c.id, f), open: openCard });
       paintLabels(c, ro);

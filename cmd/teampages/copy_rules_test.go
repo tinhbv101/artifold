@@ -43,7 +43,7 @@ var copiedTables = map[string]string{
 var leftTables = []string{
 	"page_shares", "page_group_shares", "page_guests", "page_links", "page_link_saved", "page_pins", "page_comments", "page_guest_comments",
 	"page_data_sources", "live_snapshots", "live_drafts", "live_op_ids", "live_moves", "notifications", "page_tags", "page_visits", "page_watch",
-	"review_rounds", "review_reviewers", "read_rounds", "page_freshness", "page_views_user", "page_views_public", "form_flows", "form_requests", "form_files", "form_quiz_results",
+	"review_rounds", "review_reviewers", "read_rounds", "page_freshness", "page_views_user", "page_views_public", "form_flows", "form_requests", "form_files", "form_quiz_results", "form_sent",
 	"site_pages", "sites", "webhooks_in", "webhooks_out", "automations", "forge_status", "forge_hooks", "retention_warnings", "attachments", "access_requests",
 	"comment_refs", "reminders", "poll_terms", "poll_votes", "poll_cleared", "glossary_terms", "team_events", "time_log", "time_clocks", "goal_results", "path_steps",
 }

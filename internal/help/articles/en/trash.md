@@ -18,6 +18,6 @@ Anyone who can edit the page can rename it.
 
 If restoring lets visitors see something again, Artifold says what and asks first. This happens when the page is in a published site, or when a public dashboard takes its data from the page.
 
-A page cannot come back if it would put you over your storage quota; delete other pages or ask an admin for a higher quota.
+A page cannot come back if it would put you over your storage quota; delete other pages or old versions, or ask an admin for a higher quota.
 
 Pages in the trash are deleted for good after a time set by your administrator, 30 days by default.

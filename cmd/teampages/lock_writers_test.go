@@ -224,14 +224,15 @@ func (e *lockEnv) said(err error) string {
 
 func (e *lockEnv) contentOf(id string) string {
 	e.Helper()
-	var title, version, records, files, sources, key string
+	var title, version, versions, records, files, sources, key string
 	e.must(e.db.QueryRow(`SELECT title, current_version FROM pages WHERE id = ?`, id).Scan(&title, &version))
+	e.must(e.db.QueryRow(`SELECT group_concat(version) FROM page_versions WHERE page_id = ?`, id).Scan(&versions))
 	e.must(e.db.QueryRow(`SELECT coalesce(group_concat(coll || '/' || id || '=' || CASE WHEN deleted THEN '-' ELSE data END, x'0a'), '')
 		FROM (SELECT * FROM live_records WHERE page_id = ? AND NOT (coll = 'settings' AND id = 'sys') ORDER BY coll, id)`, id).Scan(&records))
 	e.must(e.db.QueryRow(`SELECT coalesce(group_concat(id), '') FROM attachments WHERE page_id = ?`, id).Scan(&files))
 	e.must(e.db.QueryRow(`SELECT coalesce(group_concat(name), '') FROM page_data_sources WHERE page_id = ?`, id).Scan(&sources))
 	e.must(e.db.QueryRow(`SELECT coalesce((SELECT is_on || answers FROM form_quizzes WHERE form_id = ?), '')`, id).Scan(&key))
-	return strings.Join([]string{title, version, records, files, sources, key}, "|")
+	return strings.Join([]string{title, version, versions, records, files, sources, key}, "|")
 }
 
 type lockedWriter struct {
@@ -308,6 +309,14 @@ var contentWriters = []lockedWriter{
 	{"web version restore", []string{"internal/web/versions.go restoreVersion", "internal/pages/versions.go RestoreVersion"}, func(e *lockEnv) (string, func() string) {
 		id := e.twoVersions()
 		return id, func() string { return e.post("/a/"+id+"/versions/1/restore", nil) }
+	}},
+	{"web version deletion", []string{"internal/web/versions.go deleteVersion"}, func(e *lockEnv) (string, func() string) {
+		id := e.twoVersions()
+		return id, func() string { return e.post("/a/"+id+"/versions/1/delete", nil) }
+	}},
+	{"web deletion of old versions", []string{"internal/web/versions.go deleteVersion"}, func(e *lockEnv) (string, func() string) {
+		id := e.twoVersions()
+		return id, func() string { return e.post("/a/"+id+"/versions/delete-old", nil) }
 	}},
 	{"web title", []string{"internal/web/pages.go rename"}, on("", "", func(e *lockEnv, id string) string {
 		return e.post("/a/"+id+"/rename", url.Values{"title": {"Tên mới"}})
@@ -648,7 +657,7 @@ func TestEveryContentWriterIsRefusedOnALockedPage(t *testing.T) {
 }
 
 var (
-	writerNames = []string{"NewVersion", "RestoreVersion", "AddAttachment", "DeleteAttachment", "AddSource", "RemoveSource", "SetSources", "SetFlow", "SaveQuiz", "MarkPaper", "MarkAgain",
+	writerNames = []string{"NewVersion", "RestoreVersion", "DeleteVersion", "DeleteOldVersions", "AddAttachment", "DeleteAttachment", "AddSource", "RemoveSource", "SetSources", "SetFlow", "SaveQuiz", "MarkPaper", "MarkAgain",
 		"EditAsSystem", "EditAsBot", "Maintain", "DraftPublish", "commitIfSeq", "applyIn", "commit", "commitAllowed", "SeedIfEmpty"}
 	writerArgs  = map[string][]int{"Rename": {4}, "Update": {6}, "Write": {4}, "Restore": {4}, "Fill": {4}, "Apply": {7}, "edit": {6}}
 	contentSQL  = regexp.MustCompile(`(?:INSERT\s+INTO|INSERT\s+OR\s+\w+\s+INTO|DELETE\s+FROM|UPDATE)\s+(live_records|page_versions|attachments|page_data_sources|form_flows|form_quizzes)\b|UPDATE\s+pages\s+SET\s(?:[^W]|W[^H])*?\b(?:title|current_version|live_kind)\s*=`)
@@ -656,7 +665,7 @@ var (
 		"internal/live/store.go applyIn", "internal/live/store.go PurgeTombstones", "internal/livedata/sources.go RemoveSource",
 		"internal/livedata/sources.go replaceSources", "internal/livedata/sources.go insertSource", "internal/live/form/flow.go SetFlow",
 		"internal/live/form/quiz_key.go storeKey", "internal/live/form/quiz_key.go followKey", "internal/live/form/quiz_key.go CopyKey", "internal/live/form/quiz_key.go tellStale",
-		"internal/pages/service.go NewVersion", "internal/pages/service.go insertVersion", "internal/pages/service.go Rename",
+		"internal/pages/service.go NewVersion", "internal/pages/service.go insertVersion", "internal/pages/service.go Rename", "internal/pages/versions.go dropVersions",
 		"internal/pages/attachments.go AddAttachment", "internal/pages/attachments.go DeleteAttachment", "internal/pages/handover.go giveAway",
 	}
 )

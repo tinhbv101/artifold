@@ -17,7 +17,7 @@ Kéo thẻ sang cột khác, hoặc dùng Alt và phím mũi tên. Bạn cũng c
 
 ## Cột hoàn thành
 
-Bấm dấu ✓ trên đầu cột (**Đánh dấu cột hoàn thành (không nhắc hạn)**). Thẻ trong cột đó không bị nhắc hạn nữa.
+Bấm dấu ✓ trên đầu cột (**Đánh dấu cột hoàn thành (không nhắc hạn)**). Thẻ trong cột đó không bị nhắc hạn và không hiện quá hạn nữa.
 
 ## Đổi cách xem và lọc
 

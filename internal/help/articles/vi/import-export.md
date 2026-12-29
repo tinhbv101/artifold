@@ -5,7 +5,7 @@
 1. Ở danh sách trang, bấm **Nhập**.
 2. Bấm **Chọn tệp**: Markdown, bản xuất Notion, Word, Confluence, draw.io hoặc CSV. Artifold tự nhận ra định dạng.
 3. Với CSV, bật **Nhập CSV thành cơ sở dữ liệu (thay vì bảng tính)** nếu muốn.
-4. Bấm **Nhập** và chờ. Danh sách **Đã tạo** và **Bỏ qua** cho biết kết quả.
+4. Bấm **Nhập** và chờ. Danh sách **Đã tạo** và **Bỏ qua** cho biết kết quả, kể cả phần bị cắt vì tệp quá dài.
 
 Bạn có thể đóng hộp thoại; việc nhập vẫn chạy.
 

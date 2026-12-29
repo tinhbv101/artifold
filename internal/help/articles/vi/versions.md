@@ -15,6 +15,15 @@ Nếu trang có liên kết công khai, bản mới hiện ngay cho người có
 1. Bấm số phiên bản dưới tên trang để mở **Lịch sử phiên bản**.
 2. Bấm **Xem trước** để xem, hoặc **Khôi phục** để đưa bản đó thành bản hiện tại.
 
+## Xoá phiên bản cũ
+
+Chủ trang xoá được bản cũ để lấy lại dung lượng.
+
+1. Mở **Lịch sử phiên bản**.
+2. Bấm **Xoá** ở một bản, hoặc **Xoá mọi bản cũ**.
+
+Bản đã xoá không lấy lại được. Bản hiện tại và bản đang dùng để xác nhận đã đọc luôn được giữ. Trang đã chốt thì phải mở chốt trước.
+
 ## So sánh hai phiên bản
 
 Trong **Lịch sử phiên bản**, chọn hai phiên bản rồi bấm **So sánh**. Bạn thấy từng dòng thay đổi; **So sánh hình ảnh** đặt hai bản cạnh nhau.
