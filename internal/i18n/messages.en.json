@@ -458,6 +458,7 @@
  "không tìm thấy thẻ": "card not found",
  "không tìm thấy ảnh": "image not found",
  "người được nêu tên không được ghi khi nhập": "a person named here is not recorded by an import",
+ "%d ô quá dài nên bị cắt bớt": "%d cells were too long and were shortened",
  "%d ô bị bỏ vì cột không có tên": "%d cells were left out because their column has no name",
  "%d liên kết đến quyết định trong cùng tệp bị bỏ": "%d links to decisions in the same file were left out",
  "không tạo được mã mới": "could not create a new ID",

@@ -106,8 +106,8 @@ func TestValuesWithoutAColumnAndDatesThatCannotBeToldAreCounted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, lost, err := SeedFromCSV(table); err != nil || lost != 2 {
-		t.Errorf("a new database lost %d %v, want 2", lost, err)
+	if _, left, err := SeedFromCSV(table); err != nil || left != (live.Imported{Unread: 2}) {
+		t.Errorf("a new database left out %+v %v, want 2 unread", left, err)
 	}
 	seed, err := ParseSeed([]byte(`{"props":[{"name":"Hạn","type":"date"}]}`))
 	if err != nil {
@@ -128,7 +128,11 @@ func TestASpreadsheetGetsTheValuesOfACSVUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, want := fmt.Sprint(table.SheetRows()), "[[Mã Số Tiền Chữ Lẻ] ['0912345678 1.125 1500 '=a '1,500] ['1234567890123456789 2.5 200000 '=1+1 12%]]"
+	rows, long := table.SheetRows()
+	if long != 0 {
+		t.Errorf("%d cells cut", long)
+	}
+	got, want := fmt.Sprint(rows), "[[Mã Số Tiền Chữ Lẻ] ['0912345678 1.125 1500 '=a '1,500] ['1234567890123456789 2.5 200000 '=1+1 12%]]"
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
@@ -167,5 +171,46 @@ func TestCSVSeparatorIsReadFromTheFirstLine(t *testing.T) {
 	head, rows, _ := seeded(t, "\xef\xbb\xbfTên;Ghi chú\nAn;\"a;b, c\"\n")
 	if !slices.Equal(head, []string{"Tên", "Ghi chú"}) || rows[0][1].Text != "a;b, c" {
 		t.Errorf("read %v %+v", head, rows)
+	}
+}
+
+func TestALongChoiceIsAddedOnceAndCounted(t *testing.T) {
+	seed, err := ParseSeed([]byte(`{"props":[{"name":"Hạng","type":"select","options":["A"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recs, long := apply(t, nil, seed), strings.Repeat("ă", MaxNameRunes+5)
+	build, err := Import([]byte("Tên,Hạng," + long + "\na," + long + ",1\nb," + long + ",2\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops, done, err := build(recs, ider())
+	if err != nil || done != (live.Imported{Rows: 2, Long: 3}) {
+		t.Errorf("done = %+v %v, want the heading and both choices", done, err)
+	}
+	if _, _, props := grid(t, apply(t, recs, ops)); len(props[0].Options) != 2 {
+		t.Errorf("options = %+v", props[0].Options)
+	}
+}
+
+func TestTextCutForItsLengthIsCounted(t *testing.T) {
+	file := "Tên,Chữ\n" + strings.Repeat("a", MaxTitleRunes+1) + "," + strings.Repeat("ă", MaxTextRunes+1) + "\nB," + strings.Repeat("ă", MaxTextRunes) + "\n"
+	table, err := ParseCSV([]byte(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, left, err := SeedFromCSV(table); err != nil || left != (live.Imported{Long: 2}) {
+		t.Errorf("a new database = %+v %v", left, err)
+	}
+	build, err := Import([]byte(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, done, err := build(nil, ider()); err != nil || done != (live.Imported{Rows: 2, Long: 2}) {
+		t.Errorf("an existing one = %+v %v", done, err)
+	}
+	table.Rows[1][0] = strings.Repeat("a", 10_000)
+	if _, long := table.SheetRows(); long != 1 {
+		t.Errorf("a spreadsheet cut %d", long)
 	}
 }

@@ -256,6 +256,24 @@ test('search in the table reads every column as it is shown', () => {
 
 test('what an import left out is said after it', () => {
   eq(L.importNotes({}), '');
-  const said = L.importNotes({ max_rows: 2000, max_cols: 100, max_sheets: 5, unread: 3 });
+  const said = L.importNotes({ max_rows: 2000, max_cols: 100, max_sheets: 5, unread: 3, long: 2 });
   for (const part of ['2000 dòng đầu', '100 cột đầu', '5 trang tính đầu', '3 ô']) assert.ok(said.includes(part), said);
+});
+
+test('a rollup column is filtered by its total, and never when the linked database is closed', () => {
+  const st = sample(); st.props.sum.rollup.fn = 'max';
+  const m = B.model(st), q = (op, val, ok) => titles(B.query(m.rows, { filters: [{ prop: 'sum', op, val }] }, m.props, ctxOf(st, ok)));
+  eq(q('gt', 9), ['alpha']);
+  eq(q('gt', 10), []);
+  eq(q('lt', 11), ['alpha']);
+  eq(q('eq', 10), ['alpha']);
+  eq(q('empty'), ['Gamma', 'Beta']);
+  eq(q('notempty'), ['alpha']);
+  eq(q('gt', 1, false), []);
+  eq(q('lt', 1, false), []);
+  eq(q('notempty', undefined, false), []);
+  eq(q('neq', 1, false), []);
+  st.props.sum.rollup.fn = 'count';
+  const wait = { ...ctxOf(st), refs: new Map() };
+  eq(titles(B.query(m.rows, { filters: [{ prop: 'sum', op: 'lt', val: 5 }] }, B.model(st).props, wait)), []);
 });

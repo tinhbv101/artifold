@@ -249,6 +249,23 @@ func TestTextSortsInVietnameseOrder(t *testing.T) {
 	}
 }
 
+func TestARollupColumnIsFilteredByItsTotal(t *testing.T) {
+	target := "99999999-2222-3333-4444-555555555555"
+	recs := append(dbRecs(t),
+		live.Record{Coll: "props", ID: "rel", Data: json.RawMessage(`{"at":"x","name":"Dự án","type":"relation","target":"` + target + `"}`)},
+		live.Record{Coll: "props", ID: "roll", Data: json.RawMessage(`{"at":"y","name":"Lớn nhất","type":"rollup","rollup":{"rel":"rel","prop":"cost","fn":"max"}}`)},
+		live.Record{Coll: "rows", ID: "with", Data: json.RawMessage(`{"at":"zz","title":"Có giá","rel":["x1"]}`)})
+	linked := []live.Record{{Coll: "props", ID: "cost", Data: json.RawMessage(`{"at":"a0","name":"Giá","type":"number"}`)},
+		{Coll: "rows", ID: "x1", Data: json.RawMessage(`{"at":"a0","title":"Web","cost":10}`)}}
+	for filter, want := range map[string]int{`"op":"gt","val":9`: 1, `"op":"gt","val":10`: 0, `"op":"lt","val":11`: 1, `"op":"empty"`: 3, `"op":"notempty"`: 1} {
+		view := live.Record{Coll: "views", ID: "vt", Data: json.RawMessage(`{"at":"zz","name":"t","type":"table","filters":[{"prop":"roll",` + filter + `}]}`)}
+		r, _ := dbCard(card("table", Source{Kind: "db", View: "vt"}), append(slices.Clone(recs), view), func(string) ([]live.Record, error) { return linked, nil }, nil)
+		if r.Error != "" || len(r.Rows) != want {
+			t.Errorf("%s = %d rows %q, want %d", filter, len(r.Rows), r.Error, want)
+		}
+	}
+}
+
 func TestAFilterOnALostColumnStopsTheCard(t *testing.T) {
 	target := "99999999-2222-3333-4444-555555555555"
 	recs := append(dbRecs(t),

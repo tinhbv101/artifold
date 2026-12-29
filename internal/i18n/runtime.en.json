@@ -1435,6 +1435,7 @@
  "Chỉ nhập {0} dòng đầu.": "Only the first {0} rows were imported.",
  "Chỉ nhập {0} cột đầu.": "Only the first {0} columns were imported.",
  "Chỉ nhập {0} trang tính đầu.": "Only the first {0} sheets were imported.",
+ "{0} ô quá dài nên bị cắt bớt.": "{0} cells were too long and were shortened.",
  "{0} ô không đọc được nên để trống.": "{0} cells could not be read and were left empty.",
  "Đã nhập {0} dòng.": "Imported {0} rows.",
  "Đã sao chép": "Copied",

@@ -371,6 +371,9 @@ func (t dbTable) matches(r int, f livedb.Filter) bool {
 	}
 	c, p, raw := t.cells[r][col], t.prop(col), t.raw(r, col)
 	empty := len(raw) == 0 || string(raw) == `""` || string(raw) == "[]"
+	if p.Type == "rollup" {
+		empty = c.Num == nil
+	}
 	on := string(raw) == "1"
 	var val string
 	if json.Unmarshal(f.Val, &val) != nil {

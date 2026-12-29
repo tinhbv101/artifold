@@ -65,11 +65,12 @@
     add.addEventListener('change', () => { if (add.value) x.patch({ deps: [...deps, add.value] }); });
   }
 
-  function recurValue(every, n, wd, day) {
+  function recurValue(every, n, wd, day, anchor) {
     if (!every) return null;
     const r = { every, interval: Math.max(1, Math.min(365, Math.round(Number(n) || 1))) };
     if (every === 'weekly' && wd) r.weekday = Number(wd);
     if (every === 'monthly' && day) r.day = Math.max(1, Math.min(31, Math.round(Number(day))));
+    else if (every === 'monthly' && anchor) r.anchor = anchor;
     return r;
   }
 
@@ -83,7 +84,7 @@
     wd.hidden = r?.every !== 'weekly';
     const day = control('input', row, loc('Ngày trong tháng'), 'tl:day', { type: 'number', min: 1, max: 31, value: r?.day || '', placeholder: loc('Ngày'), disabled: ro });
     day.hidden = r?.every !== 'monthly';
-    const save = () => x.patch({ recur: recurValue(every.value, n.value, wd.value, day.value) });
+    const save = () => x.patch({ recur: recurValue(every.value, n.value, wd.value, day.value, r?.anchor) });
     for (const el of [every, n, wd, day]) el.addEventListener('change', save);
     if (!r) return;
     const next = window.Timeline?.nextDate(c.due || c.start || x.today, r);

@@ -764,6 +764,9 @@ func (e *taskEdit) updateCard(up TaskCardUpdate) error {
 		c.Milestone = flag(*up.Milestone)
 	}
 	if up.Recur != nil {
+		if old := c.Recur; old != nil && up.Recur.Every == "monthly" && up.Recur.Day == 0 && up.Recur.Anchor == 0 {
+			up.Recur.Anchor = old.Anchor
+		}
 		c.Recur = up.Recur
 		if up.Recur.Every == "" {
 			c.Recur = nil

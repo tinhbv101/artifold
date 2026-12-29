@@ -15,5 +15,10 @@
   {"base": "2026-12-31", "every": "monthly", "interval": 2, "want": "2027-02-28"},
   {"base": "2026-12-21", "every": "monthly", "interval": 12, "want": "2027-12-21"},
   {"base": "2026-12-21", "every": "monthly", "interval": 1, "day": 15, "want": "2027-01-15"},
-  {"base": "2026-11-30", "every": "monthly", "interval": 3, "day": 29, "want": "2027-02-28"}
+  {"base": "2026-11-30", "every": "monthly", "interval": 3, "day": 29, "want": "2027-02-28"},
+  {"base": "2026-02-28", "every": "monthly", "interval": 1, "anchor": 31, "want": "2026-03-31"},
+  {"base": "2026-04-30", "every": "monthly", "interval": 2, "anchor": 31, "want": "2026-06-30"},
+  {"base": "2026-03-05", "every": "monthly", "interval": 1, "anchor": 31, "want": "2026-04-05"},
+  {"base": "2026-02-27", "every": "monthly", "interval": 1, "anchor": 31, "want": "2026-03-27"},
+  {"base": "2026-02-28", "every": "monthly", "interval": 1, "day": 15, "anchor": 31, "want": "2026-03-15"}
 ]

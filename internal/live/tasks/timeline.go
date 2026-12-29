@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"time"
 
 	"teampages/internal/live"
@@ -22,11 +21,13 @@ const (
 var RecurEvery = []string{"daily", "weekly", "monthly"}
 
 // Recur repeats a card when it is completed; Weekday (1 = Monday … 7 = Sunday) is for weekly, Day (1–31) for monthly.
+// Anchor is the day a short month moved a monthly card from; it holds while the card stays on the last day of that month.
 type Recur struct {
 	Every    string `json:"every"`
 	Interval int    `json:"interval,omitempty"`
 	Weekday  int    `json:"weekday,omitempty"`
 	Day      int    `json:"day,omitempty"`
+	Anchor   int    `json:"anchor,omitempty"`
 }
 
 func validDate(raw json.RawMessage) bool {
@@ -70,12 +71,13 @@ func validRecur(raw json.RawMessage) error {
 		return errors.New("lặp lại cần every và interval")
 	}
 	for k := range m {
-		if !slices.Contains([]string{"every", "interval", "weekday", "day"}, k) {
+		if !slices.Contains([]string{"every", "interval", "weekday", "day", "anchor"}, k) {
 			return fmt.Errorf("lặp lại không có trường %s", k)
 		}
 	}
 	_, hasWeekday := m["weekday"]
 	_, hasDay := m["day"]
+	_, hasAnchor := m["anchor"]
 	switch {
 	case !slices.Contains(RecurEvery, r.Every):
 		return errors.New("lặp lại chỉ nhận daily, weekly, monthly")
@@ -84,6 +86,8 @@ func validRecur(raw json.RawMessage) error {
 	case hasWeekday && (r.Every != "weekly" || r.Weekday < 1 || r.Weekday > 7):
 		return errors.New("thứ trong tuần (1–7) chỉ dùng khi lặp hằng tuần")
 	case hasDay && (r.Every != "monthly" || r.Day < 1 || r.Day > 31):
+		return errors.New("ngày trong tháng (1–31) chỉ dùng khi lặp hằng tháng")
+	case hasAnchor && (r.Every != "monthly" || r.Anchor < 1 || r.Anchor > 31):
 		return errors.New("ngày trong tháng (1–31) chỉ dùng khi lặp hằng tháng")
 	}
 	return nil
@@ -137,8 +141,16 @@ func CheckDeps(read func(coll string) ([]live.Record, error), ops []live.Op) err
 
 func daysIn(y int, m time.Month) int { return time.Date(y, m+1, 0, 0, 0, 0, 0, time.UTC).Day() }
 
+// monthDay is the day of the month a monthly card due on t is meant for.
+func (r Recur) monthDay(t time.Time) int {
+	if r.Day == 0 && t.Day() == min(r.Anchor, daysIn(t.Year(), t.Month())) {
+		return r.Anchor
+	}
+	return cmp.Or(r.Day, t.Day())
+}
+
 // NextDate is the occurrence after base (YYYY-MM-DD): daily and weekly add whole days; weekly with a weekday takes the
-// first such weekday after base plus interval−1 weeks; monthly keeps Day (or base's day), clamped to the month's end.
+// first such weekday after base plus interval−1 weeks; monthly keeps Day (or Anchor, or base's day), clamped to the month's end.
 func NextDate(base string, r Recur) (string, error) {
 	t, err := time.Parse(DateLayout, base)
 	if err != nil {
@@ -157,10 +169,7 @@ func NextDate(base string, r Recur) (string, error) {
 			t = t.AddDate(0, 0, 1)
 		}
 	case "monthly":
-		day := r.Day
-		if day == 0 {
-			day = t.Day()
-		}
+		day := r.monthDay(t)
 		first := time.Date(t.Year(), t.Month()+time.Month(r.Interval), 1, 0, 0, 0, 0, time.UTC)
 		t = first.AddDate(0, 0, min(day, daysIn(first.Year(), first.Month()))-1)
 	default:
@@ -223,12 +232,18 @@ func RecurOps(recs []live.Record, newID func() string, today string, canView fun
 	return ops, nil
 }
 
-// keepDay writes the day a monthly rule started on into it once a shorter month moved the date, so the month after goes back to that day.
-func keepDay(r Recur, from, moved string) *Recur {
-	if day, _ := strconv.Atoi(from[8:]); r.Every == "monthly" && r.Day == 0 && moved[8:] < from[8:] {
-		r.Day = day
+// anchored is the rule for the card after one due on from: it notes the day when a shorter month moved the date to its end.
+func anchored(r Recur, from, moved string) (*Recur, error) {
+	a, errA := time.Parse(DateLayout, from)
+	b, errB := time.Parse(DateLayout, moved)
+	if err := errors.Join(errA, errB); err != nil {
+		return nil, err
 	}
-	return &r
+	day := r.monthDay(a)
+	if r.Anchor = 0; r.Every == "monthly" && r.Day == 0 && b.Day() < day {
+		r.Anchor = day
+	}
+	return &r, nil
 }
 
 func nextCard(k Card, today string) (Card, error) {
@@ -247,7 +262,9 @@ func nextCard(k Card, today string) (Card, error) {
 	if err != nil {
 		return next, err
 	}
-	next.Recur = keepDay(*k.Recur, from, moved)
+	if next.Recur, err = anchored(*k.Recur, from, moved); err != nil {
+		return next, err
+	}
 	if anchor == "" {
 		next.Due = moved
 		return next, nil

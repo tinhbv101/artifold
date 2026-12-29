@@ -132,7 +132,9 @@ func convertCSV(a *archive, name string, lim Limits) ([]output, error) {
 		table.Rows, table.RowsCut = table.Rows[:maxCSVRows], true
 	}
 	o.skipped = cutNotes(name, table, maxCSVRows, sheet.MaxCols)
-	tab, err := json.Marshal(table.SheetRows())
+	rows, long := table.SheetRows()
+	o.skipped = append(o.skipped, longNote(name, long)...)
+	tab, err := json.Marshal(rows)
 	if err != nil {
 		return nil, err
 	}
@@ -155,6 +157,13 @@ func cutNotes(name string, table livedb.CSV, rows, cols int) (out []Skipped) {
 	return out
 }
 
+func longNote(name string, n int) []Skipped {
+	if n == 0 {
+		return nil
+	}
+	return []Skipped{{name, fmt.Sprintf("%d ô quá dài nên bị cắt bớt", n)}}
+}
+
 func convertCSVDB(a *archive, name string, lim Limits) ([]output, error) {
 	text, err := readText(a, name, lim)
 	if err != nil {
@@ -164,13 +173,14 @@ func convertCSVDB(a *archive, name string, lim Limits) ([]output, error) {
 	if err != nil {
 		return nil, fmt.Errorf("CSV lỗi: %w", err)
 	}
-	seed, lost, err := livedb.SeedFromCSV(table)
+	seed, left, err := livedb.SeedFromCSV(table)
 	if err != nil {
 		return nil, fmt.Errorf("CSV lỗi: %w", err)
 	}
 	o := output{title: titleOf(name), kind: livedb.Kind.Name, seed: seed, skipped: cutNotes(name, table, len(table.Rows)-1, livedb.MaxCSVCols)}
-	if lost > 0 {
-		o.skipped = append(o.skipped, Skipped{name, fmt.Sprintf("%d ô bị bỏ vì cột không có tên", lost)})
+	if left.Unread > 0 {
+		o.skipped = append(o.skipped, Skipped{name, fmt.Sprintf("%d ô bị bỏ vì cột không có tên", left.Unread)})
 	}
+	o.skipped = append(o.skipped, longNote(name, left.Long)...)
 	return []output{o}, nil
 }

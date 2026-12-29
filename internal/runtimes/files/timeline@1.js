@@ -38,7 +38,8 @@
         return ymd(n);
       case 'monthly': {
         const [y, m, d] = base.split('-').map(Number), m0 = m - 1 + k, y2 = y + Math.floor(m0 / 12), m2 = (m0 % 12) + 1;
-        return ymd(civil(y2, m2, Math.min(r.day || d, monthDays(y2, m2))));
+        const day = r.day || (r.anchor && d === Math.min(r.anchor, monthDays(y, m)) ? r.anchor : d);
+        return ymd(civil(y2, m2, Math.min(day, monthDays(y2, m2))));
       }
     }
     return '';

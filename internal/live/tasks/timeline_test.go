@@ -125,6 +125,7 @@ type recurCase struct {
 	Interval int    `json:"interval"`
 	Weekday  int    `json:"weekday"`
 	Day      int    `json:"day"`
+	Anchor   int    `json:"anchor"`
 	Want     string `json:"want"`
 }
 
@@ -138,7 +139,7 @@ func TestNextDateMatchesSharedCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range cases {
-		got, err := NextDate(c.Base, Recur{Every: c.Every, Interval: c.Interval, Weekday: c.Weekday, Day: c.Day})
+		got, err := NextDate(c.Base, Recur{Every: c.Every, Interval: c.Interval, Weekday: c.Weekday, Day: c.Day, Anchor: c.Anchor})
 		if err != nil || got != c.Want {
 			t.Errorf("%+v: got %q, %v", c, got, err)
 		}

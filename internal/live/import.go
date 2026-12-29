@@ -13,7 +13,8 @@ import (
 const maxImportBody = 5 << 20
 
 // Imported tells what a file added and what was left out of it: MaxRows, MaxCols and MaxSheets are set to the limit that cut
-// the file, Unread counts the values that did not fit their column.
+// the file, Unread counts the values that did not fit their column and Long the
+// texts cut for their length.
 type Imported struct {
 	Tab       string `json:"tab,omitempty"`
 	Rows      int    `json:"rows,omitempty"`
@@ -21,6 +22,7 @@ type Imported struct {
 	MaxCols   int    `json:"max_cols,omitempty"`
 	MaxSheets int    `json:"max_sheets,omitempty"`
 	Unread    int    `json:"unread,omitempty"`
+	Long      int    `json:"long,omitempty"`
 }
 
 var importSlots = make(chan struct{}, 2)

@@ -129,11 +129,11 @@ func Import(file []byte) (func(recs []live.Record, newID func() string) ([]live.
 	}, nil
 }
 
-// SeedFromCSV turns a parsed CSV (header first) into a db.json seed for a new database, typing columns from their values. It counts the
+// SeedFromCSV turns a parsed CSV (header first) into a db.json seed for a new database, typing columns from their values. Unread counts the
 // values left out because their column has no name.
-func SeedFromCSV(table CSV) (seed []byte, lost int, err error) {
+func SeedFromCSV(table CSV) (seed []byte, left live.Imported, err error) {
 	if len(table.Rows) == 0 {
-		return nil, 0, errors.New("CSV trống")
+		return nil, left, errors.New("CSV trống")
 	}
 	head, body := table.Rows[0], table.Rows[1:]
 	type seedProp struct {
@@ -149,7 +149,7 @@ func SeedFromCSV(table CSV) (seed []byte, lost int, err error) {
 	names, by := make([]string, len(head)), make([]dots, len(head))
 	taken := map[string]bool{}
 	for i := 1; i < len(head); i++ {
-		name := truncate(strings.TrimSpace(head[i]), MaxNameRunes-4)
+		name := cut(strings.TrimSpace(head[i]), MaxNameRunes-4, &left.Long)
 		if name == "" {
 			continue
 		}
@@ -174,7 +174,7 @@ func SeedFromCSV(table CSV) (seed []byte, lost int, err error) {
 	for _, rec := range body {
 		row := seedRow{Values: map[string]any{}}
 		if len(rec) > 0 {
-			row.Title = truncate(strings.TrimSpace(rec[0]), MaxTitleRunes)
+			row.Title = cut(strings.TrimSpace(rec[0]), MaxTitleRunes, &left.Long)
 		}
 		for i := 1; i < len(rec); i++ {
 			v := strings.TrimSpace(rec[i])
@@ -182,7 +182,7 @@ func SeedFromCSV(table CSV) (seed []byte, lost int, err error) {
 				continue
 			}
 			if i >= len(names) || names[i] == "" {
-				lost++
+				left.Unread++
 				continue
 			}
 			switch typ := props[slices.IndexFunc(props, func(p seedProp) bool { return p.Name == names[i] })].Type; typ {
@@ -193,13 +193,13 @@ func SeedFromCSV(table CSV) (seed []byte, lost int, err error) {
 			case "checkbox":
 				row.Values[names[i]] = slices.Contains(yes, strings.ToLower(v))
 			default:
-				row.Values[names[i]] = truncate(v, MaxTextRunes)
+				row.Values[names[i]] = cut(v, MaxTextRunes, &left.Long)
 			}
 		}
 		rows = append(rows, row)
 	}
 	seed, err = doc.Marshal(map[string]any{"props": props, "rows": rows})
-	return seed, lost, err
+	return seed, left, err
 }
 
 type importer struct {
@@ -232,7 +232,7 @@ func importOps(d *DB, table CSV, newID func() string) ([]live.Op, live.Imported,
 		if name == "" {
 			continue
 		}
-		name = truncate(name, MaxNameRunes)
+		name = cut(name, MaxNameRunes, &im.done.Long)
 		if j := slices.IndexFunc(im.props, func(p Prop) bool { return strings.EqualFold(p.Name, name) }); j >= 0 {
 			cols[i] = &im.props[j]
 			continue
@@ -281,7 +281,7 @@ func (im *importer) rows(cols []*Prop, table CSV) []live.Op {
 	for n, rec := range body {
 		row := map[string]any{"at": keys[n]}
 		if len(rec) > 0 {
-			row[TitleProp] = truncate(strings.TrimSpace(rec[0]), MaxTitleRunes)
+			row[TitleProp] = cut(strings.TrimSpace(rec[0]), MaxTitleRunes, &im.done.Long)
 		}
 		for i := 1; i < len(rec); i++ {
 			text := strings.TrimSpace(rec[i])
@@ -290,6 +290,12 @@ func (im *importer) rows(cols []*Prop, table CSV) []live.Op {
 					im.done.Unread++
 				}
 				continue
+			}
+			switch cols[i].Type {
+			case "text", "url":
+				text = cut(text, MaxTextRunes, &im.done.Long)
+			case "select":
+				text = cut(text, MaxNameRunes, &im.done.Long)
 			}
 			if v, ok := cellValue(cols[i], text, by[i]); ok {
 				row[cols[i].ID] = v
@@ -351,27 +357,27 @@ func (t CSV) dots(i int) dots {
 	return dotDecimal
 }
 
-// SheetRows gives the file as the cells of a spreadsheet: numbers read by the rules of their column, the rest as it stands.
-func (t CSV) SheetRows() [][]any {
+// SheetRows gives the file as the cells of a spreadsheet: numbers read by the rules of their column, the rest as it stands. It
+// counts the texts cut for their length.
+func (t CSV) SheetRows() (out [][]any, long int) {
 	var by []dots
-	out := make([][]any, len(t.Rows))
+	out = make([][]any, len(t.Rows))
 	for r, rec := range t.Rows {
 		out[r] = make([]any, len(rec))
 		for i, v := range rec {
 			if i == len(by) {
 				by = append(by, t.dots(i))
 			}
-			out[r][i] = sheetCell(v, by[i])
+			out[r][i] = sheetCell(cut(v, sheet.MaxInputRunes-1, &long), by[i])
 		}
 	}
-	return out
+	return out, long
 }
 
 func sheetCell(v string, by dots) any {
 	if v == "" {
 		return nil
 	}
-	v = truncate(v, sheet.MaxInputRunes-1)
 	number := numberRe.MatchString(strings.TrimSpace(v))
 	if f, ok := readNumber(v, by); ok && number && v[0] != '+' && !codeRe.MatchString(strings.TrimSpace(v)) {
 		return f
@@ -461,6 +467,7 @@ func inferType(vals []string, by dots) string {
 }
 
 func (p *Prop) choice(name string) string {
+	name = truncate(name, MaxNameRunes)
 	for _, o := range p.Options {
 		if strings.EqualFold(o.Name, name) {
 			return o.ID
@@ -473,7 +480,7 @@ func (p *Prop) choice(name string) string {
 	for _, taken := p.Option(id); taken; _, taken = p.Option(id) {
 		id += "x"
 	}
-	p.Options = append(p.Options, Option{ID: id, Name: truncate(name, MaxNameRunes), Color: Colors[(len(p.Options)+1)%len(Colors)]})
+	p.Options = append(p.Options, Option{ID: id, Name: name, Color: Colors[(len(p.Options)+1)%len(Colors)]})
 	return id
 }
 
@@ -502,9 +509,17 @@ func cellValue(p *Prop, v string, by dots) (any, bool) {
 		}
 		return out, len(out) > 0
 	case "text", "url":
-		return truncate(v, MaxTextRunes), v != ""
+		return v, v != ""
 	}
 	return nil, false
+}
+
+func cut(s string, n int, cuts *int) string {
+	short := truncate(s, n)
+	if len(short) < len(s) {
+		*cuts++
+	}
+	return short
 }
 
 func truncate(s string, n int) string {

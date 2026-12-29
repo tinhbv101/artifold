@@ -726,7 +726,8 @@
 
   function importNotes(done) {
     return [done.max_rows > 0 && loc('Chỉ nhập {0} dòng đầu.', done.max_rows), done.max_cols > 0 && loc('Chỉ nhập {0} cột đầu.', done.max_cols),
-      done.max_sheets > 0 && loc('Chỉ nhập {0} trang tính đầu.', done.max_sheets), done.unread > 0 && loc('{0} ô không đọc được nên để trống.', done.unread)]
+      done.max_sheets > 0 && loc('Chỉ nhập {0} trang tính đầu.', done.max_sheets), done.unread > 0 && loc('{0} ô không đọc được nên để trống.', done.unread),
+      done.long > 0 && loc('{0} ô quá dài nên bị cắt bớt.', done.long)]
       .filter(Boolean).map((text) => ' ' + text).join('');
   }
 

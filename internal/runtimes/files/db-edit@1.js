@@ -87,6 +87,7 @@
       case 'rollup': {
         const rel = ctx?.props?.find((x) => x.id === p.rollup?.rel && x.type === 'relation');
         if (!rel) return { text: '' };
+        if (ctx.refs?.get(rel.target) === undefined) return { text: '', loading: true };
         const rows = related(rel, row, ctx);
         if (rows === null) return { text: NO_ACCESS, denied: true };
         const n = rollup(p.rollup.fn, rows.map((r) => num(r[p.rollup.prop])).filter((x) => x !== null), rows.length);
@@ -108,7 +109,8 @@
     const p = f.prop === 'title' ? TITLE : props.find((x) => x.id === f.prop);
     if (!p) return true;
     const c = cell(p, row, ctx), raw = p.type === 'title' ? row.title : row[p.id];
-    const empty = raw === undefined || raw === '' || (Array.isArray(raw) && !raw.length);
+    if (p.type === 'rollup' && (c.denied || c.loading)) return false;
+    const empty = p.type === 'rollup' ? c.num === undefined : raw === undefined || raw === '' || (Array.isArray(raw) && !raw.length);
     const val = f.val ?? '';
     const has = () => {
       const named = (xs, key) => list(xs).some((x) => lower(x[key]) === lower(val));

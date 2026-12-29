@@ -1,6 +1,9 @@
 package tasks
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestAMonthlyCardComesBackToItsDayAfterAShortMonth(t *testing.T) {
 	first := &Recur{Every: "monthly", Interval: 1}
@@ -12,11 +15,33 @@ func TestAMonthlyCardComesBackToItsDayAfterAShortMonth(t *testing.T) {
 		}
 		card = next
 	}
-	if first.Day != 0 {
+	if *first != (Recur{Every: "monthly", Interval: 1}) {
 		t.Errorf("the finished card's rule changed: %+v", first)
 	}
 	next, err := nextCard(Card{Due: "2026-01-15", Recur: &Recur{Every: "monthly", Interval: 1}}, "")
-	if err != nil || next.Due != "2026-02-15" || next.Recur.Day != 0 {
+	if err != nil || next.Due != "2026-02-15" || next.Recur.Anchor != 0 {
 		t.Errorf("a day every month has = %+v %v", next, err)
+	}
+}
+
+func TestAMonthlyCardMovedToAnotherDayFollowsIt(t *testing.T) {
+	feb, err := nextCard(Card{ID: "a", Due: "2026-01-31", Recur: &Recur{Every: "monthly", Interval: 1}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	feb.Due = "2026-03-05"
+	next, err := nextCard(feb, "")
+	if err != nil || next.Due != "2026-04-05" || next.Recur.Anchor != 0 {
+		t.Errorf("after a move to 5 March comes %s %+v %v", next.Due, next.Recur, err)
+	}
+}
+
+func TestTheDayAShortMonthMovedIsForMonthlyRulesOnly(t *testing.T) {
+	for raw, ok := range map[string]bool{
+		`{"every":"monthly","interval":1,"anchor":31}`: true, `{"every":"monthly","interval":1,"anchor":32}`: false, `{"every":"weekly","interval":1,"anchor":31}`: false,
+	} {
+		if err := validRecur(json.RawMessage(raw)); (err == nil) != ok {
+			t.Errorf("%s = %v", raw, err)
+		}
 	}
 }

@@ -18,6 +18,7 @@ test('nextDate matches the server on the shared cases, month ends included', () 
     const r = { every: c.every, interval: c.interval };
     if (c.weekday) r.weekday = c.weekday;
     if (c.day) r.day = c.day;
+    if (c.anchor) r.anchor = c.anchor;
     assert.equal(TL.nextDate(c.base, r), c.want, JSON.stringify(c));
   }
   assert.equal(TL.nextDate('2026-12-21', { every: 'yearly', interval: 1 }), '');
